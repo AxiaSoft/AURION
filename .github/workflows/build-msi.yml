@@ -107,6 +107,28 @@ jobs:
             -c Release -p:EnableWindowsTargeting=true \
             -warnaserror:CS0108,CS0114,CS0162,CS0168,CS0219
 
+      # Stage 1 of the native migration. Compiling is the easy half: the
+      # dangerous failure is C# that builds and is subtly different - a
+      # base32 decoder a shade more forgiving, a key derivation one
+      # iteration out. Each ported module answers the same questions as the
+      # JavaScript it replaces, and the JavaScript judges the answers.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Build the native desk
+        run: |
+          dotnet build native/AurionDesk.Core/AurionDesk.Core.csproj -c Release
+          dotnet build native/AurionDesk.Parity/AurionDesk.Parity.csproj -c Release
+
+      - name: Parity with the JavaScript it replaces
+        run: |
+          shopt -s nullglob
+          for t in tests/parity/*.parity.mjs; do
+            echo "== $t"
+            node "$t"
+          done
+
       - name: Build the setup and uninstall shells
         run: |
           shopt -s nullglob

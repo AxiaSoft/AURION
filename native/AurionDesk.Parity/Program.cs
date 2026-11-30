@@ -1,0 +1,118 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Aurion.Desk;
+
+/*
+ * Reads one JSON job from stdin, answers on stdout. No cleverness and no
+ * opinions: the Node side builds the questions and judges the answers, so
+ * this cannot accidentally mark its own homework.
+ */
+
+var input = await Console.In.ReadToEndAsync();
+var job = JsonNode.Parse(string.IsNullOrWhiteSpace(input) ? "{}" : input)!.AsObject();
+var result = new JsonObject();
+
+/* --- base32, both directions ------------------------------------------- */
+
+var b32Encode = new JsonArray();
+foreach (var item in job["b32encode"]?.AsArray() ?? new JsonArray())
+{
+    var hex = item!.GetValue<string>();
+    b32Encode.Add(Totp.Base32Encode(Convert.FromHexString(hex)));
+}
+result["b32encode"] = b32Encode;
+
+var b32Decode = new JsonArray();
+foreach (var item in job["b32decode"]?.AsArray() ?? new JsonArray())
+{
+    var text = item!.GetValue<string>();
+    try
+    {
+        b32Decode.Add(Convert.ToHexString(Totp.Base32Decode(text)).ToLowerInvariant());
+    }
+    catch (Exception e)
+    {
+        /* The JavaScript throws here too, and a port that quietly accepted a
+           malformed secret instead would be the more dangerous one. The
+           harness compares "did it throw", not the message. */
+        b32Decode.Add("throw:" + e.GetType().Name);
+    }
+}
+result["b32decode"] = b32Decode;
+
+/* --- hotp, against counters the Node side also computes ----------------- */
+
+var hotp = new JsonArray();
+foreach (var item in job["hotp"]?.AsArray() ?? new JsonArray())
+{
+    var o = item!.AsObject();
+    var secret = Convert.FromHexString(o["secretHex"]!.GetValue<string>());
+    hotp.Add(Totp.Hotp(secret, o["counter"]!.GetValue<long>()));
+}
+result["hotp"] = hotp;
+
+/* --- the otpauth URI, character for character --------------------------- */
+
+var uris = new JsonArray();
+foreach (var item in job["otpauth"]?.AsArray() ?? new JsonArray())
+{
+    var o = item!.AsObject();
+    uris.Add(Totp.OtpAuth(
+        o["secret"]!.GetValue<string>(),
+        o["account"]!.GetValue<string>(),
+        o["issuer"]?.GetValue<string>() ?? "AURION"));
+}
+result["otpauth"] = uris;
+
+/* --- the one that actually matters: reading what Node wrote -------------
+ *
+ * These blobs were produced by backend/src/totp.js in this same run. If the
+ * C# cannot open them, every customer with two-factor enabled is locked out
+ * the moment the native build ships. Nothing else in this file is as
+ * important as this list coming back correct.
+ */
+
+var unwrapped = new JsonArray();
+foreach (var item in job["unwrap"]?.AsArray() ?? new JsonArray())
+{
+    var o = item!.AsObject();
+    unwrapped.Add(Totp.UnwrapSecret(o["blob"]!.GetValue<string>(), o["material"]?.GetValue<string>()));
+}
+result["unwrap"] = unwrapped;
+
+/* --- and the reverse: blobs for Node to open ---------------------------- */
+
+var wrapped = new JsonArray();
+foreach (var item in job["wrap"]?.AsArray() ?? new JsonArray())
+{
+    var o = item!.AsObject();
+    wrapped.Add(Totp.WrapSecret(o["plain"]!.GetValue<string>(), o["material"]?.GetValue<string>()));
+}
+result["wrap"] = wrapped;
+
+/* --- a live code, for Node's verify() to accept ------------------------- */
+
+var codes = new JsonArray();
+foreach (var item in job["code"]?.AsArray() ?? new JsonArray())
+{
+    var o = item!.AsObject();
+    var secret = Totp.Base32Decode(o["secret"]!.GetValue<string>());
+    codes.Add(Totp.TotpAt(secret, 30, o["atMs"]!.GetValue<long>()));
+}
+result["code"] = codes;
+
+/* --- verify(), including the cases that must be refused ----------------- */
+
+var verdicts = new JsonArray();
+foreach (var item in job["verify"]?.AsArray() ?? new JsonArray())
+{
+    var o = item!.AsObject();
+    verdicts.Add(Totp.Verify(
+        o["secret"]?.GetValue<string>(),
+        o["code"]?.GetValue<string>(),
+        o["window"]?.GetValue<int>() ?? 1,
+        o["atMs"]?.GetValue<long>()));
+}
+result["verify"] = verdicts;
+
+Console.Out.Write(result.ToJsonString(new JsonSerializerOptions { WriteIndented = false }));

@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The C# half of the parity harness. It reads a JSON job on stdin, does
+       the work with the ported code, and writes JSON back on stdout; the Node
+       half (tests/parity/totp.parity.mjs) decides whether the two agree.
+
+       Keeping the judgement in Node rather than here is deliberate: the side
+       being replaced gets to say whether its replacement is correct. -->
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <RootNamespace>Aurion.Desk.Parity</RootNamespace>
+    <AssemblyName>AurionDesk.Parity</AssemblyName>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\AurionDesk.Core\AurionDesk.Core.csproj" />
+  </ItemGroup>
+
+</Project>
