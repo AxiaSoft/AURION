@@ -426,6 +426,47 @@ static JsonNode Survivors(string root)
     return arr;
 }
 
+/* --- bcrypt ------------------------------------------------------------ */
+
+if (job["bcryptScript"] is JsonArray bcryptScript)
+{
+    var answers = new JsonArray();
+    foreach (var step in bcryptScript)
+    {
+        var o = step!.AsObject();
+        try
+        {
+            switch (o["op"]!.GetValue<string>())
+            {
+                case "hash":
+                    answers.Add(Bcrypt.HashSync(o["password"]!.GetValue<string>(),
+                                                o["salt"]!.GetValue<string>()));
+                    break;
+                case "verify":
+                    answers.Add(Bcrypt.CompareSync(o["password"]?.GetValue<string>(),
+                                                   o["hash"]?.GetValue<string>()));
+                    break;
+                case "rounds":
+                    answers.Add(Bcrypt.GetRounds(o["hash"]?.GetValue<string>()));
+                    break;
+                case "gensalt":
+                    /* Random, so the harness judges its shape and its
+                       uniqueness, never its value. */
+                    answers.Add(Bcrypt.GenSalt(o["rounds"]!.GetValue<int>()));
+                    break;
+                default: answers.Add("unknown-op"); break;
+            }
+        }
+        catch (Exception)
+        {
+            /* The JavaScript throws on these too. "throw" is an answer
+               like any other and is compared as one. */
+            answers.Add("throw");
+        }
+    }
+    result["bcryptScript"] = answers;
+}
+
 /* --- support window and engine ---------------------------------------- */
 
 if (job["engineScript"] is JsonArray escript)

@@ -125,6 +125,13 @@ jobs:
           dotnet build native/AurionDesk.Core/AurionDesk.Core.csproj -c Release
           dotnet build native/AurionDesk.Parity/AurionDesk.Parity.csproj -c Release
 
+      - name: The library the port has to match
+        # bcrypt parity compares against bcryptjs itself, in both
+        # directions. Without it the check cannot run, and it fails
+        # rather than skipping: the hashes it protects are already on
+        # disk on other people's machines.
+        run: npm install --no-audit --no-fund --silent --prefix backend bcryptjs@2.4.3
+
       - name: Parity with the JavaScript it replaces
         run: |
           shopt -s nullglob
@@ -178,6 +185,13 @@ jobs:
       # Deliberately NOT chcp 65001. A fix that only works because the
       # workflow changed the console code page would not be a fix for the
       # user who ran it from their own prompt, which is how this was found.
+      - name: The library the port has to match
+        # bcrypt parity compares against bcryptjs itself, in both
+        # directions. Without it the check cannot run, and it fails
+        # rather than skipping: the hashes it protects are already on
+        # disk on other people's machines.
+        run: npm install --no-audit --no-fund --silent --prefix backend bcryptjs@2.4.3
+
       - name: Parity with the JavaScript it replaces
         shell: bash
         run: |
