@@ -210,6 +210,7 @@ check in `tests/parity/`:
 | `backend/src/config.js` (228) | `Config.cs` + `JsJson.cs` | a 160-step script; every saved file compared as raw text, plus the overlay's secret-stripping rules and 48 awkward numbers |
 | `backend/src/mailer.js` (151) + `host.js` (171) — partial | `Mailer.cs`, `Host.cs` | a 100-step script; the wipe compared as the complete list of what survived a populated installation |
 | `backend/src/i18n.js` (79) + `owner.js` (89) — partial | `I18n.cs`, `Owner.cs` | **481 steps**: lookups interleaved with replacing the pack files on disk, every `$` escape in a substitution, and the owner pin judged through config-and-file precedence |
+| `backend/src/db.js` (227) — the spawn protocol, not the database | `Db.cs` | **118 steps, 37 assertions**: both sides really launch an interpreter and hand it the real `access_db.py`, and a stand-in reports back argv, stdin and environment. Five nudged stand-ins proved red. The SQLite connection itself is Stage 2 — a proved-equivalent replacement, not a port |
 | `bcryptjs` (the dependency, not a file) | `Bcrypt.cs` | **390 steps, checked both ways**: every hash the C# makes is verified by bcryptjs and every hash bcryptjs makes is verified by the C#, and the strings are compared character for character |
 | `backend/src/support-window.js` + `engine.js` — partial | `SupportWindow.cs`, `Engine.cs` | a 602-step script against a stand-in engine in its own process: 261 malformed update-states at nine moments each, the busy/offline machine on a clock the test controls, and real requests to a route that never answers |
 
@@ -451,3 +452,35 @@ including the ones written to catch exactly that — because
 two `mkdir` calls can never be reached. They are carried over unchanged
 (this is a port), but `Host.cs` and the harness both say they are dead
 rather than letting a green run imply coverage.
+
+## Two faults in `db.js` found by porting it
+
+Neither was repaired in the port. The port reproduces both, so the
+desk and its replacement stay interchangeable; each repair is a change
+to the desk and belongs in its own commit with its own evidence.
+
+**The sqlite fall back cannot fire when the url comes from the
+config.** `init()` catches a refusal, deletes `AURION_DATABASE_URL` and
+`DATABASE_URL`, and tries again — but `run()` re-injects the url from
+`config/aurion.json` into the child's environment on *every* call. The
+retry therefore reaches the same dead database and refuses again, and
+the desk does not start at all. The fall back only ever works when the
+url was in the environment to begin with, which is not how an
+installer configures a machine. A customer with a stale Postgres url
+gets a desk that will not open rather than one running on sqlite.
+
+**When the fall back does fire, the reason is lost.** The append reads
+`cache.error = cache.error + " (fell back to sqlite)"`, and `reload()`
+sets `cache.error` to `""` two lines earlier. The operator is told
+that something failed and never which database, or why. Measured, not
+reasoned about: the parity harness pins the message to exactly
+`" (fell back to sqlite)"`.
+
+**And the one thing the port had to get exactly right:** for `exec`
+and `query` the payload goes on **stdin**, never argv. Parameters
+carry password hashes and session tokens, and a command line is
+readable in the process list by any other user on the machine. A port
+that moved the payload to argv would pass every functional test ever
+written, which is why `tests/parity/db.parity.mjs` does not mock the
+spawn — both implementations really launch an interpreter and the
+stand-in reports back what it was actually given.
