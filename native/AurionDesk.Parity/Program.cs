@@ -114,6 +114,71 @@ foreach (var item in job["verify"]?.AsArray() ?? new JsonArray())
 }
 result["verify"] = verdicts;
 
+/* --- identity: normalisation, masking ---------------------------------- */
+
+var idents = new JsonArray();
+foreach (var item in job["identity"]?.AsArray() ?? new JsonArray())
+{
+    var raw = item?.GetValue<string>();
+    idents.Add(Describe(Identity.NormalizeIdentity(raw)));
+}
+result["identity"] = idents;
+
+var usernames = new JsonArray();
+foreach (var item in job["username"]?.AsArray() ?? new JsonArray())
+{
+    usernames.Add(Describe(Identity.NormalizeUsername(item?.GetValue<string>())));
+}
+result["username"] = usernames;
+
+var logins = new JsonArray();
+foreach (var item in job["login"]?.AsArray() ?? new JsonArray())
+{
+    logins.Add(Describe(Identity.NormalizeLogin(item?.GetValue<string>())));
+}
+result["login"] = logins;
+
+var identErrors = new JsonArray();
+foreach (var item in job["identityError"]?.AsArray() ?? new JsonArray())
+{
+    identErrors.Add(Identity.IdentityError(item?.GetValue<string>()));
+}
+result["identityError"] = identErrors;
+
+var masked = new JsonArray();
+foreach (var item in job["mask"]?.AsArray() ?? new JsonArray())
+{
+    var o = item!.AsObject();
+    var v = o["value"]?.GetValue<string>();
+    masked.Add(o["kind"]?.GetValue<string>() == "phone"
+        ? Identity.MaskPhone(v)
+        : Identity.MaskGmail(v));
+}
+result["mask"] = masked;
+
+/* --- build id: the engine-source fingerprint --------------------------- */
+
+var sourceLists = new JsonArray();
+foreach (var item in job["sources"]?.AsArray() ?? new JsonArray())
+{
+    var one = new JsonArray();
+    foreach (var rel in BuildId.Sources(item!.GetValue<string>())) one.Add(rel);
+    sourceLists.Add(one);
+}
+result["sources"] = sourceLists;
+
+var fingerprints = new JsonArray();
+foreach (var item in job["buildId"]?.AsArray() ?? new JsonArray())
+{
+    fingerprints.Add(BuildId.DiskBuildId(item!.GetValue<string>()));
+}
+result["buildId"] = fingerprints;
+
+/* An identity is a type and a value, or nothing at all; null and the
+   string "null" must not be allowed to look alike to the judge. */
+static JsonNode? Describe(Identity.Ident? i) =>
+    i is null ? null : new JsonObject { ["type"] = i.Type, ["value"] = i.Value };
+
 /* No options object here. Handing JsonNode.ToJsonString a bare
    JsonSerializerOptions makes it demand a TypeInfoResolver the moment a
    node holds a value it boxed itself - the bools from Verify() - and it
