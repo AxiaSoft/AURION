@@ -281,6 +281,7 @@ if (job["configScript"] is JsonArray cscript)
                 case "save": answers.Add(Config.Save(o["data"]!.AsObject().DeepClone().AsObject())); break;
                 case "slim": answers.Add(Config.SlimState(o["data"]!.AsObject())); break;
                 case "stringify": answers.Add(JsJson.Stringify(o["data"]) + "\n"); break;
+                case "stringifyCompact": answers.Add(JsJson.Stringify(o["data"], 0)); break;
                 case "number": answers.Add(JsJson.NumberToString(o["n"]!.GetValue<double>())); break;
                 case "deepUpdate":
                 {

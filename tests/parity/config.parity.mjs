@@ -191,6 +191,12 @@ for (const d of [base, {}, { runtime: null }, { runtime: [1, 2] }, { runtime: "x
 for (const d of [base, nasty, factory, {}, [], null, [[]], { "": "" },
                  { a: [{ b: [] }, {}] }, "top level string", 42, true]) {
   push({ op: "stringify", data: d });
+  /* Compact, too. JSON.stringify with no space argument is not
+     "indented by zero" - it has no newlines and no space after the
+     colon, and the engine is sent its bodies that way. A writer that
+     pretty-printed at indent 0 shipped a different payload on the wire
+     and was only caught by an /echo endpoint. */
+  push({ op: "stringifyCompact", data: d });
 }
 /* Numbers are where a JSON writer quietly diverges, and the file is
    compared byte for byte, so the corpus is deliberately unkind: the
@@ -227,6 +233,7 @@ const mine = script.map((s) => {
       case "save": return config.save(JSON.parse(JSON.stringify(s.data)));
       case "slim": return config.slimState(s.data);
       case "stringify": return JSON.stringify(s.data, null, 2) + "\n";
+      case "stringifyCompact": return JSON.stringify(s.data) ?? null;
       case "number": return String(s.n);
       case "deepUpdate": return config.deepUpdate(JSON.parse(JSON.stringify(s.base)), s.patch);
       case "sanitize": return config.sanitizeOverlay(s.data);

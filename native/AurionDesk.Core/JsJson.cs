@@ -49,37 +49,46 @@ public static class JsJson
                 sb.Append("null");
                 return;
 
+            /* An indent of 0 is not "indent by nothing" - JSON.stringify
+               with no space argument produces COMPACT json: no newlines
+               and no space after the colon. The engine is sent bodies
+               that way, and a pretty-printed one came back from /echo
+               looking different on the wire. CI, step 600. */
             case JsonObject o:
             {
                 if (o.Count == 0) { sb.Append("{}"); return; }
-                var pad = new string(' ', indent * (depth + 1));
-                sb.Append("{\n");
+                var pretty = indent > 0;
+                var pad = pretty ? new string(' ', indent * (depth + 1)) : "";
+                sb.Append(pretty ? "{\n" : "{");
                 var first = true;
                 foreach (var kv in o)
                 {
-                    if (!first) sb.Append(",\n");
+                    if (!first) sb.Append(pretty ? ",\n" : ",");
                     first = false;
                     sb.Append(pad);
                     WriteString(sb, kv.Key);
-                    sb.Append(": ");
+                    sb.Append(pretty ? ": " : ":");
                     Write(sb, kv.Value, indent, depth + 1);
                 }
-                sb.Append('\n').Append(new string(' ', indent * depth)).Append('}');
+                if (pretty) sb.Append('\n').Append(new string(' ', indent * depth));
+                sb.Append('}');
                 return;
             }
 
             case JsonArray a:
             {
                 if (a.Count == 0) { sb.Append("[]"); return; }
-                var pad = new string(' ', indent * (depth + 1));
-                sb.Append("[\n");
+                var pretty = indent > 0;
+                var pad = pretty ? new string(' ', indent * (depth + 1)) : "";
+                sb.Append(pretty ? "[\n" : "[");
                 for (var i = 0; i < a.Count; i++)
                 {
-                    if (i > 0) sb.Append(",\n");
+                    if (i > 0) sb.Append(pretty ? ",\n" : ",");
                     sb.Append(pad);
                     Write(sb, a[i], indent, depth + 1);
                 }
-                sb.Append('\n').Append(new string(' ', indent * depth)).Append(']');
+                if (pretty) sb.Append('\n').Append(new string(' ', indent * depth));
+                sb.Append(']');
                 return;
             }
 
