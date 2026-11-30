@@ -134,11 +134,28 @@ jobs:
 
       - name: Parity with the JavaScript it replaces
         run: |
+          # Per-test exit codes, reported by name. A bare loop takes the
+          # exit code of the last iteration and loses every earlier one,
+          # and a run that ended 133 with no annotation told us only that
+          # something somewhere had died - the logs for this job are not
+          # retrievable after the fact.
           shopt -s nullglob
+          failed=""
           for t in tests/parity/*.parity.mjs; do
             echo "== $t"
-            node "$t"
+            if node "$t"; then
+              echo "-- $t ok"
+            else
+              code=$?
+              echo "::error::parity($t) exited $code"
+              echo "-- $t EXIT $code"
+              failed="$failed $t"
+            fi
           done
+          if [ -n "$failed" ]; then
+            echo "::error::parity harnesses that failed:$failed"
+            exit 1
+          fi
 
       - name: Build the setup and uninstall shells
         run: |
@@ -195,11 +212,28 @@ jobs:
       - name: Parity with the JavaScript it replaces
         shell: bash
         run: |
+          # Per-test exit codes, reported by name. A bare loop takes the
+          # exit code of the last iteration and loses every earlier one,
+          # and a run that ended 133 with no annotation told us only that
+          # something somewhere had died - the logs for this job are not
+          # retrievable after the fact.
           shopt -s nullglob
+          failed=""
           for t in tests/parity/*.parity.mjs; do
             echo "== $t"
-            node "$t"
+            if node "$t"; then
+              echo "-- $t ok"
+            else
+              code=$?
+              echo "::error::parity($t) exited $code"
+              echo "-- $t EXIT $code"
+              failed="$failed $t"
+            fi
           done
+          if [ -n "$failed" ]; then
+            echo "::error::parity harnesses that failed:$failed"
+            exit 1
+          fi
 
   msi:
     name: Installer
