@@ -207,6 +207,7 @@ check in `tests/parity/`:
 | `backend/src/identity.js` (100) | `Identity.cs` | 169 strings: every regex boundary, the reserved names in each case, trailing newlines, the Iranian prefixes that exist and those that do not, four spellings of one number |
 | `backend/src/build-id.js` (121) | `BuildId.cs` | seven generated source trees: the skip list, byte-vs-locale ordering, an empty file, a non-ASCII name, an empty tree, a missing one |
 | `backend/src/build-seq.js` (96) + `build-stamp.js` (136) + `paths.js` | `BuildSeq.cs`, `BuildStamp.cs`, `Paths.cs` | a 91-step transcript replayed by both sides into their own data directory, with the resulting ledger compared byte for byte |
+| `backend/src/config.js` (228) | `Config.cs` + `JsJson.cs` | a 122-step script; every saved file compared as raw text, plus the overlay's secret-stripping rules and 48 awkward numbers |
 
 `proveExists()` in `identity.js` is deliberately not ported yet: it does a
 live DNS MX lookup and cannot be compared offline, so it moves with the
@@ -254,3 +255,34 @@ occur there. The guarantee therefore lives in `tests/native-stdio.test.js`,
 which reads the C# source and fails identically everywhere. The Windows
 job is kept for the differences it *can* see: path separators, line
 endings, file locking.
+
+### Why config.js needed a JSON writer of its own
+
+`save()` reads the file back and compares it to what it meant to write:
+
+```js
+if (fs.readFileSync(CONFIG, "utf8") !== text)
+  throw new Error("config save verification failed");
+```
+
+So formatting is not cosmetic. `System.Text.Json` escapes non-ASCII,
+spells exponents `1E+21`, and reprints numbers from the parsed token —
+each of which would make **saving a setting impossible on a Persian
+user's machine**. `JsJson.cs` is `JSON.stringify(x, null, 2)` written out
+by hand so every one of those decisions is visible.
+
+Three divergences CI caught after the port looked finished:
+
+* **`FACTORY` is resolved once, at module load.** Per-call resolution
+  silently switches to the copy in the source tree if the file beside the
+  live config is removed while the desk runs.
+* **An array overlay merges its indices.** `[1,2,3]` in
+  `runtime-state.json` puts `"0"`, `"1"`, `"2"` into the user's config,
+  because `Object.entries` does not care that an array is an array. The
+  port skipped arrays — more sensible, and wrong.
+* **Expanding an exponent must move the point, not reformat.**
+  `123456789012345680000` came back as `123456789012346000000`.
+
+`db.js` is deliberately not ported. It spawns a Python interpreter for
+every read, so replacing it is a database decision that belongs with the
+engine work, not a line-by-line port.
