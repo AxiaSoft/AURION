@@ -26,10 +26,23 @@ const require = createRequire(import.meta.url);
 const totp = require("../../backend/src/totp.js");
 
 let fails = 0;
+/* On a runner, also emit the failure as a workflow annotation. Actions logs
+   are served from a storage host that is not always reachable from where
+   this gets debugged, while annotations come back through the API - so a
+   red parity run can say WHAT disagreed without anyone opening a browser. */
+const CI = !!process.env.GITHUB_ACTIONS;
 const ok = (c, m, d) => {
-  if (!c) { fails++; console.log("FAIL " + m + (d ? "  — " + d : "")); }
-  else console.log("ok   " + m + (d ? "  — " + d : ""));
+  if (!c) {
+    fails++;
+    console.log("FAIL " + m + (d ? "  — " + d : ""));
+    if (CI) console.log("::error::parity: " + (m + (d ? " — " + d : "")).replace(/\r?\n/g, " ").replace(/::/g, ":"));
+  } else console.log("ok   " + m + (d ? "  — " + d : ""));
 };
+function die(what, detail) {
+  console.log("FAIL " + what + "  — " + detail);
+  if (CI) console.log("::error::parity: " + (what + " — " + detail).replace(/\r?\n/g, " ").replace(/::/g, ":"));
+  process.exit(1);
+}
 
 /* ------------------------------------------------------------ the C# side */
 
@@ -145,7 +158,15 @@ const job = {
   verify: [],
 };
 
-const cs = askTheCSharp(job);
+let cs;
+try {
+  cs = askTheCSharp(job);
+} catch (e) {
+  /* A crash here is still a parity result - it means the port cannot even
+     answer - so report it the same way rather than as a stack trace. */
+  const text = [e.message, e.stdout, e.stderr].filter(Boolean).join(" | ").slice(0, 1200);
+  die("the C# could not answer at all", text);
+}
 
 /* -------------------------------------------------------------- the judging */
 
