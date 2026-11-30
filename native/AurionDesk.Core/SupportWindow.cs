@@ -55,11 +55,29 @@ public static class SupportWindow
     {
         var s = value ?? string.Empty;
         if (s.Length == 0) return null;
-        /* Date.parse understands ISO 8601 and a handful of legacy forms.
-           The updater writes ISO, which is what is accepted here; the
-           parity corpus includes the odd shapes so that any case where
-           JavaScript is more generous shows up as a disagreement rather
-           than as a deadline nobody can explain. */
+        /* A DELIBERATE, MEASURED DIVERGENCE.
+         *
+         * Date.parse accepts ISO 8601 and then falls back to V8's own
+         * legacy parser, which is not a specification and not sane:
+         *
+         *     Date.parse("0")   -> 2000-01-01
+         *     Date.parse("9")   -> 2001-09-01     (a month, now)
+         *     Date.parse("-1")  -> 2001-01-01
+         *     Date.parse("50")  -> 1950-01-01
+         *
+         * Reproducing that would be a large amount of code in service
+         * of inputs the updater never writes - it writes ISO - and
+         * every line of it would be a new place to be subtly wrong.
+         *
+         * So this accepts ISO and refuses the rest, and the difference
+         * is made SAFE rather than hidden: an unparseable date gives
+         * no_release_date, which leaves the desk working. The parity
+         * harness checks that direction explicitly on every input where
+         * the two disagree - the C# may answer null where JavaScript
+         * answers a date, and may never answer a DIFFERENT date. A
+         * lockout policy is allowed to under-enforce; it is not allowed
+         * to invent a deadline.
+         */
         if (DateTimeOffset.TryParse(s, CultureInfo.InvariantCulture,
                 DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out var dto))
             return dto.ToUnixTimeMilliseconds();

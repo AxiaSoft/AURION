@@ -133,10 +133,27 @@ for (const state of states) {
   for (const now of moments) push({ op: "evaluate", state, now });
 }
 
-for (const value of ["", null, "2026-10-01T12:00:00.000Z", "2026-10-01", "2026-10-01T12:00:00",
-                     "not a date", "0", "1970-01-01T00:00:00.000Z", "2026-13-45T00:00:00Z",
-                     "Thu, 01 Oct 2026 12:00:00 GMT", "2026-10-01T12:00:00+03:30"]) {
-  push({ op: "parseWhen", value });
+/* parseWhen is the one place the port deliberately differs - see the
+   long comment in SupportWindow.cs. Date.parse falls back to V8's
+   legacy parser, which reads "9" as September 2001. These are compared
+   under a different rule, below: the C# may refuse where JavaScript
+   accepts, and may never return a DIFFERENT date. */
+const whenCases = ["", null, "2026-10-01T12:00:00.000Z", "2026-10-01", "2026-10-01T12:00:00",
+                   "not a date", "0", "1970-01-01T00:00:00.000Z", "2026-13-45T00:00:00Z",
+                   "Thu, 01 Oct 2026 12:00:00 GMT", "2026-10-01T12:00:00+03:30",
+                   "9", "-1", "50", "99", "1999", "2026", "0000", " 0 ",
+                   "2026-10-01T12:00:00Z", "2026-10-01T12:00:00.123456Z",
+                   "2026-10-01 12:00:00", "20261001", "October 1, 2026",
+                   "2026/10/01", "1770000000000"];
+for (const value of whenCases) push({ op: "parseWhen", value, when: true });
+
+/* The same inputs again, but as whole policy decisions - because what
+   matters is not that the two parsers differ, it is whether the
+   difference can ever lock somebody out. Judged below by that rule. */
+for (const value of whenCases) {
+  push({ op: "evaluate", whenPolicy: true,
+         state: { update_available: true, latest: { version: "9", version_changed: true, published_at: value } },
+         now: pub + 365 * 24 * 3600 * 1000 });
 }
 
 /* What still works once support has ended. Getting this wrong locks a
@@ -342,6 +359,8 @@ try {
 const details = [];
 const strip = (v, i) => {
   if (script[i] && script[i].op === "normalise") return "internal";
+  /* Held out of the exact comparison and judged below instead. */
+  if (script[i] && (script[i].when || script[i].whenPolicy)) return "judged-separately";
   if (v && typeof v === "object" && typeof v.detail === "string" && v.error === "engine_offline") {
     details.push(v.detail);
     return { ...v, detail: "<reason>" };
@@ -361,6 +380,45 @@ const timeout = mine[idx("the-timeout")];
 ok(timeout && timeout.error === "engine_busy",
    "a request that times out while /health answers is BUSY, not offline",
    "this is the whole reason engine.js remembers anything; " + JSON.stringify(timeout));
+
+/* The deliberate divergence, judged on its own terms. */
+const softened = [];
+let hardFail = 0;
+for (let i = 0; i < script.length; i++) {
+  if (!script[i].when) continue;
+  const a = mine[i];
+  const b = (theirs.engineScript || [])[i] ?? null;
+  if (a === b) continue;
+  if (b === null) { softened.push(JSON.stringify(script[i].value)); continue; }
+  hardFail++;
+  ok(false, "parseWhen invented a different date",
+     `${JSON.stringify(script[i].value)}: JS ${a} vs C# ${b}`);
+}
+ok(hardFail === 0,
+   "where parseWhen differs, the C# only ever refuses - it never answers a different date",
+   `${softened.length} refused that JavaScript accepted: ${softened.join(", ") || "none"}`);
+
+/* And refusing has to be the SAFE direction. This is the assertion
+   that matters: wherever the two policies differ, the C# must be the
+   one that leaves the desk working. A lockout policy is allowed to
+   under-enforce; it is not allowed to invent a deadline. The dates
+   above are a year old, so JavaScript expires every one it can parse -
+   which is what makes this a real question and not a formality. */
+let unsafeDifferences = 0;
+let differedSafely = 0;
+for (let i = 0; i < script.length; i++) {
+  if (!script[i].whenPolicy) continue;
+  const a = mine[i];
+  const b = (theirs.engineScript || [])[i] ?? null;
+  if (JSON.stringify(a) === JSON.stringify(b)) continue;
+  if (b && b.expired === false && b.supported === true) { differedSafely++; continue; }
+  unsafeDifferences++;
+  ok(false, "a parseWhen difference locked a desk that JavaScript left working",
+     `${JSON.stringify(script[i].state.latest.published_at)}: C# ${JSON.stringify(b)}`);
+}
+ok(unsafeDifferences === 0,
+   "every difference between the two date parsers falls on the safe side",
+   `${differedSafely} differed, all of them leaving the desk supported`);
 
 const evaluations = mine.filter((v, i) => script[i].op === "evaluate");
 const expired = evaluations.filter((v) => v && v.expired).length;
