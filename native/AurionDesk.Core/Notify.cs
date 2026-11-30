@@ -141,29 +141,23 @@ public static class Notify
 
     private static bool NumberTruthy(JsonNode? n)
     {
-        if (n is null) return false;
-        try
+        /* Boolean(Number(x)). TryGetValue rather than GetValue, because
+           a JsonValue holding a CLR long throws when read as a double -
+           the fault CI caught in Otp.AsMs. */
+        if (n is not JsonValue v) return false;
+        if (v.TryGetValue<long>(out var l)) return l != 0;
+        if (v.TryGetValue<double>(out var d)) return d != 0 && !double.IsNaN(d);
+        if (v.TryGetValue<int>(out var i)) return i != 0;
+        if (v.TryGetValue<decimal>(out var m)) return m != 0;
+        if (v.TryGetValue<bool>(out var b)) return b;           // Number(true) === 1
+        if (v.TryGetValue<string>(out var s))
         {
-            switch (n.GetValueKind())
-            {
-                case JsonValueKind.Number: return n.GetValue<double>() != 0;
-                case JsonValueKind.True: return true;   // Number(true) === 1
-                case JsonValueKind.False: return false;
-                case JsonValueKind.Null: return false;  // Number(null) === 0
-                case JsonValueKind.String:
-                {
-                    var s = n.GetValue<string>().Trim();
-                    if (s.Length == 0) return false;    // Number("") === 0
-                    return double.TryParse(s, System.Globalization.NumberStyles.Float,
-                        System.Globalization.CultureInfo.InvariantCulture, out var d) && d != 0;
-                }
-                default: return false;
-            }
+            var t = s.Trim();
+            if (t.Length == 0) return false;                    // Number("") === 0
+            return double.TryParse(t, System.Globalization.NumberStyles.Float,
+                System.Globalization.CultureInfo.InvariantCulture, out var ds) && ds != 0;
         }
-        catch
-        {
-            return false;
-        }
+        return false;
     }
 
     private static bool Truthy(JsonNode? n)

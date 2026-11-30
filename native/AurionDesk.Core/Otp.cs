@@ -209,19 +209,33 @@ public static class Otp
        false - so the entry is dropped rather than kept forever. */
     private static long AsMs(JsonNode? n)
     {
-        if (n is null) return 0;
-        try
+        /* TryGetValue, not GetValue<double>. A JsonValue created from a
+           CLR long - which is exactly what RecordAttempt writes -
+           THROWS when read as a double, and the catch would then turn
+           every stored attempt into "unparseable" and silently disable
+           the rate limit. Found by CI on real .NET; a JavaScript
+           stand-in cannot reproduce it. */
+        if (n is not JsonValue v) return NaNish;
+        if (v.TryGetValue<long>(out var l)) return l;
+        if (v.TryGetValue<double>(out var d)) return double.IsFinite(d) ? (long)d : NaNish;
+        if (v.TryGetValue<int>(out var i)) return i;
+        if (v.TryGetValue<decimal>(out var m)) return (long)m;
+        if (v.TryGetValue<bool>(out var b)) return b ? 1 : 0;   // Number(true) === 1
+        if (v.TryGetValue<string>(out var s))
         {
-            if (n.GetValueKind() == JsonValueKind.Number) return (long)n.GetValue<double>();
-            if (n.GetValueKind() == JsonValueKind.String)
-                return double.TryParse(n.GetValue<string>(),
-                    System.Globalization.NumberStyles.Float,
-                    System.Globalization.CultureInfo.InvariantCulture, out var d)
-                    ? (long)d : long.MinValue / 4;
+            var t = s.Trim();
+            if (t.Length == 0) return 0;                        // Number("") === 0
+            return double.TryParse(t, System.Globalization.NumberStyles.Float,
+                System.Globalization.CultureInfo.InvariantCulture, out var ds)
+                ? (long)ds : NaNish;
         }
-        catch { }
-        return long.MinValue / 4;
+        return NaNish;
     }
+
+    /* NaN: every comparison against it is false, so an entry whose
+       timestamp cannot be read is treated as not recent and not
+       expired - dropped, rather than kept forever. */
+    private const long NaNish = long.MinValue / 4;
 
     public static void RecordAttempt(string identity)
     {
