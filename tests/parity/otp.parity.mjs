@@ -79,6 +79,15 @@ for (const [text, tag] of [
 push({ op: "deleteStore" });
 push({ op: "readDb", tag: "read a store that does not exist" });
 
+/* An array for a store is not hypothetical, and what happens next is
+   worth pinning: JavaScript hangs the two keys off the array, issues
+   the code quite happily, and then JSON.stringify drops them again. */
+push({ op: "writeStore", text: "[]" });
+push({ op: "codes", list: [424243] });
+push({ op: "issue", id: "array@b.c", tag: "issue into an array store" });
+push({ op: "readStoreRaw", tag: "the array store after issuing into it" });
+push({ op: "verify", id: "array@b.c", code: "424243", tag: "and the code it just issued" });
+
 /* ---- the rate limit ---- */
 
 push({ op: "deleteStore" });
@@ -480,6 +489,15 @@ ok(at("verify the code in Persian numerals") === false,
 ok(at("first use") === true && at("second use of the same code") === false,
    "a code works exactly once",
    "replay is the whole reason it is one-time");
+ok(at("issue into an array store").ok === true,
+   "a store that is a json array still issues a code");
+ok(at("the array store after issuing into it") === "[]",
+   "and then loses it, because stringifying an array drops the keys",
+   "faithful to the desk, and recorded rather than quietly upgraded");
+ok(at("and the code it just issued") === false,
+   "so the user is sent a code that can never verify",
+   "a corrupt store fails closed, which is the right direction but worth knowing about");
+
 const afterExpired = at("the store after verifying an expired code");
 ok(afterExpired && afterExpired.items && !("verify:expired@b.c" in afterExpired.items),
    "an expired code is deleted when it is tried");

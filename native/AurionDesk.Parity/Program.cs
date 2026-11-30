@@ -472,7 +472,7 @@ if (job["otpScript"] is JsonArray otpScript)
                         ? File.ReadAllText(Otp.File_, new UTF8Encoding(false))
                         : "<no file>");
                     break;
-                case "readDb": answers.Add(Otp.ReadDb().DeepClone()); break;
+                case "readDb": answers.Add(Otp.ReadDbNode().DeepClone()); break;
                 case "checkStored":
                 {
                     /* Each side verifies its OWN hash: a random salt

@@ -60,10 +60,38 @@ public static class Otp
 
     /* ------------------------------------------------------------ store */
 
-    public static JsonObject ReadDb()
+    /* What JSON.parse gave back, and whether it was an array.
+     *
+     * A store file containing "[]" is not a hypothetical: JavaScript
+     * happily assigns .items and .attempts onto an array, so the rest
+     * of the module works on it - and then JSON.stringify drops those
+     * properties again, so everything written is silently lost. The
+     * port reproduces that rather than quietly upgrading the file,
+     * because a desk and its replacement have to agree about what a
+     * corrupt store does. It is recorded in docs/NATIVE-MIGRATION.md.
+     */
+    public sealed class Store
     {
-        var empty = new JsonObject { ["items"] = new JsonObject(), ["attempts"] = new JsonObject() };
-        if (!System.IO.File.Exists(File_)) return empty;
+        public JsonObject Data = new();
+        public bool ArrayShell;
+    }
+
+    /// <summary>The shape to report: an array shell serialises as [].</summary>
+    public static JsonNode ReadDbNode()
+    {
+        var st = ReadStore();
+        return st.ArrayShell ? new JsonArray() : st.Data;
+    }
+
+    public static JsonObject ReadDb() => ReadStore().Data;
+
+    public static Store ReadStore()
+    {
+        Store Empty() => new()
+        {
+            Data = new JsonObject { ["items"] = new JsonObject(), ["attempts"] = new JsonObject() },
+        };
+        if (!System.IO.File.Exists(File_)) return Empty();
         try
         {
             var raw = System.IO.File.ReadAllText(File_, new UTF8Encoding(false));
@@ -71,23 +99,68 @@ public static class Otp
                large is corrupt or hostile, and parsing it is the
                expensive mistake. Note that JavaScript measures
                raw.length in UTF-16 units, not bytes. */
-            if (raw.Length > 1024 * 1024) return empty;
-            if (JsonNode.Parse(raw) is not JsonObject j) return empty;
-            if (j["items"] is not JsonObject) j["items"] = new JsonObject();
-            if (j["attempts"] is not JsonObject) j["attempts"] = new JsonObject();
-            return j;
+            if (raw.Length > 1024 * 1024) return Empty();
+            var parsed = JsonNode.Parse(raw);
+
+            /* An array: JavaScript hangs the two keys off it and
+               carries on. Everything behaves normally until the file
+               is written back as []. */
+            if (parsed is JsonArray)
+            {
+                var shell = Empty();
+                shell.ArrayShell = true;
+                return shell;
+            }
+
+            /* Anything that is not an object - null, a number, a
+               string, true - makes the very next line throw in strict
+               mode, and the catch gives an empty store. */
+            if (parsed is not JsonObject j) return Empty();
+
+            /* `if (!j.items)` is falsiness, not a type test: a store
+               with "items": 0 or "" gets a fresh object, one with
+               "items": 5 keeps the 5 and fails later. */
+            if (!Truthy(j["items"])) j["items"] = new JsonObject();
+            if (!Truthy(j["attempts"])) j["attempts"] = new JsonObject();
+            return new Store { Data = j };
         }
         catch
         {
-            return empty;
+            return Empty();
         }
     }
 
-    public static void WriteDb(JsonObject db)
+    private static bool Truthy(JsonNode? n)
     {
+        if (n is null) return false;
+        try
+        {
+            return n.GetValueKind() switch
+            {
+                JsonValueKind.Null => false,
+                JsonValueKind.False => false,
+                JsonValueKind.String => n.GetValue<string>().Length > 0,
+                JsonValueKind.Number => n.GetValue<double>() != 0,
+                _ => true,
+            };
+        }
+        catch
+        {
+            return true;
+        }
+    }
+
+    public static void WriteDb(JsonObject db) => WriteStore(new Store { Data = db });
+
+    public static void WriteStore(Store store)
+    {
+        var db = store.Data;
         Directory.CreateDirectory(Paths.Data);
         TryChmod(Paths.Data, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-        var text = JsJson.Stringify(db, 2);
+        /* The array shell again: JSON.stringify of an array with two
+           extra properties is "[]", so everything issued since the
+           file was corrupted is thrown away. Faithful, deliberately. */
+        var text = store.ArrayShell ? "[]" : JsJson.Stringify(db, 2);
         var tmp = File_ + ".tmp";
         try
         {
@@ -152,7 +225,8 @@ public static class Otp
 
     public static void RecordAttempt(string identity)
     {
-        var db = ReadDb();
+        var store = ReadStore();
+        var db = store.Data;
         var now = Now();
         var attempts = (JsonObject)db["attempts"]!;
         if (attempts[identity] is not JsonArray) attempts[identity] = new JsonArray();
@@ -173,7 +247,7 @@ public static class Otp
             if (now > exp) items.Remove(key);
         }
 
-        WriteDb(db);
+        WriteStore(store);
     }
 
     /* ------------------------------------------------------------ issue */
@@ -186,7 +260,8 @@ public static class Otp
             return new JsonObject { ["ok"] = false, ["error"] = "rate", ["channel"] = "blocked" };
 
         var code = NextCode().ToString(System.Globalization.CultureInfo.InvariantCulture);
-        var db = ReadDb();
+        var store = ReadStore();
+        var db = store.Data;
         var items = (JsonObject)db["items"]!;
         var key = purpose + ":" + idStr;
         var now = Now();
@@ -213,7 +288,7 @@ public static class Otp
             for (var i = 0; i < sorted.Count - 100; i++) items.Remove(sorted[i]);
         }
 
-        WriteDb(db);
+        WriteStore(store);
         RecordAttempt(idStr);
 
         var cfg = Config.Load();
@@ -259,7 +334,8 @@ public static class Otp
         if (idStr.Length == 0 || codeStr.Length == 0) return false;
         if (!SixAsciiDigits(codeStr)) return false;
 
-        var db = ReadDb();
+        var store = ReadStore();
+        var db = store.Data;
         var items = (JsonObject)db["items"]!;
         var key = purpose + ":" + idStr;
         /* The bare identity is the fallback, because codes issued by an
@@ -272,7 +348,7 @@ public static class Otp
         {
             items.Remove(key);
             items.Remove(idStr);
-            WriteDb(db);
+            WriteStore(store);
             return false;
         }
 
@@ -281,7 +357,7 @@ public static class Otp
         {
             items.Remove(key);
             items.Remove(idStr);
-            WriteDb(db);
+            WriteStore(store);
         }
         return ok;
     }
