@@ -556,6 +556,10 @@ if (job["otpScript"] is JsonArray otpScript)
                     break;
                 case "publicRow": answers.Add(Notify.PublicRow(o["row"]?.DeepClone()).DeepClone()); break;
 
+                case "setMode":
+                    Environment.SetEnvironmentVariable("AURION_FAKE_DB_MODE", o["mode"]!.GetValue<string>());
+                    answers.Add("mode");
+                    break;
                 case "setEnvOtp":
                     Environment.SetEnvironmentVariable(o["name"]!.GetValue<string>(),
                         o["value"] is null ? null : o["value"]!.GetValue<string>());
