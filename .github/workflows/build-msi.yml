@@ -141,10 +141,47 @@ jobs:
             dotnet build "$proj" -c Release -p:EnableWindowsTargeting=true
           done
 
+  # The parity checks passed on Linux for a week and then failed the first
+  # time a human ran them on Windows: Console.In there decodes with the
+  # console's active code page, so every Persian string in the questions
+  # arrived as mojibake and the wrapped-secret checks broke with it. The
+  # desk ships on Windows. Asking only Linux whether the port is correct
+  # was asking the wrong machine.
+  parity-windows:
+    name: Parity on Windows
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Build the native desk
+        run: |
+          dotnet build native/AurionDesk.Core/AurionDesk.Core.csproj -c Release
+          dotnet build native/AurionDesk.Parity/AurionDesk.Parity.csproj -c Release
+
+      # Deliberately NOT chcp 65001. A fix that only works because the
+      # workflow changed the console code page would not be a fix for the
+      # user who ran it from their own prompt, which is how this was found.
+      - name: Parity with the JavaScript it replaces
+        shell: bash
+        run: |
+          shopt -s nullglob
+          for t in tests/parity/*.parity.mjs; do
+            echo "== $t"
+            node "$t"
+          done
+
   msi:
     name: Installer
     runs-on: windows-latest
-    needs: [checks, compile]
+    needs: [checks, compile, parity-windows]
     steps:
       - uses: actions/checkout@v4
 

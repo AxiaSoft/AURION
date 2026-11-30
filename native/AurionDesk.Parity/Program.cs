@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json.Nodes;
 using Aurion.Desk;
 
@@ -5,9 +6,33 @@ using Aurion.Desk;
  * Reads one JSON job from stdin, answers on stdout. No cleverness and no
  * opinions: the Node side builds the questions and judges the answers, so
  * this cannot accidentally mark its own homework.
+ *
+ * The two lines below are not boilerplate, and they were added because a
+ * run on a Windows machine failed where every Linux run had passed.
+ *
+ * Console.In and Console.Out on Windows decode with the console's active
+ * code page - 437 or 1256 on a typical machine, never UTF-8 - so the
+ * Persian text in the questions arrived here as mojibake and went back
+ * out mangled. The report read:
+ *
+ *   js  otpauth://totp/AURION%3A%D8%A2%D8%B1%DB%8C%D9%86?...
+ *   cs  otpauth://totp/AURION%3A%E2%95%AA%C3%B3%E2%95%AA...
+ *
+ * and, worse, the wrapped-secret checks failed with it: a passphrase
+ * that loses its bytes on the way in derives a different key, so the C#
+ * could not open what the JavaScript had wrapped. That is exactly the
+ * symptom a real user with a Persian passphrase would have had - the
+ * harness found it on the user's own machine, which is the whole reason
+ * for shipping the harness rather than only running it in CI.
+ *
+ * The streams are opened explicitly rather than by setting
+ * Console.InputEncoding, which throws when there is no console attached.
  */
 
-var input = await Console.In.ReadToEndAsync();
+var stdin = new StreamReader(Console.OpenStandardInput(), new UTF8Encoding(false));
+var stdout = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false)) { AutoFlush = false };
+
+var input = await stdin.ReadToEndAsync();
 var job = JsonNode.Parse(string.IsNullOrWhiteSpace(input) ? "{}" : input)!.AsObject();
 var result = new JsonObject();
 
@@ -261,4 +286,5 @@ static JsonNode? Describe(Identity.Ident? i) =>
    node holds a value it boxed itself - the bools from Verify() - and it
    throws at the last line after all the work is done. The default
    overload is both correct and what was wanted: compact JSON. */
-Console.Out.Write(result.ToJsonString());
+stdout.Write(result.ToJsonString());
+stdout.Flush();
