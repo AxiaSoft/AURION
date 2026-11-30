@@ -206,6 +206,7 @@ check in `tests/parity/`:
 | `backend/src/totp.js` (124) | `native/AurionDesk.Core/Totp.cs` | base32 both ways incl. 5 inputs that must throw, HOTP past the 32-bit counter anchored to the RFC 4226 vector, the otpauth URI character for character, both directions of at-rest wrapping |
 | `backend/src/identity.js` (100) | `Identity.cs` | 169 strings: every regex boundary, the reserved names in each case, trailing newlines, the Iranian prefixes that exist and those that do not, four spellings of one number |
 | `backend/src/build-id.js` (121) | `BuildId.cs` | seven generated source trees: the skip list, byte-vs-locale ordering, an empty file, a non-ASCII name, an empty tree, a missing one |
+| `backend/src/build-seq.js` (96) + `build-stamp.js` (136) + `paths.js` | `BuildSeq.cs`, `BuildStamp.cs`, `Paths.cs` | a 91-step transcript replayed by both sides into their own data directory, with the resulting ledger compared byte for byte |
 
 `proveExists()` in `identity.js` is deliberately not ported yet: it does a
 live DNS MX lookup and cannot be compared offline, so it moves with the
@@ -213,3 +214,18 @@ HTTP layer.
 
 Every harness was run against deliberately broken stand-ins before being
 trusted. A check that has never failed has not been shown to work.
+
+### Two divergences the ports would have shipped
+
+Recorded because they are the shape of the danger in this whole stage -
+both compile, both pass a build, and neither is visible until a user
+hits it.
+
+* **`\d` is not `\d`.** In JavaScript it is ASCII `0-9`; in .NET it is
+  every Unicode decimal digit. A phone number or a date typed in Persian
+  digits would have been accepted by the C# and refused by the Node desk
+  it replaces. Every class in the ports is spelled `[0-9]`. `\s` differs
+  too - JavaScript includes U+FEFF and .NET does not.
+* **`pad2` stringifies, it does not round.** `String(5.5).padStart(2,"0")`
+  is `"5.5"`. Casting to `int` would have been tidier and would have
+  changed a build number already read back to support.
