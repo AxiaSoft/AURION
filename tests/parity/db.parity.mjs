@@ -25,12 +25,15 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { createRequire } from "node:module";
+import { fileURLToPath } from "node:url";
 import { makeJudge, requireDotnet, askTheCSharp } from "./_harness.mjs";
 
 const { ok, same, die, finish } = makeJudge("db");
 requireDotnet("db");
 
-const here = path.dirname(new URL(import.meta.url).pathname);
+/* fileURLToPath, not url.pathname: on Windows that gives
+   "/D:/a/..." and node cannot require it. */
+const here = path.dirname(fileURLToPath(import.meta.url));
 const standIn = path.join(here, "_fake-access-db.cjs");
 
 /* ------------------------------------------------------------ the script */
@@ -197,7 +200,10 @@ const repoRoot = path.resolve(here, "..", "..");
    gets handed over - it is simply never opened. The alternative,
    mocking the spawn, would have proved only that both sides can call
    a function. */
-const nodeOptions = `--require ${JSON.stringify(standIn)}`;
+/* Forward slashes and plain quotes: NODE_OPTIONS is not JSON, and a
+   Windows path full of backslashes does not survive JSON escaping.
+   Node accepts forward slashes on Windows. */
+const nodeOptions = `--require "${standIn.split(path.sep).join("/")}"`;
 
 /* Every AURION_* variable is set BEFORE the first require: db.js and
    paths.js read them at module load. */

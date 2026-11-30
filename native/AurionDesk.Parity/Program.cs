@@ -452,6 +452,25 @@ if (job["dbScript"] is JsonArray dbScript)
                 }
                 case "label": answers.Add(Db.PythonLabel()); break;
                 case "dbReset": Db.Reset(); answers.Add("reset"); break;
+                /* Each side writes its OWN config file, in its own
+                   tree. Handing the C# a parsed value instead would
+                   test neither side's reading of the file. */
+                case "writeConfig":
+                    Directory.CreateDirectory(Paths.ConfigDir);
+                    File.WriteAllText(Paths.Config, o["text"]!.GetValue<string>(), new UTF8Encoding(false));
+                    answers.Add("written");
+                    break;
+                case "writeConfigHuge":
+                    Directory.CreateDirectory(Paths.ConfigDir);
+                    File.WriteAllText(Paths.Config,
+                        "{\"database\":{\"url\":\"postgres://x/y\"},\"pad\":\"" +
+                        new string('x', 1024 * 1024 + 16) + "\"}", new UTF8Encoding(false));
+                    answers.Add("written");
+                    break;
+                case "setMode":
+                    Environment.SetEnvironmentVariable("AURION_FAKE_DB_MODE", o["mode"]!.GetValue<string>());
+                    answers.Add("mode");
+                    break;
                 case "urlFromConfig": answers.Add(Db.DatabaseUrlFromConfig()); break;
                 case "run":
                 {
