@@ -209,6 +209,7 @@ check in `tests/parity/`:
 | `backend/src/build-seq.js` (96) + `build-stamp.js` (136) + `paths.js` | `BuildSeq.cs`, `BuildStamp.cs`, `Paths.cs` | a 91-step transcript replayed by both sides into their own data directory, with the resulting ledger compared byte for byte |
 | `backend/src/config.js` (228) | `Config.cs` + `JsJson.cs` | a 160-step script; every saved file compared as raw text, plus the overlay's secret-stripping rules and 48 awkward numbers |
 | `backend/src/mailer.js` (151) + `host.js` (171) — partial | `Mailer.cs`, `Host.cs` | a 100-step script; the wipe compared as the complete list of what survived a populated installation |
+| `bcryptjs` (the dependency, not a file) | `Bcrypt.cs` | **390 steps, checked both ways**: every hash the C# makes is verified by bcryptjs and every hash bcryptjs makes is verified by the C#, and the strings are compared character for character |
 | `backend/src/support-window.js` + `engine.js` — partial | `SupportWindow.cs`, `Engine.cs` | a 602-step script against a stand-in engine in its own process: 261 malformed update-states at nine moments each, the busy/offline machine on a clock the test controls, and real requests to a route that never answers |
 
 `proveExists()` in `identity.js` is deliberately not ported yet: it does a
@@ -300,6 +301,7 @@ Listed so nobody has to discover it:
 * **`engine.js`'s HTTP transport** beyond what the live-server steps
   reach, and **`support-window.js`'s Express middleware** — the policies
   are ported and checked; the plumbing around them is not.
+* **two bcryptjs faults**, deliberately — see below.
 * **V8's legacy date parser**, deliberately. `Date.parse("9")` is
   September 2001 and `Date.parse("-1")` is 2001; that is a fallback, not
   a specification, and the updater only ever writes ISO. The port
@@ -308,6 +310,50 @@ Listed so nobody has to discover it:
   it may never answer a *different* date — so wherever the two policies
   diverge, the C# is the side that leaves the desk working. A lockout
   policy may under-enforce; it may not invent a deadline.
+
+### bcrypt: one hole closed, two faults not copied
+
+Writing a password KDF by hand is normally the wrong answer, and it was
+taken here for one reason: there are installations in the field whose
+`users.json` already holds bcryptjs hashes, and anything that does not
+reproduce bcryptjs **exactly** locks those users out at upgrade, with no
+error anyone can read. It is never trusted on inspection — the harness
+checks it against bcryptjs in both directions.
+
+Three things came out of writing it.
+
+**A password containing half an emoji could kill the desk.** bcryptjs's
+UTF-16 to UTF-8 encoder does not terminate on an unpaired surrogate; it
+allocates until the process aborts (`Fatal JavaScript invalid size error`
+on Node 24). `JSON.parse` accepts `"\ud83d"` happily, so one
+unauthenticated POST to the login route was enough — no account needed.
+Every bcrypt call site in `auth.js` was reachable that way. They now go
+through `bcryptSafe`, which substitutes U+FFFD exactly as UTF-8 encoding
+would, which is what the C# already did. Pinned by
+`tests/lone-surrogate.test.js`, in `npm test` rather than only in the
+parity harness, because the harness needs .NET and the hole is in the
+JavaScript that ships today.
+
+**A malformed cost is not cost `NaN`.** `bcrypt.hashSync(pw, "$2a$xx$…")`
+does not throw: `parseInt("x")` is `NaN`, and both halves of
+`rounds < 4 || rounds > 31` are false for `NaN`, so the guard never
+fires, `1 << NaN` is 1, and it hashes at **a single round** in four
+milliseconds — then labels it `$2a$NaN$` at 61 characters, which bcryptjs
+cannot verify. The port refuses instead, and the harness checks the
+*direction*: where the two disagree the C# must be the one that refuses,
+and what the JavaScript produced must be something bcryptjs itself cannot
+verify.
+
+**An unreadable cost is an absence, not `-1`.** `getRounds` answers `NaN`;
+a caller writing `rounds < 12` to decide whether to re-hash treats `-1`
+as "re-hash" and `NaN` as "leave it". The port returns `int?`.
+
+And one belief of mine did not survive. I had written that bcryptjs does
+not truncate at 72 bytes, because `_streamtoword` cycles the key with a
+modulo. Measured, it does: the schedule draws 18 words, which is exactly
+72 bytes, so `"a" × 73` and `"a" × 200` hash identically to `"a" × 72`.
+A 200-character passphrase is worth its first 72 bytes. The assertion now
+pins the direction that is true — byte 72 must count, byte 73 must not.
 * **the detached script spawn** in `host.js` — `cscript.exe` on Windows,
   `bash` elsewhere. The decision of *which* script and *whether* to run
   it is compared; actually launching it is not.
