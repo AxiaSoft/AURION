@@ -342,7 +342,20 @@ if (job["hostScript"] is JsonArray hscript)
         {
             switch (o["op"]?.GetValue<string>())
             {
-                case "redact": answers.Add(Mailer.Redact(o["line"]?.GetValue<string>())); break;
+                case "redact":
+                {
+                    /* Observed through the file, because that is how the
+                       JavaScript has to be observed - mailer.js does not
+                       export its redaction. Calling Redact() directly
+                       here answered with the trailing newline still on
+                       it and failed a step that was testing the harness,
+                       not the port. */
+                    try { File.Delete(Mailer.LogFile); } catch { }
+                    Mailer.LogLine(o["line"]?.GetValue<string>());
+                    var written = SlurpOrNull(Mailer.LogFile)?.GetValue<string>() ?? "";
+                    answers.Add(written.EndsWith("\n") ? written[..^1] : written);
+                    break;
+                }
                 case "slice3": answers.Add(Mailer.Slice3(o["s"]!.GetValue<string>()) + "***"); break;
                 case "logLine": Mailer.LogLine(o["line"]?.GetValue<string>()); answers.Add("logged"); break;
                 case "readLog": answers.Add(SlurpOrNull(Mailer.LogFile)); break;
