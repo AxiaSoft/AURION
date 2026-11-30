@@ -97,8 +97,19 @@ public static class Config
     /// <summary>Merge `patch` into `base`, in place, the way the JavaScript does.</summary>
     public static JsonObject DeepUpdate(JsonObject baseObj, JsonNode? patch)
     {
-        if (patch is not JsonObject po) return baseObj;
-        foreach (var kv in po.ToList())
+        /* Object.entries() does not care that an array is an array: it
+           yields "0", "1", "2". So an overlay file containing [1,2,3]
+           merges three numbered keys into the config in the JavaScript,
+           and a port that skipped arrays would quietly not. Found by CI
+           at step 40 of the script. */
+        List<KeyValuePair<string, JsonNode?>> entries;
+        if (patch is JsonObject po) entries = po.ToList();
+        else if (patch is JsonArray pa)
+            entries = pa.Select((e, i) => new KeyValuePair<string, JsonNode?>(
+                i.ToString(System.Globalization.CultureInfo.InvariantCulture), e)).ToList();
+        else return baseObj;
+
+        foreach (var kv in entries)
         {
             var k = kv.Key;
             if (!IsSafeKey(k)) continue;
@@ -162,16 +173,24 @@ public static class Config
                 /* basic size limit to prevent DoS - measured in UTF-16
                    units, as the JavaScript's raw.length is. */
                 if (raw.Length > 64 * 1024) continue;
-                if (JsonNode.Parse(raw) is not JsonObject overlay) continue;
+                /* `overlay && typeof overlay === "object"` - true for an
+                   array as well as an object, and false for null because
+                   of the preceding &&. */
+                var parsed = JsonNode.Parse(raw);
+                if (parsed is not (JsonObject or JsonArray)) continue;
 
-                var clean = SanitizeOverlay(overlay) as JsonObject;
+                var clean = SanitizeOverlay(parsed);
                 if (clean is null) continue;
 
                 /* The overlay is written by the running desk; it may never
-                   introduce credentials. */
-                clean.Remove("database");
-                if (clean["license"] is JsonObject lic) lic.Remove("otp");
-                if (clean["mt5"] is JsonObject mt5) mt5.Remove("password");
+                   introduce credentials. On an array these are no-ops, as
+                   deleting a named property of an array is in JavaScript. */
+                if (clean is JsonObject co)
+                {
+                    co.Remove("database");
+                    if (co["license"] is JsonObject lic) lic.Remove("otp");
+                    if (co["mt5"] is JsonObject mt5) mt5.Remove("password");
+                }
 
                 DeepUpdate(data, clean);
                 break;
