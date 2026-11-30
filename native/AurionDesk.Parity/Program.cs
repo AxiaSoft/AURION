@@ -425,6 +425,103 @@ static JsonNode Survivors(string root)
     return arr;
 }
 
+/* --- support window and engine ---------------------------------------- */
+
+if (job["engineScript"] is JsonArray escript)
+{
+    Environment.SetEnvironmentVariable("AURION_DATA_DIR", job["dataDir"]?.GetValue<string>());
+    Paths.Root = job["root"]?.GetValue<string>() ?? ".";
+    BuildId.SourceDir = job["engineDir"]?.GetValue<string>() ?? string.Empty;
+    Engine.ForgetHealth();
+
+    /* Time is held still, so "busy" and "offline" are decided by the
+       script rather than by how long the C# took to start. */
+    long clock = job["startClock"]?.GetValue<long>() ?? 0;
+    Engine.Now = () => clock;
+
+    var at = new Engine.Endpoint("127.0.0.1",
+        (job["enginePort"]?.GetValue<int>() ?? 0).ToString(System.Globalization.CultureInfo.InvariantCulture));
+
+    var answers = new JsonArray();
+    foreach (var step in escript)
+    {
+        var o = step!.AsObject();
+        try
+        {
+            switch (o["op"]?.GetValue<string>())
+            {
+                case "evaluate":
+                    answers.Add(SupportWindow.Evaluate(o["state"], o["now"]?.GetValue<long>()));
+                    break;
+                case "allowed":
+                    answers.Add(SupportWindow.IsAllowedWhileExpired(
+                        o["method"]?.GetValue<string>(), o["path"]?.GetValue<string>()));
+                    break;
+                case "normalise":
+                    answers.Add(SupportWindow.NormalisePath(o["path"]?.GetValue<string>()));
+                    break;
+                case "parseWhen":
+                {
+                    var v = SupportWindow.ParseWhen(o["value"]?.GetValue<string>());
+                    answers.Add(v is null ? null : JsonValue.Create(v.Value));
+                    break;
+                }
+
+                case "tick": clock = o["to"]!.GetValue<long>(); answers.Add(clock); break;
+                case "note": answers.Add(Engine.NoteHealthy(o["ok"]!.GetValue<bool>())); break;
+                case "liveness": answers.Add(Engine.Liveness(o["ok"]!.GetValue<bool>())); break;
+                case "forget": Engine.ForgetHealth(); answers.Add("forgotten"); break;
+                case "derive":
+                    answers.Add(Engine.DeriveBuildState(o["data"], o["online"]!.GetValue<bool>()));
+                    break;
+                case "base":
+                {
+                    Environment.SetEnvironmentVariable("AURION_ENGINE_HOST", o["envHost"]?.GetValue<string>());
+                    Environment.SetEnvironmentVariable("AURION_ENGINE_PORT", o["envPort"]?.GetValue<string>());
+                    var b = Engine.Base(o["cfg"]!.AsObject());
+                    answers.Add(new JsonObject { ["host"] = b.Host, ["port"] = b.Port });
+                    break;
+                }
+
+                case "proxy":
+                {
+                    var answer = await Engine.Proxy(at, o["method"]!.GetValue<string>(),
+                                                    o["path"]!.GetValue<string>(), o["body"],
+                                                    o["timeout"]?.GetValue<int>() ?? 25000);
+                    answers.Add(answer);
+                    break;
+                }
+                case "healthy": answers.Add(await Engine.Healthy(at)); break;
+                case "requestStatus":
+                {
+                    var r = await Engine.Request(at, o["method"]!.GetValue<string>(),
+                                                 o["path"]!.GetValue<string>(), o["body"],
+                                                 o["timeout"]?.GetValue<int>() ?? 25000);
+                    answers.Add(new JsonObject { ["status"] = r.Status, ["data"] = r.Data });
+                    break;
+                }
+                case "constants":
+                    answers.Add(new JsonObject
+                    {
+                        ["health"] = Engine.HealthTimeoutMs,
+                        ["grace"] = Engine.EngineBusyGraceMs,
+                        ["days"] = SupportWindow.SupportGraceDays,
+                        ["graceMs"] = SupportWindow.GraceMs,
+                        ["dayMs"] = SupportWindow.DayMs,
+                    });
+                    break;
+
+                default: answers.Add("unknown-op"); break;
+            }
+        }
+        catch (Exception ex)
+        {
+            answers.Add("throw:" + ex.GetType().Name);
+        }
+    }
+    result["engineScript"] = answers;
+}
+
 static JsonNode? SlurpOrNull(string path)
 {
     try { return JsonValue.Create(File.ReadAllText(path)); } catch { return null; }
