@@ -53,6 +53,9 @@ const enV1 = {
   list: ["a", "b"],
   obj: { inner: 1 },
   nul: null,
+  nulls: [null, 1, null],          // Array.join renders null as empty
+  nested_null: { a: null },
+  deep_arr: [[1, 2], 3],
 };
 const faV1 = {
   app: { title: "آوریون", tagline: "با انضباط معامله کنید" },
@@ -84,7 +87,7 @@ const keys = [
   "msg.braces", "msg.literal",
   "num", "flag", "list", "obj", "nul",
   "missing", "app", "app.title.deeper", "", ".", "..", "a.b.c.d.e",
-  "msg.nested", "msg.nested.deep",
+  "msg.nested", "msg.nested.deep", "nulls", "nested_null.a", "nested_null.b", "deep_arr",
 ];
 for (const lang of ["en", "fa", "ar", "de", "", null, "EN", "fa-IR"]) {
   for (const key of keys) push({ op: "t", lang, key });

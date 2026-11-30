@@ -93,25 +93,24 @@ public static class I18n
     public static string T(string? lang, string dotted, IEnumerable<KeyValuePair<string, string>>? vars = null)
     {
         var parts = dotted.Split('.');
-        JsonNode? node = Pack(lang);
 
-        foreach (var part in parts)
+        /* A JSON null and an absent key are the SAME THING to
+           System.Text.Json - both come back as a null JsonNode - and
+           they are not the same thing to JavaScript. A pack holding
+           {"nul": null} resolves: "nul" in node is true, the walk
+           finishes, and String(null) is "null". An absent key does not
+           resolve and falls back to English. Collapsing the two printed
+           "undefined" where the JavaScript printed "null". CI, step 19.
+
+           So the walk reports whether it ARRIVED, separately from what
+           it arrived at. */
+        if (!Walk(Pack(lang), parts, out var node))
         {
-            if (node is not JsonObject obj || !obj.ContainsKey(part))
-            {
-                /* Not "carry on in English from here" - start again from
-                   the top of the English pack with the WHOLE key. A
-                   half-resolved path from one pack cannot be completed
-                   in another. */
-                node = Pack("en");
-                foreach (var fb in parts)
-                {
-                    if (node is not JsonObject en || !en.ContainsKey(fb)) return dotted;
-                    node = en[fb];
-                }
-                break;
-            }
-            node = obj[part];
+            /* Not "carry on in English from here" - start again from the
+               top of the English pack with the WHOLE key. A
+               half-resolved path from one pack cannot be completed in
+               another. */
+            if (!Walk(Pack("en"), parts, out node)) return dotted;
         }
 
         var text = JsString(node);
@@ -129,6 +128,26 @@ public static class I18n
     }
 
     /// <summary>
+    /// Walk a dotted path. Returns whether every step was a key that
+    /// EXISTS, which is not the same question as whether the value is
+    /// null.
+    /// </summary>
+    private static bool Walk(JsonNode? from, string[] parts, out JsonNode? node)
+    {
+        node = from;
+        foreach (var part in parts)
+        {
+            if (node is not JsonObject obj || !obj.ContainsKey(part))
+            {
+                node = null;
+                return false;
+            }
+            node = obj[part];
+        }
+        return true;
+    }
+
+    /// <summary>
     /// String(x), as JavaScript means it. A key that resolves to an
     /// object gives "[object Object]" on screen rather than throwing,
     /// and a missing one gives "undefined" - both are what the
@@ -137,7 +156,10 @@ public static class I18n
     /// </summary>
     private static string JsString(JsonNode? node)
     {
-        if (node is null) return "undefined";
+        /* Reached only for a key that exists. String(null) is "null";
+           "undefined" is what an ABSENT key gives, and an absent key
+           never gets here - Walk returns false for it. */
+        if (node is null) return "null";
         if (node is JsonObject) return "[object Object]";
         if (node is JsonArray arr) return string.Join(",", arr.Select(JsString2));
 
