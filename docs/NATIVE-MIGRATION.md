@@ -208,6 +208,7 @@ check in `tests/parity/`:
 | `backend/src/build-id.js` (121) | `BuildId.cs` | seven generated source trees: the skip list, byte-vs-locale ordering, an empty file, a non-ASCII name, an empty tree, a missing one |
 | `backend/src/build-seq.js` (96) + `build-stamp.js` (136) + `paths.js` | `BuildSeq.cs`, `BuildStamp.cs`, `Paths.cs` | a 91-step transcript replayed by both sides into their own data directory, with the resulting ledger compared byte for byte |
 | `backend/src/config.js` (228) | `Config.cs` + `JsJson.cs` | a 122-step script; every saved file compared as raw text, plus the overlay's secret-stripping rules and 48 awkward numbers |
+| `backend/src/mailer.js` (151) + `host.js` (171) — partial | `Mailer.cs`, `Host.cs` | a 100-step script; the wipe compared as the complete list of what survived a populated installation |
 
 `proveExists()` in `identity.js` is deliberately not ported yet: it does a
 live DNS MX lookup and cannot be compared offline, so it moves with the
@@ -286,3 +287,27 @@ Three divergences CI caught after the port looked finished:
 `db.js` is deliberately not ported. It spawns a Python interpreter for
 every read, so replacing it is a database decision that belongs with the
 engine work, not a line-by-line port.
+
+### What is deliberately NOT ported yet
+
+Listed so nobody has to discover it:
+
+* **the SMTP conversation** in `mailer.js` — connect, `EHLO`, `STARTTLS`,
+  `AUTH LOGIN`. Comparing it needs a scripted SMTP peer on both sides;
+  the message body and the base64 encoding it puts on the wire *are*
+  compared.
+* **the detached script spawn** in `host.js` — `cscript.exe` on Windows,
+  `bash` elsewhere. The decision of *which* script and *whether* to run
+  it is compared; actually launching it is not.
+* **`db.js`** — it spawns a Python interpreter per read. Replacing it is
+  a database decision, not a port.
+
+### A test that passed and proved nothing
+
+The last two lines of `wipeDeskState` recreate `logs/` and
+`engine/models/`. A stand-in with both deleted passed all 100 steps,
+including the ones written to catch exactly that — because
+`wipeDirContents` already creates a directory that is missing, so the
+two `mkdir` calls can never be reached. They are carried over unchanged
+(this is a port), but `Host.cs` and the harness both say they are dead
+rather than letting a green run imply coverage.
