@@ -473,6 +473,40 @@ if (job["otpScript"] is JsonArray otpScript)
                         : "<no file>");
                     break;
                 case "readDb": answers.Add(Otp.ReadDb().DeepClone()); break;
+                case "checkStored":
+                {
+                    /* Each side verifies its OWN hash: a random salt
+                       means the bytes can never match, but the answer
+                       must. */
+                    var row = (Otp.ReadDb()["items"] as JsonObject)?[o["key"]!.GetValue<string>()] as JsonObject;
+                    answers.Add(row is null
+                        ? "no such row"
+                        : (JsonNode)JsonValue.Create(
+                            Bcrypt.CompareSync(o["code"]!.GetValue<string>(), row["hash"]?.ToString()))!);
+                    break;
+                }
+                case "hashShape":
+                {
+                    var row = (Otp.ReadDb()["items"] as JsonObject)?[o["key"]!.GetValue<string>()] as JsonObject;
+                    var h = row?["hash"]?.ToString();
+                    answers.Add(h is null ? "no such row" : h[..7] + ":" + h.Length);
+                    break;
+                }
+                case "clearWire":
+                {
+                    var w = Path.Combine(Paths.Data, "wire.log");
+                    if (File.Exists(w)) File.Delete(w);
+                    answers.Add("cleared");
+                    break;
+                }
+                case "readWire":
+                {
+                    var w = Path.Combine(Paths.Data, "wire.log");
+                    answers.Add(File.Exists(w)
+                        ? File.ReadAllText(w, new UTF8Encoding(false)).Trim()
+                        : "<nothing>");
+                    break;
+                }
                 case "canIssue": answers.Add(Otp.CanIssue(o["id"]!.GetValue<string>())); break;
                 case "recordAttempt":
                     Otp.RecordAttempt(o["id"]!.GetValue<string>());
