@@ -1,4 +1,3 @@
-using System.Text.Json;
 using System.Text.Json.Nodes;
 using Aurion.Desk;
 
@@ -115,4 +114,9 @@ foreach (var item in job["verify"]?.AsArray() ?? new JsonArray())
 }
 result["verify"] = verdicts;
 
-Console.Out.Write(result.ToJsonString(new JsonSerializerOptions { WriteIndented = false }));
+/* No options object here. Handing JsonNode.ToJsonString a bare
+   JsonSerializerOptions makes it demand a TypeInfoResolver the moment a
+   node holds a value it boxed itself - the bools from Verify() - and it
+   throws at the last line after all the work is done. The default
+   overload is both correct and what was wanted: compact JSON. */
+Console.Out.Write(result.ToJsonString());
