@@ -42,7 +42,10 @@ const hiddenVbs = read("scripts/hidden.vbs");
 const provisionPs1 = read("scripts/provision.ps1");
 const startPs1 = read("scripts/start.ps1");
 const prepareRuntime = read("installer/tools/prepare-runtime.ps1");
-const ciBuild = read("installer/ci/build-msi.yml");
+/* The workflow is live at .github/workflows now; the copy under
+   installer/ci/ was deleted because two files kept identical by hand do
+   not stay identical, and only one of them was ever the one GitHub read. */
+const ciBuild = read(".github/workflows/build-msi.yml");
 const startCmd = read("start-aurion.cmd");
 const buildMsi = read("installer/tools/build-msi.ps1");
 const stagePs1 = read("installer/tools/stage.ps1");

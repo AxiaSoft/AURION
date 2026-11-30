@@ -57,16 +57,28 @@ jobs:
             node "apps/web/js/$t.test.cjs"
           done
 
+      # The repository suites below import aurion.runtime.trader, which
+      # pulls in the compiled stack. Without this the job failed on a
+      # bare ModuleNotFoundError for numpy - nothing to do with the
+      # product, only with the runner never having been given a Python.
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Engine dependencies
+        run: python -m pip install --quiet -r engine/requirements.txt
+
       - name: Repository tests
         run: |
           for t in test_installer_assets test_first_run_setup test_telegram_isolation \
                    test_quality_weights test_trade_caps; do
             echo "== $t"
-            python3 "engine/tests/$t.py"
+            python "engine/tests/$t.py"
           done
 
       - name: Branding assets are the formats they claim
-        run: python3 installer/assets/build-assets.py --verify
+        run: python installer/assets/build-assets.py --verify
 
   msi:
     name: Installer

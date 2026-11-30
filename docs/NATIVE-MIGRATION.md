@@ -35,31 +35,20 @@ The window is already native. That part is done and is not a rewrite.
 cannot compile it, run it, or test it. For a program that moves real money,
 writing tens of thousands of lines of unverifiable C# would be reckless.
 
-So the first job is not code. It is a compiler.
+So the first job was not code. It was a compiler.
 
-`installer/ci/build-msi.yml` already exists and already builds the C# on a
-`windows-latest` runner with .NET 8. It has simply never been installed at
-`.github/workflows/`, because the token that pushes here is not allowed to
-create workflow files — I tried, and GitHub refused the push outright:
+The pipelines are now **live** — `.github/workflows/ci.yml` and
+`.github/workflows/build-msi.yml`. Getting them there took longer than it
+should have: GitHub refuses workflow files from a token without the
+`workflows` permission, and it was granted only after two failed attempts
+(one of which landed a copy at `installer/ci/.github/workflows/`, which
+GitHub does not read, because the file was created from inside that folder).
 
-```
-! [remote rejected] refusing to allow a GitHub App to create or update
-  workflow `.github/workflows/build-msi.yml` without `workflows` permission
-```
-
-**This is the one thing I need you to do, and it is three commands.** Until it
-is done, every line of C# in this migration is unverified:
-
-```bash
-mkdir -p .github/workflows
-git mv .github/ci-workflow.yml .github/workflows/ci.yml
-cp installer/ci/build-msi.yml .github/workflows/build-msi.yml
-git add -A .github && git commit -m "ci: enable the pipelines" && git push
-```
-
-After that, every push compiles the C# on a Windows runner and leaves a
-downloadable installer on the run. That is the feedback loop this entire
-project depends on.
+What matters is the `Installer` job in **Build MSI**: it runs on
+`windows-latest` with .NET 8, so from now on **every push proves the C#
+compiles**, and leaves a finished MSI on the run for you to download. That is
+the feedback loop this entire project depends on, and without it every line
+of the migration would have been guesswork.
 
 ## Order of work
 

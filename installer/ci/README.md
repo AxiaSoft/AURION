@@ -1,66 +1,29 @@
 # Building the MSI on GitHub
 
-`build-msi.yml` is a GitHub Actions workflow that produces a real installer on
-a Windows runner and leaves it as a downloadable artifact. It runs the
-project's own `installer\tools\build-msi.ps1`; nothing about the build is
-reimplemented here.
+The workflow is **live** at `.github/workflows/build-msi.yml`. It produces a
+real installer on a Windows runner and leaves it as a downloadable artifact,
+by running the project's own `installer\tools\build-msi.ps1`; nothing about
+the build is reimplemented in it.
 
-## Why it lives in this folder
+## This folder used to hold a copy
 
-GitHub refuses a push that creates or changes anything under
-`.github/workflows/` unless the pushing credential holds the `workflows`
-permission, which the assistant's app token does not. So the file is kept
-here, versioned and reviewable, and installed with one command.
+It was parked here because GitHub refuses a push that creates or changes
+anything under `.github/workflows/` unless the pushing credential holds the
+`workflows` permission, which the assistant's app token did not. The
+permission has since been granted and the workflow installed, so the copy is
+gone — two files that have to be kept identical by hand will not stay
+identical, and only one of them was ever the one GitHub read.
 
-This has been retried and it is not a misconfiguration that can be worked
-around from this side: `git push` is rejected with *refusing to allow a GitHub
-App to create or update workflow ... without `workflows` permission*, and the
-REST contents API answers `403 Resource not accessible by integration`. The
-copy below has to be made by a human credential, once. After that the
-workflow updates itself like any other file in the repository.
+Edit `.github/workflows/build-msi.yml` directly.
 
-## Turning it on
+## What it does
 
-From a clone, once:
+| Job | Runner | What it proves |
+|---|---|---|
+| `Tests` | ubuntu-latest | the desk and repository suites pass |
+| `Installer` | windows-latest | **the C# compiles** under .NET 8, and a finished MSI can be downloaded from the run |
 
-```bash
-mkdir -p .github/workflows
-cp installer/ci/build-msi.yml .github/workflows/build-msi.yml
-git add .github/workflows/build-msi.yml
-git commit -m "ci: build the MSI on GitHub's Windows runner"
-git push
-```
-
-Or, without a clone: open the repository on github.com, press **Add file ->
-Create new file**, name it `.github/workflows/build-msi.yml`, paste the
-contents of `installer/ci/build-msi.yml`, and commit.
-
-## Using it
-
-**Actions -> Build MSI -> Run workflow**, pick the branch, and run. It also
-runs by itself on every push that touches the installer, the desk, the engine
-or the backend.
-
-Two jobs:
-
-| job | runner | what it proves |
-|-----|--------|----------------|
-| Tests | ubuntu | the seven desk suites, the five repository suites, and that every branding asset is the format its name claims |
-| Installer | windows | that the desk window compiles and that a complete MSI can be produced |
-
-When it finishes, the run page has two artifacts:
-
-- **AURION-msi** - the installer itself, ready to download and run.
-- **build-log** - the MSBuild binary log, kept whether the build worked or
-  not. Open it with <https://msbuildlog.com> to find the exact failing task.
-
-## What this fixes beyond convenience
-
-The installer can only be built on Windows, so until now the only machine
-that could say whether a C# change compiled was one laptop that also had to
-run the whole build by hand. A compile error in the desk window therefore
-only surfaced at the end of a long manual build - and a stale checkout looked
-exactly like a fix that had not worked.
-
-Running it here makes the answer public, repeatable and attached to the
-commit that caused it.
+The `Installer` job is the one that matters for the native migration
+(`docs/NATIVE-MIGRATION.md`): that work is written without a .NET SDK or
+Windows anywhere near it, so this is the only thing standing between it and
+guesswork.
