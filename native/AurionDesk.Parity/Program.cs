@@ -325,6 +325,93 @@ if (job["configScript"] is JsonArray cscript)
     result["configScript"] = answers;
 }
 
+/* --- mailer and host -------------------------------------------------- */
+
+if (job["hostScript"] is JsonArray hscript)
+{
+    Environment.SetEnvironmentVariable("AURION_DATA_DIR", job["dataDir"]?.GetValue<string>());
+    Environment.SetEnvironmentVariable("AURION_CONFIG_DIR", job["configDir"]?.GetValue<string>());
+    Paths.Root = job["root"]?.GetValue<string>() ?? ".";
+    Host.ResetPending();
+
+    var answers = new JsonArray();
+    foreach (var step in hscript)
+    {
+        var o = step!.AsObject();
+        try
+        {
+            switch (o["op"]?.GetValue<string>())
+            {
+                case "redact": answers.Add(Mailer.Redact(o["line"]?.GetValue<string>())); break;
+                case "slice3": answers.Add(Mailer.Slice3(o["s"]!.GetValue<string>()) + "***"); break;
+                case "logLine": Mailer.LogLine(o["line"]?.GetValue<string>()); answers.Add("logged"); break;
+                case "readLog": answers.Add(SlurpOrNull(Mailer.LogFile)); break;
+                case "body":
+                    answers.Add(Mailer.MessageBody(o["from"]!.GetValue<string>(), o["to"]!.GetValue<string>(),
+                                                   o["subject"]!.GetValue<string>(), o["text"]!.GetValue<string>()));
+                    break;
+                case "auth": answers.Add(Mailer.AuthLine(o["value"]?.GetValue<string>())); break;
+                case "channels":
+                {
+                    var list = new JsonArray();
+                    foreach (var c in Mailer.DeliverChannels(
+                        o["gmail"]!.GetValue<string>(), o["phone"]!.GetValue<string>(),
+                        o["smtpHost"]?.GetValue<string>(), o["smtpUser"]?.GetValue<string>(),
+                        o["smsUrl"]?.GetValue<string>(), o["subject"]!.GetValue<string>())) list.Add(c);
+                    answers.Add(list);
+                    break;
+                }
+
+                case "wipe": Host.WipeDeskState(); answers.Add("wiped"); break;
+                case "restore": answers.Add(Host.RestoreFactoryConfig()); break;
+                case "survivors": answers.Add(Survivors(job["root"]!.GetValue<string>())); break;
+                case "rmdir":
+                    try { Directory.Delete(Path.Combine(job["root"]!.GetValue<string>(), o["dir"]!.GetValue<string>().Replace('/', Path.DirectorySeparatorChar)), true); } catch { }
+                    answers.Add("removed");
+                    break;
+
+                case "schedule": Host.ScheduleRestart(o["kind"]?.GetValue<string>()); answers.Add(Promise()); break;
+                case "relaunch": Host.ScheduleRelaunch(); answers.Add(Promise()); break;
+                case "flush": answers.Add(new JsonObject { ["ran"] = Host.FlushPendingRestart(), ["script"] = Host.LastScript, ["pending"] = Host.Pending }); break;
+                case "runNow": answers.Add(new JsonObject { ["ran"] = Host.RunScriptNow(o["kind"]?.GetValue<string>()), ["script"] = Host.LastScript, ["pending"] = Host.Pending }); break;
+                case "resetPending": Host.ResetPending(); answers.Add("reset"); break;
+
+                default: answers.Add("unknown-op"); break;
+            }
+        }
+        catch
+        {
+            answers.Add("throw");
+        }
+    }
+    result["hostScript"] = answers;
+
+    JsonNode Promise() => new JsonObject { ["pending"] = Host.Pending, ["full"] = Host.PendingIsFull };
+}
+
+/* Everything still standing under the installation, relative and
+   sorted - directories included, because wipeDeskState leaves some
+   empty and removes others entirely. */
+static JsonNode Survivors(string root)
+{
+    var list = new List<string>();
+    void Walk(string abs, string rel)
+    {
+        foreach (var e in Directory.GetFileSystemEntries(abs).OrderBy(x => x, StringComparer.Ordinal))
+        {
+            var name = Path.GetFileName(e);
+            var child = rel.Length == 0 ? name : rel + "/" + name;
+            if (Directory.Exists(e)) { list.Add(child + "/"); Walk(e, child); }
+            else list.Add(child);
+        }
+    }
+    try { Walk(root, string.Empty); } catch { /* gone entirely */ }
+    list.Sort(StringComparer.Ordinal);
+    var arr = new JsonArray();
+    foreach (var x in list) arr.Add(x);
+    return arr;
+}
+
 static JsonNode? SlurpOrNull(string path)
 {
     try { return JsonValue.Create(File.ReadAllText(path)); } catch { return null; }
