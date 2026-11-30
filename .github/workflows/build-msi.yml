@@ -118,7 +118,7 @@ jobs:
   msi:
     name: Installer
     runs-on: windows-latest
-    needs: checks, compile
+    needs: [checks, compile]
     steps:
       - uses: actions/checkout@v4
 
