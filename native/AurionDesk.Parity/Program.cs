@@ -260,6 +260,71 @@ if (job["transcript"] is JsonArray script)
     result["transcript"] = answers;
 }
 
+/* --- config: a transcript too, because it owns the user's settings ---- */
+
+if (job["configScript"] is JsonArray cscript)
+{
+    Environment.SetEnvironmentVariable("AURION_DATA_DIR", job["dataDir"]?.GetValue<string>());
+    Environment.SetEnvironmentVariable("AURION_CONFIG_DIR", job["configDir"]?.GetValue<string>());
+    Paths.Root = job["root"]?.GetValue<string>() ?? ".";
+
+    var answers = new JsonArray();
+    foreach (var step in cscript)
+    {
+        var o = step!.AsObject();
+        try
+        {
+            switch (o["op"]?.GetValue<string>())
+            {
+                case "ensure": Config.EnsureConfig(); answers.Add("ensured"); break;
+                case "load": answers.Add(Config.Load()); break;
+                case "save": answers.Add(Config.Save(o["data"]!.AsObject().DeepClone().AsObject())); break;
+                case "slim": answers.Add(Config.SlimState(o["data"]!.AsObject())); break;
+                case "stringify": answers.Add(JsJson.Stringify(o["data"]) + "\n"); break;
+                case "number": answers.Add(JsJson.NumberToString(o["n"]!.GetValue<double>())); break;
+                case "deepUpdate":
+                {
+                    var b = o["base"]!.AsObject().DeepClone().AsObject();
+                    answers.Add(Config.DeepUpdate(b, o["patch"]));
+                    break;
+                }
+                case "sanitize": answers.Add(Config.SanitizeOverlay(o["data"])); break;
+                case "ensureDirs":
+                {
+                    Config.EnsureDirs();
+                    var listed = new JsonArray();
+                    foreach (var d in Directory.GetDirectories(Paths.Data).OrderBy(x => x, StringComparer.Ordinal))
+                        listed.Add(Path.GetFileName(d));
+                    answers.Add(listed);
+                    break;
+                }
+                case "readFile": answers.Add(SlurpOrNull(Path.Combine(job["dataDir"]!.GetValue<string>(), o["name"]!.GetValue<string>()))); break;
+                case "readConfig": answers.Add(SlurpOrNull(Config.File_)); break;
+                case "writeFile":
+                {
+                    var target = o["where"]?.GetValue<string>() == "config"
+                        ? Path.Combine(job["configDir"]!.GetValue<string>(), o["name"]!.GetValue<string>())
+                        : Path.Combine(job["dataDir"]!.GetValue<string>(), o["name"]!.GetValue<string>());
+                    Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                    File.WriteAllText(target, o["text"]!.GetValue<string>());
+                    answers.Add("written");
+                    break;
+                }
+                case "deleteConfig": try { File.Delete(Config.File_); } catch { } answers.Add("deleted"); break;
+                default: answers.Add("unknown-op"); break;
+            }
+        }
+        catch (Exception e)
+        {
+            /* A throw is an answer. The JavaScript throws in some of these
+               places on purpose - the verify-after-write - and a port that
+               swallowed it would look better and be worse. */
+            answers.Add("throw");
+        }
+    }
+    result["configScript"] = answers;
+}
+
 static JsonNode? SlurpOrNull(string path)
 {
     try { return JsonValue.Create(File.ReadAllText(path)); } catch { return null; }

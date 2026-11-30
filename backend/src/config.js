@@ -225,4 +225,10 @@ function ensureDirs() {
   }
 }
 
-module.exports = { load, save, ensureDirs, ensureConfig, FACTORY };
+/* deepUpdate, sanitizeOverlay and slimState are exported for the native
+   migration's parity harness (tests/parity/config.parity.mjs), which
+   compares the C# port against this file function by function. They were
+   already reachable through load() and save(); exporting them lets the
+   comparison name which one disagreed instead of only that a file came
+   out different. Additive - nothing else imports them. */
+module.exports = { load, save, ensureDirs, ensureConfig, FACTORY, deepUpdate, sanitizeOverlay, slimState };
