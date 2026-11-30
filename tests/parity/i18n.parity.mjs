@@ -354,6 +354,30 @@ function readFileGmailJs() {
   return String(fs.readFileSync(f, "utf8") || "").split(/\r?\n/)[0].trim();
 }
 
+/* THE ENVIRONMENT IS INHERITED BY THE C#, AND THAT CUTS BOTH WAYS.
+ *
+ * The AURION_* variables above were set for the JavaScript, which
+ * resolved them at require time and no longer needs them. The C# is
+ * spawned with this process's environment, so it read the JAVASCRIPT's
+ * config directory - and because it runs after the whole JavaScript
+ * script has finished, it opened a config the JavaScript had already
+ * written the owner into. Step 426 asked "with nothing pinned
+ * anywhere" and got an address pinned fifty steps later. CI found it;
+ * the local stand-in could not, because it sets its own.
+ *
+ * Pointing them at the C#'s own tree now. Safe to change here: the
+ * JavaScript captured its paths at require time, which is the same
+ * module-load behaviour that has caused trouble twice already, and is
+ * for once useful.
+ */
+process.env.AURION_ROOT = csRoot;
+process.env.AURION_CONFIG_DIR = path.join(csRoot, "config");
+process.env.AURION_DATA_DIR = path.join(csRoot, "data");
+if (path.resolve(paths.ROOT) === path.resolve(csRoot)) {
+  die("both sides are pointed at the same tree",
+      "they must not share files, or each would be reading the other's writes");
+}
+
 let theirs;
 try {
   theirs = askTheCSharp({ i18nScript: script, root: csRoot });
