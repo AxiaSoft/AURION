@@ -141,8 +141,24 @@ jobs:
           # retrievable after the fact.
           shopt -s nullglob
           failed=""
+          # Twice, in two timezones.
+          #
+          # A support-window bug got through every CI run and was found
+          # by a user in Tehran: ECMAScript reads "2026-10-01T12:00:00"
+          # as LOCAL time and "2026-10-01" as UTC, the port assumed UTC
+          # for both, and the deadline landed 3h30m out. For an update
+          # published near midnight that is a different DAY, and the day
+          # decides whether a desk is locked out of its own positions.
+          # Every run passed because every runner is on UTC.
+          #
+          # Asia/Tehran is not an arbitrary choice: it is where the desk
+          # is used, and it is half-hour-offset, which catches the class
+          # of bug that assumes whole hours.
+          for TZ_UNDER_TEST in UTC Asia/Tehran; do
+          export TZ="$TZ_UNDER_TEST"
+          echo "===== timezone: $TZ"
           for t in tests/parity/*.parity.mjs; do
-            echo "== $t"
+            echo "== $t [$TZ]"
             # Output is captured as well as shown, so that a harness
             # which dies WITHOUT judging anything - no FAIL, no
             # annotation, just an exit code - still says something. The
@@ -154,12 +170,13 @@ jobs:
             else
               code=$?
               cat /tmp/parity.out
-              echo "::error::parity($t) exited $code"
+              echo "::error::parity($t) exited $code under TZ=$TZ"
               tail -n 25 /tmp/parity.out | while IFS= read -r line; do
-                echo "::error::parity($t): ${line//::/:}"
+                echo "::error::parity($t) [$TZ]: ${line//::/:}"
               done
-              failed="$failed $t"
+              failed="$failed $t($TZ)"
             fi
+          done
           done
           if [ -n "$failed" ]; then
             echo "::error::parity harnesses that failed:$failed"
@@ -228,8 +245,24 @@ jobs:
           # retrievable after the fact.
           shopt -s nullglob
           failed=""
+          # Twice, in two timezones.
+          #
+          # A support-window bug got through every CI run and was found
+          # by a user in Tehran: ECMAScript reads "2026-10-01T12:00:00"
+          # as LOCAL time and "2026-10-01" as UTC, the port assumed UTC
+          # for both, and the deadline landed 3h30m out. For an update
+          # published near midnight that is a different DAY, and the day
+          # decides whether a desk is locked out of its own positions.
+          # Every run passed because every runner is on UTC.
+          #
+          # Asia/Tehran is not an arbitrary choice: it is where the desk
+          # is used, and it is half-hour-offset, which catches the class
+          # of bug that assumes whole hours.
+          for TZ_UNDER_TEST in UTC Asia/Tehran; do
+          export TZ="$TZ_UNDER_TEST"
+          echo "===== timezone: $TZ"
           for t in tests/parity/*.parity.mjs; do
-            echo "== $t"
+            echo "== $t [$TZ]"
             # Output is captured as well as shown, so that a harness
             # which dies WITHOUT judging anything - no FAIL, no
             # annotation, just an exit code - still says something. The
@@ -241,12 +274,13 @@ jobs:
             else
               code=$?
               cat /tmp/parity.out
-              echo "::error::parity($t) exited $code"
+              echo "::error::parity($t) exited $code under TZ=$TZ"
               tail -n 25 /tmp/parity.out | while IFS= read -r line; do
-                echo "::error::parity($t): ${line//::/:}"
+                echo "::error::parity($t) [$TZ]: ${line//::/:}"
               done
-              failed="$failed $t"
+              failed="$failed $t($TZ)"
             fi
+          done
           done
           if [ -n "$failed" ]; then
             echo "::error::parity harnesses that failed:$failed"

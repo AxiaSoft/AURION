@@ -144,8 +144,22 @@ const whenCases = ["", null, "2026-10-01T12:00:00.000Z", "2026-10-01", "2026-10-
                    "9", "-1", "50", "99", "1999", "2026", "0000", " 0 ",
                    "2026-10-01T12:00:00Z", "2026-10-01T12:00:00.123456Z",
                    "2026-10-01 12:00:00", "20261001", "October 1, 2026",
-                   "2026/10/01", "1770000000000"];
-for (const value of whenCases) push({ op: "parseWhen", value, when: true });
+                   "2026/10/01", "1770000000000",
+                   /* The zone rules, which are not the same for the two
+                      shapes and are the reason this check exists at all:
+                      a date-only form is UTC, a date-TIME with no offset
+                      is LOCAL. */
+                   "2026-10", "2026-10-01T00:00", "2026-10-01T23:59:59.999",
+                   "2026-10-01T12:00:00-08:00", "2026-10-01T12:00:00+00:00",
+                   "2026-10-01t12:00:00z", "2026-10-01T24:00:00", "2026-10-01T24:00:01",
+                   "+010000-01-01", "-000001-01-01", "2024-02-29", "2023-02-29",
+                   "2026-02-31", "2026-10-01T23:59:60", "2026-10-01T12:60:00",
+                   /* Midnight and the second either side of it, local, on
+                      the day a lockout would land. An update published
+                      near midnight is the case where a wrong zone moves
+                      the deadline to a different DAY. */
+                   "2026-10-01T00:00:00", "2026-09-30T23:59:59", "2026-10-01T00:00:01"];
+for (const value of whenCases) push({ op: "parseWhen", value, when: true, tag: `parseWhen ${value}` });
 
 /* The same inputs again, but as whole policy decisions - because what
    matters is not that the two parsers differ, it is whether the
@@ -419,6 +433,34 @@ for (let i = 0; i < script.length; i++) {
 ok(unsafeDifferences === 0,
    "every difference between the two date parsers falls on the safe side",
    `${differedSafely} differed, all of them leaving the desk supported`);
+
+/* ------------------------------------------------ the zone, pinned hard */
+
+/* A date-only form is UTC and a date-TIME with no offset is LOCAL.
+   Getting that wrong put the port's support deadline 3h30m from the
+   JavaScript's on a machine in Tehran, and every CI run had passed,
+   because CI runs in UTC. For an update published near midnight that
+   is a different DAY, and the day is what decides whether a desk is
+   locked out of its own positions.
+
+   This is asked of the C# rather than asserted from here: the offset
+   is whatever the machine running the test is set to, so the check is
+   that the two agree about it, not what it is. */
+const bare = (theirs.engineScript || [])[idx("parseWhen 2026-10-01T12:00:00")] ?? null;
+const zulu = (theirs.engineScript || [])[idx("parseWhen 2026-10-01T12:00:00Z")] ?? null;
+const dateOnly = (theirs.engineScript || [])[idx("parseWhen 2026-10-01")] ?? null;
+const localOffsetMs = -new Date("2026-10-01T12:00:00").getTimezoneOffset() * 60000;
+
+ok(bare !== null && zulu !== null && zulu - bare === localOffsetMs,
+   "a date-time with no offset is read as LOCAL time, exactly as Date.parse does",
+   `this machine is ${localOffsetMs / 3600000}h from UTC, and the two forms differ by that much`);
+ok(dateOnly === Date.parse("2026-10-01"),
+   "a date-ONLY form is read as UTC, which is the opposite default",
+   "same specification, different rule for the shorter shape - it has to be spelled out");
+if (localOffsetMs === 0) {
+  console.log("note: this machine is on UTC, so the two rules above cannot be told apart here.");
+  console.log("      CI runs the parity suite under a non-UTC TZ for exactly that reason.");
+}
 
 const evaluations = mine.filter((v, i) => script[i].op === "evaluate");
 const expired = evaluations.filter((v) => v && v.expired).length;
