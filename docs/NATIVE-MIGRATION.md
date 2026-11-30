@@ -209,6 +209,7 @@ check in `tests/parity/`:
 | `backend/src/build-seq.js` (96) + `build-stamp.js` (136) + `paths.js` | `BuildSeq.cs`, `BuildStamp.cs`, `Paths.cs` | a 91-step transcript replayed by both sides into their own data directory, with the resulting ledger compared byte for byte |
 | `backend/src/config.js` (228) | `Config.cs` + `JsJson.cs` | a 160-step script; every saved file compared as raw text, plus the overlay's secret-stripping rules and 48 awkward numbers |
 | `backend/src/mailer.js` (151) + `host.js` (171) — partial | `Mailer.cs`, `Host.cs` | a 100-step script; the wipe compared as the complete list of what survived a populated installation |
+| `backend/src/i18n.js` (79) + `owner.js` (89) — partial | `I18n.cs`, `Owner.cs` | **481 steps**: lookups interleaved with replacing the pack files on disk, every `$` escape in a substitution, and the owner pin judged through config-and-file precedence |
 | `bcryptjs` (the dependency, not a file) | `Bcrypt.cs` | **390 steps, checked both ways**: every hash the C# makes is verified by bcryptjs and every hash bcryptjs makes is verified by the C#, and the strings are compared character for character |
 | `backend/src/support-window.js` + `engine.js` — partial | `SupportWindow.cs`, `Engine.cs` | a 602-step script against a stand-in engine in its own process: 261 malformed update-states at nine moments each, the busy/offline machine on a clock the test controls, and real requests to a route that never answers |
 
@@ -314,6 +315,44 @@ Listed so nobody has to discover it:
   policy may under-enforce; it may not invent a deadline.
 
 
+
+### Three JavaScript behaviours that do not survive a naive port
+
+Each of these was found by CI or by a user, not by reading the code.
+
+**`replaceAll` interprets `$` escapes in the replacement — even with a
+plain string pattern and no capture groups.**
+
+```js
+"Hello {name}".replaceAll("{name}", "$&")  // "Hello {name}"
+"Hello {name}".replaceAll("{name}", "$'")  // "Hello "
+"Hello {name}".replaceAll("{name}", "$$")  // "Hello $"
+```
+
+`string.Replace` in .NET is literal. Any label whose substituted value
+contained one of those rendered differently — and those values are not
+hypothetical, they are names and symbols that came from a user.
+
+**A JSON null is not an absent key.** `System.Text.Json` returns a null
+`JsonNode` for both `{"k": null}` and a missing `k`; JavaScript does not
+treat them alike — `"k" in node` is true for the first, so the walk
+finishes and `String(null)` prints `"null"`. Collapsing the two printed
+`"undefined"` *and* fell back to the English pack for a key the Persian
+pack genuinely had. The walk now reports whether it **arrived**
+separately from what it arrived at.
+
+**`parseInt` is not `int.TryParse`, and `[0-9]` is not `\d`.** `"12abc"`
+is 12 to JavaScript and a refusal to `TryParse`; a Persian numeral is a
+digit to `char.IsDigit` and not to `parseInt`. That trap has now come up
+three times in this migration.
+
+And one that is about the harness rather than the port: **the C# inherits
+the harness's environment.** The `AURION_*` variables set for the
+JavaScript pointed the C# at the *JavaScript's* tree, and since the C#
+runs after the whole script has finished, it opened files the JavaScript
+had already written — a step asking "with nothing pinned anywhere" came
+back with an address pinned fifty steps later. There is a guard now that
+fails loudly if both sides ever land on the same tree.
 ### The timezone bug CI could not have found
 
 Reported from a real machine: the support deadline was out by exactly
@@ -395,6 +434,8 @@ modulo. Measured, it does: the schedule draws 18 words, which is exactly
 72 bytes, so `"a" × 73` and `"a" × 200` hash identically to `"a" × 72`.
 A 200-character passphrase is worth its first 72 bytes. The assertion now
 pins the direction that is true — byte 72 must count, byte 73 must not.
+* **`owner.js`'s `shouldClaimOwner` and `publicState`** — both reach into
+  `auth.js` for the user list, which is still JavaScript.
 * **the detached script spawn** in `host.js` — `cscript.exe` on Windows,
   `bash` elsewhere. The decision of *which* script and *whether* to run
   it is compared; actually launching it is not.
