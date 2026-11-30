@@ -120,10 +120,13 @@ public static class JsJson
             if (text.Contains('E', StringComparison.OrdinalIgnoreCase))
             {
                 /* .NET chose exponential inside the range where JavaScript
-                   would not have; expand it. 17 significant digits is
-                   enough for any double, and the trailing zeros are then
-                   trimmed, which is what shortest round-trip means. */
-                text = d.ToString("0.####################################################################################################", CultureInfo.InvariantCulture);
+                   would not have. Expand it by moving the point, NOT by
+                   reformatting: a fixed-point format caps the significant
+                   digits and 123456789012345680000 came back as
+                   123456789012346000000 - CI caught it at step 112. The
+                   digits of the shortest round-trip form are the right
+                   digits; only their position needs changing. */
+                text = Expand(text);
             }
             return text;
         }
@@ -146,6 +149,29 @@ public static class JsJson
         }
         var exp = int.Parse(parts[1], CultureInfo.InvariantCulture);
         return mantissa + "e" + (exp < 0 ? "-" : "+") + Math.Abs(exp).ToString(CultureInfo.InvariantCulture);
+    }
+
+    /// <summary>Turn "1.2345E+20" into "123450000000000000000", digits intact.</summary>
+    private static string Expand(string sci)
+    {
+        var e = sci.IndexOfAny(new[] { 'E', 'e' });
+        var mantissa = sci[..e];
+        var exp = int.Parse(sci[(e + 1)..], CultureInfo.InvariantCulture);
+
+        var negative = mantissa.StartsWith('-');
+        if (negative) mantissa = mantissa[1..];
+
+        var point = mantissa.IndexOf('.');
+        var digits = point < 0 ? mantissa : mantissa.Remove(point, 1);
+        var pointAt = (point < 0 ? mantissa.Length : point) + exp;
+
+        string outv;
+        if (pointAt <= 0) outv = "0." + new string('0', -pointAt) + digits;
+        else if (pointAt >= digits.Length) outv = digits + new string('0', pointAt - digits.Length);
+        else outv = digits[..pointAt] + "." + digits[pointAt..];
+
+        if (outv.Contains('.')) outv = outv.TrimEnd('0').TrimEnd('.');
+        return (negative ? "-" : "") + outv;
     }
 
     /// <summary>A JSON string literal, escaped the way JavaScript escapes it.</summary>

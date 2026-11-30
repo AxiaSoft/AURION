@@ -192,9 +192,18 @@ for (const d of [base, nasty, factory, {}, [], null, [[]], { "": "" },
                  { a: [{ b: [] }, {}] }, "top level string", 42, true]) {
   push({ op: "stringify", data: d });
 }
+/* Numbers are where a JSON writer quietly diverges, and the file is
+   compared byte for byte, so the corpus is deliberately unkind: the
+   boundaries of positional notation (1e-7 and 1e21), values whose
+   shortest round-trip form has seventeen significant digits, both
+   denormal ends, and the ones that caught a bug here already. */
 const numbers = [0, -0, 1, -1, 0.5, 1 / 3, 1e-6, 1e-7, 1e-21, 1e20, 1e21, 1e22,
   5e-324, 1.7976931348623157e308, 123456789012345680000, 0.1 + 0.2,
-  -2.5e-9, 9007199254740991, 100, 1.5, 2.675, 1e6, 1.0000000000000002];
+  -2.5e-9, 9007199254740991, 100, 1.5, 2.675, 1e6, 1.0000000000000002,
+  2 ** 53, 2 ** 53 + 2, -(2 ** 53), 1234567890123456789, 99999999999999999999,
+  0.000001, 0.0000001, 1e-10, 1.23456789e-8, 5e-7, 1e15, 1e16, 1e17,
+  -1e21, -1e-7, 4.35, 1.005, 0.07, 1e-300, 1e300, 2.2250738585072014e-308,
+  -0.0000001, 123.456e10, 7e-5, 1 / 7, 1e-5 / 3];
 for (const n of numbers) push({ op: "number", n });
 
 /* 12. ensureDirs. */
