@@ -304,13 +304,54 @@ Listed so nobody has to discover it:
 * **two bcryptjs faults**, deliberately — see below.
 * **V8's legacy date parser**, deliberately. `Date.parse("9")` is
   September 2001 and `Date.parse("-1")` is 2001; that is a fallback, not
-  a specification, and the updater only ever writes ISO. The port
+  a specification, and the updater only ever writes ISO. Also refused:
+  impossible dates, because V8 rolls `2026-02-31` forward into **March
+  3rd**, which is inventing a date rather than reading one. The port
   accepts ISO and refuses the rest, and the harness holds that
   difference to two rules: it may refuse where JavaScript accepts, and
   it may never answer a *different* date — so wherever the two policies
   diverge, the C# is the side that leaves the desk working. A lockout
   policy may under-enforce; it may not invent a deadline.
 
+
+### The timezone bug CI could not have found
+
+Reported from a real machine: the support deadline was out by exactly
+12,600,000 milliseconds — Iran's offset from UTC. ECMAScript gives the
+two date shapes **different** default zones, and it is not a detail:
+
+| written | means |
+|---|---|
+| `2026-10-01` | midnight **UTC** |
+| `2026-10-01T12:00:00` | noon **local time** |
+| `2026-10-01T12:00:00Z` | noon **UTC** |
+
+The port assumed UTC for all three. Every CI run passed, because every
+runner is on UTC and the two rules are indistinguishable there. For an
+update published near midnight, 3h30m is a different **day** — and the
+day is what decides whether a desk is locked out of its own open
+positions.
+
+`parseWhen` is now written out rather than handed to
+`DateTimeOffset.TryParse` (which was also accepting `2026/10/01` and
+`October 1, 2026`): the ISO grammar, both zone defaults, milliseconds
+truncated to three digits, `24:00` legal and `24:00:01` not, expanded
+six-digit years, and the ±8.64e15 range of a JavaScript `Date`. Before
+it was trusted, the same algorithm was run against `Date.parse` over
+**960,000 generated date strings in each of five timezones** — including
+half-hour and 45-minute offsets — with zero disagreements.
+
+**CI now runs the whole parity suite twice, under `UTC` and
+`Asia/Tehran`.** The second zone is not arbitrary: it is where the desk
+is used, and its half-hour offset catches the class of bug that assumes
+whole hours. Measured: a stand-in carrying the original UTC assumption
+fails under Tehran and passes under UTC, which is what says the new job
+would have caught the original.
+
+This is the second bug in this migration that only a non-default
+environment could expose — the first was the Windows console code page
+mangling Persian. Both were found by a user running the harness, not by
+CI. The lesson is in the test matrix now rather than in a comment.
 ### bcrypt: one hole closed, two faults not copied
 
 Writing a password KDF by hand is normally the wrong answer, and it was
