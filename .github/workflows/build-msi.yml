@@ -152,6 +152,25 @@ jobs:
           path: installer/vendor
           key: vendor-${{ runner.os }}-${{ hashFiles('installer/tools/fetch-vendor.ps1', 'installer/tools/prepare-runtime.ps1', 'engine/requirements.txt') }}
 
+      # prepare-runtime.ps1 has a long comment about builds failing because
+      # "something on this machine is removing files faster than they can be
+      # put back" - python.exe vanishing, and half a numpy left behind:
+      #
+      #     AttributeError: module 'numpy' has no attribute '__version__'
+      #
+      # which is exactly how this job failed the first time it ever ran. On a
+      # hosted runner the prime suspect is Defender's real-time scan taking
+      # freshly written files out of site-packages mid-build. Runners are
+      # administrators, so the exclusion can simply be set. If the build still
+      # fails the same way, the suspect was wrong and this line is cheap.
+      - name: Keep Defender out of the build tree
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          Add-MpPreference -ExclusionPath "${{ github.workspace }}"
+          Add-MpPreference -ExclusionPath "$env:RUNNER_TEMP"
+          Write-Host "exclusions set for the workspace and RUNNER_TEMP"
+
       - name: Build the installer
         shell: pwsh
         run: |
