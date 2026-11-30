@@ -143,12 +143,21 @@ jobs:
           failed=""
           for t in tests/parity/*.parity.mjs; do
             echo "== $t"
-            if node "$t"; then
+            # Output is captured as well as shown, so that a harness
+            # which dies WITHOUT judging anything - no FAIL, no
+            # annotation, just an exit code - still says something. The
+            # logs for this job cannot be downloaded afterwards, so if
+            # it is not an annotation it does not exist.
+            if node "$t" > /tmp/parity.out 2>&1; then
+              cat /tmp/parity.out
               echo "-- $t ok"
             else
               code=$?
+              cat /tmp/parity.out
               echo "::error::parity($t) exited $code"
-              echo "-- $t EXIT $code"
+              tail -n 25 /tmp/parity.out | while IFS= read -r line; do
+                echo "::error::parity($t): ${line//::/:}"
+              done
               failed="$failed $t"
             fi
           done
@@ -221,12 +230,21 @@ jobs:
           failed=""
           for t in tests/parity/*.parity.mjs; do
             echo "== $t"
-            if node "$t"; then
+            # Output is captured as well as shown, so that a harness
+            # which dies WITHOUT judging anything - no FAIL, no
+            # annotation, just an exit code - still says something. The
+            # logs for this job cannot be downloaded afterwards, so if
+            # it is not an annotation it does not exist.
+            if node "$t" > /tmp/parity.out 2>&1; then
+              cat /tmp/parity.out
               echo "-- $t ok"
             else
               code=$?
+              cat /tmp/parity.out
               echo "::error::parity($t) exited $code"
-              echo "-- $t EXIT $code"
+              tail -n 25 /tmp/parity.out | while IFS= read -r line; do
+                echo "::error::parity($t): ${line//::/:}"
+              done
               failed="$failed $t"
             fi
           done
