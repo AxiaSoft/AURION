@@ -27,26 +27,32 @@ public static class Identity
 {
     public sealed record Ident(string Type, string Value);
 
+
+/* \d in JavaScript is ASCII 0-9 and nothing else. In .NET it matches
+   every Unicode decimal digit, so "۰۹۱۲..." in Persian digits would be a
+   valid Iranian mobile number here and not in the JavaScript. Every
+   class below is therefore spelled out as [0-9]. (\s differs too: JS
+   includes U+FEFF, .NET does not.) */
     private const RegexOptions Opts = RegexOptions.CultureInvariant;
 
     private static readonly Regex IrPhone =
-        new(@"\A(?:0098|\+98|98)?9\d{9}\z", Opts);
+        new(@"\A(?:0098|\+98|98)?9[0-9]{9}\z", Opts);
 
     private static readonly Regex Gmail =
         new(@"\A[a-z0-9](?:[a-z0-9._%+\-]{4,28}[a-z0-9])@(?:gmail|googlemail)\.com\z",
             Opts | RegexOptions.IgnoreCase);
 
     public static readonly Regex IrPrefix =
-        new(@"\A09(0[1-5]|1[0-9]|2[0-3]|3[0-9]|9[0-9])\d{7}\z", Opts);
+        new(@"\A09(0[1-5]|1[0-9]|2[0-3]|3[0-9]|9[0-9])[0-9]{7}\z", Opts);
 
     public static readonly Regex Username =
         new(@"\A[a-z][a-z0-9_]{2,23}\z", Opts | RegexOptions.IgnoreCase);
 
-    private static readonly Regex Phone98 = new(@"\A98\d{10}\z", Opts);
-    private static readonly Regex PhoneLocal = new(@"\A09\d{9}\z", Opts);
-    private static readonly Regex PhoneIntl = new(@"\A\+989\d{9}\z", Opts);
-    private static readonly Regex SpaceOrDash = new(@"[\s\-]", Opts);
-    private static readonly Regex NonDigit = new(@"\D", Opts);
+    private static readonly Regex Phone98 = new(@"\A98[0-9]{10}\z", Opts);
+    private static readonly Regex PhoneLocal = new(@"\A09[0-9]{9}\z", Opts);
+    private static readonly Regex PhoneIntl = new(@"\A\+989[0-9]{9}\z", Opts);
+    private static readonly Regex SpaceOrDash = new(@"[\s\uFEFF\-]", Opts);
+    private static readonly Regex NonDigit = new(@"[^0-9]", Opts);
 
     private static readonly HashSet<string> Reserved = new(StringComparer.Ordinal)
     {

@@ -174,6 +174,83 @@ foreach (var item in job["buildId"]?.AsArray() ?? new JsonArray())
 }
 result["buildId"] = fingerprints;
 
+/* --- build-seq and build-stamp: a transcript, not a question ----------- *
+ *
+ * These two keep files on the user's disk, so one answer in isolation
+ * proves nothing: what matters is that a SEQUENCE of calls leaves the
+ * same ledger behind. The Node side sends an ordered transcript and both
+ * sides replay it into their own data directory; the judge then compares
+ * every answer and the resulting file, byte for byte.
+ */
+
+if (job["transcript"] is JsonArray script)
+{
+    Environment.SetEnvironmentVariable("AURION_DATA_DIR", job["dataDir"]?.GetValue<string>());
+    BuildId.SourceDir = job["engineDir"]?.GetValue<string>() ?? string.Empty;
+
+    var answers = new JsonArray();
+    foreach (var step in script)
+    {
+        var o = step!.AsObject();
+        switch (o["op"]?.GetValue<string>())
+        {
+            case "seqFor":
+                answers.Add(BuildSeq.SeqFor(o["date"]?.GetValue<string>(),
+                                            o["fingerprint"]?.GetValue<string>()));
+                break;
+            case "seqReset": BuildSeq.Reset(); answers.Add("reset"); break;
+            case "pad2":
+                answers.Add(BuildSeq.Pad2(o["n"] is JsonValue pv
+                    ? (pv.TryGetValue<string>(out var ps) ? ps
+                       : pv.TryGetValue<double>(out var pd) ? pd : null)
+                    : null));
+                break;
+            case "stampRecord":
+                answers.Add(StampNode(BuildStamp.Record(
+                    o["date"]?.GetValue<string>(),
+                    o["seq"] is JsonValue sv
+                        ? (sv.TryGetValue<string>(out var ss) ? ss
+                           : sv.TryGetValue<double>(out var sd) ? sd : null)
+                        : null,
+                    o["version"]?.GetValue<string>())));
+                break;
+            case "stampRead": answers.Add(StampNode(BuildStamp.Read())); break;
+            case "stampCurrent": answers.Add(StampNode(BuildStamp.Current())); break;
+            case "stampReset": BuildStamp.Reset(); answers.Add("reset"); break;
+            case "ledger": answers.Add(SlurpOrNull(BuildSeq.Ledger)); break;
+            case "stampFile": answers.Add(SlurpOrNull(BuildStamp.File_)); break;
+            case "writeLedger":
+                Directory.CreateDirectory(Path.GetDirectoryName(BuildSeq.Ledger)!);
+                File.WriteAllText(BuildSeq.Ledger, o["text"]!.GetValue<string>());
+                answers.Add("written");
+                break;
+            case "writeStamp":
+                Directory.CreateDirectory(Path.GetDirectoryName(BuildStamp.File_)!);
+                File.WriteAllText(BuildStamp.File_, o["text"]!.GetValue<string>());
+                answers.Add("written");
+                break;
+            default: answers.Add("unknown-op"); break;
+        }
+    }
+    result["transcript"] = answers;
+}
+
+static JsonNode? SlurpOrNull(string path)
+{
+    try { return JsonValue.Create(File.ReadAllText(path)); } catch { return null; }
+}
+
+/* `at` is a wall clock and can never match across two processes; the
+   judge checks its shape separately and compares the rest exactly. */
+static JsonNode? StampNode(BuildStamp.Stamp? s) => s is null ? null : new JsonObject
+{
+    ["date"] = s.Date,
+    ["seq"] = s.Seq,
+    ["version"] = s.Version,
+    ["fingerprint"] = s.Fingerprint,
+    ["at"] = s.At,
+};
+
 /* An identity is a type and a value, or nothing at all; null and the
    string "null" must not be allowed to look alike to the judge. */
 static JsonNode? Describe(Identity.Ident? i) =>
