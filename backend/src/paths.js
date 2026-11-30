@@ -1,6 +1,14 @@
 const path = require("path");
 
-const ROOT = path.resolve(__dirname, "..", "..");
+/* The installation root. AURION_ROOT exists for the same reason
+   AURION_DATA_DIR does - so a deployment, a recovery run, or a test can
+   point the whole layout somewhere else - and like the others it
+   changes nothing when it is unset. It is what lets the C# parity
+   harness drive both implementations against the same throwaway tree
+   instead of against the repository it is checked out in. */
+const ROOT = process.env.AURION_ROOT
+  ? path.resolve(process.env.AURION_ROOT)
+  : path.resolve(__dirname, "..", "..");
 const CONFIG_DIR = process.env.AURION_CONFIG_DIR
   ? path.resolve(process.env.AURION_CONFIG_DIR)
   : path.join(ROOT, "config");

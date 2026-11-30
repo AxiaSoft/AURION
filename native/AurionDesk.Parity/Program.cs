@@ -426,6 +426,115 @@ static JsonNode Survivors(string root)
     return arr;
 }
 
+/* --- the language packs and the owner pin ------------------------------ */
+
+if (job["i18nScript"] is JsonArray i18nScript)
+{
+    Paths.Root = job["root"]?.GetValue<string>() ?? ".";
+    I18n.Reset();
+    var answers = new JsonArray();
+    foreach (var step in i18nScript)
+    {
+        var o = step!.AsObject();
+        try
+        {
+            switch (o["op"]!.GetValue<string>())
+            {
+                case "pack":
+                {
+                    var pack = I18n.Pack(o["lang"]?.GetValue<string>());
+                    answers.Add(pack?.DeepClone());
+                    break;
+                }
+                case "t":
+                {
+                    List<KeyValuePair<string, string>>? vars = null;
+                    if (o["vars"] is JsonObject vo)
+                    {
+                        vars = new List<KeyValuePair<string, string>>();
+                        /* Insertion order, which is the order the
+                           JavaScript's Object.entries gives back - and
+                           it matters, because one substitution can
+                           introduce the placeholder of another. */
+                        foreach (var kv in vo) vars.Add(new(kv.Key, kv.Value?.ToString() ?? "undefined"));
+                    }
+                    answers.Add(I18n.T(o["lang"]?.GetValue<string>(), o["key"]!.GetValue<string>(), vars));
+                    break;
+                }
+                case "detect":
+                    answers.Add(I18n.Detect(o["query"]?.GetValue<string>(),
+                                            o["user"]?.GetValue<string>(),
+                                            o["accept"]?.GetValue<string>()));
+                    break;
+                case "i18nReset": I18n.Reset(); answers.Add("reset"); break;
+                case "writePack":
+                {
+                    var file = Path.Combine(Paths.Lang, o["lang"]!.GetValue<string>() + ".json");
+                    Directory.CreateDirectory(Paths.Lang);
+                    File.WriteAllText(file, o["text"]!.GetValue<string>(), new UTF8Encoding(false));
+                    answers.Add("written");
+                    break;
+                }
+                case "deletePack":
+                {
+                    var file = Path.Combine(Paths.Lang, o["lang"]!.GetValue<string>() + ".json");
+                    if (File.Exists(file)) File.Delete(file);
+                    answers.Add("deleted");
+                    break;
+                }
+
+                case "ownerFile": answers.Add(Owner.File_.Replace('\\', '/')); break;
+                case "readFileGmail": answers.Add(Owner.ReadFileGmail()); break;
+                case "normalizeGmail": answers.Add(Owner.NormalizeGmail(o["raw"]?.GetValue<string>())); break;
+                case "maskGmail": answers.Add(Owner.MaskGmail(o["raw"]?.GetValue<string>())); break;
+                case "lockedOwnerGmail": answers.Add(Owner.LockedOwnerGmail()); break;
+                case "lockOwnerGmail":
+                {
+                    try { answers.Add(Owner.LockOwnerGmail(o["raw"]?.GetValue<string>())); }
+                    catch (OwnerGmailException e) { answers.Add("error:" + e.Message + ":" + e.Status); }
+                    break;
+                }
+                case "writeOwnerFile":
+                {
+                    Directory.CreateDirectory(Path.GetDirectoryName(Owner.File_)!);
+                    File.WriteAllText(Owner.File_, o["text"]!.GetValue<string>(), new UTF8Encoding(false));
+                    answers.Add("written");
+                    break;
+                }
+                case "deleteOwnerFile":
+                    if (File.Exists(Owner.File_)) File.Delete(Owner.File_);
+                    answers.Add("deleted");
+                    break;
+                case "saveOwnerConfig":
+                {
+                    var cfg = Config.Load();
+                    var ow = cfg["owner"] as JsonObject;
+                    var next = new JsonObject();
+                    if (ow is not null) foreach (var kv in ow) next[kv.Key] = kv.Value?.DeepClone();
+                    next["gmail"] = o["gmail"]!.GetValue<string>();
+                    cfg["owner"] = next;
+                    Config.Save(cfg);
+                    answers.Add("saved");
+                    break;
+                }
+                case "ownerConfig": answers.Add(Config.Load()["owner"]?.DeepClone()); break;
+                case "slurpOwnerFile":
+                    answers.Add(File.Exists(Owner.File_)
+                        ? File.ReadAllText(Owner.File_, new UTF8Encoding(false))
+                        : null);
+                    break;
+
+                default: answers.Add("unknown-op"); break;
+            }
+        }
+        catch (Exception)
+        {
+            answers.Add("throw");
+        }
+    }
+    result["i18nScript"] = answers;
+}
+
 /* --- bcrypt ------------------------------------------------------------ */
 
 if (job["bcryptScript"] is JsonArray bcryptScript)
