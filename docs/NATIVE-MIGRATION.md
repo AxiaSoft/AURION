@@ -169,3 +169,29 @@ code that exists. A rewrite is not a bug fix.
 
 Nothing is merged to `main`. Every stage lands on its own branch and you get
 the git command to fetch and test it.
+
+## Known: the MSI job is red, and it is not the C#
+
+The first time CI ever ran, the Windows `Installer` job failed — and it fails
+the same way every time, on a clean hosted runner:
+
+```
+AttributeError: module 'numpy' has no attribute '__version__'
+A runtime that fails here would fail on the customer's machine, so the build stops.
+```
+
+`prepare-runtime.ps1` attributes this to "something on this machine is
+removing files faster than they can be put back" and ships a whole
+`find-the-deleter.ps1` around that theory. **On a hosted runner that theory is
+wrong.** I set Defender exclusions for the workspace and `RUNNER_TEMP` and the
+build failed identically, which rules out the real-time scan and, with it, the
+machine-specific explanation: this reproduces on a clean machine nobody else
+has touched, so it is a packaging fault in how the embedded runtime is
+assembled, not an environment one.
+
+That is worth knowing and worth fixing, but it is a separate investigation
+from this migration — and one with a shelf life, since stage 2 removes the
+bundled Python altogether.
+
+**It does not block the native work.** The `C# compiles` job is green in 27
+seconds and is the gate that matters here.
