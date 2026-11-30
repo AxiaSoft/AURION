@@ -125,13 +125,25 @@ public static class Notify
             payload = null;
         }
 
-        return new JsonObject
+        /* A key the row did not have is undefined in JavaScript, and
+           JSON.stringify DROPS it - while a key that was explicitly
+           null is kept as null. System.Text.Json cannot tell the two
+           apart from the value alone, so the presence of the key is
+           what decides. The same distinction bit this migration in
+           i18n.js; it is the second time. */
+        var outRow = new JsonObject();
+        void Carry(string key)
         {
-            ["id"] = o?["id"]?.DeepClone(),
-            ["kind"] = o?["kind"]?.DeepClone(),
-            ["title"] = o?["title"]?.DeepClone(),
-            ["body"] = o?["body"]?.DeepClone(),
-            ["created"] = o?["created"]?.DeepClone(),
+            if (o is not null && o.ContainsKey(key)) outRow[key] = o[key]?.DeepClone();
+        }
+        Carry("id");
+        Carry("kind");
+        Carry("title");
+        Carry("body");
+        Carry("created");
+
+        return new JsonObject(outRow.Select(kv => KeyValuePair.Create(kv.Key, kv.Value?.DeepClone())))
+        {
             /* Boolean(Number(row.dismissed)): the column comes back as
                a string from some drivers and a number from others, and
                Number("") is 0 while Number("x") is NaN - both falsy.
