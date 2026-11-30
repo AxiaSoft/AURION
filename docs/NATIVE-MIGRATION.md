@@ -105,17 +105,64 @@ over a long window before the Python one is switched off. A silent change in
 confidence output would change which trades are taken, which is the one
 outcome nobody would notice until it had cost money.
 
-### Stage 4 — the UI
+### Stage 4 — the UI, in WinUI 3, with the glass kept
 
-My recommendation is to **keep the web UI** and keep hosting it in the WebView2
-window, rather than rewriting 29,000 lines of interface in WinUI.
+Decided: the interface is ported too, and **the liquid glass has to survive
+it**. That is the hardest requirement in this document, so it is the one being
+de-risked first, before any of the porting starts.
 
-It is already inside a native window, so the user sees a native application
-either way; the gain would be cosmetic while the cost is the largest single
-chunk of the rewrite and a year of accumulated interface fixes thrown away.
-If you disagree, this is the stage to say so — but it should be a deliberate
-decision, not something that happens by momentum because "native" was the word
-we started with.
+#### The glass is a system, not an effect
+
+Counted in the stylesheet: **36 `backdrop-filter` declarations**, and they are
+not 36 arbitrary values. All but a handful are written as
+`blur(calc(var(--blur, 18px) * N / 18))`, which means there is one base blur
+and everything else is a ratio of it:
+
+| blur | saturate | uses | what wears it |
+|---|---|---|---|
+| 2–8px | no | 6 | hairline overlays, small chips |
+| 12–16px | no | 8 | cards, docks, the nav |
+| 18px | yes | 11 | the standard panel |
+| 20–24px | mixed | 3 | sheets |
+| 28px | yes | 8 | modals, the top bar |
+
+Four tiers, one base. That is portable. Thirty-six hand-tuned values would not
+have been.
+
+#### How it maps
+
+Windows has the material natively, and it is closer to the web idiom than it
+first looks:
+
+- **Window-level**: `DesktopAcrylicBackdrop` on the window gives the blur-
+  behind that `backdrop-filter` gives the top bar and the modals. Mica is the
+  wrong choice here — it samples the desktop wallpaper once and is deliberately
+  flat; acrylic samples what is actually behind, which is what makes a panel
+  over a moving chart feel like glass.
+- **Inside the window**, where one panel floats over another, acrylic is not
+  available per-element. The equivalent is a translucent brush over a blurred
+  copy of what is beneath, composed with `CompositionBackdropBrush` and a
+  `GaussianBlurEffect` from Win2D — the blur radius comes straight from the
+  table above, so the tiers survive the move intact.
+- **The tint** is already generated: `--glass` resolves to `#940E1018` dark
+  and `#A8FFFFFF` light, and those are exactly the tint colour and tint opacity
+  an acrylic brush takes. The numbers do not have to be invented.
+- **`saturate(140%)`** has no acrylic equivalent and needs a
+  `SaturationEffect` in the same composition chain, which is why the table
+  records which tiers use it.
+
+#### The foundation, done
+
+`installer/window/Theme/Tokens.{Dark,Light}.xaml` — 34 colours and 7 metrics
+per theme, **generated** from `:root` and `html[data-theme="light"]` by
+`scripts/gen-native-theme.mjs`, never hand-written. `tests/native-theme.test.js`
+fails if the stylesheet and the XAML disagree, and recomputes the colour
+conversions independently rather than trusting the generator — which already
+earned its keep by catching an `#RRGGBBAA`/`#AARRGGBB` transposition that the
+staleness check alone passed.
+
+So the desk and the native window now have one source of truth for their
+appearance, and changing a token moves both.
 
 After stages 1–3 the installer carries no Node and no Python. That is the
 distribution and the performance goal met.
