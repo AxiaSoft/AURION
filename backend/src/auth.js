@@ -9,6 +9,31 @@ const { SECRET_FILE, DATA } = require("./paths");
 const { load } = require("./config");
 const db = require("./db");
 
+/* bcryptjs cannot be handed a lone surrogate.
+ *
+ * Its stringToBytes goes through utfx's UTF-16 to UTF-8 encoder, which
+ * does not terminate on an unpaired surrogate - it allocates until the
+ * process dies. Measured: about five seconds and then "Invalid array
+ * length" on Node 22, and on Node 24 a hard V8 abort,
+ *
+ *     Fatal JavaScript invalid size error 169220804
+ *
+ * which takes the whole desk down. A lone surrogate is trivial to send:
+ * JSON.parse accepts "\ud83d" quite happily, so an unauthenticated POST
+ * to the login route with that as the password was enough to kill the
+ * process. It was found by the C# parity harness, which fed the login
+ * path half of an emoji.
+ *
+ * Replacing them with U+FFFD is what encoding the string to UTF-8 would
+ * do anyway, and it is what the C# port does, so the two agree. No
+ * existing password can be affected: a password containing a lone
+ * surrogate could never have been hashed in the first place, because
+ * hashing it is the thing that crashes.
+ */
+function bcryptSafe(text) {
+  return String(text).replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, "\uFFFD");
+}
+
 const ROLES = ["owner", "admin", "trader", "viewer"];
 const WRITE_ROLES = ["owner", "admin", "trader"];
 const ADMIN_ROLES = ["owner", "admin"];
@@ -184,7 +209,7 @@ function createUser({
     id: uuid(),
     username: name,
     identity_type: identity_type || "",
-    password_hash: bcrypt.hashSync(String(password), 12),
+    password_hash: bcrypt.hashSync(bcryptSafe(password), 12),
     language: language || "en",
     role,
     is_owner: is_owner ? 1 : 0,
@@ -229,7 +254,7 @@ function authenticate(login, password) {
   if (!user) user = findByUsername(String(login || "").trim());
   if (!user || Number(user.disabled) === 1) return null;
   if (!user.password_hash) return null;
-  if (!bcrypt.compareSync(String(password || ""), user.password_hash)) return null;
+  if (!bcrypt.compareSync(bcryptSafe(password || ""), user.password_hash)) return null;
   return user;
 }
 
@@ -482,9 +507,9 @@ function markVerified(userId, type) {
 function setPassword(userId, current, next) {
   const user = findById(userId);
   if (!user) return { ok: false, error: "missing" };
-  if (!bcrypt.compareSync(String(current || ""), user.password_hash)) return { ok: false, error: "invalid" };
+  if (!bcrypt.compareSync(bcryptSafe(current || ""), user.password_hash)) return { ok: false, error: "invalid" };
   if (String(next || "").length < 8) return { ok: false, error: "weak_password" };
-  db.exec("UPDATE users SET password_hash = ?, updated = ? WHERE id = ?", [bcrypt.hashSync(String(next), 12), nowIso(), userId]);
+  db.exec("UPDATE users SET password_hash = ?, updated = ? WHERE id = ?", [bcrypt.hashSync(bcryptSafe(next), 12), nowIso(), userId]);
   return { ok: true, user: publicUser(findById(userId)) };
 }
 
@@ -573,6 +598,7 @@ function boot() {
 }
 
 module.exports = {
+  bcryptSafe,
   ROLES,
   WRITE_ROLES,
   ADMIN_ROLES,

@@ -49,6 +49,7 @@ import { makeJudge, requireDotnet, askTheCSharp } from "./_harness.mjs";
    lives - the reference implementation has to be the exact copy the
    desk runs, not whatever a hoisted install happens to provide. */
 const require = createRequire(new URL("../../backend/package.json", import.meta.url));
+const auth = createRequire(import.meta.url)("../../backend/src/auth.js");
 let bcrypt;
 try {
   bcrypt = require("bcryptjs");
@@ -92,6 +93,7 @@ const passwords = [
   "Ünïcödé",
   "中文密码",
   "🔐🔑",                              // outside the BMP: surrogate pairs
+  "\uFFFD",                            // the replacement character itself
   "e\u0301",                           // combining accent
   "é",                                 // the same letter, precomposed - must NOT match the above
   "\u0000",                            // a lone NUL
@@ -202,9 +204,13 @@ for (const password of passwords) {
   const hash = bcrypt.hashSync(password, salt);
   jsHashes.push({ password, hash });
   push({ op: "verify", password, hash }, `C# verifies a bcryptjs hash of ${JSON.stringify(password).slice(0, 20)}`);
-  /* And must reject a near miss. */
+  /* And must reject a near miss. The truncation is done by code point,
+     not by UTF-16 unit: slicing one unit off "🔐🔑" leaves half a
+     surrogate pair, and half a surrogate pair does not merely hash
+     differently - it kills the process. See the lone-surrogate section
+     at the bottom. */
   push({ op: "verify", password: password + "x", hash }, "wrong password");
-  push({ op: "verify", password: password.slice(0, -1), hash }, "truncated password");
+  push({ op: "verify", password: [...password].slice(0, -1).join(""), hash }, "truncated password");
 }
 
 /* 4. Corrupt and hostile hashes. A broken record in users.json is a failed
@@ -370,5 +376,62 @@ for (const s of fresh) {
 }
 ok(usable === fresh.length, "bcryptjs can hash with a salt the C# generated",
    `${usable}/${fresh.length}`);
+
+/* ------------------------------------------- the one that was a real bug */
+
+/* bcryptjs cannot be handed a lone surrogate. utfx's UTF-16 to UTF-8
+   encoder does not terminate on an unpaired one; it allocates until the
+   process dies - about five seconds and "Invalid array length" on Node
+   22, and on Node 24 a hard V8 abort that takes the desk with it:
+
+       Fatal JavaScript invalid size error 169220804
+
+   This harness found it by feeding the login path half an emoji, and it
+   killed the CI job three times before it was understood. A lone
+   surrogate is trivial to send - JSON.parse accepts "\ud83d" quite
+   happily - so an unauthenticated POST to the login route was enough.
+
+   The C# does not have the problem: encoding to UTF-8 replaces an
+   unpaired surrogate with U+FFFD. backend/src/auth.js now does the same
+   thing before it calls bcrypt, which both closes the hole and makes
+   the two sides agree.
+
+   These vectors are NOT in the script above, because calling the
+   reference on them is what crashes. They are checked through the
+   guard, which is the only way the desk ever reaches bcrypt now. */
+const lone = ["\ud83d", "\udd10", "a\ud83db", "\ud83d\ud83d", "pass\udd10word"];
+let guarded = 0;
+for (const bad of lone) {
+  const safe = auth.bcryptSafe(bad);
+  if (!/[\uD800-\uDFFF]/.test(safe)) guarded++;
+}
+ok(guarded === lone.length,
+   "the login path can no longer hand bcryptjs a lone surrogate",
+   `${guarded}/${lone.length} replaced with U+FFFD - an unauthenticated POST used to abort the process`);
+
+/* And the guard must not touch anything legitimate: a real emoji is a
+   valid password and must still hash to what it always hashed to. */
+const untouched = ["🔐🔑", "آرین", "", "password", "\uFFFD", "e\u0301"];
+ok(untouched.every((t) => auth.bcryptSafe(t) === t),
+   "the guard leaves every valid password exactly as it was",
+   "including emoji, Persian, combining accents and U+FFFD itself - no password changes meaning");
+
+/* And both sides must hash the guarded text to the same thing, which is
+   the only form either of them will ever see now: the desk guards before
+   it calls bcrypt, so the raw lone surrogate never reaches the hash.
+
+   The C# is NOT asked to survive the raw input here. It does - encoding
+   to UTF-8 substitutes U+FFFD - but asserting that would be asking the
+   port to be more robust than the thing it replaces, and the reference
+   cannot be run on those inputs to find out what the right answer is.
+   The hole is closed at the door, where it belongs, and what is checked
+   is that the two agree about what comes through it. */
+const guardAnswers = (askTheCSharp({
+  bcryptScript: lone.map((bad) => ({ op: "hash", password: auth.bcryptSafe(bad), salt: probeSalt })),
+}).bcryptScript) || [];
+const guardExpected = lone.map((bad) => bcrypt.hashSync(auth.bcryptSafe(bad), probeSalt));
+ok(guardAnswers.length === lone.length && guardAnswers.every((h, k) => h === guardExpected[k]),
+   "the C# and the guarded JavaScript hash a defused surrogate identically",
+   `${lone.length} inputs that used to abort the process now hash to the same string on both sides`);
 
 finish();
