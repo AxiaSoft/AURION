@@ -426,6 +426,92 @@ static JsonNode Survivors(string root)
     return arr;
 }
 
+/* --- the database gateway ---------------------------------------------- */
+
+if (job["dbScript"] is JsonArray dbScript)
+{
+    Paths.Root = job["root"]?.GetValue<string>() ?? ".";
+    Db.Reset();
+    var answers = new JsonArray();
+    foreach (var step in dbScript)
+    {
+        var o = step!.AsObject();
+        try
+        {
+            switch (o["op"]!.GetValue<string>())
+            {
+                case "launcher":
+                {
+                    var l = Db.PythonLauncher();
+                    answers.Add(new JsonObject
+                    {
+                        ["cmd"] = l.Cmd,
+                        ["prefix"] = new JsonArray(l.Prefix.Select(x => (JsonNode)JsonValue.Create(x)!).ToArray()),
+                    });
+                    break;
+                }
+                case "label": answers.Add(Db.PythonLabel()); break;
+                case "dbReset": Db.Reset(); answers.Add("reset"); break;
+                case "urlFromConfig": answers.Add(Db.DatabaseUrlFromConfig()); break;
+                case "run":
+                {
+                    var extra = (o["extra"] as JsonArray ?? new JsonArray())
+                        .Select(x => x!.GetValue<string>()).ToArray();
+                    answers.Add(Db.Run(o["cmd"]!.GetValue<string>(), extra).DeepClone());
+                    break;
+                }
+                case "query":
+                    answers.Add(Db.Query(o["sql"]!.GetValue<string>(),
+                                         o["params"]?.DeepClone() as JsonArray).DeepClone());
+                    break;
+                case "exec":
+                    answers.Add(Db.Exec(o["sql"]!.GetValue<string>(),
+                                        o["params"]?.DeepClone() as JsonArray).DeepClone());
+                    break;
+                case "reload":
+                {
+                    var c = Db.Reload();
+                    answers.Add(SnapshotNode(c));
+                    break;
+                }
+                case "init":
+                {
+                    var c = Db.Init();
+                    answers.Add(SnapshotNode(c));
+                    break;
+                }
+                case "snapshot": answers.Add(SnapshotNode(Db.CurrentSnapshot())); break;
+                case "setting":
+                    answers.Add(Db.Setting(o["key"]!.GetValue<string>(), o["fallback"]?.DeepClone())?.DeepClone());
+                    break;
+                case "setSetting":
+                    Db.SetSetting(o["key"]!.GetValue<string>(), o["value"]!.GetValue<string>());
+                    answers.Add("set");
+                    break;
+                case "info": answers.Add(Db.Info().DeepClone()); break;
+                case "getUserSettings": answers.Add(Db.GetUserSettings(o["userId"]?.GetValue<string>())?.DeepClone()); break;
+                case "putUserSettings":
+                    answers.Add(Db.PutUserSettings(o["userId"]?.GetValue<string>(), o["payload"]?.DeepClone())?.DeepClone());
+                    break;
+                case "setEnv":
+                    Environment.SetEnvironmentVariable(o["name"]!.GetValue<string>(),
+                        o["value"] is null ? null : o["value"]!.GetValue<string>());
+                    answers.Add("env");
+                    break;
+                default: answers.Add("unknown-op"); break;
+            }
+        }
+        catch (Exception e)
+        {
+            /* The message is the answer. These strings are what an
+               operator reads in the diagnostics panel, so they are
+               compared like any other output. */
+            answers.Add("error:" + e.Message);
+        }
+    }
+    result["dbScript"] = answers;
+}
+
 /* --- the language packs and the owner pin ------------------------------ */
 
 if (job["i18nScript"] is JsonArray i18nScript)
@@ -704,3 +790,13 @@ static JsonNode? Describe(Identity.Ident? i) =>
    overload is both correct and what was wanted: compact JSON. */
 stdout.Write(result.ToJsonString());
 stdout.Flush();
+
+static JsonNode SnapshotNode(Db.Snapshot c) => new JsonObject
+{
+    ["users"] = c.Users.DeepClone(),
+    ["sessions"] = c.Sessions.DeepClone(),
+    ["settings"] = c.Settings.DeepClone(),
+    ["access_log"] = c.AccessLog.DeepClone(),
+    ["driver"] = c.Driver,
+    ["error"] = c.Error,
+};

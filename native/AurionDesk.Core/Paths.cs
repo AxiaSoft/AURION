@@ -39,4 +39,10 @@ public static class Paths
     public static string Users => Path.Combine(Data, "users.json");
     public static string SecretFile => Path.Combine(Data, "jwt.secret");
     public static string AccessDb => Path.Combine(Data, "aurion.access.db");
+
+    /* access_db.py sits NEXT TO the JavaScript that calls it -
+       path.join(__dirname, "access_db.py") - not under the data
+       directory and not under the root. Deriving it any other way
+       would send a correct command to a file that is not there. */
+    public static string AccessPy => Path.Combine(Root, "backend", "src", "access_db.py");
 }
