@@ -100,12 +100,12 @@ function issue(identity, purpose = "verify") {
     mailer.smtpSend({
       to: idStr,
       subject: "AURION verification code",
-      text: `Your AURION code is ${code}. It expires in 10 minutes. Do not share.`,
+      text: messageFor(idStr, code),
     }).catch(() => {});
   } else if (idStr.startsWith("09")) {
     mailer.smsSend({
       to: idStr,
-      text: `AURION code: ${code} (10 min)`,
+      text: messageFor(idStr, code),
     }).catch(() => {});
   }
   return {
@@ -116,11 +116,26 @@ function issue(identity, purpose = "verify") {
   };
 }
 
+// The single six-digit test, named so that the parity harness drives
+// the very regex verify() uses rather than a copy of it.
+function sixDigits(s) {
+  return /^\d{6}$/.test(String(s));
+}
+
+// The text of the message, pulled out of issue() so that the parity
+// harness can compare it without opening a socket. The delivery itself
+// is not ported; this decision is.
+function messageFor(idStr, code) {
+  if (idStr.includes("@")) return `Your AURION code is ${code}. It expires in 10 minutes. Do not share.`;
+  if (idStr.startsWith("09")) return `AURION code: ${code} (10 min)`;
+  return "";
+}
+
 function verify(identity, code, purpose = "verify") {
   const idStr = String(identity || "").trim();
   const codeStr = String(code || "").trim();
   if (!idStr || !codeStr) return false;
-  if (!/^\d{6}$/.test(codeStr)) return false;
+  if (!sixDigits(codeStr)) return false;
   const db = readDb();
   const key = `${purpose}:${idStr}`;
   const row = db.items[key] || db.items[idStr];
@@ -140,4 +155,16 @@ function verify(identity, code, purpose = "verify") {
   return ok;
 }
 
-module.exports = { issue, verify };
+/* Exported additively for the C# parity harness, which drives the real
+   functions rather than re-implementing them. Nothing in the desk calls
+   the underscored names. */
+module.exports = {
+  issue,
+  verify,
+  _readDb: readDb,
+  _writeDb: writeDb,
+  _canIssue: canIssue,
+  _recordAttempt: recordAttempt,
+  _messageFor: messageFor,
+  _sixDigits: sixDigits,
+};

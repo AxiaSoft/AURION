@@ -426,6 +426,125 @@ static JsonNode Survivors(string root)
     return arr;
 }
 
+/* --- one-time codes, and notifications --------------------------------- */
+
+if (job["otpScript"] is JsonArray otpScript)
+{
+    Paths.Root = job["root"]?.GetValue<string>() ?? ".";
+    Otp.Reset();
+    Notify.Reset();
+    Db.Reset();
+
+    /* Both sides are driven through the same clock and the same code.
+       A one-time code is random and a timestamp moves, and neither is
+       the thing under test: what is under test is what gets stored,
+       what gets logged, and what gets accepted. */
+    long fakeNow = 0;
+    var codes = new Queue<int>();
+    Otp.Now = () => fakeNow;
+    Otp.NextCode = () => codes.Count > 0 ? codes.Dequeue() : 100000;
+
+    var answers = new JsonArray();
+    foreach (var step in otpScript)
+    {
+        var o = step!.AsObject();
+        try
+        {
+            switch (o["op"]!.GetValue<string>())
+            {
+                case "now": fakeNow = o["ms"]!.GetValue<long>(); answers.Add("now"); break;
+                case "codes":
+                    codes.Clear();
+                    foreach (var c in (JsonArray)o["list"]!) codes.Enqueue(c!.GetValue<int>());
+                    answers.Add("codes");
+                    break;
+                case "writeStore":
+                    Directory.CreateDirectory(Paths.Data);
+                    File.WriteAllText(Otp.File_, o["text"]!.GetValue<string>(), new UTF8Encoding(false));
+                    answers.Add("written");
+                    break;
+                case "deleteStore":
+                    if (File.Exists(Otp.File_)) File.Delete(Otp.File_);
+                    answers.Add("deleted");
+                    break;
+                case "readStoreRaw":
+                    answers.Add(File.Exists(Otp.File_)
+                        ? File.ReadAllText(Otp.File_, new UTF8Encoding(false))
+                        : "<no file>");
+                    break;
+                case "readDb": answers.Add(Otp.ReadDb().DeepClone()); break;
+                case "canIssue": answers.Add(Otp.CanIssue(o["id"]!.GetValue<string>())); break;
+                case "recordAttempt":
+                    Otp.RecordAttempt(o["id"]!.GetValue<string>());
+                    answers.Add("recorded");
+                    break;
+                case "issue":
+                    answers.Add(Otp.Issue(o["id"]?.GetValue<string>(),
+                                          o["purpose"]?.GetValue<string>() ?? "verify").DeepClone());
+                    break;
+                case "verify":
+                    answers.Add(Otp.Verify(o["id"]?.GetValue<string>(), o["code"]?.GetValue<string>(),
+                                           o["purpose"]?.GetValue<string>() ?? "verify"));
+                    break;
+                case "sixDigits": answers.Add(Otp.SixAsciiDigits(o["s"]!.GetValue<string>())); break;
+                case "messageFor":
+                    answers.Add(Otp.MessageFor(o["id"]!.GetValue<string>(), o["code"]!.GetValue<string>()));
+                    break;
+                case "readLog":
+                {
+                    var f = Mailer.LogFile;
+                    answers.Add(File.Exists(f) ? File.ReadAllText(f, new UTF8Encoding(false)) : "<no log>");
+                    break;
+                }
+
+                /* notifications */
+                case "notifyAt":
+                    {
+                        var iso = o["iso"]!.GetValue<string>();
+                        var id = o["id"]!.GetValue<string>();
+                        Notify.NowIso = () => iso;
+                        Notify.NewId = () => id;
+                        answers.Add("set");
+                        break;
+                    }
+                case "list":
+                    answers.Add(Notify.List(o["userId"]?.GetValue<string>(),
+                                            o["all"]?.GetValue<bool>() ?? false).DeepClone());
+                    break;
+                case "push":
+                    answers.Add(Notify.Push(o["userId"]?.GetValue<string>(), o["kind"]?.GetValue<string>(),
+                                            o["title"]?.GetValue<string>(), o["body"]?.GetValue<string>(),
+                                            o["payload"]?.DeepClone()).DeepClone());
+                    break;
+                case "dismiss":
+                    answers.Add(Notify.Dismiss(o["userId"]?.GetValue<string>(),
+                                               o["id"]?.GetValue<string>()).DeepClone());
+                    break;
+                case "publicRow": answers.Add(Notify.PublicRow(o["row"]?.DeepClone()).DeepClone()); break;
+
+                case "setEnvOtp":
+                    Environment.SetEnvironmentVariable(o["name"]!.GetValue<string>(),
+                        o["value"] is null ? null : o["value"]!.GetValue<string>());
+                    answers.Add("env");
+                    break;
+                case "writeConfigOtp":
+                    Directory.CreateDirectory(Paths.ConfigDir);
+                    File.WriteAllText(Paths.Config, o["text"]!.GetValue<string>(), new UTF8Encoding(false));
+                    answers.Add("written");
+                    break;
+                default: answers.Add("unknown-op"); break;
+            }
+        }
+        catch (Exception e)
+        {
+            answers.Add("error:" + e.Message);
+        }
+    }
+    result["otpScript"] = answers;
+    Otp.Reset();
+    Notify.Reset();
+}
+
 /* --- the database gateway ---------------------------------------------- */
 
 if (job["dbScript"] is JsonArray dbScript)

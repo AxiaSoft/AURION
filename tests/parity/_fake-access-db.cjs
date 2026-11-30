@@ -66,6 +66,14 @@ const seen = {
   },
 };
 
+/* Some callers discard the answer entirely - notify.dismiss returns
+   {ok:true} and nothing else - so what went over the wire is also
+   appended to a log the harness can read back. Each side writes its
+   own. */
+if (process.env.AURION_WIRE_LOG) {
+  try { fs.appendFileSync(process.env.AURION_WIRE_LOG, JSON.stringify(seen) + "\n"); } catch {}
+}
+
 const cmd = argv[1] || "";
 
 const answer = (obj) => {
@@ -133,6 +141,13 @@ switch (cmd) {
     });
     break;
   case "query":
+    /* The notification harness needs a query that answers with no
+       rows (so push() inserts) and one that answers with a row (so it
+       de-duplicates, and so list() has something to hand back). The
+       report from this stand-in rides along INSIDE the row, because
+       query() returns only the rows and discards everything else. */
+    if (mode === "rows0") answer({ ok: true, rows: [], seen });
+    if (mode === "rows1") answer({ ok: true, rows: [{ id: "n1", seen }], seen });
     answer({ ok: true, rows: [{ echoed: true }, { seen }], seen });
     break;
   case "exec":

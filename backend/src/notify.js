@@ -3,8 +3,15 @@
 const { v4: uuid } = require("uuid");
 const db = require("./db");
 
+/* The clock and the id generator sit behind two hooks so the C#
+   parity harness can drive both implementations through the same
+   values - a uuid and a timestamp are not the thing under test, and
+   comparing them would only ever fail. The desk never replaces them. */
+let _clock = () => new Date().toISOString();
+let _ids = () => uuid();
+
 function nowIso() {
-  return new Date().toISOString();
+  return _clock();
 }
 
 function list(userId, includeDismissed = false) {
@@ -21,7 +28,7 @@ function push(userId, { kind, title, body, payload }) {
   );
   if (existing.length) return existing[0];
   const row = {
-    id: uuid(),
+    id: _ids(),
     user_id: userId,
     kind: String(kind || "info"),
     title: String(title || "").slice(0, 160),
@@ -58,4 +65,13 @@ function publicRow(row) {
   };
 }
 
-module.exports = { list, push, dismiss, publicRow };
+module.exports = {
+  list,
+  push,
+  dismiss,
+  publicRow,
+  _setSeams(clock, ids) {
+    if (clock) _clock = clock;
+    if (ids) _ids = ids;
+  },
+};
