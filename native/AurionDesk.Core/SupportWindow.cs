@@ -94,14 +94,22 @@ public static class SupportWindow
            is as good as absent. */
         var so = state as JsonObject;
         var latest = so is not null && Truthy(so["update_available"]) && Truthy(so["latest"])
-            ? so["latest"] as JsonObject
+            ? so["latest"]
             : null;
         if (latest is null) return outp;
+
+        /* `latest` is whatever was in the file, and JavaScript will
+           happily read a property off a string or an array and get
+           undefined. Casting it to an object here and giving up turned
+           an update-state whose `latest` is "a string" into "current"
+           instead of "no_new_version" - CI, step 244. Reading a
+           property of a non-object yields nothing, as it does there. */
+        JsonNode? Field(string name) => (latest as JsonObject)?[name];
 
         /* Strictly === true. An old state file that cannot make either
            statement leaves the desk working; failing open on silence is
            the whole design, and this is where the silence is read. */
-        var newVersion = IsTrue(latest["version_changed"]) || IsTrue(latest["published"]);
+        var newVersion = IsTrue(Field("version_changed")) || IsTrue(Field("published"));
         if (!newVersion)
         {
             outp["update_available"] = false;
@@ -110,9 +118,9 @@ public static class SupportWindow
         }
 
         outp["update_available"] = true;
-        outp["latest_version"] = Str(latest["version"]);
+        outp["latest_version"] = Truthy(Field("version")) ? Str(Field("version")) : "";
 
-        var published = ParseWhen(Str(latest["published_at"])) ?? ParseWhen(Str(latest["build_date"]));
+        var published = ParseWhen(Str(Field("published_at"))) ?? ParseWhen(Str(Field("build_date")));
         if (published is null)
         {
             /* An update with no date cannot be timed, and guessing one
