@@ -106,8 +106,8 @@ push({ op: "exec", sql: "UPDATE t SET x = ?", params: ["v"], tag: "exec on the w
 
 /* Malformed parameters are allowed to throw, before anything is
    spawned - which is how a caller finds out early. */
-push({ op: "run", cmd: "query", extra: ["SELECT 1", "{not json"], tag: "unparseable params" });
-push({ op: "run", cmd: "query", extra: ["SELECT 1", ""], tag: "empty params string" });
+push({ op: "run", cmd: "query", extra: ["SELECT 1", "{not json"], tag: "unparseable params", shape: "throws" });
+push({ op: "run", cmd: "query", extra: ["SELECT 1", ""], tag: "empty params string", shape: "throws" });
 push({ op: "run", cmd: "query", extra: ["SELECT 1"], tag: "params missing entirely" });
 push({ op: "run", cmd: "get_settings", extra: ["u1"], tag: "a command whose argument IS argv" });
 push({ op: "run", cmd: "put_settings", extra: ["u1", '{"a":1}'], tag: "two argv arguments" });
@@ -302,7 +302,19 @@ try {
 }
 const answers = (theirs.dbScript || []).map(scrub);
 
-same("the whole script, " + script.length + " steps", mine, answers,
+/* A step marked "throws" is compared by outcome, not by wording: the
+   message comes from each runtime's own JSON parser - "Expected
+   property name" against "'n' is an invalid start of a property name"
+   - and no part of the desk depends on it. What has to match is that
+   malformed parameters are refused before anything is spawned. The
+   collapse is applied to BOTH sides, so a step that stops throwing
+   still disagrees. */
+const collapse = (list) => list.map((v, i) =>
+  script[i] && script[i].shape === "throws"
+    ? (typeof v === "string" && v.startsWith("error:") ? "threw" : v)
+    : v);
+
+same("the whole script, " + script.length + " steps", collapse(mine), collapse(answers),
      (i) => `step ${i} (${script[i].tag || script[i].op})`);
 
 /* ------------------------------------------------- what it all has to mean */
