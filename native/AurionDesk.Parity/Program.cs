@@ -314,7 +314,7 @@ if (job["configScript"] is JsonArray cscript)
                 default: answers.Add("unknown-op"); break;
             }
         }
-        catch (Exception e)
+        catch
         {
             /* A throw is an answer. The JavaScript throws in some of these
                places on purpose - the verify-after-write - and a port that
