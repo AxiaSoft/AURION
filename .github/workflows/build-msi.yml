@@ -147,6 +147,15 @@ jobs:
   # arrived as mojibake and the wrapped-secret checks broke with it. The
   # desk ships on Windows. Asking only Linux whether the port is correct
   # was asking the wrong machine.
+  #
+  # Measured, and worth knowing before trusting this job: it does NOT
+  # catch that particular bug. The faulty code was pushed back on purpose
+  # and this job stayed green, because a hosted agent has no console
+  # attached and .NET then falls back to UTF-8. The code page only bites
+  # where a real user has one. That rule is enforced instead by
+  # tests/native-stdio.test.js, which reads the source and so fails on
+  # every machine. This job earns its place on the other Windows-shaped
+  # differences - path separators, line endings, file locking.
   parity-windows:
     name: Parity on Windows
     runs-on: windows-latest

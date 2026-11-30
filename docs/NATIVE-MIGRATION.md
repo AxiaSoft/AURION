@@ -229,3 +229,28 @@ hits it.
 * **`pad2` stringifies, it does not round.** `String(5.5).padStart(2,"0")`
   is `"5.5"`. Casting to `int` would have been tidier and would have
   changed a build number already read back to support.
+
+### The bug CI could not have found
+
+A user ran `npm run test:parity` on their own Windows machine and three
+checks failed that had been green on every CI run:
+
+```
+js  otpauth://totp/AURION%3A%D8%A2%D8%B1%DB%8C%D9%86?...
+cs  otpauth://totp/AURION%3A%E2%95%AA%C3%B3%E2%95%AA...
+```
+
+`Console.In` on Windows decodes with the console's active code page, so
+the Persian text in the questions arrived as mojibake — and with it the
+passphrase, which is why the two wrapped-secret checks failed as well. A
+user with a Persian passphrase would have been unable to open their own
+2FA secret. The streams are now opened explicitly as UTF-8.
+
+The follow-up is the part worth keeping. A parity job was added on
+`windows-latest`, and then the bug was deliberately pushed back to see
+whether that job caught it. **It did not** — a hosted agent has no
+console attached, so .NET falls back to UTF-8 and the fault cannot
+occur there. The guarantee therefore lives in `tests/native-stdio.test.js`,
+which reads the C# source and fails identically everywhere. The Windows
+job is kept for the differences it *can* see: path separators, line
+endings, file locking.
