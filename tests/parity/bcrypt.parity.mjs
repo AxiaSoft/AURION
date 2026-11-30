@@ -192,7 +192,16 @@ const badSalts = [
   "$2a$4$" + saltBody(0),           // unpadded cost
   "not a salt at all",
 ];
-for (const salt of badSalts) push({ op: "hash", password: "password", salt }, `bad salt ${JSON.stringify(salt)}`);
+for (const salt of badSalts) {
+  push({ op: "hash", password: "password", salt, badSalt: true }, `bad salt ${JSON.stringify(salt)}`);
+}
+/* Every way of writing a cost that is not two digits. See the
+   malformed-cost section near the bottom: bcryptjs does not reject
+   these, it hashes at one round. */
+for (const cost of ["xx", "x4", "4x", "-1", " 4", "0x", "+4", "e1"]) {
+  push({ op: "hash", password: "password", salt: `$2a$${cost}$${saltBody(0)}`, badSalt: true, nanCost: true },
+       `malformed cost ${JSON.stringify(cost)}`);
+}
 
 /* 3. Verification, both ways round. The JavaScript hashes are computed
       here and handed to the C# to check; the C# hashes come back and are
@@ -266,7 +275,13 @@ mark("comparing");
 const answers = theirs.bcryptScript || [];
 
 /* gensalt is random on both sides and cannot be compared by value. */
-const blank = (v, i) => (script[i].op === "gensalt" ? "random" : v);
+const blank = (v, i) => {
+  if (script[i].op === "gensalt") return "random";
+  /* Malformed salts are judged below by a rule of their own, because
+     the two sides deliberately disagree about them. */
+  if (script[i].badSalt) return "judged-separately";
+  return v;
+};
 same("the whole script, " + script.length + " steps",
      mine.map(blank), answers.map(blank), (i) => `step ${i} (${note[i]})`);
 
@@ -376,6 +391,68 @@ for (const s of fresh) {
 }
 ok(usable === fresh.length, "bcryptjs can hash with a salt the C# generated",
    `${usable}/${fresh.length}`);
+
+/* --------------------------------- a malformed cost is not cost 'NaN' */
+
+/* The second deliberate divergence, and the more alarming of the two.
+ *
+ *     bcrypt.hashSync("password", "$2a$xx$" + body)
+ *       -> "$2a$NaN$...", in 4 milliseconds
+ *
+ * parseInt("x", 10) is NaN, NaN + NaN is NaN, and the guard that
+ * follows reads `if (rounds < 4 || rounds > 31) throw` - both of which
+ * are FALSE for NaN. So the cost check does not fire, `1 << NaN` is 1,
+ * and bcryptjs hashes at a single round and writes it out labelled
+ * "$2a$NaN$". Four milliseconds instead of the ~250 that cost 12 takes:
+ * a password stored that way has essentially no work factor at all.
+ *
+ * It is also 61 characters rather than 60, so bcryptjs cannot even
+ * verify its own output - the hash is unusable as well as weak. Nothing
+ * in AURION builds a salt by hand, so this is not reachable today, but
+ * a port that faithfully reproduced it would be carrying a loaded gun
+ * for whoever next writes a salt from a config value.
+ *
+ * So the C# refuses, and the divergence is checked rather than assumed:
+ * wherever the two differ on a malformed salt, the C# must be the side
+ * that REFUSES, and the thing it refused must be something bcryptjs
+ * itself cannot verify. Refusing to write a hash is always recoverable.
+ * Writing a worthless one is not.
+ */
+let refused = 0;
+let acceptedSomethingBad = 0;
+let refusedSomethingGood = 0;
+for (let i = 0; i < script.length; i++) {
+  if (!script[i].badSalt) continue;
+  const a = mine[i];
+  const b = answers[i];
+  if (JSON.stringify(a) === JSON.stringify(b)) continue;
+  if (b === "throw") {
+    refused++;
+    /* And what the JavaScript produced instead must be demonstrably
+       useless - otherwise the C# is refusing something legitimate. */
+    if (typeof a === "string" && a.startsWith("$2")) {
+      let usable = false;
+      try { usable = bcrypt.compareSync(script[i].password, a); } catch { usable = false; }
+      if (usable) {
+        refusedSomethingGood++;
+        ok(false, "the C# refused a salt that actually worked", `${script[i].salt} -> ${a}`);
+      }
+    }
+    continue;
+  }
+  acceptedSomethingBad++;
+  ok(false, "the C# accepted a malformed salt that it should have refused",
+     `${JSON.stringify(script[i].salt)}: JS ${JSON.stringify(a)} vs C# ${JSON.stringify(b)}`);
+}
+ok(acceptedSomethingBad === 0 && refusedSomethingGood === 0,
+   "every malformed salt the two sides disagree about is one the C# refused",
+   `${refused} refused, none accepted, and none of them produced a hash bcryptjs could verify`);
+
+/* And the specific case, stated so it cannot be lost in the count. */
+const nanIdx = script.findIndex((x) => x.nanCost && x.salt.includes("$xx$"));
+ok(answers[nanIdx] === "throw",
+   "a cost of \"xx\" is refused, not silently hashed at one round",
+   `bcryptjs answers ${String(mine[nanIdx]).slice(0, 16)}... in about four milliseconds`);
 
 /* ------------------------------------------- the one that was a real bug */
 
