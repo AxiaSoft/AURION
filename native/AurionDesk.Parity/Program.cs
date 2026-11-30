@@ -440,9 +440,9 @@ if (job["otpScript"] is JsonArray otpScript)
        the thing under test: what is under test is what gets stored,
        what gets logged, and what gets accepted. */
     long fakeNow = 0;
-    var codes = new Queue<int>();
+    var codeQueue = new Queue<int>();
     Otp.Now = () => fakeNow;
-    Otp.NextCode = () => codes.Count > 0 ? codes.Dequeue() : 100000;
+    Otp.NextCode = () => codeQueue.Count > 0 ? codeQueue.Dequeue() : 100000;
 
     var answers = new JsonArray();
     foreach (var step in otpScript)
@@ -454,8 +454,8 @@ if (job["otpScript"] is JsonArray otpScript)
             {
                 case "now": fakeNow = o["ms"]!.GetValue<long>(); answers.Add("now"); break;
                 case "codes":
-                    codes.Clear();
-                    foreach (var c in (JsonArray)o["list"]!) codes.Enqueue(c!.GetValue<int>());
+                    codeQueue.Clear();
+                    foreach (var c in (JsonArray)o["list"]!) codeQueue.Enqueue(c!.GetValue<int>());
                     answers.Add("codes");
                     break;
                 case "writeStore":
