@@ -87,11 +87,14 @@ public static class Notify
 
         Db.Exec(
             "INSERT INTO notifications(id, user_id, kind, title, body, created, dismissed, dismissed_at, payload) VALUES (?, ?, ?, ?, ?, ?, 0, NULL, ?)",
+            /* DeepClone on a null node throws, and user_id is null
+               whenever the caller had no user - which is exactly the
+               row the desk still inserts. */
             new JsonArray
             {
-                row["id"]!.DeepClone(), row["user_id"]!.DeepClone(), row["kind"]!.DeepClone(),
-                row["title"]!.DeepClone(), row["body"]!.DeepClone(), row["created"]!.DeepClone(),
-                row["payload"]!.DeepClone(),
+                Clone(row["id"]), Clone(row["user_id"]), Clone(row["kind"]),
+                Clone(row["title"]), Clone(row["body"]), Clone(row["created"]),
+                Clone(row["payload"]),
             });
         return row;
     }
@@ -179,6 +182,8 @@ public static class Notify
             return true;
         }
     }
+
+    private static JsonNode? Clone(JsonNode? n) => n?.DeepClone();
 
     private static string JsString(string? s) => s ?? "";
     private static string Or(string? s, string fallback) => string.IsNullOrEmpty(s) ? fallback : s;
