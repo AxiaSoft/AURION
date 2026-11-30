@@ -31,18 +31,33 @@ public static class Config
 {
     public static string File_ => Paths.Config;
 
-    public static string Factory
+    private static string? _factory;
+
+    /*
+     * Which file the factory defaults come from is decided ONCE, the
+     * first time it is needed, and then kept - because config.js decides
+     * it once at module load:
+     *
+     *     const FACTORY = FACTORY_CANDIDATES.find(fs.existsSync) || ...
+     *
+     * Resolving it per call looks tidier and is a different program: if
+     * the file beside the live config is removed while the desk is
+     * running, the Node desk goes on using the path it chose and a
+     * per-call version would silently switch to the copy in the source
+     * tree. The parity run caught exactly this, as a 123-step script
+     * disagreeing on step 3.
+     */
+    public static string Factory => _factory ??= ResolveFactory();
+
+    private static string ResolveFactory()
     {
-        get
+        var candidates = new[]
         {
-            var candidates = new[]
-            {
-                Path.Combine(Path.GetDirectoryName(File_) ?? ".", "aurion.factory.json"),
-                Path.Combine(Paths.Root, "config", "aurion.factory.json"),
-            };
-            foreach (var c in candidates) if (System.IO.File.Exists(c)) return c;
-            return candidates[0];
-        }
+            Path.Combine(Path.GetDirectoryName(File_) ?? ".", "aurion.factory.json"),
+            Path.Combine(Paths.Root, "config", "aurion.factory.json"),
+        };
+        foreach (var c in candidates) if (System.IO.File.Exists(c)) return c;
+        return candidates[0];
     }
 
     private static readonly string[] UnsafeKeys = { "__proto__", "constructor", "prototype" };

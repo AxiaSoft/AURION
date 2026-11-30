@@ -85,6 +85,17 @@ const nasty = {
 
 const base = { ...factory, ...nasty };
 
+/* The factory file has to exist in both config directories BEFORE
+   either side starts, because config.js resolves which factory file to
+   use once, at module load. Writing it as the second step of the script
+   meant the JavaScript had already settled on the repository's own
+   config/aurion.factory.json while the C# found the temporary one -
+   which is how the difference above was discovered. */
+for (const dir of [js.conf, cs.conf]) {
+  fs.writeFileSync(path.join(dir, "aurion.factory.json"),
+                   JSON.stringify(factory, null, 2) + "\n");
+}
+
 /* ------------------------------------------------------------ the script */
 
 const script = [];
@@ -92,7 +103,6 @@ const push = (s) => { script.push(s); return s; };
 
 /* 1. A fresh install: no config, a factory file present. */
 push({ op: "deleteConfig" });
-push({ op: "writeFile", where: "config", name: "aurion.factory.json", text: JSON.stringify(factory, null, 2) + "\n" });
 push({ op: "ensure" });
 push({ op: "readConfig" });
 push({ op: "load" });
