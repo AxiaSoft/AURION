@@ -469,7 +469,7 @@ public static class Bcrypt
     /// than throwing on a malformed hash - a corrupt record is a failed
     /// login, not a crash in the login path.
     /// </summary>
-    public static bool CompareSync(string password, string hash)
+    public static bool CompareSync(string? password, string? hash)
     {
         if (password is null || hash is null) return false;
         if (hash.Length != 60) return false;
@@ -480,7 +480,7 @@ public static class Bcrypt
     }
 
     /// <summary>Read the cost out of a stored hash, or -1 if it is not readable.</summary>
-    public static int GetRounds(string hash)
+    public static int GetRounds(string? hash)
     {
         if (string.IsNullOrEmpty(hash)) return -1;
         var parts = hash.Split('$');
