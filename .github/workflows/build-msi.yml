@@ -80,10 +80,45 @@ jobs:
       - name: Branding assets are the formats they claim
         run: python installer/assets/build-assets.py --verify
 
+  # Does the C# compile? Asked on its own, because the MSI job answers a
+  # much bigger question - fetch ~300 MB of runtimes, stage a payload, run
+  # WiX - and when any of that breaks it tells you nothing about the code.
+  #
+  # The window project sets EnableWindowsTargeting, so a Windows desktop
+  # app builds on a Linux runner with the targeting packs from NuGet. That
+  # makes this the fast gate: about a minute, no vendor, no WiX.
+  #
+  # It matters more than usual while the native migration is under way
+  # (docs/NATIVE-MIGRATION.md): that work is written with no .NET SDK in
+  # reach, so this job is the only thing standing between it and guesswork.
+  compile:
+    name: C# compiles
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: Build the window
+        run: |
+          dotnet build installer/window/AurionWindow.csproj \
+            -c Release -p:EnableWindowsTargeting=true \
+            -warnaserror:CS0108,CS0114,CS0162,CS0168,CS0219
+
+      - name: Build the setup and uninstall shells
+        run: |
+          shopt -s nullglob
+          for proj in installer/shell/*/*.csproj; do
+            echo "== $proj"
+            dotnet build "$proj" -c Release -p:EnableWindowsTargeting=true
+          done
+
   msi:
     name: Installer
     runs-on: windows-latest
-    needs: checks
+    needs: checks, compile
     steps:
       - uses: actions/checkout@v4
 
@@ -126,8 +161,21 @@ jobs:
           if ("${{ github.event.inputs.version }}" -ne "") {
             $buildArgs += @("-Version", "${{ github.event.inputs.version }}")
           }
-          & powershell -ExecutionPolicy Bypass -File installer\tools\build-msi.ps1 @buildArgs
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          # Tee'd, and the tail re-emitted as ::error:: on failure. Run logs
+          # live on a storage host that is not always reachable from where
+          # this gets debugged; annotations come back through the API, so a
+          # red build says WHY without anyone opening the browser.
+          & powershell -ExecutionPolicy Bypass -File installer\tools\build-msi.ps1 @buildArgs 2>&1 |
+            Tee-Object -FilePath "$env:RUNNER_TEMP\build-msi.out"
+          $code = $LASTEXITCODE
+          if ($code -ne 0) {
+            $tail = Get-Content "$env:RUNNER_TEMP\build-msi.out" -Tail 40
+            foreach ($line in $tail) {
+              $clean = ($line -replace "`r", "") -replace "::", ":"
+              if ($clean.Trim()) { Write-Host "::error::$clean" }
+            }
+            exit $code
+          }
 
       - name: Where the MSI landed
         if: always()
