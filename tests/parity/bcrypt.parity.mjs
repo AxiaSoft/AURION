@@ -61,6 +61,12 @@ try {
 }
 
 const { ok, same, die, finish } = makeJudge("bcrypt");
+
+/* Progress markers. This harness once died inside V8 - "Fatal
+   JavaScript invalid size error" - with no verdict and no annotation,
+   and the job's logs cannot be downloaded. A marker before each phase
+   is the difference between "something failed" and a line number. */
+const mark = (what) => console.log("... " + what);
 requireDotnet("bcrypt");
 
 /* ------------------------------------------------------------- the inputs */
@@ -127,6 +133,7 @@ salts.push("$2a$04$" + "9".repeat(22));
    op. Counting has produced a silently-vacuous assertion in this suite
    before: at() returned -1, both sides compared undefined to undefined,
    and the check passed while testing nothing. */
+mark("building the script");
 const script = [];
 const note = [];
 const push = (step, tag) => { script.push(step); note.push(tag); };
@@ -188,6 +195,7 @@ for (const salt of badSalts) push({ op: "hash", password: "password", salt }, `b
 /* 3. Verification, both ways round. The JavaScript hashes are computed
       here and handed to the C# to check; the C# hashes come back and are
       checked here. */
+mark("hashing the reference vectors in bcryptjs");
 const jsHashes = [];
 for (const password of passwords) {
   const salt = salts[passwords.indexOf(password) % 6];
@@ -218,6 +226,7 @@ for (let i = 0; i < 12; i++) push({ op: "gensalt", rounds: 4 + (i % 10) }, "gens
 
 /* ------------------------------------------------------------- both sides */
 
+mark("computing the JavaScript answers");
 const mine = script.map((s) => {
   try {
     switch (s.op) {
@@ -239,6 +248,7 @@ const mine = script.map((s) => {
   }
 });
 
+mark("asking the C#");
 let theirs;
 try {
   theirs = askTheCSharp({ bcryptScript: script });
@@ -246,6 +256,7 @@ try {
   die("the C# would not answer", String(e.message || e).split("\n")[0]);
 }
 
+mark("comparing");
 const answers = theirs.bcryptScript || [];
 
 /* gensalt is random on both sides and cannot be compared by value. */
@@ -257,6 +268,7 @@ same("the whole script, " + script.length + " steps",
 
 /* Every hash the C# produced, verified by the library it is replacing.
    This is the one that matters: it is the upgrade path. */
+mark("cross-verifying");
 let crossChecked = 0;
 let crossFailed = 0;
 for (let i = 0; i < script.length; i++) {
