@@ -479,13 +479,49 @@ public static class Bcrypt
         return FixedTimeEquals(computed, hash);
     }
 
-    /// <summary>Read the cost out of a stored hash, or -1 if it is not readable.</summary>
-    public static int GetRounds(string? hash)
+    /// <summary>
+    /// Read the cost out of a stored hash, or null if it is not
+    /// readable. Null and not -1: bcryptjs is `parseInt(hash.split("$")[2])`
+    /// and gives NaN for anything it cannot read, which is an absence
+    /// rather than a value. -1 is a number, and a caller comparing
+    /// `rounds &lt; 12` to decide whether to re-hash would treat -1 as
+    /// "too weak, re-hash" and NaN as "leave it alone". Those are
+    /// different decisions about a corrupt record, so the port gives the
+    /// absence back as an absence. CI, step 354.
+    /// </summary>
+    public static int? GetRounds(string? hash)
     {
-        if (string.IsNullOrEmpty(hash)) return -1;
+        if (hash is null) return null;
         var parts = hash.Split('$');
-        if (parts.Length < 4) return -1;
-        return int.TryParse(parts[2], out var r) ? r : -1;
+        if (parts.Length < 3) return null;
+        return JsParseInt(parts[2]);
+    }
+
+    /// <summary>
+    /// parseInt, as JavaScript means it: leading whitespace is skipped,
+    /// an optional sign is allowed, digits are taken until the first
+    /// character that is not one, and the result is whatever was read -
+    /// so "12abc" is 12, "abc" is NaN, and "" is NaN. int.TryParse
+    /// refuses all three of the first kind, which would have made
+    /// "$2a$12x$..." unreadable here and readable there.
+    /// </summary>
+    private static int? JsParseInt(string text)
+    {
+        var i = 0;
+        while (i < text.Length && char.IsWhiteSpace(text[i])) i++;
+        var sign = 1;
+        if (i < text.Length && (text[i] == '+' || text[i] == '-'))
+        {
+            if (text[i] == '-') sign = -1;
+            i++;
+        }
+        var start = i;
+        /* [0-9] and not char.IsDigit: JavaScript's parseInt takes ASCII
+           digits only, while char.IsDigit accepts every Unicode decimal
+           digit, so a Persian numeral would parse here and not there. */
+        while (i < text.Length && text[i] >= '0' && text[i] <= '9') i++;
+        if (i == start) return null;
+        return sign * int.Parse(text.Substring(start, i - start));
     }
 
     private static string Head(string s, int n) => s.Length <= n ? s : s.Substring(0, n);

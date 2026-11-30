@@ -235,6 +235,13 @@ const badHashes = [
 for (const hash of badHashes) push({ op: "verify", password: "password", hash }, `bad hash ${JSON.stringify(hash)}`);
 for (const hash of badHashes) push({ op: "rounds", hash }, `rounds of ${JSON.stringify(hash)}`);
 for (const { hash } of jsHashes.slice(0, 5)) push({ op: "rounds", hash }, "rounds of a good hash");
+/* parseInt is more forgiving than int.TryParse in both directions.
+   "12abc" is 12 to JavaScript and a refusal to TryParse; a Persian
+   numeral is a digit to char.IsDigit and not to parseInt. */
+for (const h of ["$2a$12abc$x", "$2a$ 7$x", "$2a$+8$x", "$2a$-9$x", "$2a$۱۲$x",
+                 "$2a$$x", "$2a$007$x", "$2a$1e2$x", "$2a$0x10$x", "$$$", "$2a"]) {
+  push({ op: "rounds", hash: h }, `rounds of ${JSON.stringify(h)}`);
+}
 
 /* 5. Fresh salts. Random, so judged by shape and by never repeating. */
 for (let i = 0; i < 12; i++) push({ op: "gensalt", rounds: 4 + (i % 10) }, "gensalt");
@@ -252,9 +259,13 @@ const mine = script.map((s) => {
            Both refuse the login; the harness compares the decision, which
            is what the caller acts on. */
         try { return bcrypt.compareSync(s.password, s.hash); } catch { return false; }
-      case "rounds":
-        if (!s.hash) return -1;
-        try { return bcrypt.getRounds(s.hash); } catch { return -1; }
+      case "rounds": {
+        /* NaN is JSON null, which is what the C# returns for the same
+           inputs - an unreadable cost is an absence, not the number -1. */
+        if (s.hash == null) return null;
+        try { const r = bcrypt.getRounds(s.hash); return Number.isFinite(r) ? r : null; }
+        catch { return null; }
+      }
       case "gensalt": return "random";
       default: return "unknown-op";
     }

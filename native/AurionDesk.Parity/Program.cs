@@ -447,8 +447,11 @@ if (job["bcryptScript"] is JsonArray bcryptScript)
                                                    o["hash"]?.GetValue<string>()));
                     break;
                 case "rounds":
-                    answers.Add(Bcrypt.GetRounds(o["hash"]?.GetValue<string>()));
+                {
+                    var r = Bcrypt.GetRounds(o["hash"]?.GetValue<string>());
+                    answers.Add(r is null ? null : JsonValue.Create(r.Value));
                     break;
+                }
                 case "gensalt":
                     /* Random, so the harness judges its shape and its
                        uniqueness, never its value. */
