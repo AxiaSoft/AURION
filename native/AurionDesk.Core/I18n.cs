@@ -116,15 +116,62 @@ public static class I18n
         var text = JsString(node);
         if (vars is not null)
         {
-            foreach (var kv in vars)
-            {
-                /* Replace, which in .NET replaces every occurrence -
-                   the same as JavaScript's replaceAll, and NOT the same
-                   as JavaScript's replace. */
-                text = text.Replace("{" + kv.Key + "}", kv.Value, StringComparison.Ordinal);
-            }
+            foreach (var kv in vars) text = JsReplaceAll(text, "{" + kv.Key + "}", kv.Value);
         }
         return text;
+    }
+
+    /// <summary>
+    /// replaceAll, as JavaScript means it - INCLUDING the dollar
+    /// escapes in the replacement.
+    ///
+    /// This is the trap. String.prototype.replaceAll with a plain
+    /// STRING pattern still interprets $ sequences in the replacement:
+    ///
+    ///     "Hello {name}".replaceAll("{name}", "$&")  -> "Hello {name}"
+    ///     "Hello {name}".replaceAll("{name}", "$'")  -> "Hello "
+    ///     "Hello {name}".replaceAll("{name}", "$$")  -> "Hello $"
+    ///
+    /// .NET's string.Replace is literal, so a label rendered with a
+    /// value containing "$&amp;" or "$'" came out differently on the two
+    /// sides. CI, step 255. These values are not hypothetical - they
+    /// are whatever ends up in a substitution, which includes names and
+    /// symbols that came from a user.
+    ///
+    /// $n and $&lt;name&gt; are left alone, because a string pattern has no
+    /// capture groups and JavaScript leaves them alone too.
+    /// </summary>
+    private static string JsReplaceAll(string text, string find, string replacement)
+    {
+        if (find.Length == 0) return text;
+        var sb = new StringBuilder();
+        var at = 0;
+        while (true)
+        {
+            var hit = text.IndexOf(find, at, StringComparison.Ordinal);
+            if (hit < 0) { sb.Append(text, at, text.Length - at); break; }
+            sb.Append(text, at, hit - at);
+            AppendExpanded(sb, replacement, text, hit, find.Length);
+            at = hit + find.Length;
+        }
+        return sb.ToString();
+    }
+
+    private static void AppendExpanded(StringBuilder sb, string replacement, string whole, int at, int len)
+    {
+        for (var i = 0; i < replacement.Length; i++)
+        {
+            if (replacement[i] != '$' || i + 1 >= replacement.Length) { sb.Append(replacement[i]); continue; }
+            var next = replacement[i + 1];
+            switch (next)
+            {
+                case '$': sb.Append('$'); i++; break;
+                case '&': sb.Append(whole, at, len); i++; break;
+                case '`': sb.Append(whole, 0, at); i++; break;
+                case '\'': sb.Append(whole, at + len, whole.Length - at - len); i++; break;
+                default: sb.Append('$'); break;   // $1, $<x>: left as written
+            }
+        }
     }
 
     /// <summary>

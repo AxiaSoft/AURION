@@ -108,8 +108,22 @@ const varCases = [
   { key: "msg.braces", vars: { missing: "filled" } },
   { key: "msg.literal", vars: { not_a_var: "no" } },
   { key: "msg.greet", vars: { name: "100%" } },             // $ and % are not special here
-  { key: "msg.greet", vars: { name: "$&" } },               // but $& IS special to String.replace
+  /* The dollar escapes. replaceAll interprets these even with a plain
+     string pattern, which is not obvious and is exactly the sort of
+     thing a port gets wrong silently. */
+  { key: "msg.greet", vars: { name: "$&" } },
   { key: "msg.greet", vars: { name: "$$" } },
+  { key: "msg.greet", vars: { name: "$`" } },
+  { key: "msg.greet", vars: { name: "$'" } },
+  { key: "msg.greet", vars: { name: "$1" } },
+  { key: "msg.greet", vars: { name: "$<x>" } },
+  { key: "msg.greet", vars: { name: "a$&b" } },
+  { key: "msg.greet", vars: { name: "$$&" } },
+  { key: "msg.greet", vars: { name: "$" } },
+  { key: "msg.twice", vars: { a: "$&" } },
+  { key: "msg.twice", vars: { a: "$`" } },
+  { key: "msg.twice", vars: { a: "$'" } },
+  { key: "msg.both", vars: { a: "$'", b: "$`" } },
   { key: "msg.greet", vars: { name: "a\nb" } },
   { key: "num", vars: { a: "1" } },
   { key: "missing.key", vars: { a: "1" } },
