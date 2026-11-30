@@ -235,10 +235,14 @@ public static class Bcrypt
         var rs = new List<byte>();
         int off = 0, slen = s.Length, olen = 0;
 
-        sbyte Index(int at)
+        /* int, not sbyte. These are compared against -1 and then
+           folded into a byte with |, and a sign-extended sbyte in a
+           bitwise-or is both a compiler warning and a genuine way to
+           smear ones across the high bits. */
+        int Index(int at)
         {
             var code = s[at];
-            return code < Base64Index.Length ? Base64Index[code] : (sbyte)-1;
+            return code < Base64Index.Length ? Base64Index[code] : -1;
         }
 
         while (off < slen - 1 && olen < len)
@@ -258,6 +262,11 @@ public static class Bcrypt
             if (++olen >= len || off >= slen) break;
             var c4 = Index(off++);
             o = (c3 & 0x03) << 6;
+            /* c4 is deliberately NOT checked against -1, and deliberately
+               not masked. The JavaScript does not check it either, so a
+               malformed salt folds -1 in here and both sides end up with
+               the same wrong byte. Masking it would be tidier and would
+               make the port disagree. */
             o |= c4;
             rs.Add((byte)o);
             ++olen;
