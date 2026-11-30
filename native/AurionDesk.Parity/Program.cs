@@ -32,7 +32,7 @@ using Aurion.Desk;
 var stdin = new StreamReader(Console.OpenStandardInput(), new UTF8Encoding(false));
 var stdout = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false)) { AutoFlush = false };
 
-var input = await stdin.ReadToEndAsync();
+var input = await Console.In.ReadToEndAsync();  // TEMPORARY: proving the gate bites
 var job = JsonNode.Parse(string.IsNullOrWhiteSpace(input) ? "{}" : input)!.AsObject();
 var result = new JsonObject();
 
