@@ -211,6 +211,7 @@ check in `tests/parity/`:
 | `backend/src/mailer.js` (151) + `host.js` (171) — partial | `Mailer.cs`, `Host.cs` | a 100-step script; the wipe compared as the complete list of what survived a populated installation |
 | `backend/src/i18n.js` (79) + `owner.js` (89) — partial | `I18n.cs`, `Owner.cs` | **481 steps**: lookups interleaved with replacing the pack files on disk, every `$` escape in a substitution, and the owner pin judged through config-and-file precedence |
 | `backend/src/db.js` (227) — the spawn protocol, not the database | `Db.cs` | **118 steps, 37 assertions**: both sides really launch an interpreter and hand it the real `access_db.py`, and a stand-in reports back argv, stdin and environment. Five nudged stand-ins proved red. The SQLite connection itself is Stage 2 — a proved-equivalent replacement, not a port |
+| `backend/src/otp.js` (143) + `notify.js` (61) | `Otp.cs`, `Notify.cs` | **202 steps, 48 assertions**: twenty spellings of a six-digit code, the rate limit across the hour boundary, the store read back after every verify, and every notification statement read off the wire. Seven nudged stand-ins proved red |
 | `bcryptjs` (the dependency, not a file) | `Bcrypt.cs` | **390 steps, checked both ways**: every hash the C# makes is verified by bcryptjs and every hash bcryptjs makes is verified by the C#, and the strings are compared character for character |
 | `backend/src/support-window.js` + `engine.js` — partial | `SupportWindow.cs`, `Engine.cs` | a 602-step script against a stand-in engine in its own process: 261 malformed update-states at nine moments each, the busy/offline machine on a clock the test controls, and real requests to a route that never answers |
 
@@ -484,3 +485,37 @@ that moved the payload to argv would pass every functional test ever
 written, which is why `tests/parity/db.parity.mjs` does not mock the
 spawn — both implementations really launch an interpreter and the
 stand-in reports back what it was actually given.
+
+## Three faults the C# had that only CI could find
+
+The parity harnesses are driven against a stand-in built out of the
+JavaScript, which proves the questions bite but cannot exercise the
+C#. These three came back from the real .NET run and are worth
+recording, because all three are the kind of mistake that compiles,
+runs, and quietly does the wrong thing.
+
+**A `JsonValue` holding a CLR `long` throws when read as a `double`.**
+`Otp.RecordAttempt` writes timestamps as longs; `AsMs` read them as
+doubles, every read threw, the catch treated every stored attempt as
+unreadable, and the five-an-hour rate limit silently stopped limiting
+anything. `TryGetValue` in the right order, or nothing.
+
+**`DeepClone()` on a null node throws.** `notify.push` with no user id
+is a row the desk inserts quite happily; the port threw a
+NullReferenceException on it.
+
+**A key that was never there is not a key that is null.** JavaScript
+drops an undefined property when it stringifies and keeps an explicit
+null, and `System.Text.Json` cannot tell them apart from the value, so
+`publicRow` has to decide on the presence of the key. This is the
+second time the same distinction has bitten this migration - the first
+was the dotted-path walk in `i18n.js`.
+
+## And one more fault in the desk
+
+A `data/otp.json` whose contents are a JSON array - `[]` - is not
+rejected. JavaScript hangs `items` and `attempts` off the array, so
+`issue()` works, a code is sent, and then `JSON.stringify` drops those
+properties again and writes `[]` back. The user is sent a code that
+can never verify. The port reproduces it exactly, and
+`tests/parity/otp.parity.mjs` pins all three steps of it.
