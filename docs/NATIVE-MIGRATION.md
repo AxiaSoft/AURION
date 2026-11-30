@@ -195,3 +195,21 @@ bundled Python altogether.
 
 **It does not block the native work.** The `C# compiles` job is green in 27
 seconds and is the gate that matters here.
+
+## Stage 1 progress
+
+Ported, each proved against the JavaScript it replaces by its own parity
+check in `tests/parity/`:
+
+| JavaScript | C# | what the check asks |
+|---|---|---|
+| `backend/src/totp.js` (124) | `native/AurionDesk.Core/Totp.cs` | base32 both ways incl. 5 inputs that must throw, HOTP past the 32-bit counter anchored to the RFC 4226 vector, the otpauth URI character for character, both directions of at-rest wrapping |
+| `backend/src/identity.js` (100) | `Identity.cs` | 169 strings: every regex boundary, the reserved names in each case, trailing newlines, the Iranian prefixes that exist and those that do not, four spellings of one number |
+| `backend/src/build-id.js` (121) | `BuildId.cs` | seven generated source trees: the skip list, byte-vs-locale ordering, an empty file, a non-ASCII name, an empty tree, a missing one |
+
+`proveExists()` in `identity.js` is deliberately not ported yet: it does a
+live DNS MX lookup and cannot be compared offline, so it moves with the
+HTTP layer.
+
+Every harness was run against deliberately broken stand-ins before being
+trusted. A check that has never failed has not been shown to work.
