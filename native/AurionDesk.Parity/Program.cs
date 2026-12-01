@@ -1990,6 +1990,9 @@ if (job["updScript"] is JsonArray updScript)
     GithubUpdate.Reset();
     Updater.Reset();
     BuildStamp.Reset();
+    /* the engine source, which is what the fingerprint is taken over */
+    BuildId.SourceDir = Path.Combine(Paths.Root, "engine", "aurion");
+    BuildId.Invalidate();
 
     var upNow = 1_700_000_000_000L;
     var upWindows = false;
