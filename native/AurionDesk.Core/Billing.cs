@@ -211,7 +211,14 @@ public static class Billing
                     ["mobile"] = Truthy(user["phone"]) ? user["phone"]!.DeepClone() : "",
                 },
             });
-            var data = (res as JsonObject)?["data"] as JsonObject;
+            /* `const data = res && res.data` keeps three states
+               apart that C# collapses into one null: no answer at all
+               (null), an answer with no data key (undefined), and an
+               answer whose data is null. They produce different
+               bodies, so they are tracked separately. */
+            var resObj = res as JsonObject;
+            var dataIsUndefined = res is not null && resObj is not null && !resObj.ContainsKey("data");
+            var data = resObj?["data"] as JsonObject;
             /* data.code !== 100 - strictly the number. The gateway has
                been known to answer with the string "100", and that is
                NOT a successful payment request. */
@@ -223,8 +230,16 @@ public static class Billing
                    key. Third time this distinction has mattered in
                    this migration. */
                 var fail = new JsonObject { ["ok"] = false, ["error"] = "gateway" };
-                if (data is null) fail["detail"] = null;
-                else if (data.ContainsKey("message")) fail["detail"] = data["message"]?.DeepClone();
+                if (data is not null)
+                {
+                    /* data && data.message - undefined when the key is
+                       absent, and JSON.stringify drops it. */
+                    if (data.ContainsKey("message")) fail["detail"] = data["message"]?.DeepClone();
+                }
+                else if (!dataIsUndefined)
+                {
+                    fail["detail"] = null;
+                }
                 return fail;
             }
             authority = JsString(data["authority"]);
@@ -409,7 +424,14 @@ public static class Billing
                 ["amount"] = Num(row["amount"]),
                 ["authority"] = authority,
             });
-            var data = (res as JsonObject)?["data"] as JsonObject;
+            /* `const data = res && res.data` keeps three states
+               apart that C# collapses into one null: no answer at all
+               (null), an answer with no data key (undefined), and an
+               answer whose data is null. They produce different
+               bodies, so they are tracked separately. */
+            var resObj = res as JsonObject;
+            var dataIsUndefined = res is not null && resObj is not null && !resObj.ContainsKey("data");
+            var data = resObj?["data"] as JsonObject;
             var code = data?["code"];
 
             /* 100 is paid, 101 is "already verified" - which is still
