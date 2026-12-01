@@ -53,7 +53,8 @@ function fakeSocket(queue, log) {
         accept: (opts.headers && opts.headers.Accept) || "",
         agent: (opts.headers && opts.headers["User-Agent"]) || "",
         contentType: (opts.headers && opts.headers["Content-Type"]) || "",
-        contentLength: (opts.headers && opts.headers["Content-Length"]) || "",
+        /* node puts this one in as a number; the header it sends is text */
+        contentLength: String((opts.headers && opts.headers["Content-Length"]) || ""),
       });
       const req = new EventEmitter();
       let dead = false;
