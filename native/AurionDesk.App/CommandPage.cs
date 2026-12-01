@@ -32,7 +32,9 @@ public sealed class CommandPage
     private readonly TextBlock _build = new();
     private readonly TextBlock _support = new();
 
+    private readonly LiveSocket _live = new();
     private DispatcherQueueTimer? _timer;
+    private DispatcherQueue? _queue;
 
     public CommandPage(Shell shell, string lang)
     {
@@ -57,9 +59,9 @@ public sealed class CommandPage
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
         };
 
-        /* Start polling only once the page is on screen, and stop when
-           it leaves: a timer that outlives its view is a view that
-           gets updated after it is gone. */
+        /* Start listening only once the page is on screen, and stop
+           when it leaves: a timer or a socket that outlives its view
+           is a view that gets updated after it is gone. */
         page.Loaded += (_, _) => Start(page.DispatcherQueue);
         page.Unloaded += (_, _) => Stop();
         return page;
@@ -93,6 +95,21 @@ public sealed class CommandPage
     private void Start(DispatcherQueue queue)
     {
         if (_timer is not null) return;
+        _queue = queue;
+
+        /* Two sources, and they are not redundant.
+         *
+         * The socket is a proxy of the engine's own stream, so it
+         * reports a death the moment the connection drops - seconds
+         * ahead of any poll. But it only runs once there is a
+         * session, and it says nothing about the build or the
+         * support window. The poll answers those, and covers the
+         * window before sign-in. Whichever speaks last wins, which
+         * is right: both are reporting the same engine, and the
+         * fresher answer is the true one. */
+        _live.EngineState += state => Post(() => ShowEngine(state));
+        _live.Start();
+
         _timer = queue.CreateTimer();
         _timer.Interval = TimeSpan.FromSeconds(5);
         _timer.Tick += async (_, _) => await Refresh();
@@ -104,6 +121,29 @@ public sealed class CommandPage
     {
         _timer?.Stop();
         _timer = null;
+        _live.Stop();
+    }
+
+    /// <summary>
+    /// Socket frames arrive on a thread-pool thread; XAML may only be
+    /// touched on the one that made it.
+    /// </summary>
+    private void Post(Action work) => _queue?.TryEnqueue(() => work());
+
+    /// <summary>
+    /// The engine, in the desk's own three states. Busy counts as up,
+    /// the same as it does in the web desk: an engine that answered
+    /// seconds ago and is quiet right now - saving candles, running a
+    /// backtest, waiting on a MetaTrader call - has not gone
+    /// anywhere, and painting it dead is what made the light flash
+    /// while the terminal reconnected. The distinction survives in
+    /// the colour of the chip, not in the sentence.
+    /// </summary>
+    private void ShowEngine(string state)
+    {
+        var up = state is "online" or "busy";
+        _engine.Text = Say(up ? "status.engine_live" : "status.engine_down");
+        EngineStateChanged?.Invoke(state.Length == 0 ? "offline" : state);
     }
 
     private async Task Refresh()
@@ -116,22 +156,11 @@ public sealed class CommandPage
                honest way to report the engine when the thing that
                would know is silent, so it reads as down and the
                window says nothing it cannot support. */
-            _engine.Text = Say("status.engine_down");
-            EngineStateChanged?.Invoke("offline");
+            ShowEngine("offline");
             return;
         }
 
-        /* Busy counts as up, the same as it does in the web desk: an
-           engine that answered seconds ago and is quiet right now -
-           saving candles, running a backtest, waiting on a MetaTrader
-           call - has not gone anywhere, and painting it dead is what
-           made the light flash while the terminal reconnected. The
-           distinction survives in the colour of the chip, not in the
-           sentence. */
-        var state = Text(health["engine"]);
-        var up = state is "online" or "busy";
-        _engine.Text = Say(up ? "status.engine_live" : "status.engine_down");
-        EngineStateChanged?.Invoke(state.Length == 0 ? "offline" : state);
+        ShowEngine(Text(health["engine"]));
 
         var build = health["build"];
         var version = Text(build?["version"]);
