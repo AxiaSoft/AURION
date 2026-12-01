@@ -495,9 +495,9 @@ if (job["authScript"] is JsonArray authScript)
                     var chars = (o["codes"]?.AsArray() ?? new JsonArray())
                         .Select(c2 => (char)c2!.GetValue<int>()).ToArray();
                     var safe = Auth.BcryptSafe(new string(chars));
-                    var codes = new JsonArray();
-                    foreach (var ch in safe) codes.Add((int)ch);
-                    auAnswers.Add(codes);
+                    var auCodes = new JsonArray();
+                    foreach (var ch in safe) auCodes.Add((int)ch);
+                    auAnswers.Add(auCodes);
                     break;
                 }
                 case "clientIp": auAnswers.Add(Auth.ClientIp(o["req"])); break;
