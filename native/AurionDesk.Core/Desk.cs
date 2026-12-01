@@ -1484,6 +1484,11 @@ public static class Desk
             req.Headers[key] = ctx.Request.Headers[key] ?? "";
         }
         var res = await Handle(req);
+        if (res.Status < 100 || res.Status > 999)
+        {
+            throw new InvalidOperationException(
+                $"status {res.Status} for {req.Method} {req.Path} (sent={res.Sent})");
+        }
         ctx.Response.StatusCode = res.Status;
         foreach (var kv in res.Headers)
         {
