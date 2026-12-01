@@ -587,7 +587,9 @@ public static class Billing
         {
             var v = a[i];
             var j = i - 1;
-            while (j >= 0 && (a[j] - v) > 0) { a[j + 1] = a[j]; j--; }
+            /* comparator (x, y) => y - x, so "greater" means SMALLER:
+               the list ends up descending, as the JavaScript does. */
+            while (j >= 0 && (v - a[j]) > 0) { a[j + 1] = a[j]; j--; }
             a[j + 1] = v;
         }
         return a;
