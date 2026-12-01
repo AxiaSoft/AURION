@@ -192,7 +192,11 @@ public static class Auth
             ? raw
             : new JsonObject { ["value"] = Clone(raw) };
 
-        var value = JsTrim(Truthy(ident!["value"]) ? JsText(ident["value"]) : "");
+        /* indexing an ARRAY by a string name throws in .NET where
+           JavaScript simply hands back undefined, and an array really
+           does reach here: typeof [] is "object" */
+        var valueNode = ident is JsonObject io ? io["value"] : null;
+        var value = JsTrim(Truthy(valueNode) ? JsText(valueNode) : "");
         if (value.Length == 0) return null;
         var low = value.ToLowerInvariant();
 
