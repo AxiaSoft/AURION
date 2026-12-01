@@ -125,22 +125,13 @@ jobs:
           dotnet build native/AurionDesk.Core/AurionDesk.Core.csproj -c Release
           dotnet build native/AurionDesk.Parity/AurionDesk.Parity.csproj -c Release
 
-      # Stage 4: the surface. Separate from the core because it is the
-      # only part that needs Windows types - the numbers behind it are
-      # checked by the parity run below, on this same Linux runner.
-      - name: Build the native surface
-        # Reported as annotations, not just as log lines: the logs for
-        # these jobs cannot be downloaded after the fact, so a failure
-        # that is only in the log is a failure nobody can read.
-        run: |
-          if ! dotnet build native/AurionDesk.Ui/AurionDesk.Ui.csproj -c Release > /tmp/ui.log 2>&1; then
-            cat /tmp/ui.log
-            grep -iE "error|unable to|not found" /tmp/ui.log | head -20 | while IFS= read -r line; do
-              echo "::error::ui: $line"
-            done
-            exit 1
-          fi
-          cat /tmp/ui.log
+      # The surface (Stage 4) is NOT built here. It references the
+      # Windows App SDK, whose resource compiler is a Windows-only
+      # MSBuild task, so this runner gets as far as MrtCore.PriGen and
+      # stops. It is built on the Windows job instead, and the numbers
+      # behind it - every blur radius, every colour - are checked on
+      # this runner by the parity run below, which is where a change in
+      # appearance would actually show up.
 
       - name: The library the port has to match
         # bcrypt parity compares against bcryptjs itself, in both
@@ -242,22 +233,10 @@ jobs:
           dotnet build native/AurionDesk.Core/AurionDesk.Core.csproj -c Release
           dotnet build native/AurionDesk.Parity/AurionDesk.Parity.csproj -c Release
 
-      # Stage 4: the surface. Separate from the core because it is the
-      # only part that needs Windows types - the numbers behind it are
-      # checked by the parity run below, on this same Linux runner.
+      # Stage 4: the surface. Only here - the Windows App SDK's
+      # resource compiler does not run on Linux.
       - name: Build the native surface
-        # Reported as annotations, not just as log lines: the logs for
-        # these jobs cannot be downloaded after the fact, so a failure
-        # that is only in the log is a failure nobody can read.
-        run: |
-          if ! dotnet build native/AurionDesk.Ui/AurionDesk.Ui.csproj -c Release > /tmp/ui.log 2>&1; then
-            cat /tmp/ui.log
-            grep -iE "error|unable to|not found" /tmp/ui.log | head -20 | while IFS= read -r line; do
-              echo "::error::ui: $line"
-            done
-            exit 1
-          fi
-          cat /tmp/ui.log
+        run: dotnet build native/AurionDesk.Ui/AurionDesk.Ui.csproj -c Release
 
       # Deliberately NOT chcp 65001. A fix that only works because the
       # workflow changed the console code page would not be a fix for the
