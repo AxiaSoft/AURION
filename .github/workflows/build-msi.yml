@@ -125,6 +125,12 @@ jobs:
           dotnet build native/AurionDesk.Core/AurionDesk.Core.csproj -c Release
           dotnet build native/AurionDesk.Parity/AurionDesk.Parity.csproj -c Release
 
+      # Stage 4: the surface. Separate from the core because it is the
+      # only part that needs Windows types - the numbers behind it are
+      # checked by the parity run below, on this same Linux runner.
+      - name: Build the native surface
+        run: dotnet build native/AurionDesk.Ui/AurionDesk.Ui.csproj -c Release
+
       - name: The library the port has to match
         # bcrypt parity compares against bcryptjs itself, in both
         # directions. Without it the check cannot run, and it fails
@@ -224,6 +230,12 @@ jobs:
         run: |
           dotnet build native/AurionDesk.Core/AurionDesk.Core.csproj -c Release
           dotnet build native/AurionDesk.Parity/AurionDesk.Parity.csproj -c Release
+
+      # Stage 4: the surface. Separate from the core because it is the
+      # only part that needs Windows types - the numbers behind it are
+      # checked by the parity run below, on this same Linux runner.
+      - name: Build the native surface
+        run: dotnet build native/AurionDesk.Ui/AurionDesk.Ui.csproj -c Release
 
       # Deliberately NOT chcp 65001. A fix that only works because the
       # workflow changed the console code page would not be a fix for the

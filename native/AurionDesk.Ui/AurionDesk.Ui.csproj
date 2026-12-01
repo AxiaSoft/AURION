@@ -1,0 +1,59 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- ==========================================================================
+       AURION desk - the native surface
+
+       Stage 4 of docs/NATIVE-MIGRATION.md: the interface is ported too, and
+       the liquid glass has to survive it.
+
+       This is the layer where a recipe becomes a real brush. Theme.cs in the
+       portable core reads the numbers the stylesheet compiled - a blur
+       radius, a saturation factor, a tint - and knows nothing about how
+       Windows draws; this builds the composition chain those numbers
+       describe, and knows nothing about where they came from.
+
+       Split that way on purpose. The numbers can then be checked on a Linux
+       CI runner in seconds against the JavaScript, which is the only reason
+       any of this work is verifiable at all, while the part that genuinely
+       needs Windows stays small enough to read.
+
+       The Windows SDK projection (net8.0-windows10.0.19041.0) is what brings
+       Windows.UI.Composition in, and EnableWindowsTargeting is what lets it
+       compile on a runner that is not Windows.
+       ========================================================================== -->
+
+  <PropertyGroup>
+    <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
+    <SupportedOSPlatformVersion>10.0.17763.0</SupportedOSPlatformVersion>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <RootNamespace>Aurion.Desk.Ui</RootNamespace>
+    <AssemblyName>AurionDesk.Ui</AssemblyName>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\AurionDesk.Core\AurionDesk.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Microsoft.UI.Composition (the WinUI 3 compositor) and the effect
+         descriptions that go with it. The pairing matters: Win2D's
+         Microsoft.Graphics.Canvas.Effects line up with
+         Microsoft.UI.Composition, and the older UWP Win2D lines up with
+         Windows.UI.Composition. Mixing the two compiles in places and
+         fails at runtime, which is the worst way to find out. -->
+    <PackageReference Include="Microsoft.WindowsAppSDK" Version="1.5.240607001" />
+    <PackageReference Include="Microsoft.Graphics.Win2D" Version="1.2.0" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <!-- No XAML and no package here: this is a library of brushes. The
+         MSIX tooling is the part that insists on Windows. -->
+    <EnableMsixTooling>false</EnableMsixTooling>
+    <WindowsPackageType>None</WindowsPackageType>
+  </PropertyGroup>
+
+</Project>
