@@ -729,6 +729,7 @@ public static class Excel
                    nested array is flattened by the same rule. */
                 JsonValueKind.Array => string.Join(",",
                     ((JsonArray)n).Select(e => e is null ? "" : JsString(e))),
+                _ => n.ToJsonString(),
             };
         }
         catch
