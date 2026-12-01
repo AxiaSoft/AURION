@@ -2598,7 +2598,16 @@ if (job["deskScript"] is JsonArray deskScript)
                 {
                     lock (dkCalls)
                     {
-                        v = dkCalls.DeepClone();
+                        /* The licence bind is sent and forgotten, so which
+                           drain it lands in is scheduling, not behaviour. */
+                        var kept = new JsonArray();
+                        foreach (var c in dkCalls)
+                        {
+                            var curl = c?["url"]?.GetValue<string>() ?? "";
+                            if (curl.StartsWith("/v1/license/bind", StringComparison.Ordinal)) continue;
+                            kept.Add(c!.DeepClone());
+                        }
+                        v = kept;
                         for (var i = dkCalls.Count - 1; i >= 0; i--) dkCalls.RemoveAt(i);
                     }
                     break;

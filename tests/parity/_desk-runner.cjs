@@ -173,7 +173,11 @@ startAll((desk, port) => {
           return record("armed");
         }
         case "drainEngine": {
-          const v = engineCalls.slice();
+          /* The licence bind is sent and forgotten - a login does not
+             wait for it - so which drain it lands in is a matter of
+             scheduling rather than of behaviour. It is asserted on its
+             own, not here. */
+          const v = engineCalls.filter((c) => !String(c.url).startsWith("/v1/license/bind"));
           engineCalls.length = 0;
           return record(v);
         }
