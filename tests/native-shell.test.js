@@ -23,6 +23,8 @@ const ok = (c, m, d) => {
 const SOURCES = [
   "native/AurionDesk.App/AurionApp.cs",
   "native/AurionDesk.App/Shell.cs",
+  "native/AurionDesk.App/CommandPage.cs",
+  "native/AurionDesk.App/DeskClient.cs",
   "native/AurionDesk.App/Program.cs",
   "native/AurionDesk.Ui/Glass.cs",
   "native/AurionDesk.Ui/GlassLayer.cs",
@@ -60,6 +62,14 @@ const recipes = new Set(
     for (const m of text.matchAll(/(?:^|[^.\w])Colour\("(\w+)"\)/g)) asked.add(m[1]);
     for (const m of text.matchAll(/Brush\(\s*theme\s*,\s*"(\w+)"\s*\)/g)) asked.add(m[1]);
   }
+  /* Tokens chosen by a switch - the engine light picks one of three -
+     are not written as Colour("Ok") anywhere, so the literals inside
+     such an expression are collected too. Without this the one place
+     a colour is chosen at runtime is the one place unchecked. */
+  for (const m of all.matchAll(/Colour\(\s*\w+\s+switch\s*{([^}]*)}/g)) {
+    for (const t of m[1].matchAll(/=>\s*"(\w+)"/g)) asked.add(t[1]);
+  }
+
   const missing = [...asked].filter((k) => !colours.has(k));
   ok(asked.size > 4, "the window really does take its colours from the theme",
     `${asked.size} tokens: ${[...asked].sort().join(", ")}`);

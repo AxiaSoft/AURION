@@ -1,0 +1,168 @@
+using System.Text.Json.Nodes;
+using Microsoft.UI.Dispatching;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
+
+namespace Aurion.Desk.App;
+
+/*
+ * Command - the first page of the desk, natively.
+ *
+ * Three cards, each answering a question a trader actually asks on
+ * opening the window: is the engine there, is this build the one that
+ * is running, and how long is this desk supported for.
+ *
+ * It polls /api/health every five seconds. Not a socket, deliberately,
+ * and not faster: the engine light is the thing most likely to be
+ * wrong in an interesting way, and the web desk learned this the hard
+ * way - an engine that is merely busy (a backtest, a few thousand
+ * candles being written) used to make the light flash on and off
+ * against a process that had not gone anywhere. The desk reports
+ * "busy" as its own state for exactly that reason, and this shows it
+ * rather than rounding it down to offline.
+ */
+public sealed class CommandPage
+{
+    private readonly Shell _shell;
+    private readonly string _lang;
+    private readonly DeskClient _desk = new();
+
+    private readonly TextBlock _engine = new();
+    private readonly TextBlock _build = new();
+    private readonly TextBlock _support = new();
+
+    private DispatcherQueueTimer? _timer;
+
+    public CommandPage(Shell shell, string lang)
+    {
+        _shell = shell;
+        _lang = lang;
+    }
+
+    /// <summary>Called when the state the top bar shows has changed.</summary>
+    public event Action<string>? EngineStateChanged;
+
+    public UIElement Build()
+    {
+        var cards = new StackPanel { Spacing = 14 };
+        cards.Children.Add(_shell.Card(Section("about.state", _engine)));
+        cards.Children.Add(_shell.Card(Section("upd.current_build", _build)));
+        cards.Children.Add(_shell.Card(Section("about.support", _support)));
+
+        var page = new ScrollViewer
+        {
+            Content = cards,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+        };
+
+        /* Start polling only once the page is on screen, and stop when
+           it leaves: a timer that outlives its view is a view that
+           gets updated after it is gone. */
+        page.Loaded += (_, _) => Start(page.DispatcherQueue);
+        page.Unloaded += (_, _) => Stop();
+        return page;
+    }
+
+    private StackPanel Section(string titleKey, TextBlock value)
+    {
+        value.TextWrapping = TextWrapping.Wrap;
+        value.Foreground = _shell.Text("Ink");
+        value.Text = Say("about.checking");
+
+        return new StackPanel
+        {
+            Spacing = 10,
+            Children =
+            {
+                new TextBlock
+                {
+                    Text = Say(titleKey),
+                    FontSize = 13,
+                    CharacterSpacing = 40,
+                    Foreground = _shell.Text("Muted"),
+                },
+                value,
+            },
+        };
+    }
+
+    /* ---- the poll ------------------------------------------------------ */
+
+    private void Start(DispatcherQueue queue)
+    {
+        if (_timer is not null) return;
+        _timer = queue.CreateTimer();
+        _timer.Interval = TimeSpan.FromSeconds(5);
+        _timer.Tick += async (_, _) => await Refresh();
+        _timer.Start();
+        _ = Refresh();
+    }
+
+    private void Stop()
+    {
+        _timer?.Stop();
+        _timer = null;
+    }
+
+    private async Task Refresh()
+    {
+        var health = await _desk.Health();
+        if (health is null)
+        {
+            /* The desk itself is not answering, which is a different
+               fault from the engine being down - but there is no
+               honest way to report the engine when the thing that
+               would know is silent, so it reads as down and the
+               window says nothing it cannot support. */
+            _engine.Text = Say("status.engine_down");
+            EngineStateChanged?.Invoke("offline");
+            return;
+        }
+
+        /* Busy counts as up, the same as it does in the web desk: an
+           engine that answered seconds ago and is quiet right now -
+           saving candles, running a backtest, waiting on a MetaTrader
+           call - has not gone anywhere, and painting it dead is what
+           made the light flash while the terminal reconnected. The
+           distinction survives in the colour of the chip, not in the
+           sentence. */
+        var state = Text(health["engine"]);
+        var up = state is "online" or "busy";
+        _engine.Text = Say(up ? "status.engine_live" : "status.engine_down");
+        EngineStateChanged?.Invoke(state.Length == 0 ? "offline" : state);
+
+        var build = health["build"];
+        var version = Text(build?["version"]);
+        _build.Text = Truthy(build?["restart_required"])
+            ? Say("upd.restart_hint")
+            : (version.Length > 0 ? version : Say("about.checking"));
+    }
+
+    /// <summary>
+    /// The support window, read off disk rather than asked for over
+    /// the API: it is the one thing on this page that must be true
+    /// even when nothing is answering.
+    /// </summary>
+    public void ReadSupport()
+    {
+        try
+        {
+            var status = SupportWindow.Status();
+            _support.Text = Truthy(status["expired"])
+                ? Say("sup.eos_title")
+                : Say("license.st_active");
+        }
+        catch
+        {
+            _support.Text = Say("about.checking");
+        }
+    }
+
+    private static string Text(JsonNode? node) => Auth.JsText(node);
+
+    private static bool Truthy(JsonNode? node) => Auth.Truthy(node);
+
+    private string Say(string dotted) => I18n.T(_lang, dotted);
+}

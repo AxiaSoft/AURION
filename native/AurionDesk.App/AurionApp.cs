@@ -22,6 +22,8 @@ namespace Aurion.Desk.App;
  */
 public sealed class AurionApp : Application
 {
+    /* Kept, not used for display: Boot()'s answer is how this window
+       knows the desk is its own rather than one it stood down for. */
     private readonly object? _desk;
     private Window? _window;
 
@@ -49,13 +51,24 @@ public sealed class AurionApp : Application
            sitting above it. */
         _window.ExtendsContentIntoTitleBar = true;
 
-        var shell = new Shell(theme, Language());
-        var root = shell.Build(shell.Card(new TextBlock
+        if (_desk is null)
         {
-            Text = Status(),
-            Foreground = Brush(theme, "Muted"),
-            TextWrapping = TextWrapping.Wrap,
-        }));
+            Desk.LogLine("the window is opening without a desk behind it - "
+                + "every view will report what it cannot reach");
+        }
+
+        var lang = Language();
+        var shell = new Shell(theme, lang);
+
+        /* The page drives the light in the bar: there is one poll, and
+           everything that shows the engine's state reads the same
+           answer from it. Two pollers would eventually disagree, and
+           the one on screen would be whichever answered last. */
+        var page = new CommandPage(shell, lang);
+        page.EngineStateChanged += shell.SetEngineState;
+        page.ReadSupport();
+
+        var root = shell.Build(page.Build());
 
         /* Under the acrylic, not instead of it: the backdrop is what
            the glass has to frost, and a fully opaque root would leave
@@ -63,16 +76,6 @@ public sealed class AurionApp : Application
         root.Background = Brush(theme, "Bg");
         _window.Content = root;
         _window.Activate();
-    }
-
-    private string Status()
-    {
-        var (host, port) = Desk.Address();
-        return _desk is null
-            ? "The desk did not start. Nothing is being served, and the log in "
-              + "data/logs/desk.log says why."
-            : $"The desk is serving on {host}:{port}, in this process - "
-              + "no second program to start, and no port to lose a race for.";
     }
 
     /// <summary>

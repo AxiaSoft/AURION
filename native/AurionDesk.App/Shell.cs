@@ -169,13 +169,9 @@ public sealed class Shell
             Foreground = Colour("Ink"),
             VerticalAlignment = VerticalAlignment.Center,
         });
-        foreach (var (label, token) in new[]
-        {
-            ("Engine", "Bad"), ("MT5", "Bad"), ("EA", "Muted"),
-        })
-        {
-            row.Children.Add(Chip(label, token));
-        }
+        row.Children.Add(Chip("Engine", "Bad", _engineChip));
+        row.Children.Add(Chip("MT5", "Bad", new TextBlock()));
+        row.Children.Add(Chip("EA", "Muted", new TextBlock()));
 
         var bar = new Border
         {
@@ -193,20 +189,45 @@ public sealed class Shell
     /// that starts green is a lie for however long it takes the first
     /// answer to arrive.
     /// </summary>
-    private Border Chip(string label, string token) => new()
+    private readonly TextBlock _engineChip = new();
+
+    /// <summary>
+    /// The engine light, from the desk's own three states.
+    ///
+    /// Busy gets its own colour rather than being rounded to either
+    /// end: an engine saving candles is neither dead nor idle, and the
+    /// trader watching this chip is entitled to the difference.
+    /// </summary>
+    public void SetEngineState(string state)
+    {
+        _engineChip.Foreground = Colour(state switch
+        {
+            "online" => "Ok",
+            "busy" => "Gold",
+            _ => "Bad",
+        });
+    }
+
+    /// <summary>A theme colour, for a view that needs one of its own.</summary>
+    public SolidColorBrush Text(string token) => Colour(token);
+
+    private Border Chip(string label, string token, TextBlock text) => new()
     {
         CornerRadius = new CornerRadius(999),
         Padding = new Thickness(10, 4, 10, 4),
         BorderThickness = new Thickness(1),
         BorderBrush = Colour("Line"),
         VerticalAlignment = VerticalAlignment.Center,
-        Child = new TextBlock
-        {
-            Text = label,
-            FontSize = 11,
-            Foreground = Colour(token),
-        },
+        Child = Label(text, label, token),
     };
+
+    private TextBlock Label(TextBlock text, string label, string token)
+    {
+        text.Text = label;
+        text.FontSize = 11;
+        text.Foreground = Colour(token);
+        return text;
+    }
 
     /* ---- the one card the stage starts with ---------------------------- */
 
