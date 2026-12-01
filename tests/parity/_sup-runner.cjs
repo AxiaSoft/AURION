@@ -60,8 +60,11 @@ sup.setStarter(() => { starts.push(now); return startOk; });
 
 const NUDGE = process.env.AURION_NUDGE || "";
 
-const rel = (p) =>
-  String(p).startsWith(paths.ROOT) ? "<root>" + String(p).slice(paths.ROOT.length).split(path.sep).join("/") : String(p);
+const rel = (p) => {
+  const norm = String(p).split("\\").join("/");
+  const root = String(paths.ROOT).split("\\").join("/");
+  return norm.startsWith(root) ? "<root>" + norm.slice(root.length) : norm;
+};
 
 const clone = (v) => (v === undefined ? null : JSON.parse(JSON.stringify(v)));
 

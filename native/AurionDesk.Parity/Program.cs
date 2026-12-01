@@ -617,10 +617,18 @@ if (job["supScript"] is JsonArray supScript)
     /* A path under the tree each side was given, so the two answers do
        not differ by which temporary directory this run happened to
        get. */
-    string Rel(string p) =>
-        p.StartsWith(Paths.Root, StringComparison.Ordinal)
-            ? "<root>" + p.Substring(Paths.Root.Length).Replace('\\', '/')
-            : p;
+    string Rel(string p)
+    {
+        /* Separators are normalised on BOTH sides before comparing:
+           the runtime.env in this test holds forward slashes and
+           Paths.Root on Windows holds backslashes, and that is a
+           difference in the test's own plumbing, not in the port. */
+        var norm = p.Replace('\\', '/');
+        var root = Paths.Root.Replace('\\', '/');
+        return norm.StartsWith(root, StringComparison.Ordinal)
+            ? "<root>" + norm.Substring(root.Length)
+            : norm;
+    }
 }
 
 /* --- accounts, sessions and tokens ------------------------------------- */
