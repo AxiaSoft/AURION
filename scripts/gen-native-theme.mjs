@@ -19,16 +19,23 @@
 import fs from "node:fs";
 import path from "node:path";
 
-const CSS_PATH = "apps/web/css/app.css";
-const OUT_DIR = "installer/window/Theme";
+/* Paths are relative to the repository, not to whoever is calling: the
+   parity harness imports this from a throwaway working directory. */
+const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
+const at = (p) => path.join(REPO, p);
+
+const CSS_REL = "apps/web/css/app.css";
+const CSS_PATH = at(CSS_REL);
+const OUT_DIR = at("installer/window/Theme");
 
 /* The glass is spread across four sheets, not one. */
-const GLASS_SHEETS = [
+const GLASS_REL = [
   "apps/web/css/app.css",
   "apps/web/css/themes.css",
   "apps/web/css/skins.css",
   "apps/web/css/chart.css",
 ];
+const GLASS_SHEETS = GLASS_REL.map(at);
 
 /* ---------------------------------------------------------------- parsing */
 
@@ -169,7 +176,7 @@ function buildDictionary(tokens, { theme }) {
   lines.push(`    GENERATED FILE - do not edit by hand.`);
   lines.push(``);
   lines.push(`    Written by scripts/gen-native-theme.mjs from the ${theme} tokens in`);
-  lines.push(`    ${CSS_PATH}, which stays the single source of truth for the`);
+  lines.push(`    ${CSS_REL}, which stays the single source of truth for the`);
   lines.push(`    product's appearance. Edit the stylesheet and run:`);
   lines.push(``);
   lines.push(`        node scripts/gen-native-theme.mjs`);
@@ -354,7 +361,7 @@ function buildGlass(sheets) {
   lines.push(`    actually uses. Written by scripts/gen-native-theme.mjs from the`);
   lines.push(`    backdrop-filter declarations in:`);
   lines.push(``);
-  for (const f of GLASS_SHEETS) lines.push(`        ${f}`);
+  for (const f of GLASS_REL) lines.push(`        ${f}`);
   lines.push(``);
   lines.push(`    Base blur: ${base}px. ${list.length} recipes,`);
   lines.push(`    plus ${dropped} declarations that switch the glass off outright`);
@@ -416,7 +423,7 @@ function main() {
     if (check) {
       if (have !== body) {
         bad++;
-        console.log(`STALE  ${dest}`);
+        console.log(`STALE  ${path.relative(REPO, dest)}`);
       }
       continue;
     }
@@ -424,19 +431,51 @@ function main() {
     fs.writeFileSync(dest, body);
     const n = (body.match(/<Color /g) || []).length;
     const m = (body.match(/<sys:Double /g) || []).length;
-    console.log(`wrote  ${dest}  (${n} colours, ${m} numbers)`);
+    console.log(`wrote  ${path.relative(REPO, dest)}  (${n} colours, ${m} numbers)`);
   }
 
   if (check) {
     if (bad) {
       console.log(
-        `\n${bad} generated file(s) do not match ${CSS_PATH}.\n` +
+        `\n${bad} generated file(s) do not match ${CSS_REL}.\n` +
           `Run: node scripts/gen-native-theme.mjs`,
       );
       process.exit(1);
     }
-    console.log(`native theme is in step with ${CSS_PATH}`);
+    console.log(`native theme is in step with ${CSS_REL}`);
   }
 }
 
-main();
+/* Importable as well as runnable.
+ *
+ * The parity harness compares what this computes from the stylesheet
+ * with what the native loader reads back out of the generated XAML, so
+ * it needs the functions - but importing a script that runs on import
+ * would regenerate files underneath a test. Hence the guard. */
+const RUN_DIRECTLY = process.argv[1]
+  && path.resolve(process.argv[1]) === path.resolve(new URL(import.meta.url).pathname);
+if (RUN_DIRECTLY) main();
+
+/** The sheets, comments stripped, as the other exports expect them. */
+export function glassSheets() {
+  return GLASS_SHEETS.map((f) =>
+    fs.readFileSync(f, "utf8").replace(/\/\*[\s\S]*?\*\//g, ""));
+}
+
+/** Every colour of one theme, as the generator computes it: key -> #AARRGGBB. */
+export function colourTable(theme) {
+  const css = fs.readFileSync(CSS_PATH, "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+  const root = readBlock(css, ":root");
+  const tokens = new Map(root);
+  if (theme === "light") {
+    for (const [k, v] of readBlock(css, 'html[data-theme="light"]')) tokens.set(k, v);
+  }
+  const out = {};
+  for (const [name, raw] of tokens) {
+    const argb = toArgb(expand(raw, tokens, new Set([name])));
+    if (argb) out[pascal(name)] = argb;
+  }
+  return out;
+}
+
+export { collectGlass, GLASS_SHEETS };

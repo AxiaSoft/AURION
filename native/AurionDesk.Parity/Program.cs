@@ -2305,6 +2305,37 @@ if (job["updScript"] is JsonArray updScript)
                         o["now"]!.GetValue<double>());
                     break;
 
+                /* ---- the theme, read back out of the generated XAML ---- */
+                case "glassUpd":
+                {
+                    var recipes = new JsonArray();
+                    foreach (var r in Theme.Glass.Values
+                        .OrderBy(r => r.Blur)
+                        .ThenBy(r => r.Saturation ?? 0))
+                    {
+                        recipes.Add(new JsonObject
+                        {
+                            ["key"] = r.Key,
+                            ["blur"] = r.Blur,
+                            ["sat"] = r.Saturation is null ? null : JsonValue.Create(r.Saturation.Value),
+                        });
+                    }
+                    v = new JsonObject { ["base"] = Theme.BaseBlur, ["recipes"] = recipes };
+                    break;
+                }
+
+                case "coloursUpd":
+                {
+                    var table = new JsonObject();
+                    foreach (var (key, argb) in Theme.Colours(Auth.JsText(o["theme"]))
+                        .OrderBy(e => e.Key, StringComparer.Ordinal))
+                    {
+                        table[key] = "#" + argb.ToString("X8");
+                    }
+                    v = table;
+                    break;
+                }
+
                 case "guardUpd":
                 {
                     var verdict = o["verdict"];
@@ -2773,6 +2804,37 @@ if (job["deskScript"] is JsonArray deskScript)
                     if (closedCode is null && sock.CloseStatus is not null)
                         closedCode = (int)sock.CloseStatus;
                     v = new JsonObject { ["frames"] = seen, ["closed"] = closedCode };
+                    break;
+                }
+
+                /* ---- the theme, read back out of the generated XAML ---- */
+                case "glassUpd":
+                {
+                    var recipes = new JsonArray();
+                    foreach (var r in Theme.Glass.Values
+                        .OrderBy(r => r.Blur)
+                        .ThenBy(r => r.Saturation ?? 0))
+                    {
+                        recipes.Add(new JsonObject
+                        {
+                            ["key"] = r.Key,
+                            ["blur"] = r.Blur,
+                            ["sat"] = r.Saturation is null ? null : JsonValue.Create(r.Saturation.Value),
+                        });
+                    }
+                    v = new JsonObject { ["base"] = Theme.BaseBlur, ["recipes"] = recipes };
+                    break;
+                }
+
+                case "coloursUpd":
+                {
+                    var table = new JsonObject();
+                    foreach (var (key, argb) in Theme.Colours(Auth.JsText(o["theme"]))
+                        .OrderBy(e => e.Key, StringComparer.Ordinal))
+                    {
+                        table[key] = "#" + argb.ToString("X8");
+                    }
+                    v = table;
                     break;
                 }
 

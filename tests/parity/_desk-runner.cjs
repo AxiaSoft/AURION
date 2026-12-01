@@ -306,6 +306,27 @@ startAll((desk, port) => {
           sock.on("error", () => { /* a refused socket closes too */ });
           return undefined;
         }
+        /* ---- the theme, compiled from the stylesheet ---------------- */
+        case "glassUpd": {
+          import(require("node:url").pathToFileURL(
+            path.join(REPO, "scripts/gen-native-theme.mjs")).href).then((gen) => {
+              const { list, base } = gen.collectGlass(gen.glassSheets());
+              record({
+                base,
+                recipes: list.map((r) => ({
+                  key: r.key, blur: r.blur, sat: r.sat === null ? null : r.sat,
+                })),
+              });
+            }, (e) => record({ error: String(e && e.message) }));
+          return undefined;
+        }
+        case "coloursUpd": {
+          import(require("node:url").pathToFileURL(
+            path.join(REPO, "scripts/gen-native-theme.mjs")).href).then((gen) => {
+              record(gen.colourTable(step.theme));
+            }, (e) => record({ error: String(e && e.message) }));
+          return undefined;
+        }
         case "guardUpd":
           desk._autoInstallGuard().then(record, () => record({ ok: false, why: "guard_threw" }));
           return undefined;

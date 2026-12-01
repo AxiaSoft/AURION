@@ -335,6 +335,11 @@ req({ method: "POST", path: "/api/auth/login", auth: false, raw: true,
   "a body that is not the json it says it is");
 req({ method: "POST", path: "/api/profile", body: null }, "a post with no body at all");
 
+/* ---- the glass, and the colours it is tinted with ------------------------- */
+push({ op: "glassUpd" }, "every blurred surface in the product");
+push({ op: "coloursUpd", theme: "dark" }, "the dark theme, token by token");
+push({ op: "coloursUpd", theme: "light" }, "and the light one");
+
 /* ---- what an automatic install has to wait on ----------------------------- */
 push({ op: "engineUpd", replies: { "/v1/positions": { body: [] } } });
 push({ op: "guardUpd" }, "an engine with nothing open");
@@ -403,6 +408,9 @@ function envFor(root) {
     AURION_WEB_DIR: path.join(root, "apps", "web"),
     AURION_LANG_DIR: path.join(root, "lang"),
     AURION_PARITY_REPO: REPO,
+    /* The theme is generated into the repository, not into the
+       throwaway root each side is given, so point both at it. */
+    AURION_THEME_DIR: path.join(REPO, "installer", "window", "Theme"),
     AURION_SECRET: "a-fixed-secret-so-both-sides-agree",
     AURION_ALLOWED_ORIGINS: "",
     AURION_FRAME_ANCESTORS: "",
@@ -575,6 +583,16 @@ ok(at("a database url of the wrong kind").body.error === "db_url",
   "a database url that is not postgres is refused");
 ok(at("and getting it wrong").status === 401 && at("and then right").status === 200,
   "a channel is proven by the code and nothing else");
+const glass = at("every blurred surface in the product");
+ok(glass.base === 18 && glass.recipes.length >= 15,
+  "the native side reads the whole glass system, not a sample of it",
+  `base ${glass.base}px, ${glass.recipes.length} recipes`);
+ok(glass.recipes.some((r) => r.sat !== null) && glass.recipes.some((r) => r.sat === null),
+  "a surface with no saturate() stays that way - a no-op stage is work on every frame");
+ok(at("the dark theme, token by token").Glass !== at("and the light one").Glass,
+  "the two themes are genuinely different glass, read through the native loader",
+  `${at("the dark theme, token by token").Glass} vs ${at("and the light one").Glass}`);
+
 ok(at("an engine with nothing open").ok === true,
   "an update may install itself when nothing is open");
 ok(at("an engine with a position open").why === "positions_open",
