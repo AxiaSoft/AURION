@@ -61,8 +61,13 @@ public static class Auth
        surrogate; see the long note in auth.js. U+FFFD is what encoding
        the string to UTF-8 would produce anyway, so the two sides
        agree and no password that was ever hashable changes. */
+    /* String(null) is the four letters "null", not an empty string.
+       JsText is the ||-flavoured conversion used everywhere else in
+       this file; bcryptSafe needs the plain one. */
     public static string BcryptSafe(object? text) =>
-        LoneSurrogate.Replace(JsText(text), "\uFFFD");
+        LoneSurrogate.Replace(
+            text is JsonNode n && n.GetValueKind() == JsonValueKind.Null ? "null" : JsText(text),
+            "\uFFFD");
 
     /* ---- the signing secret --------------------------------------- */
 
