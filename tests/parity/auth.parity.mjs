@@ -485,273 +485,290 @@ if (firstBad >= 0) {
 }
 if (js.length !== cs.length) fail("both sides answered every step", `JS ${js.length} vs C# ${cs.length}`);
 
-/* ---- and now what the answers have to MEAN -------------------------------- */
+/* An assertion that throws is a failure like any other, and it has to
+   say which step it was reading - a bare TypeError two thousand miles
+   away in CI tells nobody anything. */
+try {
+  /* ---- and now what the answers have to MEAN -------------------------------- */
 
-const secret1 = at("and both sides derive it the same way from the same bytes");
-ok(typeof secret1 === "string" && secret1.length === 96,
-  "the signing secret is 48 bytes of hex", `${String(secret1).length} characters`);
-ok(secret1 === at("and reading it twice does not change it"),
-  "and reading it twice gives the same secret",
-  "a secret that changed would invalidate every live session");
+  const secret1 = at("and both sides derive it the same way from the same bytes");
+  ok(typeof secret1 === "string" && secret1.length === 96,
+    "the signing secret is 48 bytes of hex", `${String(secret1).length} characters`);
+  ok(secret1 === at("and reading it twice does not change it"),
+    "and reading it twice gives the same secret",
+    "a secret that changed would invalidate every live session");
 
-ok(at("bcryptSafe: half an emoji on its own") !== "\ud83d",
-  "a lone surrogate never reaches bcrypt",
-  "hashing one aborts the process - this is the fix, in both languages");
-ok(at("bcryptSafe: a whole emoji is left alone") === "\ud83d\udca9",
-  "but a whole emoji is untouched",
-  "the guard must not mangle a password somebody actually uses");
+  ok(at("bcryptSafe: half an emoji on its own") !== "\ud83d",
+    "a lone surrogate never reaches bcrypt",
+    "hashing one aborts the process - this is the fix, in both languages");
+  ok(at("bcryptSafe: a whole emoji is left alone") === "\ud83d\udca9",
+    "but a whole emoji is untouched",
+    "the guard must not mangle a password somebody actually uses");
 
-ok(at("ip: the first hop of a forwarded chain") === "203.0.113.9",
-  "only the first hop of a forwarded chain is recorded");
-ok(at("ip: x-forwarded-for wins") === "1.1.1.1",
-  "and x-forwarded-for is preferred to x-real-ip");
+  ok(at("ip: the first hop of a forwarded chain") === "203.0.113.9",
+    "only the first hop of a forwarded chain is recorded");
+  ok(at("ip: x-forwarded-for wins") === "1.1.1.1",
+    "and x-forwarded-for is preferred to x-real-ip");
 
-ok(at("token: a proper bearer token").length >= 20,
-  "a long bearer token is accepted");
-ok(at("token: two tokens separated by a space are refused") === "",
-  "a token containing whitespace is refused",
-  "it is the shape of a header smuggling two values");
-ok(at("token: nineteen characters is still too short") === ""
-   && at("token: twenty is the first length accepted") !== "",
-  "and twenty characters is exactly the floor");
+  ok(at("token: a proper bearer token").length >= 20,
+    "a long bearer token is accepted");
+  ok(at("token: two tokens separated by a space are refused") === "",
+    "a token containing whitespace is refused",
+    "it is the shape of a header smuggling two values");
+  ok(at("token: nineteen characters is still too short") === ""
+     && at("token: twenty is the first length accepted") !== "",
+    "and twenty characters is exactly the floor");
 
-ok(String(at("a username that is only spaces is no username")).startsWith("error:400:"),
-  "a blank username is a 400, not a user");
-ok(String(at("a second owner is refused while the first is active")).startsWith("error:409:"),
-  "a second owner is a 409",
-  "the owner is the one account that cannot be duplicated");
-ok(String(at("asking to be owner while one exists is refused before the role is looked at")).startsWith("error:409:"),
-  "and asking for owner is judged by the owner rule, not the role rule");
-ok(String(at("and the name is taken case-insensitively")).startsWith("error:409:"),
-  "a username differing only in case is taken");
+  ok(String(at("a username that is only spaces is no username")).startsWith("error:400:"),
+    "a blank username is a 400, not a user");
+  ok(String(at("a second owner is refused while the first is active")).startsWith("error:409:"),
+    "a second owner is a 409",
+    "the owner is the one account that cannot be duplicated");
+  ok(String(at("asking to be owner while one exists is refused before the role is looked at")).startsWith("error:409:"),
+    "and asking for owner is judged by the owner rule, not the role rule");
+  ok(String(at("and the name is taken case-insensitively")).startsWith("error:409:"),
+    "a username differing only in case is taken");
 
-const owner = at("the first owner is created");
-ok(owner && owner.is_owner === true && owner.role === "owner",
-  "the first owner really is the owner", "is_owner and role both say so");
-ok(owner && !("password_hash" in owner),
-  "and the public shape never carries the hash",
-  "this object is what the HTTP layer returns to a browser");
+  const owner = at("the first owner is created");
+  ok(owner && owner.is_owner === true && owner.role === "owner",
+    "the first owner really is the owner", "is_owner and role both say so");
+  ok(owner && !("password_hash" in owner),
+    "and the public shape never carries the hash",
+    "this object is what the HTTP layer returns to a browser");
 
-const trader = at("a trader, whose gmail is folded to lower case");
-ok(trader && trader.gmail === "trader1@gmail.com",
-  "a gmail address is stored folded to lower case",
-  "so the same address cannot be registered twice in two cases");
+  const trader = at("a trader, whose gmail is folded to lower case");
+  ok(trader && trader.gmail === "trader1@gmail.com",
+    "a gmail address is stored folded to lower case",
+    "so the same address cannot be registered twice in two cases");
 
-const longname = at("a display name is cut to eighty");
-ok(longname && longname.display_name.length === 80,
-  "a display name is cut to eighty characters");
+  const longname = at("a display name is cut to eighty");
+  ok(longname && longname.display_name.length === 80,
+    "a display name is cut to eighty characters");
 
-ok(at("identity: by gmail in upper case") !== null,
-  "an identity lookup by gmail ignores case");
-ok(at("identity: an identity object IS trimmed") !== null
-   && at("username: with spaces around it") === null,
-  "an identity object is trimmed and a bare username is not",
-  "the two lookups really do differ, and the port must keep the difference");
-ok(at("identity: an array is an object but has no value property") === null,
-  "an array takes the object branch and then finds no value, so it matches nobody",
-  "measured rather than assumed - typeof [] is \"object\", so it is NOT wrapped");
+  ok(at("identity: by gmail in upper case") !== null,
+    "an identity lookup by gmail ignores case");
+  ok(at("identity: an identity object IS trimmed") !== null
+     && at("username: with spaces around it") === null,
+    "an identity object is trimmed and a bare username is not",
+    "the two lookups really do differ, and the port must keep the difference");
+  ok(at("identity: an array is an object but has no value property") === null,
+    "an array takes the object branch and then finds no value, so it matches nobody",
+    "measured rather than assumed - typeof [] is \"object\", so it is NOT wrapped");
 
-ok(at("login: the right password") !== null, "the right password gets in");
-ok(at("login: in the wrong case") !== null, "and the username is case insensitive");
-ok(at("login: the wrong password") === null, "the wrong one does not");
-ok(at("login: an empty password") === null, "nor does an empty one");
-ok(at("login: no password at all") === null, "nor none at all");
-ok(at("login: a password with half an emoji on the end") === null,
-  "and half an emoji is refused rather than killing the process",
-  "this is the vulnerability that started the port");
+  ok(at("login: the right password") !== null, "the right password gets in");
+  ok(at("login: in the wrong case") !== null, "and the username is case insensitive");
+  ok(at("login: the wrong password") === null, "the wrong one does not");
+  ok(at("login: an empty password") === null, "nor does an empty one");
+  ok(at("login: no password at all") === null, "nor none at all");
+  ok(at("login: a password with half an emoji on the end") === null,
+    "and half an emoji is refused rather than killing the process",
+    "this is the vulnerability that started the port");
 
-const hashes = at("each side's own stored hash accepts its own password and refuses another");
-ok(hashes && hashes.right === true && hashes.wrong === false,
-  "each side's own hash accepts its own password and refuses another");
-ok(hashes && hashes.cost === 12, "at cost 12", `cost ${hashes && hashes.cost}`);
-ok(hashes && hashes.length === 60, "and is a 60-character bcrypt string");
+  const hashes = at("each side's own stored hash accepts its own password and refuses another");
+  ok(hashes && hashes.right === true && hashes.wrong === false,
+    "each side's own hash accepts its own password and refuses another");
+  ok(hashes && hashes.cost === 12, "at cost 12", `cost ${hashes && hashes.cost}`);
+  ok(hashes && hashes.length === 60, "and is a 60-character bcrypt string");
 
-ok(String(at("but nobody can be promoted to owner through this door")).startsWith("error:400:"),
-  "owner is not a role anybody can be given");
-ok(String(at("and the owner cannot be demoted")).startsWith("error:403:"),
-  "and the owner cannot be demoted");
-ok(String(at("the owner cannot be disabled either")).startsWith("error:403:"),
-  "nor disabled", "there must always be a way back in");
-ok(at("a role change for a user who does not exist") === null,
-  "a role change for a missing user is null, not an error");
+  ok(String(at("but nobody can be promoted to owner through this door")).startsWith("error:400:"),
+    "owner is not a role anybody can be given");
+  ok(String(at("and the owner cannot be demoted")).startsWith("error:403:"),
+    "and the owner cannot be demoted");
+  ok(String(at("the owner cannot be disabled either")).startsWith("error:403:"),
+    "nor disabled", "there must always be a way back in");
+  ok(at("a role change for a user who does not exist") === null,
+    "a role change for a missing user is null, not an error");
 
-const prof = at("a profile is cut to its limits");
-ok(prof && prof.display_name.length === 80 && prof.timezone.length === 64,
-  "a profile is cut to eighty and sixty-four");
-ok(at("an empty display name IS a value, because the test is != null").display_name === "",
-  "an empty display name clears the field");
-ok(at("but an empty timezone is not, because that test is truthiness").timezone !== "",
-  "an empty timezone does not, because that branch tests truthiness",
-  "two fields, two different tests, in the same function");
+  const prof = at("a profile is cut to its limits");
+  ok(prof && prof.display_name.length === 80 && prof.timezone.length === 64,
+    "a profile is cut to eighty and sixty-four");
+  ok(at("an empty display name IS a value, because the test is != null").display_name === "",
+    "an empty display name clears the field");
+  ok(at("but an empty timezone is not, because that test is truthiness").timezone !== "",
+    "an empty timezone does not, because that branch tests truthiness",
+    "two fields, two different tests, in the same function");
 
-const attached = at("attaching a gmail clears its verified flag");
-ok(attached && attached.gmail === "new@gmail.com" && attached.gmail_verified === false,
-  "attaching an address clears its verified flag",
-  "otherwise anyone could inherit somebody else's verification");
-ok(at("and verifying sets it again").gmail_verified === true,
-  "and verifying sets it again");
-ok(at("the phone flag is its own flag").phone_verified === true
-   && at("the phone flag is its own flag").gmail_verified === true,
-  "the two channels are verified independently");
+  const attached = at("attaching a gmail clears its verified flag");
+  ok(attached && attached.gmail === "new@gmail.com" && attached.gmail_verified === false,
+    "attaching an address clears its verified flag",
+    "otherwise anyone could inherit somebody else's verification");
+  ok(at("and verifying sets it again").gmail_verified === true,
+    "and verifying sets it again");
+  ok(at("the phone flag is its own flag").phone_verified === true
+     && at("the phone flag is its own flag").gmail_verified === true,
+    "the two channels are verified independently");
 
-ok(at("the session length comes from the config") === 9,
-  "the session length comes from the config, not a constant");
+  ok(at("the session length comes from the config") === 9,
+    "the session length comes from the config, not a constant");
 
-const signed = at("each side signs a token and accepts its own");
-ok(signed && signed.parts === 3, "a signed token has three parts");
-ok(signed && signed.accepted === true, "and each side accepts the token it signed");
-ok(signed && signed.exp_minus_iat === 9 * 3600,
-  "which expires exactly the configured number of hours later",
-  `${signed && signed.exp_minus_iat} seconds`);
-ok(signed && signed.owner === true, "and carries the owner flag as a boolean");
+  const signed = at("each side signs a token and accepts its own");
+  ok(signed && signed.parts === 3, "a signed token has three parts");
+  ok(signed && signed.accepted === true, "and each side accepts the token it signed");
+  ok(signed && signed.exp_minus_iat === 9 * 3600,
+    "which expires exactly the configured number of hours later",
+    `${signed && signed.exp_minus_iat} seconds`);
+  ok(signed && signed.owner === true, "and carries the owner flag as a boolean");
 
-const token = at("the token itself, byte for byte");
-ok(typeof token === "string" && token.split(".").length === 3,
-  "the token both sides produced is the same token",
-  "same clock, same jti, same secret, same bytes");
+  const token = at("the token itself, byte for byte");
+  ok(typeof token === "string" && token.split(".").length === 3,
+    "the token both sides produced is the same token",
+    "same clock, same jti, same secret, same bytes");
 
-ok(at("a missing payload is not a session") === null
-   && at("an empty payload is not a session") === null
-   && at("a payload with no jti is not a session") === null
-   && at("a payload from another epoch is not a session") === null,
-  "a payload missing anything is not a session");
+  ok(at("a missing payload is not a session") === null
+     && at("an empty payload is not a session") === null
+     && at("a payload with no jti is not a session") === null
+     && at("a payload from another epoch is not a session") === null,
+    "a payload missing anything is not a session");
 
-for (const tag of [
-  "an empty token", "a token that is not three parts", "four parts is malformed too",
-  "three parts of nonsense", "a token with no signature at all",
-  "a signature that is not the signature", "a header with no algorithm",
-]) {
-  ok(String(at(tag)).startsWith("error:"), `${tag} is refused`);
+  for (const tag of [
+    "an empty token", "a token that is not three parts", "four parts is malformed too",
+    "three parts of nonsense", "a token with no signature at all",
+    "a signature that is not the signature", "a header with no algorithm",
+  ]) {
+    ok(String(at(tag)).startsWith("error:"), `${tag} is refused`);
+  }
+  ok(String(at("a signature that is not the signature")).includes("signature"),
+    "and a forged signature says so",
+    "auth.js reads this message to choose between invalid_token and token_expired");
+
+  ok(at("no token is a 401 asking for auth").status === 401
+     && at("no token is a 401 asking for auth").error === "auth_required",
+    "no token is a 401 asking for auth");
+  ok(at("a token that is not a token at all").error === "invalid_token",
+    "and nonsense in the header is an invalid token, not an expired one");
+  ok(Object.keys(at("the optional gate lets an anonymous request through")).length === 0,
+    "the optional gate attaches nothing to an anonymous request");
+  ok(Object.keys(at("and swallows a bad token rather than failing")).length === 0,
+    "and swallows a bad token rather than failing the request");
+
+  ok(at("role gate: nobody is not allowed").status === 401, "the role gate wants a user first");
+  ok(at("role gate: a viewer is not an admin").status === 403, "a viewer is not an admin");
+  ok(at("role gate: an admin is").status === 0, "an admin is");
+  ok(at("role gate: the owner flag beats the role list").status === 0,
+    "and the owner flag beats every list");
+  ok(at("role gate: a zero does not").status === 403,
+    "but a zero in that flag is not an owner");
+  ok(at("role gate: a user with no role at all").status === 403,
+    "a user with no role is refused rather than defaulting");
+
+  const afterRevoke = at("and both are marked revoked with a time");
+  ok(afterRevoke.sessions.every((s) => Number(s.revoked) === 1 && s.revoked_at),
+    "a revoked session carries both the flag and the time",
+    "the time is what makes an audit possible");
+
+  ok(at("and a disabled user cannot log in even with the right password") === null,
+    "a disabled user cannot log in with the right password");
+  ok(at("and they are back") !== null, "and enabling them lets them back in");
+
+  ok(at("a password change for nobody").error === "missing",
+    "a password change for a missing user says so");
+  ok(at("a wrong current password is reported before the new one is judged").error === "invalid",
+    "a wrong current password is reported even when the new one is also bad",
+    "the caller is never told which of the two was the problem");
+  ok(at("a new password under eight").error === "weak_password",
+    "a new password under eight characters is refused");
+  ok(at("and a good one").ok === true, "and a good one is accepted");
+  ok(at("the old password stops working") === null && at("and the new one works") !== null,
+    "changing the password really changes the password");
+
+  ok(at("enrolling a user who does not exist").error === "missing",
+    "enrolling a user who does not exist");
+  const enrol = at("enrolling the trader");
+  ok(enrol.ok === true && /32 base32 chars/.test(enrol.secret),
+    "an enrolment issues a 32-character base32 secret",
+    enrol.secret);
+  ok(typeof enrol.otpauth === "string" && enrol.otpauth.startsWith("otpauth://totp/"),
+    "with an otpauth url around it");
+  ok(enrol.otpauth.includes("<secret>"),
+    "and the url carries that same secret and no other",
+    "the harness replaced it, so this proves the two agree about which secret is in the url");
+  const round = at("each side makes a code from its own secret and confirms it");
+  ok(round.digits === 6, "a code is six digits");
+  ok(round.confirmed === true && round.enabled === true,
+    "and each side's own code confirms its own enrolment",
+    "the secret is wrapped with the signing secret, so this exercises the whole round trip");
+  ok(at("and a wrong code does not confirm it").error === "totp",
+    "a wrong code does not confirm an enrolment");
+  ok(at("nor does it check out") === false, "and does not check out");
+  ok(at("a confirmed enrolment cannot be disabled with a wrong code").error === "totp",
+    "a confirmed enrolment cannot be turned off with a wrong code",
+    "otherwise the second factor would be one request away from gone");
+  ok(at("but it can with a right one").disabled === true,
+    "and a right one turns it off");
+  ok(at("and now there is no secret to check against") === false,
+    "and the secret is really gone afterwards");
+
+  ok(at("and peeking does not consume it") !== null
+     && at("twice") !== null,
+    "peeking at a ticket does not consume it");
+  ok(at("consuming returns the user") !== null && at("and only once") === null,
+    "consuming it does, exactly once");
+  ok(at("a ticket nobody issued") === null, "and an invented ticket is nothing");
+  ok(at("it is still good") !== null, "a ticket just under five minutes old is still good");
+  ok(at("it is gone") === null, "and a moment past five minutes it is not",
+    "the window is five minutes, measured at both edges");
+
+  ok(at("prefs stored as a string are parsed").prefs.a === 1,
+    "prefs stored as a json string come back as an object");
+  ok(Object.keys(at("prefs that are not json become empty").prefs).length === 0,
+    "and prefs that are not json become empty rather than throwing");
+  ok(Array.isArray(at("prefs that are an array survive, because arrays are objects").prefs),
+    "an array survives the object test, because in JavaScript it is one",
+    "measured");
+  ok(at("empty and null fall back to the defaults, a real value does not").language === "en"
+     && at("empty and null fall back to the defaults, a real value does not").timezone === "Asia/Tehran"
+     && at("empty and null fall back to the defaults, a real value does not").symbol === "XAUUSD",
+    "empty and null fall back to the defaults and a real value does not");
+
+  ok(at("saving a patch").symbol === "XAUUSD", "a saved patch comes back");
+  ok(at("a null in a patch means keep what was there").symbol === "XAUUSD",
+    "a null in a patch keeps what was there");
+  ok(at("but an empty string is a value and clears it").symbol === "",
+    "and an empty string clears it",
+    "null and empty are different instructions");
+  ok(at("and the user row followed only the shipped language").language === "fa",
+    "the user row followed the shipped language and ignored the one that is not shipped",
+    "settings may hold anything; the user row holds only what the desk can render");
+
+  const twoNewest = at("the two newest lines");
+  ok(twoNewest.length === 2, "a limit of two gives two lines");
+  ok(twoNewest[0].detail.length <= 400,
+    "and a long detail was cut to four hundred before it was stored",
+    `${twoNewest[0].detail.length} characters`);
+  ok(at("no limit means eighty").length <= 80 && at("a zero limit also means eighty").length <= 80
+     && at("and so does nonsense").length <= 80,
+    "an absent, zero or nonsense limit all mean eighty");
+  const neg = at("a negative limit slices from the END");
+  const all = at("no limit means eighty");
+  ok(Array.isArray(neg) && neg.length === Math.max(0, all.length - 5),
+    "a negative limit is handed to slice, which reads it as an offset from the end",
+    "nobody meant that, but both sides do it, so the desk and its replacement still agree");
+
+  const before = at("the epoch before rotating");
+  const after = at("gives a new one");
+  ok(before !== after && typeof after === "string" && after.length === 32,
+    "rotating the epoch gives a different sixteen-byte id");
+  const rotated = at("and every live session was revoked by the rotation");
+  ok(rotated.sessions.every((s) => Number(s.revoked) === 1),
+    "and every live session is revoked by it",
+    "that is what makes a restart log everybody out");
+
+  const local = at("the local operator is a fixed shape, not a row");
+  ok(local.id === "local" && local.is_owner === true && local.created === null,
+    "the local operator is a fixed object with no row behind it");
+
+
+} catch (e) {
+  fail("the assertions ran to the end",
+    "threw at " + (e && e.message ? e.message : String(e)));
+  for (let i = 0; i < tags.length; i++) {
+    if (JSON.stringify(js[i]) !== JSON.stringify(cs[i])) {
+      console.log("   step " + (i + 1) + " " + tags[i]
+        + " JS " + JSON.stringify(js[i]).slice(0, 200)
+        + " C# " + JSON.stringify(cs[i]).slice(0, 200));
+    }
+  }
 }
-ok(String(at("a signature that is not the signature")).includes("signature"),
-  "and a forged signature says so",
-  "auth.js reads this message to choose between invalid_token and token_expired");
-
-ok(at("no token is a 401 asking for auth").status === 401
-   && at("no token is a 401 asking for auth").error === "auth_required",
-  "no token is a 401 asking for auth");
-ok(at("a token that is not a token at all").error === "invalid_token",
-  "and nonsense in the header is an invalid token, not an expired one");
-ok(Object.keys(at("the optional gate lets an anonymous request through")).length === 0,
-  "the optional gate attaches nothing to an anonymous request");
-ok(Object.keys(at("and swallows a bad token rather than failing")).length === 0,
-  "and swallows a bad token rather than failing the request");
-
-ok(at("role gate: nobody is not allowed").status === 401, "the role gate wants a user first");
-ok(at("role gate: a viewer is not an admin").status === 403, "a viewer is not an admin");
-ok(at("role gate: an admin is").status === 0, "an admin is");
-ok(at("role gate: the owner flag beats the role list").status === 0,
-  "and the owner flag beats every list");
-ok(at("role gate: a zero does not").status === 403,
-  "but a zero in that flag is not an owner");
-ok(at("role gate: a user with no role at all").status === 403,
-  "a user with no role is refused rather than defaulting");
-
-const afterRevoke = at("and both are marked revoked with a time");
-ok(afterRevoke.sessions.every((s) => Number(s.revoked) === 1 && s.revoked_at),
-  "a revoked session carries both the flag and the time",
-  "the time is what makes an audit possible");
-
-ok(at("and a disabled user cannot log in even with the right password") === null,
-  "a disabled user cannot log in with the right password");
-ok(at("and they are back") !== null, "and enabling them lets them back in");
-
-ok(at("a password change for nobody").error === "missing",
-  "a password change for a missing user says so");
-ok(at("a wrong current password is reported before the new one is judged").error === "invalid",
-  "a wrong current password is reported even when the new one is also bad",
-  "the caller is never told which of the two was the problem");
-ok(at("a new password under eight").error === "weak_password",
-  "a new password under eight characters is refused");
-ok(at("and a good one").ok === true, "and a good one is accepted");
-ok(at("the old password stops working") === null && at("and the new one works") !== null,
-  "changing the password really changes the password");
-
-ok(at("enrolling a user who does not exist").error === "missing",
-  "enrolling a user who does not exist");
-const enrol = at("enrolling the trader");
-ok(enrol.ok === true && /32 base32 chars/.test(enrol.secret),
-  "an enrolment issues a 32-character base32 secret",
-  enrol.secret);
-ok(typeof enrol.otpauth === "string" && enrol.otpauth.startsWith("otpauth://totp/"),
-  "with an otpauth url around it");
-ok(enrol.otpauth.includes("<secret>"),
-  "and the url carries that same secret and no other",
-  "the harness replaced it, so this proves the two agree about which secret is in the url");
-const round = at("each side makes a code from its own secret and confirms it");
-ok(round.digits === 6, "a code is six digits");
-ok(round.confirmed === true && round.enabled === true,
-  "and each side's own code confirms its own enrolment",
-  "the secret is wrapped with the signing secret, so this exercises the whole round trip");
-ok(at("and a wrong code does not confirm it").error === "totp",
-  "a wrong code does not confirm an enrolment");
-ok(at("nor does it check out") === false, "and does not check out");
-ok(at("a confirmed enrolment cannot be disabled with a wrong code").error === "totp",
-  "a confirmed enrolment cannot be turned off with a wrong code",
-  "otherwise the second factor would be one request away from gone");
-ok(at("but it can with a right one").disabled === true,
-  "and a right one turns it off");
-ok(at("and now there is no secret to check against") === false,
-  "and the secret is really gone afterwards");
-
-ok(at("and peeking does not consume it") !== null
-   && at("twice") !== null,
-  "peeking at a ticket does not consume it");
-ok(at("consuming returns the user") !== null && at("and only once") === null,
-  "consuming it does, exactly once");
-ok(at("a ticket nobody issued") === null, "and an invented ticket is nothing");
-ok(at("it is still good") !== null, "a ticket just under five minutes old is still good");
-ok(at("it is gone") === null, "and a moment past five minutes it is not",
-  "the window is five minutes, measured at both edges");
-
-ok(at("prefs stored as a string are parsed").prefs.a === 1,
-  "prefs stored as a json string come back as an object");
-ok(Object.keys(at("prefs that are not json become empty").prefs).length === 0,
-  "and prefs that are not json become empty rather than throwing");
-ok(Array.isArray(at("prefs that are an array survive, because arrays are objects").prefs),
-  "an array survives the object test, because in JavaScript it is one",
-  "measured");
-ok(at("empty and null fall back to the defaults, a real value does not").language === "en"
-   && at("empty and null fall back to the defaults, a real value does not").timezone === "Asia/Tehran"
-   && at("empty and null fall back to the defaults, a real value does not").symbol === "XAUUSD",
-  "empty and null fall back to the defaults and a real value does not");
-
-ok(at("saving a patch").symbol === "XAUUSD", "a saved patch comes back");
-ok(at("a null in a patch means keep what was there").symbol === "XAUUSD",
-  "a null in a patch keeps what was there");
-ok(at("but an empty string is a value and clears it").symbol === "",
-  "and an empty string clears it",
-  "null and empty are different instructions");
-ok(at("and the user row followed only the shipped language").language === "fa",
-  "the user row followed the shipped language and ignored the one that is not shipped",
-  "settings may hold anything; the user row holds only what the desk can render");
-
-const twoNewest = at("the two newest lines");
-ok(twoNewest.length === 2, "a limit of two gives two lines");
-ok(twoNewest[0].detail.length <= 400,
-  "and a long detail was cut to four hundred before it was stored",
-  `${twoNewest[0].detail.length} characters`);
-ok(at("no limit means eighty").length <= 80 && at("a zero limit also means eighty").length <= 80
-   && at("and so does nonsense").length <= 80,
-  "an absent, zero or nonsense limit all mean eighty");
-const neg = at("a negative limit slices from the END");
-const all = at("no limit means eighty");
-ok(Array.isArray(neg) && neg.length === Math.max(0, all.length - 5),
-  "a negative limit is handed to slice, which reads it as an offset from the end",
-  "nobody meant that, but both sides do it, so the desk and its replacement still agree");
-
-const before = at("the epoch before rotating");
-const after = at("gives a new one");
-ok(before !== after && typeof after === "string" && after.length === 32,
-  "rotating the epoch gives a different sixteen-byte id");
-const rotated = at("and every live session was revoked by the rotation");
-ok(rotated.sessions.every((s) => Number(s.revoked) === 1),
-  "and every live session is revoked by it",
-  "that is what makes a restart log everybody out");
-
-const local = at("the local operator is a fixed shape, not a row");
-ok(local.id === "local" && local.is_owner === true && local.created === null,
-  "the local operator is a fixed object with no row behind it");
 
 console.log("");
 if (failures) {
