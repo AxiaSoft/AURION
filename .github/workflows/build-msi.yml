@@ -236,7 +236,20 @@ jobs:
       # Stage 4: the surface. Only here - the Windows App SDK's
       # resource compiler does not run on Linux.
       - name: Build the native surface
-        run: dotnet build native/AurionDesk.Ui/AurionDesk.Ui.csproj -c Release
+        # bash on the Windows runner, so the failure can be turned into
+        # annotations: the logs for this job cannot be downloaded after
+        # the fact, and an error that is only in the log is one nobody
+        # can read.
+        shell: bash
+        run: |
+          if ! dotnet build native/AurionDesk.Ui/AurionDesk.Ui.csproj -c Release > ui.log 2>&1; then
+            cat ui.log
+            grep -iE "error|unable to|not found" ui.log | head -20 | while IFS= read -r line; do
+              echo "::error::ui: $line"
+            done
+            exit 1
+          fi
+          tail -5 ui.log
 
       # Deliberately NOT chcp 65001. A fix that only works because the
       # workflow changed the console code page would not be a fix for the
