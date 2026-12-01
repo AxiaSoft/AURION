@@ -1434,7 +1434,27 @@ public static class Desk
                 _ = Task.Run(async () =>
                 {
                     try { await Serve(ctx); }
-                    catch { try { ctx.Response.Abort(); } catch { } }
+                    catch (Exception e)
+                    {
+                        /* Not a silent abort: a listener that swallows its
+                           own failure answers 200 with nothing in it, which
+                           reads as a route that is simply wrong. */
+                        try
+                        {
+                            var note = Encoding.UTF8.GetBytes(new JsonObject
+                            {
+                                ["ok"] = false,
+                                ["code"] = "listener_error",
+                                ["error"] = e.GetType().Name + ": " + e.Message,
+                            }.ToJsonString());
+                            ctx.Response.StatusCode = 599;
+                            ctx.Response.ContentType = "application/json; charset=utf-8";
+                            ctx.Response.ContentLength64 = note.Length;
+                            ctx.Response.OutputStream.Write(note);
+                            ctx.Response.Close();
+                        }
+                        catch { try { ctx.Response.Abort(); } catch { } }
+                    }
                 });
             }
         });
