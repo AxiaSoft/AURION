@@ -1,3 +1,5 @@
+using System.Net.Http;
+using System.Net;
 using System.IO.Compression;
 using System.Text.Json;
 using System.Text;
@@ -2417,6 +2419,359 @@ if (job["updScript"] is JsonArray updScript)
     result["updScript"] = upAnswers;
     GithubUpdate.Reset();
     Updater.Reset();
+}
+
+
+/* --- the desk: the real routing table, on a real socket ------------- */
+
+if (job["deskScript"] is JsonArray deskScript)
+{
+    Paths.Root = job["root"]?.GetValue<string>() ?? ".";
+    Desk.Reset();
+    Auth.Reset();
+    Db.Reset();
+    I18n.Reset();
+    Notify.Reset();
+    Billing.Reset();
+    EngineSupervisor.Reset();
+    Updater.Reset();
+    GithubUpdate.Reset();
+    BuildId.SourceDir = Path.Combine(Paths.Root, "engine", "aurion");
+
+    var dkCalls = new JsonArray();
+    var dkScriptReplies = new JsonObject();
+
+    /* The engine, as far as the desk can tell: a real HTTP server
+       answering from a script, so Engine.cs runs for real. */
+    var dkEngine = new HttpListener();
+    var dkEnginePort = 0;
+    for (var tryPort = 21000; tryPort < 21400; tryPort++)
+    {
+        try
+        {
+            dkEngine.Prefixes.Clear();
+            dkEngine.Prefixes.Add($"http://127.0.0.1:{tryPort}/");
+            dkEngine.Start();
+            dkEnginePort = tryPort;
+            break;
+        }
+        catch { /* taken */ }
+    }
+    _ = Task.Run(async () =>
+    {
+        while (dkEngine.IsListening)
+        {
+            HttpListenerContext ectx;
+            try { ectx = await dkEngine.GetContextAsync(); }
+            catch { return; }
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    var ebody = "";
+                    using (var r = new StreamReader(ectx.Request.InputStream))
+                        ebody = await r.ReadToEndAsync();
+                    var eurl = (ectx.Request.Url?.AbsolutePath ?? "/") + (ectx.Request.Url?.Query ?? "");
+                    var ebare = ectx.Request.Url?.AbsolutePath ?? "/";
+                    lock (dkCalls)
+                    {
+                        dkCalls.Add(new JsonObject
+                        {
+                            ["method"] = ectx.Request.HttpMethod,
+                            ["url"] = eurl,
+                            ["body"] = ebody.Length > 600 ? ebody.Substring(0, 600) + "..." : ebody,
+                            ["auth"] = ectx.Request.Headers["Authorization"] is null ? "" : "bearer",
+                        });
+                    }
+                    JsonObject? ehit = null;
+                    lock (dkScriptReplies)
+                    {
+                        ehit = (dkScriptReplies[ectx.Request.HttpMethod + " " + eurl]
+                            ?? dkScriptReplies[ectx.Request.HttpMethod + " " + ebare]
+                            ?? dkScriptReplies[ebare]) as JsonObject;
+                    }
+                    /* a request that outruns the desk's patience */
+                    if (ehit is not null && Auth.Truthy(ehit["hang"])) return;
+                    var epayload = ehit?["body"]?.DeepClone()
+                        ?? new JsonObject { ["ok"] = true, ["data"] = new JsonObject() };
+                    var ecode = ehit?["status"] is null ? 200 : (int)ehit["status"]!.GetValue<double>();
+                    var etext = epayload.ToJsonString();
+                    var ebytes = System.Text.Encoding.UTF8.GetBytes(etext);
+                    ectx.Response.StatusCode = ecode;
+                    ectx.Response.ContentType = "application/json";
+                    ectx.Response.ContentLength64 = ebytes.Length;
+                    await ectx.Response.OutputStream.WriteAsync(ebytes);
+                    ectx.Response.Close();
+                }
+                catch { try { ectx.Response.Abort(); } catch { } }
+            });
+        }
+    });
+
+    /* The desk reads the engine's port out of the config. */
+    var dkCfgFile = Path.Combine(Paths.ConfigDir, "aurion.json");
+    var dkLive = JsonNode.Parse(File.ReadAllText(dkCfgFile))!.AsObject();
+    dkLive["engine"] = new JsonObject { ["host"] = "127.0.0.1", ["port"] = dkEnginePort };
+    File.WriteAllText(dkCfgFile, dkLive.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+
+    Auth.Boot();
+    var dkRelaunches = 0;
+    Desk.HostRestart = _ => dkRelaunches += 1;
+    var dkStopped = false;
+    Desk.Shutdown = (_, _) => dkStopped = true;
+
+    var dkPort = 0;
+    HttpListener? dkListener = null;
+    for (var tryPort = 21400; tryPort < 21800; tryPort++)
+    {
+        try { dkListener = Desk.Listen(tryPort); dkPort = tryPort; break; }
+        catch { /* taken */ }
+    }
+
+    var dkToken = "";
+    using var dkClient = new HttpClient { Timeout = TimeSpan.FromSeconds(60) };
+
+    JsonNode? DkScrub(JsonNode? v, string? key)
+    {
+        if (key == "pid") return "<pid>";
+        switch (v)
+        {
+            case null: return null;
+            case JsonArray arr:
+            {
+                var o = new JsonArray();
+                foreach (var e in arr) o.Add(DkScrub(e?.DeepClone(), null));
+                return o;
+            }
+            case JsonObject obj:
+            {
+                var o = new JsonObject();
+                foreach (var k in obj.Select(kv => kv.Key).OrderBy(k => k, StringComparer.Ordinal))
+                    o[k] = DkScrub(obj[k]?.DeepClone(), k);
+                return o;
+            }
+        }
+        if (v.GetValueKind() != JsonValueKind.String) return v.DeepClone();
+        var s = v.GetValue<string>();
+        s = System.Text.RegularExpressions.Regex.Replace(s,
+            @"\Aey[A-Za-z0-9_\-]*\.[A-Za-z0-9_\-]*\.[A-Za-z0-9_\-]*\z", "<jwt>");
+        s = System.Text.RegularExpressions.Regex.Replace(s,
+            "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}", "<uuid>");
+        s = System.Text.RegularExpressions.Regex.Replace(s,
+            "[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+Z", "<iso>");
+        var dkRoot = Paths.Root.Replace("\\", "/");
+        s = s.Replace("\\", "/").Replace(dkRoot, "<root>");
+        return s;
+    }
+
+    /* The headers Node adds for every reply say nothing about this
+       port, and are left out of the comparison. */
+    var dkIgnored = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+    {
+        "date", "connection", "keep-alive", "transfer-encoding", "content-length",
+        "etag", "last-modified", "server",
+    };
+
+    var dkAnswers = new JsonArray();
+    foreach (var step in deskScript)
+    {
+        var o = step!.AsObject();
+        JsonNode? v;
+        try
+        {
+            switch (o["op"]!.GetValue<string>())
+            {
+                case "engineUpd":
+                {
+                    lock (dkScriptReplies)
+                    {
+                        foreach (var k in dkScriptReplies.Select(kv => kv.Key).ToList())
+                            dkScriptReplies.Remove(k);
+                        if (o["replies"] is JsonObject reps)
+                            foreach (var kv in reps) dkScriptReplies[kv.Key] = kv.Value?.DeepClone();
+                    }
+                    v = "armed";
+                    break;
+                }
+
+                case "drainEngine":
+                {
+                    lock (dkCalls)
+                    {
+                        v = dkCalls.DeepClone();
+                        for (var i = dkCalls.Count - 1; i >= 0; i--) dkCalls.RemoveAt(i);
+                    }
+                    break;
+                }
+
+                case "resetDesk": Desk.Reset(); Desk.HostRestart = _ => dkRelaunches += 1;
+                    Desk.Shutdown = (_, _) => dkStopped = true; v = "reset"; break;
+
+                case "makeOwner":
+                {
+                    var uname = o["username"]!.GetValue<string>();
+                    var found = Auth.FindByUsername(uname);
+                    if (!Auth.Truthy(found))
+                    {
+                        found = Auth.CreateUser(new JsonObject
+                        {
+                            ["username"] = uname,
+                            ["password"] = o["password"]!.GetValue<string>(),
+                            ["language"] = "en",
+                            ["role"] = o["role"]!.GetValue<string>(),
+                            ["is_owner"] = o["role"]!.GetValue<string>() == "owner",
+                        });
+                    }
+                    v = new JsonObject
+                    {
+                        ["role"] = found?["role"]?.DeepClone(),
+                        ["is_owner"] = Auth.Truthy(found?["is_owner"]),
+                    };
+                    break;
+                }
+
+                case "tokenFor":
+                {
+                    var found = Auth.FindByUsername(o["username"]!.GetValue<string>());
+                    dkToken = Auth.Truthy(found) ? Auth.Sign(found, null) : "";
+                    v = dkToken.Length > 0 ? "<token>" : "";
+                    break;
+                }
+
+                case "clearToken": dkToken = ""; v = "cleared"; break;
+
+                case "supportBootUpd": v = "booted"; break;
+
+                case "fileUpd":
+                {
+                    var full = Path.Combine(Paths.Root, o["path"]!.GetValue<string>());
+                    Directory.CreateDirectory(Path.GetDirectoryName(full)!);
+                    File.WriteAllBytes(full, Convert.FromBase64String(o["b64"]!.GetValue<string>()));
+                    v = "written";
+                    break;
+                }
+
+                case "rmUpd":
+                {
+                    var full = Path.Combine(Paths.Root, o["path"]!.GetValue<string>());
+                    if (Directory.Exists(full)) Directory.Delete(full, true);
+                    else if (File.Exists(full)) File.Delete(full);
+                    v = "removed";
+                    break;
+                }
+
+                case "req":
+                {
+                    var method = o["method"] is null ? "GET" : o["method"]!.GetValue<string>();
+                    var url = $"http://127.0.0.1:{dkPort}" + o["path"]!.GetValue<string>();
+                    var msg = new HttpRequestMessage(new HttpMethod(method), url);
+                    var sendsBody = o["body"] is not null
+                        && o["body"]!.GetValueKind() != JsonValueKind.Null;
+                    if (sendsBody)
+                    {
+                        var payload = o["body"]!.GetValueKind() == JsonValueKind.String
+                            ? o["body"]!.GetValue<string>()
+                            : o["body"]!.ToJsonString();
+                        msg.Content = new StringContent(payload, new UTF8Encoding(false));
+                        msg.Content.Headers.Remove("Content-Type");
+                    }
+                    var wantsJson = sendsBody
+                        && !(o["headers"] is JsonObject hh0 && hh0.ContainsKey("Content-Type"));
+                    var isRaw = o["raw"] is not null && Auth.Truthy(o["raw"]);
+                    if (wantsJson && !isRaw)
+                        msg.Content!.Headers.TryAddWithoutValidation("Content-Type", "application/json");
+                    if (o["headers"] is JsonObject hh)
+                    {
+                        foreach (var kv in hh)
+                        {
+                            var hv = Auth.JsText(kv.Value);
+                            if (string.Equals(kv.Key, "Content-Type", StringComparison.OrdinalIgnoreCase))
+                            {
+                                msg.Content?.Headers.TryAddWithoutValidation("Content-Type", hv);
+                                continue;
+                            }
+                            msg.Headers.TryAddWithoutValidation(kv.Key, hv);
+                        }
+                    }
+                    var usesAuth = !(o["auth"] is not null
+                        && o["auth"]!.GetValueKind() == JsonValueKind.False);
+                    var hasOwnAuth = o["headers"] is JsonObject hh2 && hh2.ContainsKey("Authorization");
+                    if (usesAuth && dkToken.Length > 0 && !hasOwnAuth)
+                        msg.Headers.TryAddWithoutValidation("Authorization", "Bearer " + dkToken);
+
+                    HttpResponseMessage reply;
+                    try { reply = await dkClient.SendAsync(msg); }
+                    catch (Exception e)
+                    {
+                        dkAnswers.Add(DkScrub(new JsonObject
+                        {
+                            ["status"] = 0,
+                            ["headers"] = new JsonObject(),
+                            ["body"] = "error:" + (e.InnerException?.Message ?? e.Message),
+                        }, null));
+                        continue;
+                    }
+                    var text = await reply.Content.ReadAsStringAsync();
+                    var got = new JsonObject();
+                    var seen = new SortedDictionary<string, string>(StringComparer.Ordinal);
+                    foreach (var h in reply.Headers)
+                        if (!dkIgnored.Contains(h.Key)) seen[h.Key.ToLowerInvariant()] = string.Join(", ", h.Value);
+                    foreach (var h in reply.Content.Headers)
+                        if (!dkIgnored.Contains(h.Key)) seen[h.Key.ToLowerInvariant()] = string.Join(", ", h.Value);
+                    foreach (var kv in seen) got[kv.Key] = kv.Value;
+                    JsonNode? parsed;
+                    try { parsed = JsonNode.Parse(text); }
+                    catch
+                    {
+                        parsed = new JsonObject
+                        {
+                            ["_text"] = text.Length > 400 ? text.Substring(0, 400) + "..." : text,
+                        };
+                    }
+                    if (parsed is null)
+                        parsed = new JsonObject { ["_text"] = text };
+                    if (o["pick"] is not null)
+                    {
+                        JsonNode? node = parsed;
+                        foreach (var seg in o["pick"]!.GetValue<string>().Split('.'))
+                            node = node is JsonObject po ? po[seg] : null;
+                        parsed = new JsonObject
+                        {
+                            ["_picked"] = node?.DeepClone(),
+                            ["_keys"] = (parsed as JsonObject)?["data"] is JsonObject dd ? dd.Count : 0,
+                        };
+                    }
+                    if (o["keepToken"] is not null && Auth.Truthy(o["keepToken"])
+                        && parsed is JsonObject pj && pj["data"] is JsonObject pd
+                        && pd["token"] is not null && pd["token"]!.GetValueKind() == JsonValueKind.String)
+                    {
+                        dkToken = pd["token"]!.GetValue<string>();
+                    }
+                    v = new JsonObject
+                    {
+                        ["status"] = (int)reply.StatusCode,
+                        ["headers"] = got,
+                        ["body"] = parsed,
+                    };
+                    break;
+                }
+
+                default: v = "unknown-op"; break;
+            }
+            dkAnswers.Add(DkScrub(v?.DeepClone(), null));
+        }
+        catch (Exception e)
+        {
+            dkAnswers.Add("error:" + e.Message);
+        }
+    }
+
+    _ = dkStopped;
+    _ = dkRelaunches;
+    result["deskScript"] = dkAnswers;
+    try { dkListener?.Stop(); } catch { }
+    try { dkEngine.Stop(); } catch { }
+    Desk.Reset();
 }
 
 stdout.Write(result.ToJsonString());

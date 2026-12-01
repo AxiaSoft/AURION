@@ -1,0 +1,1460 @@
+using System.Net;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+
+namespace Aurion.Desk;
+
+/// <summary>
+/// backend/src/index.js: the desk itself.
+///
+/// The routing table, the security headers, the CORS rule, the two
+/// throttles, the role matrix, the end-of-support gate and the engine
+/// passthrough. Express is not ported - an HttpListener takes its place -
+/// but the chain it ran is, in the order it ran it:
+///
+///   security headers -> cors -> the raw bridge route -> json body ->
+///   language -> the public routes -> the guarded router (session, then
+///   the write-method role matrix, then the support gate) -> the json
+///   404 for an unclaimed /api path -> the static files -> the app ->
+///   the error handler.
+///
+/// Everything that reaches outside the process is a seam, for the same
+/// reason AURION_DESK_EMBED exists on the JavaScript side.
+/// </summary>
+public static class Desk
+{
+    /* ---- the seams ----------------------------------------------- */
+
+    public static Func<DateTime> Now = () => DateTime.UtcNow;
+
+    /// <summary>The one call that stops the product.</summary>
+    public static Action<string, bool>? Shutdown;
+
+    /// <summary>host.js, which relaunches or restarts the product.</summary>
+    public static Action<bool>? HostRestart;
+
+    private static long NowMs() => (long)(Now() - DateTime.UnixEpoch).TotalMilliseconds;
+
+    private static string NowIso() => Now().ToString("yyyy-MM-ddTHH:mm:ss.fffZ",
+        System.Globalization.CultureInfo.InvariantCulture);
+
+    /* ---- the two throttles, which keep their counts in this process -- */
+
+    private static readonly Dictionary<string, List<long>> RateHits = new(StringComparer.Ordinal);
+    private static readonly Dictionary<string, (int Count, long Reset)> GateHits = new(StringComparer.Ordinal);
+
+    /* Once per process, best effort: a locked screen does not stop the
+       engine, so the first blocked request also disarms auto-trading. */
+    private static bool _tradingHaltedForSupport;
+
+    private static readonly Dictionary<string, JsonObject> PendingSignup = new(StringComparer.Ordinal);
+
+    public static void Reset()
+    {
+        RateHits.Clear();
+        GateHits.Clear();
+        PendingSignup.Clear();
+        _tradingHaltedForSupport = false;
+        Shutdown = null;
+        HostRestart = null;
+        Now = () => DateTime.UtcNow;
+    }
+
+    /* ---- what a request looks like once it is off the socket ------- */
+
+    public sealed class Req
+    {
+        public string Method = "GET";
+        /* The path with its query string, as Express's originalUrl. */
+        public string OriginalUrl = "/";
+        /* The path alone, which is what every route test uses. */
+        public string Path = "/";
+        public string Query = "";
+        public Dictionary<string, string> Headers = new(StringComparer.OrdinalIgnoreCase);
+        public byte[] Raw = Array.Empty<byte>();
+        public JsonNode? Body;
+        public string RemoteIp = "127.0.0.1";
+        public string Lang = "en";
+        /* set by the guarded router */
+        public JsonNode? User;
+        public JsonNode? Auth;
+        public JsonObject Locals = new();
+    }
+
+    public sealed class Res
+    {
+        public int Status = 200;
+        public readonly Dictionary<string, string> Headers = new(StringComparer.OrdinalIgnoreCase);
+        public byte[] Body = Array.Empty<byte>();
+        public bool Sent;
+
+        public Res Json(int status, JsonNode? value)
+        {
+            Status = status;
+            Headers["Content-Type"] = "application/json; charset=utf-8";
+            Body = new UTF8Encoding(false).GetBytes(value is null ? "null" : value.ToJsonString(Compact));
+            Sent = true;
+            return this;
+        }
+
+        public Res Json(JsonNode? value) => Json(200, value);
+
+        public Res Text(int status, string contentType, string text)
+        {
+            Status = status;
+            Headers["Content-Type"] = contentType;
+            Body = new UTF8Encoding(false).GetBytes(text);
+            Sent = true;
+            return this;
+        }
+    }
+
+    private static readonly JsonSerializerOptions Compact = new()
+    {
+        Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+    };
+
+    private static JsonObject Err(string error) => new() { ["ok"] = false, ["error"] = error };
+    private static JsonObject Okd(JsonNode? data) => new() { ["ok"] = true, ["data"] = data };
+
+    /* ---- deployment overrides -------------------------------------- */
+
+    private static List<string> EnvList(string name) =>
+        (Environment.GetEnvironmentVariable(name) ?? "")
+            .Split(',').Select(s => s.Trim()).Where(s => s.Length > 0).ToList();
+
+    private static readonly Regex AllowedOrigin = new(
+        @"^(http://(127\.0\.0\.1|localhost)(:\d+)?|app://aurion|https://(127\.0\.0\.1|localhost)(:\d+)?)$",
+        RegexOptions.Compiled);
+
+    /* ---- the chain --------------------------------------------------- */
+
+    public static async Task<Res> Handle(Req req)
+    {
+        var res = new Res();
+        try
+        {
+            SecurityHeaders(req, res);
+            if (Cors(req, res)) return res;
+
+            /* The bridge, before the json body parser: MetaTrader's
+               WebRequest often sends no Content-Type at all. */
+            if (req.Path is "/v1/ea/ingest" or "/api/ea/ingest" && req.Method == "POST")
+                return await EaIngest(req, res);
+            if (req.Path == "/v1/ea/ingest" && req.Method == "GET")
+            {
+                return res.Json(new JsonObject
+                {
+                    ["ok"] = true,
+                    ["service"] = "ea-ingest-desk",
+                    ["hint"] = "AurionBridge POSTs JSON here",
+                });
+            }
+
+            ParseJsonBody(req);
+            req.Lang = I18n.Detect(QueryValue(req, "lang"), null,
+                req.Headers.TryGetValue("Accept-Language", out var al) ? al : null);
+
+            var answered = await Public(req, res);
+            if (answered) return res;
+
+            if (req.Path.StartsWith("/api", StringComparison.Ordinal))
+            {
+                answered = await Guarded(req, res);
+                if (answered) return res;
+                /* An /api path nobody claimed, answered in json rather
+                   than as Express's html page: the desk's fetch wrapper
+                   can only report html as "bad_response". */
+                var build = "";
+                try { build = BuildId.DiskBuildId(); } catch { }
+                var tail = req.Path.Length > 4 ? req.Path.Substring(4) : "/";
+                return res.Json(404, new JsonObject
+                {
+                    ["ok"] = false,
+                    ["code"] = "unknown_endpoint",
+                    ["error"] = $"unknown endpoint {req.Method} /api{tail}",
+                    ["endpoint"] = $"{req.Method} /api{tail}",
+                    ["build"] = build,
+                });
+            }
+
+            return Static(req, res);
+        }
+        catch (Exception err)
+        {
+            /* The last word on a request that went wrong. The message is
+               included because this server is run by the person who would
+               be reading the log, on their own machine. */
+            if (res.Sent) return res;
+            return res.Json(500, new JsonObject
+            {
+                ["ok"] = false,
+                ["code"] = "server_error",
+                ["error"] = err.Message.Length > 0 ? err.Message : "server error",
+            });
+        }
+    }
+
+    private static void SecurityHeaders(Req req, Res res)
+    {
+        var frameAncestors = EnvList("AURION_FRAME_ANCESTORS");
+        res.Headers["X-Content-Type-Options"] = "nosniff";
+        if (frameAncestors.Count == 0) res.Headers["X-Frame-Options"] = "DENY";
+        res.Headers["X-XSS-Protection"] = "0";
+        res.Headers["Referrer-Policy"] = "no-referrer";
+        res.Headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()";
+        if (req.Path.StartsWith("/api/", StringComparison.Ordinal)
+            || req.Path.StartsWith("/v1/", StringComparison.Ordinal))
+        {
+            res.Headers["Content-Security-Policy"] = "default-src 'none'; frame-ancestors 'none'";
+        }
+        else if (frameAncestors.Count > 0)
+        {
+            var sources = frameAncestors.Contains("*") ? "*" : string.Join(" ", frameAncestors);
+            res.Headers["Content-Security-Policy"] = "frame-ancestors " + sources;
+        }
+        if (Environment.GetEnvironmentVariable("NODE_ENV") == "production")
+            res.Headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains";
+    }
+
+    /// <summary>Returns true when the preflight has been answered.</summary>
+    private static bool Cors(Req req, Res res)
+    {
+        var extra = EnvList("AURION_ALLOWED_ORIGINS");
+        var wildcard = extra.Contains("*");
+        req.Headers.TryGetValue("Origin", out var origin);
+        res.Headers["Vary"] = "Origin";
+        res.Headers["Access-Control-Allow-Credentials"] = "true";
+        var allowed = string.IsNullOrEmpty(origin)
+            || AllowedOrigin.IsMatch(origin)
+            || wildcard
+            || extra.Contains(origin);
+        if (allowed && !string.IsNullOrEmpty(origin))
+            res.Headers["Access-Control-Allow-Origin"] = origin;
+
+        if (req.Method != "OPTIONS") return false;
+        res.Headers["Access-Control-Allow-Methods"] = "GET,POST,PUT,DELETE,OPTIONS";
+        res.Headers["Access-Control-Allow-Headers"] = "Content-Type,Authorization";
+        res.Headers["Access-Control-Max-Age"] = "86400";
+        res.Status = 204;
+        res.Sent = true;
+        return true;
+    }
+
+    private static void ParseJsonBody(Req req)
+    {
+        req.Body = null;
+        if (req.Raw.Length == 0) return;
+        if (!req.Headers.TryGetValue("Content-Type", out var ct)) return;
+        if (!ct.Contains("application/json", StringComparison.OrdinalIgnoreCase)) return;
+        /* A malformed body throws here and lands in the error handler,
+           which answers 500 - see the harness, where that is recorded as
+           reproduced rather than repaired. */
+        req.Body = JsonNode.Parse(new UTF8Encoding(false).GetString(req.Raw));
+    }
+
+    private static string? QueryValue(Req req, string key)
+    {
+        if (req.Query.Length == 0) return null;
+        foreach (var pair in req.Query.TrimStart('?').Split('&'))
+        {
+            var eq = pair.IndexOf('=');
+            var name = eq < 0 ? pair : pair.Substring(0, eq);
+            if (Uri.UnescapeDataString(name) != key) continue;
+            return eq < 0 ? "" : Uri.UnescapeDataString(pair.Substring(eq + 1).Replace("+", " "));
+        }
+        return null;
+    }
+
+    private static JsonObject BodyObj(Req req) => req.Body as JsonObject ?? new JsonObject();
+
+    /* ---- the bridge --------------------------------------------------- */
+
+    /// <summary>
+    /// The expert advisor speaks json badly: a byte order mark in front,
+    /// a status word around it, a trailing newline. The object is found
+    /// between the first brace and the last, because the alternative is a
+    /// bridge that silently never connects.
+    /// </summary>
+    public static JsonNode? ParseLoose(string raw)
+    {
+        var text = raw.Replace("\u0000", "").TrimStart('\ufeff').Trim();
+        if (text.Length == 0) return new JsonObject();
+        try { return JsonNode.Parse(text); } catch { }
+        var startObj = text.IndexOf('{');
+        var startArr = text.IndexOf('[');
+        int start;
+        if (startObj >= 0 && startArr >= 0) start = Math.Min(startObj, startArr);
+        else start = Math.Max(startObj, startArr);
+        if (start < 0) throw new FormatException("invalid json");
+        try { return JsonNode.Parse(text.Substring(start)); } catch { }
+        var end = Math.Max(text.LastIndexOf('}'), text.LastIndexOf(']'));
+        if (end > start) return JsonNode.Parse(text.Substring(start, end - start + 1));
+        throw new FormatException("invalid json");
+    }
+
+    private static async Task<Res> EaIngest(Req req, Res res)
+    {
+        JsonNode? payload;
+        try { payload = ParseLoose(new UTF8Encoding(false).GetString(req.Raw)); }
+        catch
+        {
+            /* 200 with ok:false on purpose: the caller is an expert
+               advisor in MetaTrader, and a non-200 is a WebRequest error
+               it cannot read. */
+            return res.Json(200, new JsonObject
+            {
+                ["ok"] = false,
+                ["error"] = "invalid json",
+                ["has_cmd"] = false,
+            });
+        }
+        var data = await Engine.Proxy(Where(), "POST", "/v1/ea/ingest", payload);
+        var status = IsOffline(data) ? 503 : 200;
+        return res.Json(status, data);
+    }
+
+    /* ---- the engine ----------------------------------------------------- */
+
+    private static Engine.Endpoint Where() => Engine.Base(Config.Load());
+
+    private static bool IsOffline(JsonNode? data) =>
+        data is JsonObject o && Auth.JsText(o["error"]) == "engine_offline";
+
+    private static bool IsBusy(JsonNode? data) =>
+        data is JsonObject o && Auth.JsText(o["error"]) == "engine_busy";
+
+    /// <summary>
+    /// 503 means gone. A request that merely outran its timeout while the
+    /// engine kept answering health checks is 504, and the desk reads the
+    /// difference rather than painting the engine dead.
+    /// </summary>
+    private static async Task<Res> Passthrough(Req req, Res res, string method, string enginePath)
+    {
+        var payload = method == "GET" ? null : req.Body;
+        var url = enginePath;
+        if (method == "GET" && req.Query.Length > 0) url = enginePath + req.Query;
+        var data = await Engine.Proxy(Where(), method, url, payload);
+        var status = IsOffline(data) ? 503 : IsBusy(data) ? 504 : 200;
+        return res.Json(status, data);
+    }
+
+    private static void FireAndForget(string method, string path, JsonNode? body)
+    {
+        try { _ = Engine.Proxy(Where(), method, path, body); } catch { }
+    }
+
+    /* ---- the throttles ---------------------------------------------------- */
+
+    private static string ClientIp(Req req)
+    {
+        if (req.Headers.TryGetValue("x-forwarded-for", out var xf) && xf.Length > 0)
+            return xf.Split(',')[0].Trim();
+        if (req.Headers.TryGetValue("x-real-ip", out var xr) && xr.Length > 0)
+            return xr.Split(',')[0].Trim();
+        return req.RemoteIp.Length > 0 ? req.RemoteIp : "local";
+    }
+
+    private static bool RateLimited(Req req, string bucket, int limit, long windowMs)
+    {
+        var key = bucket + ":" + ClientIp(req);
+        var now = NowMs();
+        RateHits.TryGetValue(key, out var hits);
+        var keep = (hits ?? new List<long>()).Where(t => now - t < windowMs).ToList();
+        keep.Add(now);
+        RateHits[key] = keep;
+        return keep.Count > limit;
+    }
+
+    private static bool GateThrottle(Req req, int limit, long windowMs)
+    {
+        var ip = req.Headers.TryGetValue("x-forwarded-for", out var xf) && xf.Length > 0
+            ? xf.Split(',')[0].Trim()
+            : req.RemoteIp;
+        var key = ip + ":" + req.Path;
+        var now = NowMs();
+        if (!GateHits.TryGetValue(key, out var b) || b.Reset < now) b = (0, now + windowMs);
+        b = (b.Count + 1, b.Reset);
+        GateHits[key] = b;
+        return b.Count <= limit;
+    }
+
+    private static Res FinishAuth(Res res, Req req, JsonNode? user, Identity.Ident? ident)
+    {
+        if (ident is not null)
+            FireAndForget("POST", "/v1/license/bind", new JsonObject { ["identity"] = ident.Value });
+        var token = Auth.Sign(user, ReqNode(req));
+        return res.Json(Okd(new JsonObject
+        {
+            ["token"] = token,
+            ["user"] = Auth.PublicUser(user),
+        }));
+    }
+
+    /* auth.js reads the ip and the user agent off the request object it
+       is handed; this is that object. */
+    private static JsonNode ReqNode(Req req)
+    {
+        var headers = new JsonObject();
+        foreach (var kv in req.Headers) headers[kv.Key.ToLowerInvariant()] = kv.Value;
+        return new JsonObject
+        {
+            ["headers"] = headers,
+            ["socket"] = new JsonObject { ["remoteAddress"] = req.RemoteIp },
+        };
+    }
+
+    /* ---- the public routes -------------------------------------------- */
+
+    private static async Task<bool> Public(Req req, Res res)
+    {
+        var p = req.Path;
+        var m = req.Method;
+
+        /* Is the DESK up? Nothing else: no awaits, no dependencies. */
+        if (p == "/api/alive" && m == "GET")
+        {
+            res.Json(new JsonObject
+            {
+                ["ok"] = true,
+                ["product"] = "AURION",
+                ["role"] = "desk",
+                ["pid"] = Environment.ProcessId,
+            });
+            return true;
+        }
+
+        if (p == "/api/health" && m == "GET")
+        {
+            var at = Where();
+            var healthData = await Engine.Proxy(at, "GET", "/v1/health");
+            var online = healthData is JsonObject ho && Auth.Truthy(ho["ok"]);
+            var build = Engine.DeriveBuildState(healthData, online);
+            res.Json(new JsonObject
+            {
+                ["ok"] = true,
+                ["product"] = "AURION",
+                ["backend"] = "online",
+                ["engine"] = Auth.JsText(build["liveness"]).Length > 0
+                    ? build["liveness"]!.DeepClone()
+                    : (JsonNode)(online ? "online" : "offline"),
+                ["build"] = build.DeepClone(),
+                ["supervisor"] = EngineSupervisor.State(),
+            });
+            return true;
+        }
+
+        if (p == "/api/shutdown" && m == "POST")
+        {
+            /* From this machine only. The desk listens on 0.0.0.0 so a
+               trader can reach it from a phone, which makes "stop the
+               whole product" the one endpoint that must not be reachable
+               from there. */
+            var from = req.RemoteIp.StartsWith("::ffff:", StringComparison.Ordinal)
+                ? req.RemoteIp.Substring(7) : req.RemoteIp;
+            if (from != "127.0.0.1" && from != "::1" && from != "localhost")
+            {
+                res.Json(403, Err("local_only"));
+                return true;
+            }
+            var body = BodyObj(req);
+            var reason = body["reason"] is null ? "requested" : Auth.JsText(body["reason"]);
+            if (reason.Length == 0) reason = "requested";
+            var hard = Auth.Truthy(body["hard"]);
+            res.Json(new JsonObject
+            {
+                ["ok"] = true,
+                ["product"] = "AURION",
+                ["stopping"] = true,
+                ["reason"] = reason,
+            });
+            Shutdown?.Invoke(reason, hard);
+            return true;
+        }
+
+        if (p == "/api/meta" && m == "GET")
+        {
+            /* A desk being opened is a person asking for AURION to work. */
+            try
+            {
+                if (Auth.Truthy(EngineSupervisor.State()["gave_up"]))
+                    EngineSupervisor.Resume("a desk page opening");
+            }
+            catch { }
+            var buildDate = "";
+            var buildSeq = "01";
+            BuildStamp.Stamp? stamped = null;
+            try { stamped = BuildStamp.Current(); } catch { stamped = null; }
+            if (stamped is not null)
+            {
+                buildDate = stamped.Date;
+                buildSeq = stamped.Seq;
+            }
+            else
+            {
+                try
+                {
+                    var stat = System.IO.File.GetLastWriteTimeUtc(
+                        Path.Combine(Paths.Root, "config", "aurion.json"));
+                    buildDate = stat.ToString("yyyy-MM-dd",
+                        System.Globalization.CultureInfo.InvariantCulture);
+                }
+                catch
+                {
+                    buildDate = Now().ToString("yyyy-MM-dd",
+                        System.Globalization.CultureInfo.InvariantCulture);
+                }
+                try { buildSeq = BuildSeq.SeqFor(buildDate, BuildId.DiskBuildId()); } catch { }
+            }
+            var cfg = Config.Load();
+            res.Json(Okd(new JsonObject
+            {
+                ["first_run"] = Auth.FirstRun(),
+                ["needs_owner"] = Auth.NeedsOwner(),
+                ["owner"] = Owner.PublicState(),
+                ["database"] = Db.Info(),
+                ["languages"] = new JsonArray("en", "fa", "ar"),
+                ["version"] = Auth.JsText(cfg["version"]).Length > 0
+                    ? cfg["version"]!.DeepClone() : (JsonNode)"1.0.0",
+                ["build_date"] = buildDate,
+                ["build_seq"] = buildSeq,
+                ["engine"] = await Engine.Healthy(Where()),
+            }));
+            return true;
+        }
+
+        if (p.StartsWith("/api/i18n/", StringComparison.Ordinal) && m == "GET")
+        {
+            res.Json(Okd(I18n.Pack(p.Substring("/api/i18n/".Length))));
+            return true;
+        }
+
+        if (p == "/api/auth/exists" && m == "POST")
+        {
+            if (RateLimited(req, "exists", 40, 60 * 60 * 1000))
+            {
+                res.Json(429, Err("rate"));
+                return true;
+            }
+            var body = BodyObj(req);
+            var raw = body["identity"] ?? body["username"];
+            var ident = Identity.NormalizeLogin(Auth.JsText(raw));
+            if (ident is null)
+            {
+                res.Json(400, Err("username"));
+                return true;
+            }
+            var taken = Auth.Truthy(Auth.FindByIdentity(
+                new JsonObject { ["type"] = ident.Type, ["value"] = ident.Value }));
+            res.Json(Okd(new JsonObject { ["exists"] = taken, ["type"] = ident.Type }));
+            return true;
+        }
+
+        if (p == "/api/auth/setup" && m == "POST")
+        {
+            var body = BodyObj(req);
+            var username = body["username"];
+            var password = body["password"];
+            if (!Auth.Truthy(username) || !Auth.Truthy(password))
+            {
+                res.Json(400, Err("need_fields"));
+                return true;
+            }
+            var ident = Identity.NormalizeIdentity(Auth.JsText(username));
+            if (ident is null)
+            {
+                res.Json(400, Err("identity"));
+                return true;
+            }
+            if (Auth.JsText(password).Length < 8)
+            {
+                res.Json(400, Err("weak_password"));
+                return true;
+            }
+            var claiming = Owner.ShouldClaimOwner(ident);
+            if (!claiming && Auth.NeedsOwner() && ident.Type != "gmail")
+            {
+                res.Json(400, Err("owner_gmail"));
+                return true;
+            }
+            var locked = Owner.LockedOwnerGmail();
+            if (Auth.NeedsOwner() && ident.Type == "gmail" && locked.Length > 0 && ident.Value != locked)
+            {
+                res.Json(403, Err("owner_mismatch"));
+                return true;
+            }
+            if (!Auth.FirstRun() && !Auth.NeedsOwner() && !claiming)
+            {
+                res.Json(409, Err("already_initialized"));
+                return true;
+            }
+            if (claiming && ident.Type != "gmail")
+            {
+                res.Json(400, Err("owner_gmail"));
+                return true;
+            }
+            try
+            {
+                var language = Auth.Truthy(body["language"]) ? Auth.JsText(body["language"]) : req.Lang;
+                var user = Auth.CreateUser(new JsonObject
+                {
+                    ["username"] = ident.Value,
+                    ["password"] = Auth.JsText(password),
+                    ["language"] = language,
+                    ["role"] = claiming ? "owner" : "admin",
+                    ["identity_type"] = ident.Type,
+                    ["is_owner"] = claiming,
+                    ["req"] = ReqNode(req),
+                });
+                var token = Auth.Sign(user, ReqNode(req));
+                FireAndForget("POST", "/v1/license/bind", new JsonObject { ["identity"] = ident.Value });
+                /* the whole row, not publicUser - as the JavaScript does */
+                res.Json(Okd(new JsonObject { ["token"] = token, ["user"] = user?.DeepClone() }));
+            }
+            catch (Auth.AuthError err)
+            {
+                var code = err.Message == "username taken" ? 409 : err.Status;
+                res.Json(code, Err(err.Message.Length > 0 ? err.Message : "identity"));
+            }
+            return true;
+        }
+
+        if (p == "/api/auth/login" && m == "POST")
+        {
+            var body = BodyObj(req);
+            var lookup = Auth.JsText(body["username"]).Trim();
+            var user = Auth.Authenticate(lookup, Auth.JsText(body["password"]));
+            if (!Auth.Truthy(user))
+            {
+                Auth.LogAccess(null, "login_fail", lookup, ReqNode(req));
+                res.Json(401, Err("invalid"));
+                return true;
+            }
+            if (Auth.ToNumber(user?["totp_enabled"]) == 1)
+            {
+                var ticket = Auth.IssueTotpTicket(user);
+                Auth.LogAccess(user, "login_totp_pending", null, ReqNode(req));
+                res.Json(Okd(new JsonObject { ["need_totp"] = true, ["ticket"] = ticket }));
+                return true;
+            }
+            var ident = Identity.NormalizeLogin(lookup);
+            Auth.LogAccess(user, "login", null, ReqNode(req));
+            FinishAuth(res, req, user, ident is not null && ident.Type != "username" ? ident : null);
+            return true;
+        }
+
+        if (p == "/api/auth/login/totp" && m == "POST")
+        {
+            var body = BodyObj(req);
+            var ticket = Auth.JsText(body["ticket"]);
+            var user = Auth.PeekTotpTicket(ticket);
+            if (!Auth.Truthy(user) || !Auth.TotpCheck(user, Auth.JsText(body["code"])))
+            {
+                res.Json(401, Err("otp"));
+                return true;
+            }
+            Auth.ConsumeTotpTicket(ticket);
+            var ident = Identity.NormalizeIdentity(Auth.JsText(user?["username"]));
+            Auth.LogAccess(user, "login", "totp", ReqNode(req));
+            FinishAuth(res, req, user, ident);
+            return true;
+        }
+
+        if (p == "/api/auth/otp/request" && m == "POST")
+        {
+            var body = BodyObj(req);
+            var ident = Identity.NormalizeIdentity(Auth.JsText(body["identity"] ?? body["username"]));
+            if (ident is null) { res.Json(400, Err("identity")); return true; }
+            var sent = Otp.Issue(ident.Value);
+            res.Json(Okd(new JsonObject
+            {
+                ["channel"] = sent["channel"]?.DeepClone(),
+                ["hint"] = sent["dev_hint"]?.DeepClone(),
+            }));
+            return true;
+        }
+
+        if (p == "/api/auth/otp/verify" && m == "POST")
+        {
+            var body = BodyObj(req);
+            var ident = Identity.NormalizeIdentity(Auth.JsText(body["identity"] ?? body["username"]));
+            if (ident is null) { res.Json(400, Err("identity")); return true; }
+            if (!Otp.Verify(ident.Value, Auth.JsText(body["code"])))
+            {
+                res.Json(401, Err("otp"));
+                return true;
+            }
+            res.Json(new JsonObject { ["ok"] = true });
+            return true;
+        }
+
+        if (p == "/api/license" && m == "GET")
+        {
+            var data = await Engine.Proxy(Where(), "GET", "/v1/license");
+            res.Json(IsOffline(data) ? 503 : 200, data);
+            return true;
+        }
+
+        if (p == "/api/license/activate" && m == "POST")
+        {
+            if (!GateThrottle(req, 12, 10 * 60 * 1000))
+            {
+                res.Json(429, Err("too_many_requests"));
+                return true;
+            }
+            var data = await Engine.Proxy(Where(), "POST", "/v1/license/activate", req.Body ?? new JsonObject());
+            res.Json(IsOffline(data) ? 503 : 200, data);
+            return true;
+        }
+
+        /* The two routes that are behind a session but not behind the
+           guarded router's role matrix. */
+        if (p == "/api/auth/logout" && m == "POST")
+        {
+            var gate = Auth.MiddlewareDecision(ReqNode(req));
+            if (Auth.ToNumber(gate["status"]) != 0)
+            {
+                res.Json((int)Auth.ToNumber(gate["status"]), Err(Auth.JsText(gate["error"])));
+                return true;
+            }
+            Auth.RevokeSession(gate["auth"]?["jti"]);
+            Auth.LogAccess(gate["user"], "logout", null, ReqNode(req));
+            res.Json(new JsonObject { ["ok"] = true });
+            return true;
+        }
+
+        if (p == "/api/auth/me" && m == "GET")
+        {
+            var gate = Auth.MiddlewareDecision(ReqNode(req));
+            if (Auth.ToNumber(gate["status"]) != 0)
+            {
+                res.Json((int)Auth.ToNumber(gate["status"]), Err(Auth.JsText(gate["error"])));
+                return true;
+            }
+            res.Json(Okd(gate["user"]?.DeepClone()));
+            return true;
+        }
+
+        if (p == "/api/auth/language" && m == "POST")
+        {
+            var gate = Auth.MiddlewareDecision(ReqNode(req));
+            if (Auth.ToNumber(gate["status"]) != 0)
+            {
+                res.Json((int)Auth.ToNumber(gate["status"]), Err(Auth.JsText(gate["error"])));
+                return true;
+            }
+            var language = Auth.JsText(BodyObj(req)["language"]);
+            if (language is not ("en" or "fa" or "ar"))
+            {
+                res.Json(400, Err("language"));
+                return true;
+            }
+            var updated = Auth.UpdateLanguage(gate["user"]?["id"], language);
+            var token = Auth.Sign(updated?.DeepClone(), null);
+            res.Json(Okd(new JsonObject { ["user"] = updated?.DeepClone(), ["token"] = token }));
+            return true;
+        }
+
+        if (p.StartsWith("/api/exports/", StringComparison.Ordinal) && m == "GET")
+        {
+            var gate = Auth.MiddlewareDecision(ReqNode(req));
+            if (Auth.ToNumber(gate["status"]) != 0)
+            {
+                res.Json((int)Auth.ToNumber(gate["status"]), Err(Auth.JsText(gate["error"])));
+                return true;
+            }
+            var raw = Uri.UnescapeDataString(p.Substring("/api/exports/".Length));
+            var name = Path.GetFileName(raw.Replace('\\', '/'));
+            if (!Regex.IsMatch(name, @"^[A-Za-z0-9._-]+\.xlsx$", RegexOptions.IgnoreCase))
+            {
+                res.Json(400, Err("bad_filename"));
+                return true;
+            }
+            var dir = Path.Combine(Paths.Data, "exports");
+            var dest = Path.Combine(dir, name);
+            if (!dest.StartsWith(dir + Path.DirectorySeparatorChar, StringComparison.Ordinal)
+                || !System.IO.File.Exists(dest))
+            {
+                res.Json(404, Err("missing"));
+                return true;
+            }
+            res.Status = 200;
+            res.Headers["Cache-Control"] = "no-store";
+            res.Headers["Content-Type"] =
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+            res.Headers["Content-Disposition"] = "attachment; filename=\"" + name + "\"";
+            res.Body = System.IO.File.ReadAllBytes(dest);
+            res.Sent = true;
+            return true;
+        }
+
+        return false;
+    }
+
+    /* ---- the guarded router ------------------------------------------- */
+
+    private static readonly (string Method, string Path, string Engine)[] Passthroughs =
+    {
+        ("GET", "/license", "/v1/license"),
+        ("POST", "/license/activate", "/v1/license/activate"),
+        ("GET", "/updates", "/v1/updates"),
+        ("GET", "/status", "/v1/status"),
+        ("GET", "/account", "/v1/account"),
+        ("GET", "/positions", "/v1/positions"),
+        ("GET", "/orders", "/v1/orders"),
+        ("GET", "/ticks", "/v1/ticks"),
+        ("GET", "/candles", "/v1/candles"),
+        ("GET", "/agents", "/v1/agents"),
+        ("GET", "/chart/signals", "/v1/chart/signals"),
+        ("POST", "/chart/signals", "/v1/chart/signals"),
+        ("GET", "/terminals", "/v1/terminals"),
+        ("POST", "/terminals/restart", "/v1/terminals/restart"),
+        ("GET", "/ai", "/v1/ai"),
+        ("POST", "/ai/train", "/v1/ai/train"),
+        ("POST", "/market", "/v1/market"),
+        ("POST", "/mt5/disconnect", "/v1/mt5/disconnect"),
+        ("POST", "/order", "/v1/order"),
+        ("POST", "/flatten", "/v1/flatten"),
+        ("POST", "/kill", "/v1/kill"),
+        ("POST", "/safe", "/v1/safe"),
+        ("GET", "/strategies", "/v1/strategies"),
+        ("POST", "/strategies/apply", "/v1/strategies/apply"),
+        ("POST", "/strategies/toggle", "/v1/strategies/toggle"),
+        ("POST", "/auto", "/v1/auto"),
+        ("POST", "/danger", "/v1/danger"),
+        ("POST", "/risk_free", "/v1/risk_free"),
+        ("POST", "/money", "/v1/money"),
+        ("POST", "/timezone", "/v1/timezone"),
+        ("POST", "/strategies/upload", "/v1/strategies/upload"),
+        ("GET", "/strategies/source", "/v1/strategies/source"),
+        ("POST", "/strategies/update", "/v1/strategies/update"),
+        ("POST", "/strategies/delete", "/v1/strategies/delete"),
+        ("GET", "/strategies/template", "/v1/strategies/template"),
+        ("GET", "/experts", "/v1/experts"),
+        ("GET", "/experts/source", "/v1/experts/source"),
+        ("GET", "/prop", "/v1/prop"),
+        ("POST", "/prop", "/v1/prop"),
+        ("POST", "/prop/unlock", "/v1/prop/unlock"),
+        ("POST", "/prop/lock", "/v1/prop/lock"),
+        ("POST", "/prop/enable", "/v1/prop/enable"),
+        ("GET", "/history", "/v1/history"),
+        ("GET", "/equity", "/v1/equity"),
+        ("GET", "/logs", "/v1/logs"),
+        ("POST", "/history/reset", "/v1/history/reset"),
+        ("POST", "/backtest", "/v1/backtest"),
+        ("POST", "/backtest/cancel", "/v1/backtest/cancel"),
+        ("GET", "/backtest", "/v1/backtest"),
+        ("GET", "/analysis", "/v1/analysis"),
+        ("GET", "/config", "/v1/config"),
+        ("POST", "/config", "/v1/config"),
+        ("GET", "/telegram", "/v1/telegram"),
+        ("POST", "/telegram", "/v1/telegram"),
+        ("POST", "/telegram/pair", "/v1/telegram/pair"),
+        ("POST", "/telegram/test", "/v1/telegram/test"),
+        ("POST", "/telegram/unlink", "/v1/telegram/unlink"),
+        ("GET", "/market/session", "/v1/market/session"),
+        ("GET", "/news", "/v1/news"),
+        ("GET", "/symbols", "/v1/symbols"),
+        ("GET", "/robot", "/v1/robot"),
+        ("POST", "/persist", "/v1/persist"),
+    };
+
+    private static void HaltTradingForSupport()
+    {
+        if (_tradingHaltedForSupport) return;
+        _tradingHaltedForSupport = true;
+        FireAndForget("POST", "/v1/auto", new JsonObject { ["enabled"] = false });
+    }
+
+    /// <summary>Returns false when nothing under /api claimed the path.</summary>
+    private static async Task<bool> Guarded(Req req, Res res)
+    {
+        var sub = req.Path.Length > 4 ? req.Path.Substring(4) : "/";
+        if (sub.Length == 0) sub = "/";
+        var m = req.Method;
+
+        /* the session */
+        var gate = Auth.MiddlewareDecision(ReqNode(req));
+        if (Auth.ToNumber(gate["status"]) != 0)
+        {
+            res.Json((int)Auth.ToNumber(gate["status"]), Err(Auth.JsText(gate["error"])));
+            return true;
+        }
+        req.User = gate["user"]?.DeepClone();
+        req.Auth = gate["auth"]?.DeepClone();
+        var user = req.User;
+        var role = Auth.JsText(user?["role"]);
+        var isOwner = Auth.Truthy(user?["is_owner"]);
+
+        /* the write-method role matrix */
+        if (m is not ("GET" or "HEAD" or "OPTIONS"))
+        {
+            var open = sub == "/auth/language"
+                || sub == "/users" || sub.StartsWith("/users/", StringComparison.Ordinal)
+                || sub == "/access"
+                || sub.StartsWith("/profile", StringComparison.Ordinal)
+                || sub.StartsWith("/billing", StringComparison.Ordinal)
+                || sub.StartsWith("/notify", StringComparison.Ordinal)
+                || sub.StartsWith("/owner", StringComparison.Ordinal)
+                || sub.StartsWith("/database", StringComparison.Ordinal)
+                || sub == "/settings/machine";
+            if (!open)
+            {
+                var roles = sub is "/host/factory-reset" or "/host/restart" or "/config"
+                    ? new[] { "owner", "admin" }
+                    : new[] { "owner", "admin", "trader" };
+                var decision = Auth.RoleDecision(user, roles);
+                if (Auth.ToNumber(decision["status"]) != 0)
+                {
+                    res.Json((int)Auth.ToNumber(decision["status"]), Err(Auth.JsText(decision["error"])));
+                    return true;
+                }
+            }
+        }
+
+        /* end of support */
+        var support = SupportWindow.Status();
+        req.Locals["support"] = support.DeepClone();
+        if (Auth.Truthy(support["expired"]) && !SupportWindow.IsAllowedWhileExpired(m, sub))
+        {
+            HaltTradingForSupport();
+            res.Json(451, new JsonObject
+            {
+                ["ok"] = false,
+                ["error"] = "support_expired",
+                ["support"] = support.DeepClone(),
+            });
+            return true;
+        }
+
+        /* ---- the owner's routes ------------------------------------ */
+
+        bool OwnerOnly()
+        {
+            var d = Auth.RoleDecision(user, new[] { "owner" });
+            if (Auth.ToNumber(d["status"]) == 0) return false;
+            res.Json((int)Auth.ToNumber(d["status"]), Err(Auth.JsText(d["error"])));
+            return true;
+        }
+
+        if (sub == "/users" && m == "GET")
+        {
+            if (OwnerOnly()) return true;
+            res.Json(Okd(Auth.ListUsers()));
+            return true;
+        }
+        if (sub == "/access" && m == "GET")
+        {
+            if (OwnerOnly()) return true;
+            /* Number(req.query.limit) || 80 */
+            var limit = Auth.ToNumber(JsonValue.Create(QueryValue(req, "limit")));
+            res.Json(Okd(Auth.ListAccess(JsonValue.Create(
+                double.IsFinite(limit) && limit != 0 ? limit : 80))));
+            return true;
+        }
+        if (sub == "/users" && m == "POST")
+        {
+            if (OwnerOnly()) return true;
+            var body = BodyObj(req);
+            if (!Auth.Truthy(body["username"]) || !Auth.Truthy(body["password"]))
+            {
+                res.Json(400, Err("need_fields"));
+                return true;
+            }
+            var ident = Identity.NormalizeIdentity(Auth.JsText(body["username"]));
+            if (ident is null) { res.Json(400, Err("identity")); return true; }
+            if (Auth.JsText(body["password"]).Length < 8)
+            {
+                res.Json(400, Err("weak_password"));
+                return true;
+            }
+            var wantRole = Auth.Truthy(body["role"]) && Auth.JsText(body["role"]) != "owner"
+                ? Auth.JsText(body["role"]) : "trader";
+            try
+            {
+                var made = Auth.CreateUser(new JsonObject
+                {
+                    ["username"] = ident.Value,
+                    ["password"] = Auth.JsText(body["password"]),
+                    ["language"] = Auth.Truthy(body["language"]) ? Auth.JsText(body["language"])
+                        : (Auth.JsText(user?["language"]).Length > 0 ? Auth.JsText(user?["language"]) : "en"),
+                    ["role"] = wantRole,
+                    ["identity_type"] = ident.Type,
+                    ["is_owner"] = false,
+                    ["req"] = ReqNode(req),
+                });
+                res.Json(Okd(made?.DeepClone()));
+            }
+            catch (Auth.AuthError err)
+            {
+                res.Json(err.Status, Err(err.Message.Length > 0 ? err.Message : "identity"));
+            }
+            return true;
+        }
+
+        /* ---- the profile ------------------------------------------- */
+
+        if (sub == "/profile" && m == "GET")
+        {
+            res.Json(Okd(Auth.PublicUser(Auth.FindById(user?["id"]))));
+            return true;
+        }
+        if (sub == "/profile" && m == "POST")
+        {
+            res.Json(Okd(Auth.UpdateProfile(user?["id"], BodyObj(req))));
+            return true;
+        }
+        if (sub == "/profile/password" && m == "POST")
+        {
+            var body = BodyObj(req);
+            var outp = Auth.SetPassword(user?["id"], body["current"], body["next"]);
+            res.Json(Auth.Truthy(outp["ok"]) ? 200 : 400, outp);
+            return true;
+        }
+        if (sub == "/profile/settings" && m == "GET")
+        {
+            res.Json(Okd(Auth.GetSettings(user?["id"])));
+            return true;
+        }
+        if (sub == "/profile/totp/start" && m == "POST")
+        {
+            res.Json(Auth.TotpStart(user?["id"]));
+            return true;
+        }
+        if (sub == "/profile/totp/confirm" && m == "POST")
+        {
+            var outp = Auth.TotpConfirm(user?["id"], Auth.JsText(BodyObj(req)["code"]));
+            res.Json(Auth.Truthy(outp["ok"]) ? 200 : 400, outp);
+            return true;
+        }
+        if (sub == "/profile/totp/disable" && m == "POST")
+        {
+            var outp = Auth.TotpDisable(user?["id"], Auth.JsText(BodyObj(req)["code"]));
+            res.Json(Auth.Truthy(outp["ok"]) ? 200 : 400, outp);
+            return true;
+        }
+
+        /* ---- ownership, the database, notifications ----------------- */
+
+        if (sub == "/owner" && m == "GET")
+        {
+            res.Json(Okd(Owner.PublicState()));
+            return true;
+        }
+        if (sub == "/owner/lock" && m == "POST")
+        {
+            var allowed = isOwner || (Auth.NeedsOwner() && (role == "admin" || role == "owner"));
+            if (!allowed) { res.Json(403, Err("forbidden")); return true; }
+            try
+            {
+                var gmail = Owner.LockOwnerGmail(Auth.JsText(BodyObj(req)["gmail"]));
+                Auth.LogAccess(user, "owner_locked", gmail, ReqNode(req));
+                res.Json(Okd(Owner.PublicState()));
+            }
+            catch (OwnerGmailException err)
+            {
+                res.Json(err.Status, Err(err.Message));
+            }
+            return true;
+        }
+        if (sub == "/database" && m == "GET")
+        {
+            if (!isOwner && role != "admin") { res.Json(403, Err("forbidden")); return true; }
+            res.Json(Okd(Db.Info()));
+            return true;
+        }
+        if (sub == "/notify" && m == "GET")
+        {
+            var rows = new JsonArray();
+            foreach (var r in Notify.List(Auth.JsText(user?["id"]))) rows.Add(Notify.PublicRow(r));
+            res.Json(Okd(rows));
+            return true;
+        }
+        if (sub.StartsWith("/notify/", StringComparison.Ordinal)
+            && sub.EndsWith("/dismiss", StringComparison.Ordinal) && m == "POST")
+        {
+            var id = sub.Substring("/notify/".Length);
+            id = id.Substring(0, id.Length - "/dismiss".Length);
+            res.Json(Notify.Dismiss(Auth.JsText(user?["id"]), id));
+            return true;
+        }
+        if (sub == "/billing/plans" && m == "GET")
+        {
+            var lang = Auth.JsText(user?["language"]).Length > 0 ? Auth.JsText(user?["language"]) : req.Lang;
+            res.Json(Okd(new JsonObject
+            {
+                ["plans"] = Billing.Catalog(lang),
+                ["configured"] = Billing.Configured(),
+                ["support"] = Billing.Support(),
+            }));
+            return true;
+        }
+        if (sub == "/billing/history" && m == "GET")
+        {
+            res.Json(Okd(Billing.History(user?["id"])));
+            return true;
+        }
+
+        /* ---- the snapshot, which carries the countdown -------------- */
+
+        if (sub == "/snapshot" && m == "GET")
+        {
+            var data = await Engine.Proxy(Where(), "GET", "/v1/snapshot");
+            if (data is JsonObject so && so["data"] is JsonObject inner
+                && inner["license"] is JsonObject lic)
+            {
+                Billing.WarnExpiry(user as JsonObject, lic);
+            }
+            if (data is JsonObject obj) obj["support"] = req.Locals["support"]?.DeepClone();
+            res.Json(IsOffline(data) ? 503 : 200, data);
+            return true;
+        }
+
+        if (sub == "/host-logs" && m == "GET")
+        {
+            string Tail(string file)
+            {
+                try
+                {
+                    if (!System.IO.File.Exists(file)) return "";
+                    var bytes = System.IO.File.ReadAllBytes(file);
+                    var start = Math.Max(0, bytes.Length - 160000);
+                    return new UTF8Encoding(false).GetString(bytes, start, bytes.Length - start);
+                }
+                catch { return ""; }
+            }
+            var dir = Path.Combine(Paths.Data, "logs");
+            res.Json(Okd(new JsonObject
+            {
+                ["engine"] = Tail(Path.Combine(dir, "engine.log")),
+                ["desk"] = Tail(Path.Combine(dir, "desk.log")),
+            }));
+            return true;
+        }
+
+        if (sub == "/admin/mint-key" && m == "POST")
+        {
+            if (role != "owner") { res.Json(403, Err("owner_only")); return true; }
+            var body = BodyObj(req);
+            var plan = Auth.JsText(body["plan"]).ToLowerInvariant();
+            var noteRaw = Auth.Truthy(body["note"]) ? Auth.JsText(body["note"])
+                : (Auth.Truthy(body["identity"]) ? Auth.JsText(body["identity"])
+                : (Auth.JsText(user?["username"]).Length > 0 ? Auth.JsText(user?["username"]) : "owner"));
+            var note = noteRaw.Length > 120 ? noteRaw.Substring(0, 120) : noteRaw;
+            if (plan is not ("m1" or "m3" or "m6" or "y1" or "developer"))
+            {
+                res.Json(400, new JsonObject
+                {
+                    ["ok"] = false,
+                    ["error"] = "plan",
+                    ["need"] = new JsonArray("m1", "m3", "m6", "y1", "developer"),
+                });
+                return true;
+            }
+            var data = await Engine.Proxy(Where(), "POST", "/v1/license/issue",
+                new JsonObject { ["plan"] = plan, ["note"] = note });
+            if (data is null) { res.Json(503, Err("engine_offline")); return true; }
+            if (!Auth.Truthy((data as JsonObject)?["ok"])) { res.Json(400, data); return true; }
+            Auth.LogAccess(user, "mint_key", plan + ":" + note, ReqNode(req));
+            res.Json(data);
+            return true;
+        }
+
+        /* ---- the host and the engine process ------------------------ */
+
+        if (sub == "/host/restart" && m == "POST")
+        {
+            var full = Auth.Truthy(BodyObj(req)["full"]);
+            res.Json(new JsonObject { ["ok"] = true, ["restarting"] = true, ["full"] = full });
+            HostRestart?.Invoke(full);
+            return true;
+        }
+        if (sub == "/system/engine/replace" && m == "POST")
+        {
+            if (role != "owner") { res.Json(403, Err("owner_only")); return true; }
+            JsonObject result;
+            try { result = EngineSupervisor.ReplaceEngine(new JsonObject { ["budgetMs"] = 45000 }); }
+            catch (Exception err)
+            {
+                result = new JsonObject { ["ok"] = false, ["error"] = err.Message };
+            }
+            res.Json(Auth.Truthy(result["ok"]) ? 200 : 400, result);
+            return true;
+        }
+        if (sub == "/host/factory-reset" && m == "POST")
+        {
+            var phrase = Auth.JsText(BodyObj(req)["confirm"]).Trim().ToUpperInvariant();
+            if (phrase != "FACTORY")
+            {
+                res.Json(400, Err("type FACTORY to confirm"));
+                return true;
+            }
+            JsonNode? engineResult;
+            try { engineResult = await Engine.Proxy(Where(), "POST", "/v1/factory-reset", new JsonObject()); }
+            catch (Exception err) { engineResult = new JsonObject { ["ok"] = false, ["error"] = err.Message }; }
+            Host.RestoreFactoryConfig();
+            Host.WipeDeskState();
+            res.Json(new JsonObject
+            {
+                ["ok"] = true,
+                ["factory"] = true,
+                ["engine"] = engineResult?.DeepClone(),
+                ["restarting"] = true,
+            });
+            HostRestart?.Invoke(false);
+            return true;
+        }
+
+        /* ---- the update panel ---------------------------------------- */
+
+        bool NotAdmin()
+        {
+            if (role == "owner" || role == "admin") return false;
+            res.Json(403, Err("forbidden"));
+            return true;
+        }
+
+        if (sub == "/system/update/settings" && m == "GET")
+        {
+            if (NotAdmin()) return true;
+            res.Json(Okd(Updater.GetSettings()));
+            return true;
+        }
+        if (sub == "/system/update/settings" && m == "POST")
+        {
+            if (NotAdmin()) return true;
+            var body = BodyObj(req);
+            var patch = new JsonObject();
+            var touched = false;
+            if (body.ContainsKey("auto_check_enabled"))
+            {
+                patch["auto_check_enabled"] = Auth.Truthy(body["auto_check_enabled"]);
+                touched = true;
+            }
+            var saved = Updater.SaveSettings(patch);
+            if (touched) { Updater.StopAutoChecker(); Updater.StartAutoChecker(); }
+            res.Json(new JsonObject
+            {
+                ["ok"] = true,
+                ["data"] = saved,
+                ["note"] = "update_server_url is source-defined and cannot be changed from dashboard",
+            });
+            return true;
+        }
+        if (sub == "/system/update/state" && m == "GET")
+        {
+            if (NotAdmin()) return true;
+            res.Json(new JsonObject
+            {
+                ["ok"] = true,
+                ["data"] = Updater.GetUpdateState(),
+                ["settings"] = Updater.GetSettings(),
+            });
+            return true;
+        }
+        if (sub == "/system/update/check" && m == "POST")
+        {
+            if (NotAdmin()) return true;
+            var result = Updater.CheckForUpdates();
+            res.Json(Auth.Truthy(result["ok"]) ? 200 : 400, result);
+            return true;
+        }
+        if (sub == "/system/update/progress" && m == "GET")
+        {
+            if (NotAdmin()) return true;
+            res.Json(Okd(Updater.GetApplyProgress()));
+            return true;
+        }
+        if (sub == "/system/update/manifest" && m == "GET")
+        {
+            if (NotAdmin()) return true;
+            res.Json(Okd(Updater.CollectLocalManifest()));
+            return true;
+        }
+        if (sub == "/system/update/apply" && m == "POST")
+        {
+            if (role != "owner") { res.Json(403, Err("owner_only")); return true; }
+            var body = BodyObj(req);
+            if (!Auth.Truthy(body["update_id"]))
+            {
+                res.Json(400, Err("need_update_id"));
+                return true;
+            }
+            var restart = !(body["restart"] is not null
+                && body["restart"]!.GetValueKind() == JsonValueKind.False);
+            var result = Updater.ApplyUpdate(Auth.JsText(body["update_id"]), "",
+                new JsonObject { ["restart"] = restart });
+            res.Json(Auth.Truthy(result["ok"]) ? 200 : 400, result);
+            return true;
+        }
+        if (sub == "/system/update/cancel" && m == "POST")
+        {
+            if (role != "owner") { res.Json(403, Err("owner_only")); return true; }
+            var result = Updater.CancelApply();
+            res.Json(Auth.Truthy(result["ok"]) ? 200 : 409, result);
+            return true;
+        }
+        if (sub == "/system/update/repair" && m == "POST")
+        {
+            if (role != "owner") { res.Json(403, Err("owner_only")); return true; }
+            var body = BodyObj(req);
+            var restart = !(body["restart"] is not null
+                && body["restart"]!.GetValueKind() == JsonValueKind.False);
+            var result = Updater.RepairInstall(new JsonObject { ["restart"] = restart });
+            res.Json(Auth.Truthy(result["ok"]) ? 200 : 400, result);
+            return true;
+        }
+        /* Open to every role on purpose: the lock falls on the trader as
+           much as on the owner. */
+        if (sub == "/system/support" && m == "GET")
+        {
+            res.Json(Okd(SupportWindow.Status()));
+            return true;
+        }
+
+        /* ---- what is left is forwarded --------------------------------- */
+
+        foreach (var route in Passthroughs)
+        {
+            if (route.Method != m || route.Path != sub) continue;
+            await Passthrough(req, res, m, route.Engine);
+            return true;
+        }
+
+        return false;
+    }
+
+    /* ---- the static files, and the app --------------------------------- */
+
+    private static readonly Dictionary<string, string> Types = new(StringComparer.OrdinalIgnoreCase)
+    {
+        [".html"] = "text/html; charset=UTF-8",
+        [".css"] = "text/css; charset=UTF-8",
+        [".js"] = "text/javascript; charset=UTF-8",
+        [".json"] = "application/json; charset=UTF-8",
+        [".svg"] = "image/svg+xml",
+        [".png"] = "image/png",
+        [".ico"] = "image/x-icon",
+        [".woff2"] = "font/woff2",
+    };
+
+    private static Res Static(Req req, Res res)
+    {
+        var p = req.Path;
+        if (p.StartsWith("/lang/", StringComparison.Ordinal))
+        {
+            var langFile = Path.Combine(Paths.Lang, SafeTail(p.Substring("/lang/".Length)));
+            if (System.IO.File.Exists(langFile)) return SendFile(res, langFile, true);
+            return res.Text(404, "text/html; charset=utf-8", "Not Found");
+        }
+
+        var rel = SafeTail(p.TrimStart('/'));
+        if (rel.Length > 0)
+        {
+            var file = Path.Combine(Paths.Web, rel);
+            if (System.IO.File.Exists(file)) return SendFile(res, file, true);
+            /* express.static's extensions: ["html"] */
+            var asHtml = file + ".html";
+            if (System.IO.File.Exists(asHtml)) return SendFile(res, asHtml, true);
+        }
+
+        if (p.StartsWith("/api", StringComparison.Ordinal) || p.StartsWith("/ws", StringComparison.Ordinal))
+            return res.Text(404, "text/html; charset=utf-8", "Not Found");
+
+        /* Anything else is the app, which does its own routing. */
+        var index = Path.Combine(Paths.Web, "index.html");
+        if (System.IO.File.Exists(index)) return SendFile(res, index, false);
+        return res.Text(404, "text/html; charset=utf-8", "Not Found");
+    }
+
+    private static string SafeTail(string raw)
+    {
+        var decoded = Uri.UnescapeDataString(raw).Replace('\\', '/');
+        var parts = new List<string>();
+        foreach (var seg in decoded.Split('/'))
+        {
+            if (seg.Length == 0 || seg == ".") continue;
+            if (seg == "..") { if (parts.Count > 0) parts.RemoveAt(parts.Count - 1); continue; }
+            parts.Add(seg);
+        }
+        return string.Join(Path.DirectorySeparatorChar, parts);
+    }
+
+    private static Res SendFile(Res res, string file, bool viaStatic)
+    {
+        var ext = Path.GetExtension(file);
+        res.Status = 200;
+        res.Headers["Accept-Ranges"] = "bytes";
+        res.Headers["Content-Type"] = Types.TryGetValue(ext, out var t) ? t : "application/octet-stream";
+        /* express.static's setHeaders runs for a file it serves itself;
+           res.sendFile for the app shell does not go through it. */
+        res.Headers["Cache-Control"] = viaStatic && Regex.IsMatch(ext, @"^\.(html|css|js)$", RegexOptions.IgnoreCase)
+            ? "no-cache, must-revalidate"
+            : "public, max-age=0";
+        res.Body = System.IO.File.ReadAllBytes(file);
+        res.Sent = true;
+        return res;
+    }
+
+    /* ---- the listener ------------------------------------------------- */
+
+    /// <summary>Serve on a loopback port and answer until stopped.</summary>
+    public static HttpListener Listen(int port)
+    {
+        var listener = new HttpListener();
+        listener.Prefixes.Add($"http://127.0.0.1:{port}/");
+        listener.Start();
+        _ = Task.Run(async () =>
+        {
+            while (listener.IsListening)
+            {
+                HttpListenerContext ctx;
+                try { ctx = await listener.GetContextAsync(); }
+                catch { return; }
+                _ = Task.Run(async () =>
+                {
+                    try { await Serve(ctx); }
+                    catch { try { ctx.Response.Abort(); } catch { } }
+                });
+            }
+        });
+        return listener;
+    }
+
+    private static async Task Serve(HttpListenerContext ctx)
+    {
+        var raw = Array.Empty<byte>();
+        using (var ms = new MemoryStream())
+        {
+            await ctx.Request.InputStream.CopyToAsync(ms);
+            raw = ms.ToArray();
+        }
+        var req = new Req
+        {
+            Method = ctx.Request.HttpMethod,
+            Path = ctx.Request.Url?.AbsolutePath ?? "/",
+            Query = ctx.Request.Url?.Query ?? "",
+            OriginalUrl = (ctx.Request.Url?.AbsolutePath ?? "/") + (ctx.Request.Url?.Query ?? ""),
+            Raw = raw,
+            RemoteIp = ctx.Request.RemoteEndPoint?.Address.ToString() ?? "127.0.0.1",
+        };
+        foreach (var key in ctx.Request.Headers.AllKeys)
+        {
+            if (key is null) continue;
+            req.Headers[key] = ctx.Request.Headers[key] ?? "";
+        }
+        var res = await Handle(req);
+        ctx.Response.StatusCode = res.Status;
+        foreach (var kv in res.Headers)
+        {
+            if (string.Equals(kv.Key, "Content-Type", StringComparison.OrdinalIgnoreCase))
+                ctx.Response.ContentType = kv.Value;
+            else ctx.Response.Headers[kv.Key] = kv.Value;
+        }
+        ctx.Response.ContentLength64 = res.Body.Length;
+        if (res.Body.Length > 0) await ctx.Response.OutputStream.WriteAsync(res.Body);
+        ctx.Response.Close();
+    }
+}

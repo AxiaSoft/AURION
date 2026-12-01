@@ -132,6 +132,39 @@ public static class Owner
         return gmail;
     }
 
+    /// <summary>
+    /// Whether this identity, registering now, becomes the owner of the
+    /// installation. Only a Gmail address, only while there is no owner,
+    /// and only the locked one when a Gmail has been locked.
+    /// </summary>
+    public static bool ShouldClaimOwner(Identity.Ident? ident)
+    {
+        if (ident is null || ident.Type != "gmail") return false;
+        if (!Auth.NeedsOwner()) return false;
+        var locked = LockedOwnerGmail();
+        if (locked.Length > 0) return ident.Value == locked;
+        return true;
+    }
+
+    /// <summary>What the login screen is told about ownership. No address
+    /// in full: a masked hint is enough to recognise your own.</summary>
+    public static JsonObject PublicState()
+    {
+        var locked = LockedOwnerGmail();
+        JsonNode? owner = null;
+        foreach (var u in Auth.ListUsers())
+        {
+            if (u is not null && Auth.Truthy(u["is_owner"])) { owner = u; break; }
+        }
+        return new JsonObject
+        {
+            ["needs_owner"] = Auth.NeedsOwner(),
+            ["locked"] = locked.Length > 0,
+            ["hint"] = locked.Length > 0 ? MaskGmail(locked) : "",
+            ["username"] = owner is null ? "" : Auth.JsText(owner["username"]),
+        };
+    }
+
     /// <summary>JavaScript's trim(), which also strips U+FEFF.</summary>
     private static string JsTrim(string s) => s.Trim(
         ' ', '\t', '\n', '\r', '\v', '\f', '\u00a0', '\u1680', '\u2000', '\u2001', '\u2002',
