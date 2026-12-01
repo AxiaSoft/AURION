@@ -18,10 +18,13 @@
  */
 import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 /* Paths are relative to the repository, not to whoever is calling: the
    parity harness imports this from a throwaway working directory. */
-const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
+/* fileURLToPath, not URL.pathname: on Windows the latter hands back
+   "/C:/..." and every path built on it is wrong. */
+const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const at = (p) => path.join(REPO, p);
 
 const CSS_REL = "apps/web/css/app.css";
@@ -453,7 +456,7 @@ function main() {
  * it needs the functions - but importing a script that runs on import
  * would regenerate files underneath a test. Hence the guard. */
 const RUN_DIRECTLY = process.argv[1]
-  && path.resolve(process.argv[1]) === path.resolve(new URL(import.meta.url).pathname);
+  && path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url));
 if (RUN_DIRECTLY) main();
 
 /** The sheets, comments stripped, as the other exports expect them. */
