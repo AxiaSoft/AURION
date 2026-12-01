@@ -225,14 +225,21 @@ public static class Desk
         var extra = EnvList("AURION_ALLOWED_ORIGINS");
         var wildcard = extra.Contains("*");
         req.Headers.TryGetValue("Origin", out var origin);
-        res.Headers["Vary"] = "Origin";
-        res.Headers["Access-Control-Allow-Credentials"] = "true";
         var allowed = string.IsNullOrEmpty(origin)
             || AllowedOrigin.IsMatch(origin)
             || wildcard
             || extra.Contains(origin);
-        if (allowed && !string.IsNullOrEmpty(origin))
-            res.Headers["Access-Control-Allow-Origin"] = origin;
+        /* The cors package writes nothing at all for an origin it has
+           refused - not the allow header, and not Vary either. A page on
+           the internet gets a perfectly ordinary answer that its own
+           browser then refuses to hand it. */
+        if (allowed)
+        {
+            res.Headers["Vary"] = "Origin";
+            res.Headers["Access-Control-Allow-Credentials"] = "true";
+            if (!string.IsNullOrEmpty(origin))
+                res.Headers["Access-Control-Allow-Origin"] = origin;
+        }
 
         if (req.Method != "OPTIONS") return false;
         res.Headers["Access-Control-Allow-Methods"] = "GET,POST,PUT,DELETE,OPTIONS";
