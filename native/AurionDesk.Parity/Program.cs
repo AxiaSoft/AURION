@@ -625,9 +625,15 @@ if (job["supScript"] is JsonArray supScript)
            difference in the test's own plumbing, not in the port. */
         var norm = p.Replace('\\', '/');
         var root = Paths.Root.Replace('\\', '/');
-        return norm.StartsWith(root, StringComparison.Ordinal)
-            ? "<root>" + norm.Substring(root.Length)
-            : norm;
+        if (norm.StartsWith(root, StringComparison.OrdinalIgnoreCase))
+            return "<root>" + norm.Substring(root.Length);
+        /* Windows hands back the long form of a path whose short 8.3
+           form was written into the file, so the prefix can differ
+           while naming the same directory. Fall back to the last
+           segment of the root, which is the name this harness chose. */
+        var leaf = "/" + root.TrimEnd('/').Split('/').Last() + "/";
+        var cut = norm.IndexOf(leaf, StringComparison.OrdinalIgnoreCase);
+        return cut >= 0 ? "<root>" + norm.Substring(cut + leaf.Length - 1) : norm;
     }
 }
 

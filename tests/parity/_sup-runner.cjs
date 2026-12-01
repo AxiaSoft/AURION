@@ -63,7 +63,12 @@ const NUDGE = process.env.AURION_NUDGE || "";
 const rel = (p) => {
   const norm = String(p).split("\\").join("/");
   const root = String(paths.ROOT).split("\\").join("/");
-  return norm.startsWith(root) ? "<root>" + norm.slice(root.length) : norm;
+  if (norm.toLowerCase().startsWith(root.toLowerCase())) return "<root>" + norm.slice(root.length);
+  /* the same fallback the C# uses: on Windows the long and short
+     forms of a path name the same directory */
+  const leaf = "/" + root.replace(/\/+$/, "").split("/").pop() + "/";
+  const cut = norm.toLowerCase().indexOf(leaf.toLowerCase());
+  return cut >= 0 ? "<root>" + norm.slice(cut + leaf.length - 1) : norm;
 };
 
 const clone = (v) => (v === undefined ? null : JSON.parse(JSON.stringify(v)));
