@@ -56,7 +56,13 @@ public static class Excel
         public const int Cell = 9, CellAlt = 10, Num = 11, NumAlt = 12, Accent = 13;
     }
 
-    public const string Styles = """
+    /* A raw string literal takes its newlines from THIS FILE, so a
+       Windows checkout with CRLF endings would silently change the
+       bytes of the stylesheet. Normalise them back to the \n the
+       JavaScript template literal produces. */
+    public static readonly string Styles = StylesRaw.Replace("\r\n", "\n");
+
+    private const string StylesRaw = """
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
   <fonts count="7">
@@ -110,7 +116,9 @@ public static class Excel
 </styleSheet>
 """;
 
-    public const string RootRels = """
+    public static readonly string RootRels = RootRelsRaw.Replace("\r\n", "\n");
+
+    private const string RootRelsRaw = """
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
 <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>
