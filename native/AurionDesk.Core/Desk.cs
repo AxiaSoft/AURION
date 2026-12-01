@@ -2269,7 +2269,10 @@ public static class Desk
             await Send(new JsonObject { ["type"] = "error", ["error"] = "auth_required" });
             try
             {
-                await socket.CloseAsync((WebSocketCloseStatus)4401, "auth_required",
+                /* CloseOutput, not Close: a read may still be outstanding
+                   on the other half of this socket, and Close waits for
+                   the peer's answer behind it. */
+                await socket.CloseOutputAsync((WebSocketCloseStatus)4401, "auth_required",
                     CancellationToken.None);
             }
             catch { }
@@ -2294,9 +2297,16 @@ public static class Desk
         if (!authenticated)
         {
             /* The token may be the first message instead. Five seconds,
-               and then the socket is closed with 4401. */
-            using var grace = new CancellationTokenSource(WsAuthGraceMs);
-            var first = await ReadOne(grace.Token);
+               and then the socket is closed with 4401.
+             *
+             * The wait is a race against a timer rather than a
+             * cancelled read: cancelling a ReceiveAsync aborts the
+             * whole socket in .NET, and an aborted socket cannot be
+             * told why it is being closed. */
+            var reading = ReadOne(CancellationToken.None);
+            var first = await Task.WhenAny(reading, Task.Delay(WsAuthGraceMs)) == reading
+                ? reading.Result
+                : null;
             if (first is not null)
             {
                 try
