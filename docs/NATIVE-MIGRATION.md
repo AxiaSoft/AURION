@@ -215,6 +215,7 @@ check in `tests/parity/`:
 | `backend/src/billing.js` (298) — everything but the TLS socket | `Billing.cs` | **338 steps, 97 assertions**: the double callback, verify code 101, eight ways of failing after the money is taken, and six spellings of the sandbox switch. Six nudged stand-ins proved red |
 | `bcryptjs` (the dependency, not a file) | `Bcrypt.cs` | **390 steps, checked both ways**: every hash the C# makes is verified by bcryptjs and every hash bcryptjs makes is verified by the C#, and the strings are compared character for character |
 | `backend/src/excel.js` (443) — everything but the compressed bytes | `Excel.cs` | **177 steps, 49 assertions**: the XML parts, the CRC-32, the ZIP container field by field, and each side's finished workbook read back through a real unzipper. Six nudged stand-ins proved red |
+| `backend/src/auth.js` (647) + the HS256 slice of `jsonwebtoken` | `Auth.cs`, `Jwt.cs` | **201 steps, 105 assertions**: the owner protections, the session epoch, the bearer rule, the two-factor round trip and the lone-surrogate guard. Eight nudged stand-ins proved red |
 | `backend/src/support-window.js` + `engine.js` — partial | `SupportWindow.cs`, `Engine.cs` | a 602-step script against a stand-in engine in its own process: 261 malformed update-states at nine moments each, the busy/offline machine on a clock the test controls, and real requests to a route that never answers |
 
 `proveExists()` in `identity.js` is deliberately not ported yet: it does a
@@ -592,3 +593,77 @@ parts. A port that wrote a corrupt file fails that last step.
   `&amp;` is truncated to broken XML and Excel refuses to open the
   file. Reproduced exactly in `Excel.cs`; the repair belongs in its
   own commit, against the Node desk and the port together.
+
+## What porting `auth.js` turned up
+
+This is the module that decides who gets in, so nothing in it was
+reasoned about. Every branch is driven on both sides and compared.
+
+`jsonwebtoken` came with it. Only HS256 sign and verify are ported,
+and they had to be exact in two ways that are easy to miss:
+
+* **auth.js reads the error MESSAGE** to choose between
+  `token_expired` and `invalid_token`. A port with its own wording
+  would quietly stop telling users to log in again and start telling
+  them their token was forged.
+* **the key order of the signed payload is part of the token.** The
+  harness compares the token byte for byte, so `iat` keeps its place
+  and `exp` is derived from it, exactly as the library does.
+
+### What cannot be compared directly, and what is compared instead
+
+Three things are random by design, and a port that made them
+reproducible would be the broken one:
+
+| random thing | what is compared |
+| --- | --- |
+| the bcrypt salt | each side verifies its OWN stored hash with the right password and with a wrong one, and reports the cost and length |
+| the signing secret | each side signs with its own and accepts its own token |
+| the TOTP secret | each side makes a code from its own secret and confirms its own enrolment; the secret is scrubbed out of the otpauth url before either side answers |
+
+The clock, the uuids and the random bytes ARE driven, through additive
+seams, because a token signed a millisecond apart is a different token.
+
+The database stand-in grew a small real store for this. `auth.js`
+reads every user and session out of a snapshot that a real `dump`
+refills after every write, so fixed rows could not have exercised one
+stateful path - not a login, not a revocation, not a disabled account.
+Each side gets its OWN state file.
+
+### Five faults this port had
+
+All five compiled. Four of them reached CI looking perfect.
+
+* **`String(null)` is the four letters "null"**, and
+  `String(undefined)` is nine letters. Both are passwords somebody can
+  end up hashing, and System.Text.Json hands back a C# `null` for a
+  JSON null AND for an absent key, so the caller has to tell them
+  apart.
+* **Indexing an array by a property name throws in .NET** where
+  JavaScript hands back `undefined` - and an array really does reach
+  `findByIdentity`, because `typeof [] === "object"`.
+* **A lone surrogate cannot survive a round trip through JSON.** The
+  harness was comparing the guard against half an emoji by sending
+  half an emoji; both sides' JSON layers are entitled to replace it.
+  The step now carries code units and each side builds the string.
+* `CS0136` again: the parity program is one long method.
+* The namespace. Twenty files say `Aurion.Desk`; the two new ones
+  said something else.
+
+### One accident reproduced rather than repaired
+
+`listAccess` hands its limit to `Array.slice`, so a **negative** limit
+is read as an offset from the end of the log and returns almost
+everything rather than nothing. Nobody meant that. Both sides do it,
+so the desk and its replacement still agree; the repair belongs in its
+own commit.
+
+### And one lesson about the harness, not the port
+
+It died in CI once with no verdict at all - the last line was a pass
+and then nothing. Only the last 25 lines of output become annotations,
+and a hundred passing lines push every failure out of that window. The
+harness now prints passes only when it is not on CI, repeats its
+failures at the end, names the section it reached, and treats an
+assertion that throws as a failure that still says which step it was
+reading.
