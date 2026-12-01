@@ -49,48 +49,18 @@ public sealed class AurionApp : Application
            sitting above it. */
         _window.ExtendsContentIntoTitleBar = true;
 
-        var root = new Grid
+        var shell = new Shell(theme, Language());
+        var root = shell.Build(shell.Card(new TextBlock
         {
-            Padding = new Thickness(24),
-            RowSpacing = 16,
-        };
-        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+            Text = Status(),
+            Foreground = Brush(theme, "Muted"),
+            TextWrapping = TextWrapping.Wrap,
+        }));
 
-        var heading = new TextBlock
-        {
-            Text = "AURION",
-            FontSize = 22,
-            FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
-            Foreground = Brush(theme, "Ink"),
-        };
-        Grid.SetRow(heading, 0);
-        root.Children.Add(heading);
-
-        /* One panel, wearing the standard panel recipe - the same
-           eighteen pixel blur at 140% saturation the desk's own
-           .panel surfaces wear. */
-        var panel = new Border
-        {
-            CornerRadius = new CornerRadius(Theme.Metric(theme, "R", 14)),
-            BorderThickness = new Thickness(1),
-            BorderBrush = Brush(theme, "Line"),
-            Padding = new Thickness(18),
-            Child = new TextBlock
-            {
-                Text = Status(),
-                Foreground = Brush(theme, "Muted"),
-                TextWrapping = TextWrapping.Wrap,
-            },
-        };
-        Grid.SetRow(panel, 1);
-        root.Children.Add(panel);
-
-        /* Attached once the panel has a size: a sprite visual sized
-           zero stays invisible however good the brush is. */
-        panel.Loaded += (_, _) => GlassLayer.Attach(panel, "Glass18Sat140", theme);
-
-        root.Background = Brush(theme, "Bg2");
+        /* Under the acrylic, not instead of it: the backdrop is what
+           the glass has to frost, and a fully opaque root would leave
+           every recipe in this window blurring a flat colour. */
+        root.Background = Brush(theme, "Bg");
         _window.Content = root;
         _window.Activate();
     }
@@ -104,6 +74,15 @@ public sealed class AurionApp : Application
             : $"The desk is serving on {host}:{port}, in this process - "
               + "no second program to start, and no port to lose a race for.";
     }
+
+    /// <summary>
+    /// Which language the window speaks. The desk's own detection,
+    /// given what Windows reports - the same rule the browser path
+    /// runs, so a trader does not get one language in the window and
+    /// another in the desk.
+    /// </summary>
+    private static string Language() =>
+        I18n.Detect(null, null, System.Globalization.CultureInfo.CurrentUICulture.Name);
 
     private static SolidColorBrush Brush(string theme, string token) =>
         new(Glass.ToColor(Theme.Colour(theme, token)));
