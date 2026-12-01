@@ -217,6 +217,7 @@ check in `tests/parity/`:
 | `backend/src/excel.js` (443) — everything but the compressed bytes | `Excel.cs` | **177 steps, 49 assertions**: the XML parts, the CRC-32, the ZIP container field by field, and each side's finished workbook read back through a real unzipper. Six nudged stand-ins proved red |
 | `backend/src/auth.js` (647) + the HS256 slice of `jsonwebtoken` | `Auth.cs`, `Jwt.cs` | **201 steps, 105 assertions**: the owner protections, the session epoch, the bearer rule, the two-factor round trip and the lone-surrogate guard. Eight nudged stand-ins proved red |
 | `backend/src/engine-supervisor.js` (589) — every decision, not the spawn | `EngineSupervisor.cs` | **184 steps, 78 assertions**: three strikes, the doubling backoff, the ceiling, the ten-minute rest, busy-not-gone, and every log line verbatim. Seven nudged stand-ins proved red |
+| `backend/src/github-update.js` (1,036) — everything but the socket | `GithubUpdate.cs` | **521 steps, 128 assertions**: the conditional-request cache, the hourly budget, the pinned branch, the shippable set, the landing count behind the build number, git's own blob hash, the redirect rules and the zip reader - and what TRAVELLED, header by header. Eleven nudged stand-ins proved red |
 | `backend/src/support-window.js` + `engine.js` — partial | `SupportWindow.cs`, `Engine.cs` | a 602-step script against a stand-in engine in its own process: 261 malformed update-states at nine moments each, the busy/offline machine on a clock the test controls, and real requests to a route that never answers |
 
 `proveExists()` in `identity.js` is deliberately not ported yet: it does a
@@ -721,3 +722,46 @@ was given, and failed on the runner: Windows handed back the long
 form of a directory whose short 8.3 form had been written into the
 file. Same directory, two spellings. Both sides now normalise the
 separators and fall back to the last segment of the root.
+
+## What porting `github-update.js` turned up
+
+This is the module that decides what a trading machine installs, so
+the seam was drawn tightly: the https module and the clock, and
+nothing else. Both sides run the real cache, the real conditional
+request, the real rate accounting, the real redirect rules, the real
+zip reader and the real hashing against the same scripted answers -
+and the harness compares what was SENT as well as what was decided.
+A port that forgot `If-None-Match` would pass every behavioural check
+and quietly spend a customer's sixty requests an hour; a port that
+sent the token on the redirect to codeload would leak it. Both fail
+here.
+
+### Two more faults reproduced rather than repaired
+
+Both are in error reporting, and both come from the same place: the
+module destroys its own request and then renames the error.
+
+* **A request that times out reads as `network_error`.** The timeout
+  handler calls `req.destroy(new Error("timeout"))`, which fires the
+  error handler, which replaces the message with
+  `network_error` plus the error's `code` - and a hand-made Error has
+  no code. The word "timeout" never reaches a caller. The same is
+  true of the 40 MiB response ceiling and the 60 MiB archive ceiling:
+  `response_too_large` and `archive_too_large` are constructed and
+  then thrown away.
+* **A download URL that will not parse escapes as `Invalid URL`.**
+  The URL is built before anything is checked, so what a caller sees
+  is the URL parser's own words rather than one of this module's
+  errors.
+
+Neither is repaired here. The desk and its replacement have to agree
+before either can change, and each repair belongs in its own commit.
+
+### A decoder that has to be loose
+
+The blobs API wraps its base64 at sixty columns, so `Buffer.from(s,
+"base64")` - which ignores whitespace, ignores anything that is not
+base64, and does not insist on padding - is doing real work. A strict
+`Convert.FromBase64String` refuses every genuine answer GitHub gives.
+The C# therefore strips to the base64 alphabet and re-pads before
+decoding, which is what the JavaScript does in C.
