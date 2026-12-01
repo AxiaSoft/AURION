@@ -1705,6 +1705,281 @@ static JsonNode? Describe(Identity.Ident? i) =>
    node holds a value it boxed itself - the bools from Verify() - and it
    throws at the last line after all the work is done. The default
    overload is both correct and what was wanted: compact JSON. */
+
+/* --- github-update: the whole module, driven through the transport seam -- */
+
+if (job["ghScript"] is JsonArray ghScript)
+{
+    Paths.Root = job["root"]?.GetValue<string>() ?? ".";
+    GithubUpdate.Reset();
+
+    var ghNow = 1_700_000_000_000L;
+    var ghReplies = new Queue<JsonObject>();
+    var ghSent = new JsonArray();
+    var ghBytes = new JsonArray();
+
+    GithubUpdate.Now = () => DateTime.UnixEpoch.AddMilliseconds(ghNow);
+    GithubUpdate.Transport = (host, pathName, headers, timeout) =>
+    {
+        ghSent.Add(new JsonObject
+        {
+            ["host"] = host,
+            ["path"] = pathName,
+            ["timeout"] = timeout,
+            ["auth"] = headers.ContainsKey("Authorization") ? "bearer" : "",
+            ["ifNoneMatch"] = headers.TryGetValue("If-None-Match", out var ghInm) ? ghInm : "",
+            ["accept"] = headers.TryGetValue("Accept", out var ghAcc) ? ghAcc : "",
+            ["agent"] = headers.TryGetValue("User-Agent", out var ghUa) ? ghUa : "",
+            ["apiVersion"] = headers.TryGetValue("X-GitHub-Api-Version", out var ghAv) ? ghAv : "",
+        });
+
+        var next = ghReplies.Count > 0 ? ghReplies.Dequeue() : new JsonObject { ["fault"] = "ENOREPLY" };
+        if (next.ContainsKey("fault"))
+        {
+            throw new GithubUpdate.TransportFault(next["fault"] is null ? "" : next["fault"]!.GetValue<string>());
+        }
+        /* a request that times out is destroyed, exactly as the
+           JavaScript destroys it - the caller never sees the word */
+        if (next["timeout"] is not null && next["timeout"]!.GetValue<bool>())
+        {
+            throw new GithubUpdate.TransportFault("");
+        }
+
+        var ghHeaders = new Dictionary<string, string>();
+        foreach (var kv in next["headers"] as JsonObject ?? new JsonObject())
+        {
+            ghHeaders[kv.Key] = kv.Value is null ? "" : kv.Value.GetValue<string>();
+        }
+        var ghBody = Convert.FromBase64String(next["b64"] is null ? "" : next["b64"]!.GetValue<string>());
+        var ghSpan = next["chunk"] is null ? 0 : (int)next["chunk"]!.GetValue<double>();
+        if (ghSpan <= 0) ghSpan = Math.Max(1, ghBody.Length);
+        var ghChunks = new List<byte[]>();
+        for (var i = 0; i < ghBody.Length; i += ghSpan)
+        {
+            var take = Math.Min(ghSpan, ghBody.Length - i);
+            var piece = new byte[take];
+            Array.Copy(ghBody, i, piece, 0, take);
+            ghChunks.Add(piece);
+        }
+        return new GithubUpdate.Reply((int)next["status"]!.GetValue<double>(), ghHeaders, ghChunks);
+    };
+
+    JsonNode? GhErr(Exception e)
+    {
+        var row = new JsonObject { ["error"] = e.Message };
+        if (e is GithubUpdate.GithubError ge)
+        {
+            if (ge.ResetAt is not null) row["resetAt"] = ge.ResetAt;
+            if (ge.RetryAfterSeconds is not null) row["retryAfterSeconds"] = ge.RetryAfterSeconds;
+        }
+        return row;
+    }
+
+    string GhSha1(byte[] b) => Convert.ToHexString(System.Security.Cryptography.SHA1.HashData(b)).ToLowerInvariant();
+
+    JsonArray GhZipShape(Dictionary<string, byte[]> map)
+    {
+        var rows = map.Keys.OrderBy(k => k, StringComparer.Ordinal).Select(k => (JsonNode)new JsonObject
+        {
+            ["name"] = k,
+            ["len"] = map[k].Length,
+            ["sha1"] = GhSha1(map[k]),
+        }).ToArray();
+        return new JsonArray(rows);
+    }
+
+    var ghAnswers = new JsonArray();
+    foreach (var step in ghScript)
+    {
+        var o = step!.AsObject();
+        try
+        {
+            JsonNode? v;
+            switch (o["op"]!.GetValue<string>())
+            {
+                case "writeRootGh":
+                {
+                    var full = Path.Combine(Paths.Root, o["path"]!.GetValue<string>());
+                    Directory.CreateDirectory(Path.GetDirectoryName(full)!);
+                    File.WriteAllBytes(full, Convert.FromBase64String(o["b64"]!.GetValue<string>()));
+                    v = "written";
+                    break;
+                }
+
+                case "setEnvGh":
+                    Environment.SetEnvironmentVariable(o["name"]!.GetValue<string>(),
+                        o["value"] is null || o["value"]!.GetValueKind() == JsonValueKind.Null
+                            ? null : o["value"]!.GetValue<string>());
+                    v = "set";
+                    break;
+
+                case "clockGh": ghNow = (long)o["ms"]!.GetValue<double>(); v = ghNow; break;
+
+                case "netGh":
+                    ghReplies.Clear();
+                    foreach (var r in o["replies"] as JsonArray ?? new JsonArray())
+                        ghReplies.Enqueue((JsonObject)r!.DeepClone());
+                    v = "armed";
+                    break;
+
+                case "dropCacheGh":
+                    /* a restarted backend: the on-disk cache is all it has */
+                    GithubUpdate.DropCacheMemory();
+                    v = "dropped";
+                    break;
+
+                case "isShippableGh": v = GithubUpdate.IsShippable(o["path"]?.GetValue<string>()); break;
+                case "isProtectedGh": v = GithubUpdate.IsProtected(o["path"]?.GetValue<string>()); break;
+
+                case "getSourceGh":
+                {
+                    var s = GithubUpdate.GetSource(o["cfg"]);
+                    v = new JsonObject
+                    {
+                        ["owner"] = s.Owner,
+                        ["repo"] = s.Repo,
+                        ["branch"] = s.Branch,
+                        ["token"] = s.Token,
+                        ["ignored_branch"] = s.IgnoredBranch,
+                    };
+                    break;
+                }
+
+                case "describeGh": v = GithubUpdate.Describe(GithubUpdate.GetSource(o["cfg"])); break;
+
+                case "blobShaGh":
+                    v = GithubUpdate.BlobSha(Convert.FromBase64String(o["b64"]!.GetValue<string>()));
+                    break;
+
+                case "localBlobShaGh": v = GithubUpdate.LocalBlobSha(o["path"]!.GetValue<string>()); break;
+                case "localVersionGh": v = GithubUpdate.LocalFactoryVersion(); break;
+                case "rateStateGh": v = GithubUpdate.RateState(); break;
+                case "rateExhaustedGh": v = GithubUpdate.RateExhausted(); break;
+                case "rateErrorGh": v = GhErr(GithubUpdate.RateLimitError()); break;
+
+                case "firstParentChainGh": v = GithubUpdate.FirstParentChain(o["list"]); break;
+
+                case "landingForGh":
+                    v = GithubUpdate.LandingFor(o["list"],
+                        (JsonArray)(o["chain"] ?? new JsonArray()).DeepClone(),
+                        o["sha"] is null ? "" : GithubUpdate.JsTextOf(o["sha"]));
+                    break;
+
+                case "requestGh":
+                    try
+                    {
+                        v = GithubUpdate.Request(GithubUpdate.GetSource(o["cfg"]),
+                            o["path"]!.GetValue<string>(),
+                            o["timeout"] is null ? 20000 : (int)o["timeout"]!.GetValue<double>());
+                    }
+                    catch (Exception e) { v = GhErr(e); }
+                    break;
+
+                case "downloadGh":
+                    try
+                    {
+                        var buf = GithubUpdate.Download(GithubUpdate.GetSource(o["cfg"]),
+                            o["url"]!.GetValue<string>(), 120000, 0, n => ghBytes.Add(n));
+                        v = new JsonObject { ["len"] = buf.Length, ["sha1"] = GhSha1(buf) };
+                    }
+                    catch (Exception e) { v = GhErr(e); }
+                    break;
+
+                case "readZipGh":
+                    try { v = GhZipShape(GithubUpdate.ReadZip(Convert.FromBase64String(o["b64"]!.GetValue<string>()))); }
+                    catch (Exception e) { v = GhErr(e); }
+                    break;
+
+                case "fetchSnapshotGh":
+                    try { v = GhZipShape(GithubUpdate.FetchSnapshot(o["cfg"], o["ref"]?.GetValue<string>())); }
+                    catch (Exception e) { v = GhErr(e); }
+                    break;
+
+                case "fetchFileGh":
+                    try
+                    {
+                        var got = GithubUpdate.FetchFile(o["cfg"], o["file"]);
+                        v = new JsonObject
+                        {
+                            ["filePath"] = got.FilePath,
+                            ["hash"] = got.Hash,
+                            ["len"] = got.Buffer.Length,
+                            ["sha1"] = GhSha1(got.Buffer),
+                        };
+                    }
+                    catch (Exception e) { v = GhErr(e); }
+                    break;
+
+                case "remoteVersionGh":
+                    try { v = GithubUpdate.RemoteVersion(o["cfg"], o["entry"]); }
+                    catch (Exception e) { v = GhErr(e); }
+                    break;
+
+                case "dailySeqGh":
+                    try
+                    {
+                        v = GithubUpdate.DailySeq(GithubUpdate.GetSource(o["cfg"]),
+                            o["when"] is null ? "" : GithubUpdate.JsTextOf(o["when"]),
+                            o["sha"] is null ? "" : GithubUpdate.JsTextOf(o["sha"]));
+                    }
+                    catch (Exception e) { v = GhErr(e); }
+                    break;
+
+                case "resolveTargetGh":
+                    try { v = GithubUpdate.ResolveTarget(GithubUpdate.GetSource(o["cfg"])); }
+                    catch (Exception e) { v = GhErr(e); }
+                    break;
+
+                case "checkGh":
+                    try { v = GithubUpdate.Check(o["cfg"], o["opts"] as JsonObject); }
+                    catch (Exception e) { v = GhErr(e); }
+                    break;
+
+                case "drainGh":
+                    v = new JsonObject
+                    {
+                        ["sent"] = ghSent.DeepClone(),
+                        ["bytes"] = ghBytes.DeepClone(),
+                        ["left"] = ghReplies.Count,
+                    };
+                    ghSent = new JsonArray();
+                    ghBytes = new JsonArray();
+                    break;
+
+                case "cacheGh":
+                {
+                    var f = Path.Combine(Paths.Data, "github-cache.json");
+                    if (!File.Exists(f)) { v = null; break; }
+                    var parsed = JsonNode.Parse(File.ReadAllText(f, new UTF8Encoding(false)));
+                    var cPaths = parsed?["paths"] as JsonObject ?? new JsonObject();
+                    var keys = cPaths.Select(kv => kv.Key).OrderBy(k => k, StringComparer.Ordinal).ToList();
+                    v = new JsonObject
+                    {
+                        ["keys"] = new JsonArray(keys.Select(k => (JsonNode)k!).ToArray()),
+                        ["rate"] = (parsed?["rate"] ?? new JsonObject()).DeepClone(),
+                        ["etags"] = new JsonArray(keys
+                            .Select(k => (JsonNode)GithubUpdate.JsTextOf(cPaths[k]?["etag"])!).ToArray()),
+                        ["at"] = new JsonArray(keys
+                            .Select(k => (JsonNode)(cPaths[k]?["at"]?.GetValue<double>() ?? 0)).ToArray()),
+                        ["bodyLens"] = new JsonArray(keys
+                            .Select(k => (JsonNode)GithubUpdate.JsTextOf(cPaths[k]?["body"]).Length).ToArray()),
+                    };
+                    break;
+                }
+
+                default: v = "unknown-op"; break;
+            }
+            ghAnswers.Add(v is null ? null : v.DeepClone());
+        }
+        catch (Exception e)
+        {
+            ghAnswers.Add("error:" + e.Message);
+        }
+    }
+    result["ghScript"] = ghAnswers;
+    GithubUpdate.Reset();
+}
+
 stdout.Write(result.ToJsonString());
 stdout.Flush();
 

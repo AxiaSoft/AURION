@@ -69,6 +69,27 @@ const { ROOT, DATA } = require("./paths");
 
 const API_HOST = "api.github.com";
 
+/* ---- seams, for the parity harness ---------------------------------
+ *
+ * Added for the native port: the C# side cannot be compared against a
+ * real GitHub, and mocking the transport inside the test would compare
+ * the test with itself. So the HTTPS module and the clock are the two
+ * things a harness may replace, and every decision below - the cache
+ * key, the conditional request, the rate accounting, the redirect
+ * rules, the zip reader - runs exactly as it does in production.
+ *
+ * Nothing in the product calls this. Default behaviour is unchanged. */
+let TRANSPORT = https;
+let CLOCK = null;
+
+function _setSeams(s) {
+  TRANSPORT = (s && s.https) || https;
+  CLOCK = (s && typeof s.now === "function") ? s.now : null;
+  cacheMem = null;
+}
+
+function nowMs() { return CLOCK ? CLOCK() : Date.now(); }
+
 /* ---- the rate limit -------------------------------------------------
  *
  * Unauthenticated GitHub allows 60 requests an hour, counted per IP
@@ -179,7 +200,7 @@ function rateLimitError() {
   const e = new Error("github_rate_limited");
   if (reset > 0) {
     e.resetAt = new Date(reset * 1000).toISOString();
-    e.retryAfterSeconds = Math.max(0, reset - Math.floor(Date.now() / 1000));
+    e.retryAfterSeconds = Math.max(0, reset - Math.floor(nowMs() / 1000));
   }
   return e;
 }
@@ -196,7 +217,7 @@ function rateLimitError() {
 function rateExhausted() {
   const { remaining, reset } = rateState();
   if (remaining === null || remaining > 0) return false;
-  return reset > Math.floor(Date.now() / 1000);
+  return reset > Math.floor(nowMs() / 1000);
 }
 
 /**
@@ -341,7 +362,7 @@ function request(src, pathname, timeoutMs = 20000) {
     };
     if (hit && hit.etag) headers["If-None-Match"] = hit.etag;
     if (src.token) headers["Authorization"] = "Bearer " + src.token;
-    const req = https.request({
+    const req = TRANSPORT.request({
       hostname: API_HOST,
       port: 443,
       path: pathname,
@@ -367,7 +388,7 @@ function request(src, pathname, timeoutMs = 20000) {
         if (res.statusCode === 304 && hit) {
           try { resolve(JSON.parse(hit.body)); }
           catch { reject(new Error("invalid_json")); }
-          hit.at = Date.now();
+          hit.at = nowMs();
           cacheSave();
           return;
         }
@@ -396,7 +417,7 @@ function request(src, pathname, timeoutMs = 20000) {
         catch { reject(new Error("invalid_json")); return; }
         const etag = res.headers.etag || "";
         if (etag && data.length <= CACHE_MAX_BYTES) {
-          cache.paths[key] = { etag, body: data, at: Date.now() };
+          cache.paths[key] = { etag, body: data, at: nowMs() };
         }
         cacheSave();
         resolve(parsed);
@@ -859,7 +880,7 @@ function download(src, url, timeoutMs, hops = 0, onBytes = null) {
        does not need it, and sending credentials on a redirect is how they
        leak, so it stops at the first hop. */
     if (src.token && u.hostname === API_HOST) headers["Authorization"] = "Bearer " + src.token;
-    const req = https.request({
+    const req = TRANSPORT.request({
       hostname: u.hostname,
       port: 443,
       path: u.pathname + u.search,
@@ -1009,6 +1030,12 @@ async function fetchFile(cfg, file) {
 }
 
 module.exports = {
+  _setSeams,
+  localFactoryVersion,
+  request,
+  download,
+  dailySeq,
+  cacheLoad,
   UPDATE_BRANCH,
   /* Exported for the tests: the two-at-a-time build number was a
      counting bug, and counting is the kind of thing that has to be
