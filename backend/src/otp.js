@@ -66,13 +66,21 @@ function recordAttempt(identity) {
   writeDb(db);
 }
 
+/* The six digits themselves are a seam, as they are in the port: a
+   harness that cannot know the code cannot drive the half of signing up
+   that comes after it. Nothing in the desk sets this. */
+let nextCode = () => crypto.randomInt(100000, 999999);
+function _setNextCode(fn) {
+  nextCode = typeof fn === "function" ? fn : () => crypto.randomInt(100000, 999999);
+}
+
 function issue(identity, purpose = "verify") {
   const idStr = String(identity || "").trim();
   if (!idStr) return { ok: false, error: "identity" };
   if (!canIssue(idStr)) {
     return { ok: false, error: "rate", channel: "blocked" };
   }
-  const code = String(crypto.randomInt(100000, 999999));
+  const code = String(nextCode());
   const db = readDb();
   const key = `${purpose}:${idStr}`;
   db.items[key] = {
@@ -167,4 +175,5 @@ module.exports = {
   _recordAttempt: recordAttempt,
   _messageFor: messageFor,
   _sixDigits: sixDigits,
+  _setNextCode,
 };

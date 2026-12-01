@@ -388,6 +388,25 @@ public static class Desk
         return b.Count <= limit;
     }
 
+    /* body.x != null in JavaScript is false for both null and
+       undefined, and true for an empty string. */
+    private static bool Present(JsonObject body, string key) =>
+        body.ContainsKey(key) && body[key] is not null
+        && body[key]!.GetValueKind() != JsonValueKind.Null;
+
+    private static readonly Regex PostgresUrl =
+        new(@"\Apostgres(ql)?://", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    private static JsonNode IdentNode(Identity.Ident ident) => new JsonObject
+    {
+        ["type"] = ident.Type,
+        ["value"] = ident.Value,
+    };
+
+    /* String.prototype.slice(0, n) on a string shorter than n is the
+       string, not an exception. */
+    private static string JsSlice(string s, int n) => s.Length <= n ? s : s.Substring(0, n);
+
     private static Res FinishAuth(Res res, Req req, JsonNode? user, Identity.Ident? ident)
     {
         if (ident is not null)
@@ -570,6 +589,196 @@ public static class Desk
             return true;
         }
 
+        /* ---- signing up, in two acts ------------------------------- *
+         *
+         * A name and a password are not a customer: the address has to
+         * be one that can receive a code, and the code has to come
+         * back. Act one proves the channel and parks the account in
+         * memory; act two creates it. Nothing is written to the
+         * database in between - an abandoned signup leaves no row. */
+        if (p == "/api/auth/register/start" && m == "POST")
+        {
+            if (RateLimited(req, "register", 10, 60 * 60 * 1000))
+            {
+                res.Json(429, Err("rate"));
+                return true;
+            }
+            var body = BodyObj(req);
+            var password = Auth.JsText(body["password"]);
+            var uname = Identity.NormalizeUsername(Auth.JsText(body["username"]));
+            if (uname is null) { res.Json(400, Err("username")); return true; }
+            if (password.Length < 8) { res.Json(400, Err("weak_password")); return true; }
+            if (Auth.Truthy(Auth.FindByUsername(uname.Value)))
+            {
+                res.Json(409, Err("already_registered"));
+                return true;
+            }
+            var g = Auth.Truthy(body["gmail"]) ? Identity.NormalizeIdentity(Auth.JsText(body["gmail"])) : null;
+            var ph = Auth.Truthy(body["phone"]) ? Identity.NormalizeIdentity(Auth.JsText(body["phone"])) : null;
+            if (Auth.Truthy(body["gmail"]) && (g is null || g.Type != "gmail"))
+            {
+                res.Json(400, Err("identity"));
+                return true;
+            }
+            if (Auth.Truthy(body["phone"]) && (ph is null || ph.Type != "phone"))
+            {
+                res.Json(400, Err("identity"));
+                return true;
+            }
+            if (g is null && ph is null) { res.Json(400, Err("need_channel")); return true; }
+            if (g is not null && Auth.Truthy(Auth.FindByIdentity(IdentNode(g))))
+            {
+                res.Json(409, Err("already_registered"));
+                return true;
+            }
+            if (ph is not null && Auth.Truthy(Auth.FindByIdentity(IdentNode(ph))))
+            {
+                res.Json(409, Err("already_registered"));
+                return true;
+            }
+            var lockedGmail = Owner.LockedOwnerGmail();
+            if (lockedGmail.Length > 0 && Auth.NeedsOwner() && g is not null
+                && g.Value != lockedGmail && Auth.FirstRun())
+            {
+                res.Json(403, Err("owner_mismatch"));
+                return true;
+            }
+            var channels = new JsonArray();
+            if (g is not null)
+            {
+                var ex = await Identity.ProveExists(g);
+                if (!Auth.Truthy(ex["ok"]))
+                {
+                    res.Json(400, Err(Auth.Truthy(ex["error"]) ? Auth.JsText(ex["error"]) : "identity"));
+                    return true;
+                }
+                var sent = Otp.Issue(g.Value, "signup");
+                channels.Add(new JsonObject
+                {
+                    ["type"] = "gmail",
+                    ["to"] = Identity.MaskGmail(g.Value),
+                    ["hint"] = Auth.Truthy(sent["dev_hint"]) ? Auth.JsText(sent["dev_hint"]) : "",
+                });
+            }
+            if (ph is not null)
+            {
+                var ex = await Identity.ProveExists(ph);
+                if (!Auth.Truthy(ex["ok"]))
+                {
+                    res.Json(400, Err(Auth.Truthy(ex["error"]) ? Auth.JsText(ex["error"]) : "identity"));
+                    return true;
+                }
+                var sent = Otp.Issue(ph.Value, "signup");
+                channels.Add(new JsonObject
+                {
+                    ["type"] = "phone",
+                    ["to"] = Identity.MaskPhone(ph.Value),
+                    ["hint"] = Auth.Truthy(sent["dev_hint"]) ? Auth.JsText(sent["dev_hint"]) : "",
+                });
+            }
+            var ticketId = Auth.NewId();
+            PendingSignup[ticketId] = new JsonObject
+            {
+                ["username"] = uname.Value,
+                ["password"] = password,
+                ["language"] = Auth.Truthy(body["language"]) ? Auth.JsText(body["language"]) : req.Lang,
+                ["display_name"] = JsSlice(Auth.JsText(body["display_name"]), 80),
+                ["gmail"] = g is null ? "" : g.Value,
+                ["phone"] = ph is null ? "" : ph.Value,
+                ["exp"] = NowMs() + 10 * 60 * 1000,
+            };
+            res.Json(Okd(new JsonObject
+            {
+                ["ticket"] = ticketId,
+                ["need_otp"] = true,
+                ["channels"] = channels,
+            }));
+            return true;
+        }
+
+        if (p == "/api/auth/register/confirm" && m == "POST")
+        {
+            if (RateLimited(req, "register_ok", 20, 60 * 60 * 1000))
+            {
+                res.Json(429, Err("rate"));
+                return true;
+            }
+            var body = BodyObj(req);
+            var ticketKey = Auth.JsText(body["ticket"]);
+            PendingSignup.TryGetValue(ticketKey, out var row);
+            if (row is null || Auth.ToNumber(row["exp"]) < NowMs())
+            {
+                res.Json(401, Err("otp"));
+                return true;
+            }
+            var rowGmail = Auth.JsText(row["gmail"]);
+            var rowPhone = Auth.JsText(row["phone"]);
+            if (rowGmail.Length > 0 && !Otp.Verify(rowGmail, Auth.JsText(body["gmail_code"]), "signup"))
+            {
+                res.Json(401, Err("otp"));
+                return true;
+            }
+            if (rowPhone.Length > 0 && !Otp.Verify(rowPhone, Auth.JsText(body["phone_code"]), "signup"))
+            {
+                res.Json(401, Err("otp"));
+                return true;
+            }
+            PendingSignup.Remove(ticketKey);
+            var rowName = Auth.JsText(row["username"]);
+            if (Auth.Truthy(Auth.FindByUsername(rowName)))
+            {
+                res.Json(409, Err("already_registered"));
+                return true;
+            }
+            var claimingOwner = rowGmail.Length > 0
+                && Owner.ShouldClaimOwner(new Identity.Ident("gmail", rowGmail));
+            try
+            {
+                var created = Auth.CreateUser(new JsonObject
+                {
+                    ["username"] = rowName,
+                    ["password"] = Auth.JsText(row["password"]),
+                    ["language"] = Auth.JsText(row["language"]),
+                    ["role"] = claimingOwner ? "owner" : "trader",
+                    ["identity_type"] = "username",
+                    ["is_owner"] = claimingOwner,
+                    ["gmail"] = rowGmail,
+                    ["phone"] = rowPhone,
+                    ["gmail_verified"] = rowGmail.Length > 0 ? 1 : 0,
+                    ["phone_verified"] = rowPhone.Length > 0 ? 1 : 0,
+                    ["display_name"] = Auth.JsText(row["display_name"]),
+                    ["req"] = ReqNode(req),
+                });
+                var full = Auth.FindById(created?["id"]);
+                Auth.LogAccess(full, claimingOwner ? "owner_register" : "register",
+                    rowName, ReqNode(req));
+                var boundTo = rowGmail.Length > 0
+                    ? new Identity.Ident("gmail", rowGmail)
+                    : (rowPhone.Length > 0 ? new Identity.Ident("phone", rowPhone) : null);
+                FinishAuth(res, req, full, boundTo);
+            }
+            catch (Auth.AuthError err)
+            {
+                var taken = err.Message == "username taken";
+                var code = taken ? 409 : err.Status;
+                res.Json(code, Err(taken ? "already_registered"
+                    : (err.Message.Length > 0 ? err.Message : "identity")));
+            }
+            return true;
+        }
+
+        /* The name the first version shipped with. A body carrying a
+           ticket is act two; anything else is act one. */
+        if (p == "/api/auth/register" && m == "POST")
+        {
+            var body = BodyObj(req);
+            req.Path = Auth.Truthy(body["ticket"])
+                ? "/api/auth/register/confirm"
+                : "/api/auth/register/start";
+            req.OriginalUrl = req.Path + req.Query;
+            return await Public(req, res);
+        }
+
         if (p == "/api/auth/setup" && m == "POST")
         {
             var body = BodyObj(req);
@@ -724,6 +933,74 @@ public static class Desk
             }
             var data = await Engine.Proxy(Where(), "POST", "/v1/license/activate", req.Body ?? new JsonObject());
             res.Json(IsOffline(data) ? 503 : 200, data);
+            return true;
+        }
+
+        /* The way in when there is no account yet: the licence itself
+           is the credential. Premium keys pass; everyone else has to
+           have clicked "I don't have a key" first, which is what the
+           freemium mode means. */
+        if (p == "/api/auth/license-session" && m == "POST")
+        {
+            if (!GateThrottle(req, 40, 60 * 60 * 1000))
+            {
+                res.Json(429, Err("too_many_requests"));
+                return true;
+            }
+            var lic = await Engine.Proxy(Where(), "GET", "/v1/license");
+            if (lic is null || IsOffline(lic))
+            {
+                res.Json(503, Err("engine_offline"));
+                return true;
+            }
+            var licData = (lic as JsonObject)?["data"] as JsonObject ?? new JsonObject();
+            var body = BodyObj(req);
+            var mode = Auth.Truthy(body["mode"]) ? Auth.JsText(body["mode"]) : "auto";
+            if (!Auth.Truthy(licData["premium"]) && mode != "freemium")
+            {
+                res.Json(402, new JsonObject
+                {
+                    ["ok"] = false,
+                    ["error"] = "key_required",
+                    ["license"] = licData.DeepClone(),
+                });
+                return true;
+            }
+            var holder = Auth.FindByUsername("owner");
+            if (!Auth.Truthy(holder))
+            {
+                try
+                {
+                    holder = Auth.CreateUser(new JsonObject
+                    {
+                        ["username"] = "owner",
+                        ["password"] = Convert.ToHexString(Auth.RandomBytes(18)).ToLowerInvariant(),
+                        ["language"] = req.Lang.Length > 0 ? req.Lang : "en",
+                        ["role"] = "owner",
+                        ["is_owner"] = true,
+                        ["req"] = ReqNode(req),
+                    });
+                }
+                catch { holder = Auth.FindByUsername("owner"); }
+            }
+            if (!Auth.Truthy(holder))
+            {
+                res.Json(500, Err("owner_unavailable"));
+                return true;
+            }
+            var sessionToken = Auth.Sign(holder, ReqNode(req));
+            Auth.LogAccess(holder, "license_gate",
+                Auth.Truthy(licData["premium"]) ? "premium" : "freemium", ReqNode(req));
+            res.Json(new JsonObject
+            {
+                ["ok"] = true,
+                ["data"] = new JsonObject
+                {
+                    ["token"] = sessionToken,
+                    ["user"] = holder?.DeepClone(),
+                },
+                ["license"] = licData.DeepClone(),
+            });
             return true;
         }
 
@@ -1051,6 +1328,269 @@ public static class Desk
         {
             var outp = Auth.TotpDisable(user?["id"], Auth.JsText(BodyObj(req)["code"]));
             res.Json(Auth.Truthy(outp["ok"]) ? 200 : 400, outp);
+            return true;
+        }
+
+        if (sub == "/profile/settings" && m == "POST")
+        {
+            var body = BodyObj(req);
+            var saved = Auth.SaveSettings(user?["id"], body);
+            var canMachine = isOwner || role == "admin";
+            var machineSaved = true;
+            if (canMachine && (Present(body, "mt5_path") || Present(body, "mt5_login")
+                || Present(body, "mt5_server")))
+            {
+                try
+                {
+                    var live = Config.Load();
+                    var mt5 = live["mt5"] as JsonObject ?? new JsonObject();
+                    live["mt5"] = mt5;
+                    if (Present(body, "mt5_path")) mt5["terminal_path"] = Auth.JsText(body["mt5_path"]);
+                    if (Present(body, "mt5_login"))
+                    {
+                        var n = Auth.ToNumber(body["mt5_login"]);
+                        mt5["login"] = double.IsFinite(n) ? (long)n : 0;
+                    }
+                    if (Present(body, "mt5_server")) mt5["server"] = Auth.JsText(body["mt5_server"]);
+                    Config.Save(live);
+                    FireAndForget("POST", "/v1/config", new JsonObject
+                    {
+                        ["mt5"] = new JsonObject
+                        {
+                            ["terminal_path"] = mt5["terminal_path"]?.DeepClone(),
+                            ["login"] = mt5["login"]?.DeepClone(),
+                            ["server"] = mt5["server"]?.DeepClone(),
+                        },
+                    });
+                }
+                catch { machineSaved = false; /* the account row is the source of truth */ }
+            }
+            res.Json(new JsonObject
+            {
+                ["ok"] = true,
+                ["data"] = saved.DeepClone(),
+                ["machine"] = canMachine,
+                ["machine_saved"] = machineSaved,
+            });
+            return true;
+        }
+
+        /* An address the account did not sign up with. Proved before it
+           is attached, so an unreachable channel is never stored. */
+        if (sub == "/profile/channel" && m == "POST")
+        {
+            var ident = Identity.NormalizeIdentity(Auth.JsText(BodyObj(req)["identity"]));
+            if (ident is null) { res.Json(400, Err("identity")); return true; }
+            var exists = await Identity.ProveExists(ident);
+            if (!Auth.Truthy(exists["ok"]))
+            {
+                res.Json(400, Err(Auth.Truthy(exists["error"]) ? Auth.JsText(exists["error"]) : "identity"));
+                return true;
+            }
+            res.Json(Okd(Auth.AttachChannel(user?["id"], IdentNode(ident))));
+            return true;
+        }
+        if (sub == "/profile/verify/request" && m == "POST")
+        {
+            var channel = Auth.JsText(BodyObj(req)["channel"]);
+            var full = Auth.FindById(user?["id"]);
+            var target = Auth.JsText(channel == "phone" ? full?["phone"] : full?["gmail"]);
+            if (target.Length == 0) { res.Json(400, Err("identity")); return true; }
+            var exists = await Identity.ProveExists(Identity.NormalizeIdentity(target));
+            if (!Auth.Truthy(exists["ok"]))
+            {
+                res.Json(400, Err(Auth.Truthy(exists["error"]) ? Auth.JsText(exists["error"]) : "identity"));
+                return true;
+            }
+            var outp = Otp.Issue(target, "verify");
+            res.Json(Okd(new JsonObject
+            {
+                ["channel"] = outp["channel"]?.DeepClone(),
+                ["hint"] = outp["dev_hint"]?.DeepClone(),
+            }));
+            return true;
+        }
+        if (sub == "/profile/verify/confirm" && m == "POST")
+        {
+            var body = BodyObj(req);
+            var channel = Auth.JsText(body["channel"]);
+            var full = Auth.FindById(user?["id"]);
+            var target = Auth.JsText(channel == "phone" ? full?["phone"] : full?["gmail"]);
+            if (target.Length == 0 || !Otp.Verify(target, Auth.JsText(body["code"]), "verify"))
+            {
+                res.Json(401, Err("otp"));
+                return true;
+            }
+            res.Json(Okd(Auth.MarkVerified(user?["id"], channel == "phone" ? "phone" : "gmail")));
+            return true;
+        }
+
+        /* ---- the owner's people ------------------------------------- */
+
+        if (sub.StartsWith("/users/", StringComparison.Ordinal) && m == "POST")
+        {
+            var rest = sub.Substring("/users/".Length);
+            var cut = rest.LastIndexOf('/');
+            if (cut > 0)
+            {
+                var targetId = rest.Substring(0, cut);
+                var action = rest.Substring(cut + 1);
+                if (action is "role" or "disable" or "enable")
+                {
+                    if (OwnerOnly()) return true;
+                    if (action == "disable" && targetId == Auth.JsText(user?["id"]))
+                    {
+                        res.Json(400, Err("self"));
+                        return true;
+                    }
+                    try
+                    {
+                        var changed = action == "role"
+                            ? Auth.SetRole(targetId, Auth.JsText(BodyObj(req)["role"]), user, ReqNode(req))
+                            : Auth.SetDisabled(targetId, action == "disable", user, ReqNode(req));
+                        if (!Auth.Truthy(changed)) { res.Json(404, Err("missing")); return true; }
+                        res.Json(Okd(changed));
+                    }
+                    catch (Auth.AuthError err)
+                    {
+                        res.Json(err.Status, Err(err.Message));
+                    }
+                    return true;
+                }
+            }
+        }
+
+        /* ---- paying ------------------------------------------------- */
+
+        if (sub == "/billing/checkout" && m == "POST")
+        {
+            var full = Auth.FindById(user?["id"]);
+            var pub = Auth.PublicUser(full) as JsonObject ?? new JsonObject();
+            if (!Auth.Truthy(pub["gmail_verified"]) && !Auth.Truthy(pub["phone_verified"]))
+            {
+                res.Json(400, Err("verify_first"));
+                return true;
+            }
+            var outp = Billing.Checkout(pub, Auth.JsText(BodyObj(req)["plan"]));
+            res.Json(Auth.Truthy(outp["ok"]) ? 200 : 400, outp);
+            return true;
+        }
+
+        /* ---- where the data lives ----------------------------------- */
+
+        if (sub == "/database" && m == "POST")
+        {
+            if (!isOwner && role != "admin") { res.Json(403, Err("forbidden")); return true; }
+            var url = Auth.JsText(BodyObj(req)["url"]).Trim();
+            if (url.Length > 0 && !PostgresUrl.IsMatch(url))
+            {
+                res.Json(400, Err("db_url"));
+                return true;
+            }
+            var live = Config.Load();
+            var database = live["database"] as JsonObject ?? new JsonObject();
+            database["driver"] = url.Length > 0 ? "postgres" : "sqlite";
+            database["url"] = url;
+            live["database"] = database;
+            Config.Save(live);
+            Auth.LogAccess(user, "database_url", url.Length > 0 ? "postgres" : "sqlite", ReqNode(req));
+            var info = Db.Info();
+            info["saved"] = true;
+            info["restart"] = true;
+            res.Json(Okd(info));
+            return true;
+        }
+
+        /* ---- MetaTrader, which is saved whether or not it connects --- */
+
+        if (sub == "/mt5/connect" && m == "POST")
+        {
+            var body = BodyObj(req);
+            try
+            {
+                Auth.SaveSettings(user?["id"], new JsonObject
+                {
+                    ["mt5_path"] = body["terminal_path"]?.DeepClone(),
+                    ["mt5_login"] = body["login"]?.DeepClone(),
+                    ["mt5_server"] = body["server"]?.DeepClone(),
+                });
+            }
+            catch { /* keep going */ }
+            try
+            {
+                var live = Config.Load();
+                var mt5 = live["mt5"] as JsonObject ?? new JsonObject();
+                live["mt5"] = mt5;
+                if (Present(body, "terminal_path")) mt5["terminal_path"] = Auth.JsText(body["terminal_path"]);
+                if (Present(body, "login"))
+                {
+                    var n = Auth.ToNumber(body["login"]);
+                    mt5["login"] = double.IsFinite(n) ? (long)n : 0;
+                }
+                if (Present(body, "server")) mt5["server"] = Auth.JsText(body["server"]);
+                if (Auth.Truthy(body["password"])) mt5["password"] = Auth.JsText(body["password"]);
+                Config.Save(live);
+            }
+            catch { /* the account row is already stored */ }
+            var data = await Engine.Proxy(Where(), "POST", "/v1/mt5/connect", body);
+            if (IsOffline(data))
+            {
+                res.Json(new JsonObject
+                {
+                    ["ok"] = true,
+                    ["saved"] = true,
+                    ["engine"] = "offline",
+                    ["error"] = "engine_offline",
+                });
+                return true;
+            }
+            if (data is JsonObject dobj)
+            {
+                var merged = dobj.DeepClone()!.AsObject();
+                merged["saved"] = true;
+                res.Json(merged);
+            }
+            else
+            {
+                res.Json(new JsonObject { ["ok"] = true, ["saved"] = true });
+            }
+            return true;
+        }
+
+        /* ---- the workbook ------------------------------------------- */
+
+        if (sub == "/export/excel" && m == "POST")
+        {
+            var body = BodyObj(req);
+            var lang = Auth.Truthy(body["lang"]) ? Auth.JsText(body["lang"])
+                : (Auth.Truthy(user?["language"]) ? Auth.JsText(user?["language"]) : req.Lang);
+            var at = Where();
+            /* Four questions at once, as Promise.all does: an export that
+               asked them in turn took four times as long for no reason. */
+            var historyTask = Engine.Proxy(at, "GET", "/v1/history?limit=2000");
+            var equityTask = Engine.Proxy(at, "GET", "/v1/equity?limit=4000");
+            var accountTask = Engine.Proxy(at, "GET", "/v1/account");
+            var snapshotTask = Engine.Proxy(at, "GET", "/v1/snapshot");
+            await Task.WhenAll(historyTask, equityTask, accountTask, snapshotTask);
+            var trades = (await historyTask) is JsonObject h ? h["data"] as JsonArray : null;
+            var equity = (await equityTask) is JsonObject e ? e["data"] as JsonArray : null;
+            var account = (await accountTask) is JsonObject a ? a["data"] as JsonObject : null;
+            var snap = (await snapshotTask) is JsonObject sn ? sn["data"] as JsonObject : null;
+            var metrics = snap?["prop"] as JsonObject;
+            try
+            {
+                var file = Excel.ExportHistory(lang, trades ?? new JsonArray(), equity ?? new JsonArray(),
+                    account ?? new JsonObject(), metrics ?? new JsonObject());
+                res.Json(Okd(new JsonObject
+                {
+                    ["filename"] = file.Filename,
+                    ["url"] = "/api/exports/" + file.Filename,
+                }));
+            }
+            catch (Exception err)
+            {
+                res.Json(500, Err(err.Message));
+            }
             return true;
         }
 

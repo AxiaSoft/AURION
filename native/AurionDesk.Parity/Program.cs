@@ -2131,6 +2131,8 @@ if (job["updScript"] is JsonArray updScript)
         s = s.Replace(root.Replace("/", "//"), "<root>").Replace(root, "<root>");
         s = System.Text.RegularExpressions.Regex.Replace(s,
             "[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+Z", "<iso>");
+        s = System.Text.RegularExpressions.Regex.Replace(s,
+            "[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9-]+Z", "<iso>");
         s = System.Text.RegularExpressions.Regex.Replace(s, "_[0-9]{13}(?![0-9])", "_<ms>");
         s = System.Text.RegularExpressions.Regex.Replace(s, "\\.tmp\\.[0-9]{13}", ".tmp.<ms>");
         return s;
@@ -2436,6 +2438,8 @@ if (job["deskScript"] is JsonArray deskScript)
     EngineSupervisor.Reset();
     Updater.Reset();
     GithubUpdate.Reset();
+    Identity.ResetMx();
+    Otp.Reset();
     BuildId.SourceDir = Path.Combine(Paths.Root, "engine", "aurion");
 
     var dkCalls = new JsonArray();
@@ -2529,6 +2533,7 @@ if (job["deskScript"] is JsonArray deskScript)
     }
 
     var dkToken = "";
+    var dkTicket = "";
     using var dkClient = new HttpClient { Timeout = TimeSpan.FromSeconds(60) };
 
     JsonNode? DkScrub(JsonNode? v, string? key)
@@ -2559,6 +2564,8 @@ if (job["deskScript"] is JsonArray deskScript)
             "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}", "<uuid>");
         s = System.Text.RegularExpressions.Regex.Replace(s,
             "[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+Z", "<iso>");
+        s = System.Text.RegularExpressions.Regex.Replace(s,
+            "[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9-]+Z", "<iso>");
         var dkRoot = Paths.Root.Replace("\\", "/");
         s = s.Replace("\\", "/").Replace(dkRoot, "<root>");
         return s;
@@ -2649,6 +2656,24 @@ if (job["deskScript"] is JsonArray deskScript)
 
                 case "clearToken": dkToken = ""; v = "cleared"; break;
 
+                case "mxUpd":
+                {
+                    var mxOk = Auth.Truthy(o["ok"]);
+                    Identity.ResolveMx = _ => mxOk
+                        ? Task.FromResult(true)
+                        : throw new InvalidOperationException("no mx");
+                    v = "mx " + (mxOk ? "yes" : "no");
+                    break;
+                }
+
+                case "otpUpd":
+                {
+                    var code = (int)Auth.ToNumber(o["code"]);
+                    Otp.NextCode = () => code;
+                    v = "code armed";
+                    break;
+                }
+
                 case "supportBootUpd": v = "booted"; break;
 
                 case "fileUpd":
@@ -2674,6 +2699,11 @@ if (job["deskScript"] is JsonArray deskScript)
                     var method = o["method"] is null ? "GET" : o["method"]!.GetValue<string>();
                     var url = $"http://127.0.0.1:{dkPort}" + o["path"]!.GetValue<string>();
                     var msg = new HttpRequestMessage(new HttpMethod(method), url);
+                    /* A ticket is a fresh uuid every run, so a step that
+                       has to present one takes the one the previous
+                       answer handed out. */
+                    if (Auth.Truthy(o["useTicket"]) && o["body"] is JsonObject tb)
+                        tb["ticket"] = dkTicket;
                     var sendsBody = o["body"] is not null
                         && o["body"]!.GetValueKind() != JsonValueKind.Null;
                     if (sendsBody)
@@ -2755,6 +2785,12 @@ if (job["deskScript"] is JsonArray deskScript)
                             ["_picked"] = node?.DeepClone(),
                             ["_keys"] = (parsed as JsonObject)?["data"] is JsonObject dd ? dd.Count : 0,
                         };
+                    }
+                    if (parsed is JsonObject tj && tj["data"] is JsonObject td
+                        && td["ticket"] is not null
+                        && td["ticket"]!.GetValueKind() == JsonValueKind.String)
+                    {
+                        dkTicket = td["ticket"]!.GetValue<string>();
                     }
                     if (o["keepToken"] is not null && Auth.Truthy(o["keepToken"])
                         && parsed is JsonObject pj && pj["data"] is JsonObject pd

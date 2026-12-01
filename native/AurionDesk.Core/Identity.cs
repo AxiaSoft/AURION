@@ -1,3 +1,8 @@
+using System.Net;
+using System.Net.NetworkInformation;
+using System.Net.Sockets;
+using System.Text;
+using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 
 namespace Aurion.Desk;
@@ -138,5 +143,139 @@ public static class Identity
         var s = value ?? string.Empty;
         if (s.Length < 7) return s;
         return s[..4] + "***" + s[^2..];
+    }
+
+    /* ---- does this address exist at all ------------------------------ */
+
+    /// <summary>
+    /// The one thing in this file that leaves the machine: asking whether
+    /// a domain accepts mail. A seam, as in the JavaScript, so a check of
+    /// these rules never waits on a nameserver.
+    /// </summary>
+    public static Func<string, Task<bool>> ResolveMx = DefaultResolveMx;
+
+    public static void ResetMx() => ResolveMx = DefaultResolveMx;
+
+    /// <summary>
+    /// identity.proveExists: {ok, type, value, need_otp} or {ok:false, error}.
+    /// </summary>
+    public static async Task<JsonObject> ProveExists(Ident? ident)
+    {
+        if (ident is null)
+            return new JsonObject { ["ok"] = false, ["error"] = "identity" };
+        if (ident.Type == "phone")
+        {
+            if (!IrPrefix.IsMatch(ident.Value))
+                return new JsonObject { ["ok"] = false, ["error"] = "phone_prefix" };
+            return new JsonObject
+            {
+                ["ok"] = true, ["type"] = "phone", ["value"] = ident.Value, ["need_otp"] = true,
+            };
+        }
+        if (ident.Type != "gmail")
+            return new JsonObject { ["ok"] = false, ["error"] = "identity" };
+
+        var parts = ident.Value.Split('@');
+        var domain = parts.Length > 1 && parts[1].Length > 0 ? parts[1] : "gmail.com";
+        bool hasMx;
+        try { hasMx = await ResolveMx(domain); }
+        catch { hasMx = false; }
+        if (!hasMx) return new JsonObject { ["ok"] = false, ["error"] = "mx" };
+
+        var local = parts.Length > 0 ? parts[0] : string.Empty;
+        if (local.Length < 6 || local.Length > 30)
+            return new JsonObject { ["ok"] = false, ["error"] = "identity" };
+        return new JsonObject
+        {
+            ["ok"] = true, ["type"] = "gmail", ["value"] = ident.Value, ["need_otp"] = true,
+        };
+    }
+
+    /* A mail exchanger lookup, which the base class library does not
+       offer: a DNS query of type MX, by hand, over UDP, to whichever
+       resolver this machine is configured to use. Any answer with at
+       least one MX record counts; anything else - a refusal, a timeout,
+       a resolver that cannot be reached - is "no", which is exactly how
+       dns.resolveMx's rejection is read on the other side. */
+    private static async Task<bool> DefaultResolveMx(string domain)
+    {
+        foreach (var server in Resolvers())
+        {
+            try
+            {
+                if (await QueryMx(server, domain)) return true;
+            }
+            catch { /* try the next resolver */ }
+        }
+        return false;
+    }
+
+    private static List<IPAddress> Resolvers()
+    {
+        var found = new List<IPAddress>();
+        try
+        {
+            foreach (var nic in NetworkInterface.GetAllNetworkInterfaces())
+            {
+                if (nic.OperationalStatus != OperationalStatus.Up) continue;
+                foreach (var a in nic.GetIPProperties().DnsAddresses)
+                {
+                    if (a.AddressFamily == AddressFamily.InterNetwork && !found.Contains(a))
+                        found.Add(a);
+                }
+            }
+        }
+        catch { /* fall through to the public resolvers */ }
+        /* Linux containers often report no DNS addresses through the
+           interface properties at all; resolv.conf is where they are. */
+        try
+        {
+            if (File.Exists("/etc/resolv.conf"))
+            {
+                foreach (var line in File.ReadAllLines("/etc/resolv.conf"))
+                {
+                    var t = line.Trim();
+                    if (!t.StartsWith("nameserver", StringComparison.Ordinal)) continue;
+                    var bits = t.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+                    if (bits.Length > 1 && IPAddress.TryParse(bits[1], out var ip)
+                        && ip.AddressFamily == AddressFamily.InterNetwork && !found.Contains(ip))
+                    {
+                        found.Add(ip);
+                    }
+                }
+            }
+        }
+        catch { }
+        return found;
+    }
+
+    private static async Task<bool> QueryMx(IPAddress server, string domain)
+    {
+        var query = new List<byte>();
+        var id = (ushort)Random.Shared.Next(1, ushort.MaxValue);
+        query.Add((byte)(id >> 8));
+        query.Add((byte)(id & 0xFF));
+        query.AddRange(new byte[] { 0x01, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 });
+        foreach (var label in domain.Split('.'))
+        {
+            var bytes = Encoding.ASCII.GetBytes(label);
+            if (bytes.Length == 0 || bytes.Length > 63) continue;
+            query.Add((byte)bytes.Length);
+            query.AddRange(bytes);
+        }
+        query.Add(0);
+        query.AddRange(new byte[] { 0x00, 0x0F, 0x00, 0x01 }); /* MX, IN */
+
+        using var udp = new UdpClient();
+        udp.Client.ReceiveTimeout = 4000;
+        await udp.SendAsync(query.ToArray(), query.Count, new IPEndPoint(server, 53));
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(4));
+        var reply = await udp.ReceiveAsync(cts.Token);
+        var buf = reply.Buffer;
+        if (buf.Length < 12) return false;
+        if (buf[0] != query[0] || buf[1] != query[1]) return false;
+        if ((buf[3] & 0x0F) != 0) return false; /* an error, including NXDOMAIN */
+        var answers = (buf[6] << 8) | buf[7];
+        return answers > 0;
     }
 }

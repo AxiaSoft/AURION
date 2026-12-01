@@ -132,6 +132,9 @@ function scrub(v, key) {
     s = s.replace(/^eyJ[A-Za-z0-9_\-]*\.[A-Za-z0-9_\-]*\.[A-Za-z0-9_\-]*$/, "<jwt>");
     s = s.replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, "<uuid>");
     s = s.replace(/[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+Z/g, "<iso>");
+    /* the same instant inside a workbook's filename, where the colons
+       and the dot have been turned into dashes */
+    s = s.replace(/[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9-]+Z/g, "<iso>");
     const root = String(process.env.AURION_ROOT).split("\\").join("/");
     s = s.split("\\").join("/").split(root).join("<root>");
     return s;
@@ -148,6 +151,7 @@ function scrub(v, key) {
 startAll((desk, port) => {
   const answers = [];
   let token = "";
+  let lastTicket = "";
 
   const steps = job.deskScript.slice();
   let i = 0;
@@ -203,12 +207,36 @@ startAll((desk, port) => {
           return record(token ? "<token>" : "");
         }
         case "clearToken": token = ""; return record("cleared");
+        /* Two seams, set on both sides alike: whether a domain accepts
+           mail (otherwise the comparison depends on a nameserver), and
+           the six digits a code is (otherwise the half of signing up
+           after the code cannot be driven at all). */
+        case "mxUpd": {
+          const identity = require(path.join(REPO, "backend/src/identity.js"));
+          identity._setResolveMx(async () => {
+            if (!step.ok) throw new Error("no mx");
+            return [{ exchange: "mx.example", priority: 10 }];
+          });
+          return record("mx " + (step.ok ? "yes" : "no"));
+        }
+        case "otpUpd": {
+          const otpmod = require(path.join(REPO, "backend/src/otp.js"));
+          otpmod._setNextCode(() => Number(step.code));
+          return record("code armed");
+        }
         case "req": {
           const headers = Object.assign({}, step.headers || {});
           if (step.auth !== false && token) headers.Authorization = "Bearer " + token;
-          return ask(port, Object.assign({}, step, { headers }), (v) => {
+          /* A ticket is a fresh uuid every run, so a step that has to
+             present one takes the one the previous answer handed out. */
+          const sent = Object.assign({}, step, { headers });
+          if (step.useTicket && sent.body && typeof sent.body === "object") {
+            sent.body = Object.assign({}, sent.body, { ticket: lastTicket });
+          }
+          return ask(port, sent, (v) => {
             /* a route that hands out a session: keep it for what follows */
             const data = v.body && v.body.data;
+            if (data && typeof data.ticket === "string") lastTicket = data.ticket;
             if (step.keepToken && data && typeof data.token === "string") token = data.token;
             record(v);
           });

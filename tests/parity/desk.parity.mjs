@@ -210,6 +210,107 @@ req({ method: "POST", path: "/api/admin/mint-key", body: { plan: "nope" } },
 req({ method: "POST", path: "/api/host/factory-reset", body: { confirm: "yes" } },
   "a factory reset without the word");
 
+/* ---- signing up, both acts ------------------------------------------------ *
+ *
+ * Two seams make this comparable at all: whether a domain takes mail,
+ * and what six digits the code is. Both are set on both sides, so what
+ * is compared is the desk's decisions and never the weather.
+ */
+push({ op: "resetDesk" }, "the counters cleared before signing up");
+push({ op: "mxUpd", ok: true }, "a domain that accepts mail");
+push({ op: "otpUpd", code: 424242 }, "and a code we are allowed to know");
+push({ op: "clearToken" }, "signing up is done by a stranger");
+req({ method: "POST", path: "/api/auth/register/start", auth: false,
+  body: { username: "newtrader", password: "longenough1", gmail: "newtrader9@gmail.com" } },
+  "act one, with a gmail that works");
+req({ method: "POST", path: "/api/auth/register/start", auth: false,
+  body: { username: "shortpw", password: "abc", gmail: "newtrader9@gmail.com" } },
+  "a password too short to be one");
+req({ method: "POST", path: "/api/auth/register/start", auth: false,
+  body: { username: "owner", password: "longenough1", gmail: "newtrader9@gmail.com" } },
+  "a name nobody may have");
+req({ method: "POST", path: "/api/auth/register/start", auth: false,
+  body: { username: "nochannel", password: "longenough1" } },
+  "and one with no way to reach them");
+req({ method: "POST", path: "/api/auth/register/start", auth: false,
+  body: { username: "badmail", password: "longenough1", gmail: "not-an-address" } },
+  "an address that is not one");
+req({ method: "POST", path: "/api/auth/register/confirm", auth: false,
+  body: { ticket: "00000000-0000-0000-0000-000000000000", gmail_code: "424242" } },
+  "act two with a ticket nobody issued");
+req({ method: "POST", path: "/api/auth/register/confirm", auth: false, useTicket: true,
+  body: { gmail_code: "000000" } },
+  "act two with the right ticket and the wrong code");
+req({ method: "POST", path: "/api/auth/register/confirm", auth: false, useTicket: true,
+  body: { gmail_code: "424242" } },
+  "act two, done properly");
+req({ method: "POST", path: "/api/auth/register/confirm", auth: false, useTicket: true,
+  body: { gmail_code: "424242" } },
+  "and the same ticket a second time");
+push({ op: "mxUpd", ok: false }, "and now a domain that takes no mail at all");
+req({ method: "POST", path: "/api/auth/register/start", auth: false,
+  body: { username: "nomxhere", password: "longenough1", gmail: "nomxhere9@gmail.com" } },
+  "an address at a domain with no mail exchanger");
+push({ op: "mxUpd", ok: true }, "mail works again");
+req({ method: "POST", path: "/api/auth/register", auth: false,
+  body: { username: "oldroute", password: "longenough1", gmail: "oldroute99@gmail.com" } },
+  "the name the first version shipped with, without a ticket");
+req({ method: "POST", path: "/api/auth/register", auth: false,
+  body: { ticket: "nope", gmail_code: "424242" } },
+  "and the same name with one");
+
+/* ---- the licence as the way in -------------------------------------------- */
+push({ op: "clearToken" });
+push({ op: "engineUpd", replies: { "/v1/license": { body: { ok: true, data: { premium: false } } } } });
+req({ method: "POST", path: "/api/auth/license-session", auth: false, body: { mode: "auto" } },
+  "no key, and no decision about it yet");
+req({ method: "POST", path: "/api/auth/license-session", auth: false, body: { mode: "freemium" } },
+  "no key, and the user said so");
+push({ op: "engineUpd", replies: { "/v1/license": { body: { ok: true, data: { premium: true } } } } });
+req({ method: "POST", path: "/api/auth/license-session", auth: false, body: {} },
+  "a premium key, which needs no decision");
+push({ op: "engineUpd", replies: {} });
+push({ op: "drainEngine" }, "what the licence gate asked the engine");
+
+/* ---- MetaTrader, the workbook, and the rest of the owner's screen --------- */
+push({ op: "tokenFor", username: "firstowner@gmail.com" });
+push({
+  op: "engineUpd",
+  replies: {
+    "POST /v1/mt5/connect": { body: { ok: true, data: { connected: true } } },
+    "/v1/history": { body: { ok: true, data: [{ ticket: 7, symbol: "XAUUSD", profit: 12.5 }] } },
+    "/v1/equity": { body: { ok: true, data: [{ t: 1, equity: 1000 }] } },
+    "/v1/account": { body: { ok: true, data: { balance: 1000, currency: "USD" } } },
+    "GET /v1/snapshot": { body: { ok: true, data: { prop: { dd: 1.5 } } } },
+  },
+});
+req({ method: "POST", path: "/api/mt5/connect",
+  body: { terminal_path: "C:/mt5/terminal64.exe", login: "12345", server: "Broker-Live", password: "s3cret" } },
+  "connecting a terminal");
+push({ op: "drainEngine" }, "which the engine is told about");
+req({ path: "/api/profile/settings" }, "and which is remembered on the account");
+req({ method: "POST", path: "/api/export/excel", body: { lang: "en" } },
+  "exporting the history as a workbook");
+push({ op: "drainEngine" }, "four questions asked at once");
+req({ method: "POST", path: "/api/database", body: { url: "mysql://nope" } },
+  "a database url of the wrong kind");
+req({ method: "POST", path: "/api/database", body: { url: "" } },
+  "and clearing it back to the file on disk");
+req({ method: "POST", path: "/api/profile/channel", body: { identity: "spareline9@gmail.com" } },
+  "adding a second way to be reached");
+req({ method: "POST", path: "/api/profile/verify/request", body: { channel: "gmail" } },
+  "asking for the code that proves it");
+req({ method: "POST", path: "/api/profile/verify/confirm", body: { channel: "gmail", code: "000000" } },
+  "and getting it wrong");
+req({ method: "POST", path: "/api/profile/verify/confirm", body: { channel: "gmail", code: "424242" } },
+  "and then right");
+req({ method: "POST", path: "/api/billing/checkout", body: { plan: "m1" } },
+  "paying for a month");
+req({ method: "POST", path: "/api/users/no-such-user/role", body: { role: "admin" } },
+  "promoting somebody who is not there");
+req({ method: "POST", path: "/api/users/no-such-user/disable", body: {} },
+  "and disabling them");
+
 /* ---- the expert bridge, which speaks json badly --------------------------- */
 req({ method: "POST", path: "/v1/ea/ingest", auth: false, raw: true,
   body: '{"type":"hello","account":123}', headers: {} }, "the bridge saying hello");
@@ -351,6 +452,80 @@ if (firstBad >= 0) {
   ok(true, `the whole script, ${script.length} steps`, "every answer identical");
 }
 if (js.length !== cs.length) fail("both sides answered every step", `JS ${js.length} vs C# ${cs.length}`);
+
+/* ---- what signing up, the licence gate and the workbook must do -------- */
+
+const act1 = at("act one, with a gmail that works");
+ok(act1.status === 200 && act1.body.data.need_otp === true,
+  "act one asks for a code rather than making an account", `status ${act1.status}`);
+ok(Array.isArray(act1.body.data.channels) && act1.body.data.channels.length === 1
+  && act1.body.data.channels[0].to === "ne***@gmail.com",
+  "and names the channel it sent it to, masked", JSON.stringify(act1.body.data.channels));
+ok(at("a password too short to be one").body.error === "weak_password",
+  "a short password is refused before anything is sent");
+ok(at("a name nobody may have").body.error === "username",
+  "and so is a reserved name");
+ok(at("and one with no way to reach them").body.error === "need_channel",
+  "a signup with no channel cannot be completed");
+ok(at("an address at a domain with no mail exchanger").body.error === "mx",
+  "a domain that takes no mail is refused as mx, not as identity");
+ok(at("act two with a ticket nobody issued").status === 401,
+  "a ticket nobody issued is not a signup");
+ok(at("act two with the right ticket and the wrong code").status === 401,
+  "nor is the right ticket with the wrong code");
+const done2 = at("act two, done properly");
+ok(done2.status === 200 && typeof done2.body.data.token === "string",
+  "the code completes the signup and hands back a session", `status ${done2.status}`);
+ok(done2.body.data.user.role === "trader" && done2.body.data.user.gmail_verified === true,
+  "the account is a trader with a proven address",
+  JSON.stringify(done2.body.data.user && done2.body.data.user.role));
+ok(at("and the same ticket a second time").status === 401,
+  "a ticket is spent when it is used");
+ok(at("the name the first version shipped with, without a ticket").body.data.need_otp === true,
+  "the old register route is act one");
+ok(at("and the same name with one").status === 401,
+  "and with a ticket it is act two");
+
+ok(at("no key, and no decision about it yet").status === 402,
+  "the licence gate will not let anyone past without a decision");
+/* REPRODUCED, NOT REPAIRED. The licence gate signs the session in as a
+   user literally named "owner". On a fresh install that works. Once an
+   owner exists under any other name - which is what every real
+   installation looks like after setup - createUser refuses with
+   owner_exists, the fallback lookup for the name "owner" finds nothing,
+   and the gate answers 500 owner_unavailable instead of either letting
+   the holder in or saying why not. Both sides do it, which is what is
+   pinned here; the desk should be reaching for the owner it HAS. */
+const free = at("no key, and the user said so");
+ok(free.status === 500 && free.body.error === "owner_unavailable",
+  "a licence session on a desk that already has an owner cannot be opened (a fault, pinned)",
+  JSON.stringify(free.body).slice(0, 200));
+ok(at("a premium key, which needs no decision").status === 500,
+  "and a premium key does not change that");
+ok(at("no key, and no decision about it yet").body.license.premium === false,
+  "the gate still reports the licence it was shown");
+
+const mt5 = at("connecting a terminal");
+ok(mt5.status === 200 && mt5.body.saved === true,
+  "a terminal is saved whether or not the engine takes it");
+ok(JSON.stringify(at("which the engine is told about")).includes("/v1/mt5/connect"),
+  "and the engine is told");
+ok(!JSON.stringify(at("and which is remembered on the account")).includes("s3cret"),
+  "the terminal password is never read back from the account");
+const xl = at("exporting the history as a workbook");
+ok(xl.status === 200 && /^aurion-history-en-.*\.xlsx$/.test(String(xl.body.data.filename)),
+  "the export names a workbook", JSON.stringify(xl.body.data));
+const asked = JSON.stringify(at("four questions asked at once"));
+ok(asked.includes("/v1/history?limit=2000") && asked.includes("/v1/equity?limit=4000")
+  && asked.includes("/v1/account") && asked.includes("/v1/snapshot"),
+  "and asks the engine all four questions");
+ok(at("a database url of the wrong kind").body.error === "db_url",
+  "a database url that is not postgres is refused");
+ok(at("and getting it wrong").status === 401 && at("and then right").status === 200,
+  "a channel is proven by the code and nothing else");
+ok(at("promoting somebody who is not there").status === 404
+  && at("and disabling them").status === 404,
+  "a user who is not there is a 404, not a crash");
 
 try {
   /* the desk's own liveness */

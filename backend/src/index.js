@@ -657,9 +657,17 @@ app.post("/api/auth/register/confirm", (req, res) => {
   }
 });
 
+/* The name the first version shipped with. A body carrying a ticket is
+   act two, anything else is act one - and in both cases the url has to
+   be rewritten before the router is asked again. Without the rewrite the
+   ticket case matched THIS route a second time and then a third: the
+   desk answered a signup confirmation with "Maximum call stack size
+   exceeded" until the stack ran out. Found by the parity harness while
+   the route was being ported. */
 app.post("/api/auth/register", async (req, res) => {
-  if (req.body && req.body.ticket) return app._router.handle(req, res, () => {});
-  req.url = "/api/auth/register/start";
+  req.url = (req.body && req.body.ticket)
+    ? "/api/auth/register/confirm"
+    : "/api/auth/register/start";
   return app._router.handle(req, res, () => {});
 });
 

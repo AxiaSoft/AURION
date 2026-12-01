@@ -67,6 +67,16 @@ function maskPhone(value) {
   return s.slice(0, 4) + "***" + s.slice(-2);
 }
 
+/* The one thing in this file that leaves the machine: asking whether a
+   domain accepts mail at all. It is a seam so that a check of this
+   module's own rules never depends on a nameserver being reachable -
+   and so that the port can be compared against it without both sides
+   querying the internet and disagreeing about the weather. */
+let resolveMx = (domain) => dns.resolveMx(domain);
+function _setResolveMx(fn) {
+  resolveMx = typeof fn === "function" ? fn : (domain) => dns.resolveMx(domain);
+}
+
 async function proveExists(raw) {
   const ident = typeof raw === "object" && raw ? raw : normalizeIdentity(raw);
   if (!ident) return { ok: false, error: "identity" };
@@ -77,7 +87,7 @@ async function proveExists(raw) {
   if (ident.type !== "gmail") return { ok: false, error: "identity" };
   const domain = ident.value.split("@")[1] || "gmail.com";
   try {
-    const mx = await dns.resolveMx(domain);
+    const mx = await resolveMx(domain);
     if (!mx || !mx.length) return { ok: false, error: "mx" };
   } catch {
     return { ok: false, error: "mx" };
@@ -93,6 +103,7 @@ module.exports = {
   normalizeLogin,
   identityError,
   proveExists,
+  _setResolveMx,
   maskGmail,
   maskPhone,
   IR_PREFIX,
