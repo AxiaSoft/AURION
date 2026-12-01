@@ -61,13 +61,22 @@ public static class Auth
        surrogate; see the long note in auth.js. U+FFFD is what encoding
        the string to UTF-8 would produce anyway, so the two sides
        agree and no password that was ever hashable changes. */
-    /* String(null) is the four letters "null", not an empty string.
-       JsText is the ||-flavoured conversion used everywhere else in
-       this file; bcryptSafe needs the plain one. */
-    public static string BcryptSafe(object? text) =>
-        LoneSurrogate.Replace(
-            text is JsonNode n && n.GetValueKind() == JsonValueKind.Null ? "null" : JsText(text),
-            "\uFFFD");
+    /* String(null) is the four letters "null" and String(undefined)
+       is the nine letters "undefined" - neither is an empty string,
+       and both are passwords somebody can end up hashing. System.Text
+       .Json hands back a C# null for BOTH a JSON null and an absent
+       key, so the two have to be told apart by the caller. */
+    public static string BcryptSafe(object? text) => BcryptSafe(text, true);
+
+    public static string BcryptSafe(object? text, bool present)
+    {
+        string raw;
+        if (!present) raw = "undefined";
+        else if (text is null) raw = "null";
+        else if (text is JsonNode n && n.GetValueKind() == JsonValueKind.Null) raw = "null";
+        else raw = JsText(text);
+        return LoneSurrogate.Replace(raw, "\uFFFD");
+    }
 
     /* ---- the signing secret --------------------------------------- */
 
@@ -278,7 +287,7 @@ public static class Auth
         var mob = JsText(Truthy(phone) ? phone : (itype == "phone" ? name : ""));
 
         var id = NewId();
-        var hash = Bcrypt.HashSync(BcryptSafe(NodeOrNull(password)), 12);
+        var hash = Bcrypt.HashSync(BcryptSafe(password, opts.ContainsKey("password")), 12);
         var created = NowIso();
         var lang = Truthy(language) ? JsText(language) : "en";
 
