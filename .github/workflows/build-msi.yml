@@ -34,6 +34,8 @@ on:
       # so a change to either has to be able to trigger this workflow.
       - "native/**"
       - "package.json"
+      # Which .NET builds the whole tree is part of the build.
+      - "global.json"
       # The launchers live at the root and are part of the payload: a change
       # to how the desk finds Node has to rebuild the installer too.
       - "*.cmd"
