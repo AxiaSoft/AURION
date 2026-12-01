@@ -22,6 +22,14 @@ import path from "node:path";
 const CSS_PATH = "apps/web/css/app.css";
 const OUT_DIR = "installer/window/Theme";
 
+/* The glass is spread across four sheets, not one. */
+const GLASS_SHEETS = [
+  "apps/web/css/app.css",
+  "apps/web/css/themes.css",
+  "apps/web/css/skins.css",
+  "apps/web/css/chart.css",
+];
+
 /* ---------------------------------------------------------------- parsing */
 
 /** Pull `--name: value;` pairs out of one declaration block. */
@@ -196,6 +204,186 @@ function buildDictionary(tokens, { theme }) {
   return lines.join("\n") + "\n";
 }
 
+
+/* ------------------------------------------------------------- the glass */
+
+/* Every blurred surface in the product, compiled into the handful of
+ * recipes it actually uses.
+ *
+ * There are seventy-odd backdrop-filter declarations in the sheets and
+ * almost none of them are an independent decision: they are written as
+ * `blur(calc(var(--blur, 18px) * N / 18))`, which is one base blur and a
+ * ratio. Read that way the whole system collapses to a short list of
+ * (blur, saturation) pairs - and a short list is portable to a
+ * composition chain, where seventy hand-tuned values would not have
+ * been.
+ *
+ * The native side does not get to invent its own numbers: it binds to
+ * these, and they come from the stylesheet every time this runs.
+ */
+
+/** The base blur and the named steps built on it, read from the sheets.
+ *
+ * Every declaration block, not just :root, and the FIRST definition
+ * wins. Both halves of that matter: --blur-sm/md/lg are declared on
+ * html[data-skin][data-theme] rather than on :root, so a :root-only
+ * scan loses them and every recipe built on them vanishes from the
+ * table without anything failing; and a later skin may restate --sat,
+ * which is a variant of the default rather than a replacement for it.
+ */
+function glassVars(sheets) {
+  const vars = new Map();
+  for (const css of sheets) {
+    for (const m of css.matchAll(/\{([^{}]*)\}/g)) {
+      for (const d of m[1].split(";")) {
+        const i = d.indexOf(":");
+        if (i < 0) continue;
+        const k = d.slice(0, i).trim();
+        if (!k.startsWith("--")) continue;
+        if (!vars.has(k)) vars.set(k, d.slice(i + 1).trim());
+      }
+    }
+  }
+  return vars;
+}
+
+/** `calc(var(--blur) * .45)` and friends -> a number of pixels. */
+function lengthPx(expr, vars, depth = 0) {
+  if (depth > 6) return null;
+  let v = String(expr).trim();
+
+  const varRe = /var\(\s*(--[\w-]+)\s*(?:,\s*([^()]*(?:\([^()]*\)[^()]*)*))?\)/;
+  let m;
+  while ((m = varRe.exec(v))) {
+    const named = vars.get(m[1]);
+    const chosen = named !== undefined ? named : (m[2] ?? "");
+    v = v.slice(0, m.index) + "(" + chosen + ")" + v.slice(m.index + m[0].length);
+  }
+
+  /* calc() is a wrapper, not arithmetic: the brackets it leaves behind
+     are the grouping, and a substituted token can bury one several
+     levels down where matching it at the ends would miss it. */
+  v = v.replace(/calc\s*\(/g, "(");
+
+  /* Only the arithmetic the sheets actually use: a chain of * / + -
+     over px lengths and bare numbers, with brackets kept so that
+     grouping survives. */
+  const cleaned = v.replace(/px\b/g, "");
+  if (!/^[\s\d.*/+()-]+$/.test(cleaned)) return null;
+  let n;
+  try {
+    // eslint-disable-next-line no-new-func
+    n = Function(`"use strict";return (${cleaned});`)();
+  } catch { return null; }
+  return Number.isFinite(n) ? Math.round(n * 100) / 100 : null;
+}
+
+/** `140%` or `var(--sat)` -> 1.4 */
+function satFactor(expr, vars) {
+  let v = String(expr).trim();
+  const m = /var\(\s*(--[\w-]+)\s*(?:,\s*([^()]*)\s*)?\)/.exec(v);
+  if (m) v = (vars.get(m[1]) ?? m[2] ?? "").trim();
+  if (v.endsWith("%")) {
+    const n = parseFloat(v);
+    return Number.isFinite(n) ? Math.round(n) / 100 : null;
+  }
+  const n = parseFloat(v);
+  return Number.isFinite(n) ? n : null;
+}
+
+/** The argument of `name(...)`, counting brackets rather than guessing
+ *  a depth: these values nest three deep - saturate(var(--sat)) is the
+ *  shallow one, blur(calc(var(--blur, 18px) * 28 / 18)) is not. */
+function fnArg(value, name) {
+  const at = value.indexOf(name + "(");
+  if (at < 0) return null;
+  let depth = 0;
+  for (let i = at + name.length; i < value.length; i++) {
+    if (value[i] === "(") depth++;
+    else if (value[i] === ")") {
+      depth--;
+      if (depth === 0) return value.slice(at + name.length + 1, i);
+    }
+  }
+  return null;
+}
+
+/** One key per recipe: Glass18Sat140, or Glass12 when there is no saturate. */
+function glassKey(blur, sat) {
+  const b = String(blur).replace(".", "p");
+  return sat === null ? `Glass${b}` : `Glass${b}Sat${Math.round(sat * 100)}`;
+}
+
+function collectGlass(sheets) {
+  const vars = glassVars(sheets);
+  const recipes = new Map();
+  let dropped = 0;
+
+  for (const css of sheets) {
+    const re = /(?:^|[;{\s])backdrop-filter\s*:\s*([^;}]+)/g;
+    let m;
+    while ((m = re.exec(css))) {
+      const value = m[1].trim();
+      if (/^none\b/i.test(value)) { dropped++; continue; }
+      const blurExpr = fnArg(value, "blur");
+      if (blurExpr === null) continue;
+      const blur = lengthPx(blurExpr, vars);
+      if (blur === null) continue;
+      const satExpr = fnArg(value, "saturate");
+      const sat = satExpr === null ? null : satFactor(satExpr, vars);
+      const key = glassKey(blur, sat);
+      const have = recipes.get(key);
+      if (have) have.uses++;
+      else recipes.set(key, { key, blur, sat, uses: 1 });
+    }
+  }
+
+  const list = [...recipes.values()].sort((a, b) =>
+    a.blur - b.blur || (a.sat ?? 0) - (b.sat ?? 0));
+  return { list, dropped, base: lengthPx("var(--blur)", vars) };
+}
+
+function buildGlass(sheets) {
+  const { list, dropped, base } = collectGlass(sheets);
+  const lines = [];
+  lines.push(`<?xml version="1.0" encoding="utf-8"?>`);
+  lines.push(`<!--`);
+  lines.push(`    GENERATED FILE - do not edit by hand.`);
+  lines.push(``);
+  lines.push(`    Every blurred surface in the product, reduced to the recipes it`);
+  lines.push(`    actually uses. Written by scripts/gen-native-theme.mjs from the`);
+  lines.push(`    backdrop-filter declarations in:`);
+  lines.push(``);
+  for (const f of GLASS_SHEETS) lines.push(`        ${f}`);
+  lines.push(``);
+  lines.push(`    Base blur: ${base}px. ${list.length} recipes,`);
+  lines.push(`    plus ${dropped} declarations that switch the glass off outright`);
+  lines.push(`    (the fast performance mode and reduced-transparency), which the`);
+  lines.push(`    native side honours by not composing the chain at all.`);
+  lines.push(``);
+  lines.push(`    Blur is a gaussian radius in device-independent pixels;`);
+  lines.push(`    Saturation is the factor a SaturationEffect takes, and is absent`);
+  lines.push(`    where the CSS has no saturate().`);
+  lines.push(`-->`);
+  lines.push(`<ResourceDictionary`);
+  lines.push(`    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"`);
+  lines.push(`    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"`);
+  lines.push(`    xmlns:sys="clr-namespace:System;assembly=mscorlib">`);
+  lines.push(``);
+  lines.push(`    <sys:Double x:Key="GlassBaseBlur">${base}</sys:Double>`);
+  lines.push(``);
+  for (const r of list) {
+    lines.push(`    <!-- ${r.uses} surface${r.uses === 1 ? "" : "s"} -->`);
+    lines.push(`    <sys:Double x:Key="${r.key}Blur">${r.blur}</sys:Double>`);
+    if (r.sat !== null) {
+      lines.push(`    <sys:Double x:Key="${r.key}Saturation">${r.sat}</sys:Double>`);
+    }
+  }
+  lines.push(``);
+  lines.push(`</ResourceDictionary>`);
+  return lines.join("\n") + "\n";
+}
+
 /* ---------------------------------------------------------------- the run */
 
 function main() {
@@ -212,9 +400,13 @@ function main() {
   const light = new Map(root);
   for (const [k, v] of lightOnly) light.set(k, v);
 
+  const sheets = GLASS_SHEETS.map((f) =>
+    fs.readFileSync(f, "utf8").replace(/\/\*[\s\S]*?\*\//g, ""));
+
   const files = {
     "Tokens.Dark.xaml": buildDictionary(root, { theme: "dark (:root)" }),
     "Tokens.Light.xaml": buildDictionary(light, { theme: 'light (html[data-theme="light"])' }),
+    "Glass.xaml": buildGlass(sheets),
   };
 
   let bad = 0;
@@ -232,7 +424,7 @@ function main() {
     fs.writeFileSync(dest, body);
     const n = (body.match(/<Color /g) || []).length;
     const m = (body.match(/<sys:Double /g) || []).length;
-    console.log(`wrote  ${dest}  (${n} colours, ${m} metrics)`);
+    console.log(`wrote  ${dest}  (${n} colours, ${m} numbers)`);
   }
 
   if (check) {

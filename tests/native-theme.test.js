@@ -132,6 +132,125 @@ function rootToken(name) {
     `dark ${colourOf(dark, "Ok")}/${colourOf(dark, "Bad")}, light ${colourOf(light, "Ok")}/${colourOf(light, "Bad")}`);
 }
 
+/* ------------------------------------------------------------- the glass */
+
+/* The glass is the hardest thing to carry across, and the one most
+ * likely to be quietly approximated. So the recipes are recomputed
+ * here from the stylesheets, by hand, and compared with the generated
+ * table - not read back out of it. */
+
+const GLASS_SHEETS = [
+  "apps/web/css/app.css",
+  "apps/web/css/themes.css",
+  "apps/web/css/skins.css",
+  "apps/web/css/chart.css",
+];
+const GLASS_PATH = "installer/window/Theme/Glass.xaml";
+const glassXaml = fs.existsSync(GLASS_PATH) ? fs.readFileSync(GLASS_PATH, "utf8") : "";
+
+{
+  const sheets = GLASS_SHEETS.map((f) =>
+    fs.readFileSync(f, "utf8").replace(/\/\*[\s\S]*?\*\//g, ""));
+
+  /* The base, and the three named steps the sheets build on it. Read
+     by hand: --blur from :root, the steps from wherever they are. */
+  const all = sheets.join("\n");
+  const decl = (name) =>
+    (new RegExp("(?:^|[;{])\\s*" + name + "\\s*:\\s*([^;}]+)").exec(all) || [])[1];
+  const base = parseFloat(decl("--blur"));
+  const factor = (name) => {
+    const v = String(decl(name));
+    if (/^var\(--blur\)$/.test(v.trim())) return 1;
+    const m = /\*\s*([\d.]+)/.exec(v);
+    return m ? Number(m[1]) : null;
+  };
+  const named = {
+    "--blur-sm": base * factor("--blur-sm"),
+    "--blur-md": base * factor("--blur-md"),
+    "--blur-lg": base * factor("--blur-lg"),
+  };
+  const defaultSat = parseFloat(decl("--sat")) / 100;
+
+  ok(base === 18, "there is one base blur and it is 18px", `--blur ${decl("--blur")}`);
+
+  /* Every backdrop-filter in the product, by hand. */
+  const want = new Map();
+  let off = 0;
+  for (const css of sheets) {
+    for (const m of css.matchAll(/(?:^|[;{\s])backdrop-filter\s*:\s*([^;}]+)/g)) {
+      const value = m[1].trim();
+      if (/^none\b/i.test(value)) { off++; continue; }
+
+      let blur = null;
+      let r;
+      if ((r = /blur\(calc\(var\(--blur,\s*18px\)\s*\*\s*([\d.]+)\s*\/\s*18\)\)/.exec(value))) {
+        /* the ratio idiom: N/18 of the base, which with base 18 is N */
+        blur = Math.round(base * (Number(r[1]) / 18) * 100) / 100;
+      } else if ((r = /blur\(calc\(var\((--blur-\w+)\)\s*\+\s*([\d.]+)px\)\)/.exec(value))) {
+        blur = Math.round((named[r[1]] + Number(r[2])) * 100) / 100;
+      } else if ((r = /blur\(var\((--blur-\w+)\)\)/.exec(value))) {
+        blur = Math.round(named[r[1]] * 100) / 100;
+      } else if (/blur\(var\(--blur,\s*[\d.]+px\)\)/.test(value)) {
+        /* The fallback in var(--blur, 10px) is dead code in the
+           product: --blur is always defined, so the browser never
+           reaches it, and a native table that honoured it would blur
+           three chart surfaces less than the desk does. */
+        blur = base;
+      } else if ((r = /blur\(([\d.]+)px\)/.exec(value))) {
+        blur = Number(r[1]);
+      }
+      if (blur === null) continue;
+
+      let sat = null;
+      if (/saturate\(var\(--sat\)\)/.test(value)) sat = defaultSat;
+      else if ((r = /saturate\(([\d.]+)%\)/.exec(value))) sat = Number(r[1]) / 100;
+
+      const key = "Glass" + String(blur).replace(".", "p")
+        + (sat === null ? "" : "Sat" + Math.round(sat * 100));
+      want.set(key, { blur, sat });
+    }
+  }
+
+  ok(want.size > 10 && off > 0,
+    "the stylesheets really are where the glass lives",
+    `${want.size} recipes, ${off} declarations that switch it off`);
+
+  const have = new Map();
+  for (const m of glassXaml.matchAll(/<sys:Double x:Key="(Glass\w+?)Blur">([\d.]+)</g)) {
+    have.set(m[1], { blur: Number(m[2]), sat: null });
+  }
+  for (const m of glassXaml.matchAll(/<sys:Double x:Key="(Glass\w+?)Saturation">([\d.]+)</g)) {
+    if (have.has(m[1])) have.get(m[1]).sat = Number(m[2]);
+  }
+  have.delete("GlassBase");
+
+  const missing = [...want.keys()].filter((k) => !have.has(k));
+  const extra = [...have.keys()].filter((k) => !want.has(k));
+  ok(missing.length === 0 && extra.length === 0,
+    "every blurred surface in the product has a recipe in the native table, and no invented ones",
+    missing.length || extra.length
+      ? `missing: ${missing.join(", ") || "-"} / extra: ${extra.join(", ") || "-"}`
+      : `${have.size} recipes, both sides agreeing`);
+
+  const wrong = [...want.entries()].filter(([k, v]) =>
+    have.has(k) && (have.get(k).blur !== v.blur || have.get(k).sat !== v.sat));
+  ok(wrong.length === 0,
+    "and each one carries the same blur radius and saturation the CSS asks for",
+    wrong.length ? wrong.map(([k]) => k).join(", ") : "recomputed independently");
+
+  const tiers = new Set([...want.values()].map((v) => v.blur));
+  /* Thirteen, not the four that app.css alone suggests: themes.css
+     builds its own steps off the base with fractional multipliers. A
+     short list either way - and far from the seventy-odd declarations
+     that wear them. */
+  ok(tiers.size <= 16 && tiers.size >= 4,
+    "the whole system is a short list of tiers, which is what makes it portable at all",
+    [...tiers].sort((a, b) => a - b).join(", "));
+
+  ok(/GENERATED FILE - do not edit by hand/.test(glassXaml),
+    "the glass table says it is generated too");
+}
+
 /* ------------------------------------------------------------- hand-edited */
 
 {
