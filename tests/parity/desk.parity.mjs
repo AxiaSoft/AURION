@@ -321,9 +321,27 @@ function idx(tag) {
 }
 const at = (tag) => js[idx(tag)];
 
+/* The one thing in an answer that belongs to the JSON parser rather
+   than to the desk: the sentence a malformed body produces. Both sides
+   must answer 500 server_error - that is asserted below, and that the
+   desk hands the parser's own words through is the behaviour - but
+   "Expected property name" and "is an invalid start of a property name"
+   are the same fact in two dialects. */
+const cmp = (v) => JSON.stringify(normalise(v));
+function normalise(v) {
+  if (!v || typeof v !== "object") return v;
+  const body = v.body;
+  if (body && typeof body === "object" && body.code === "server_error") {
+    return Object.assign({}, v, {
+      body: Object.assign({}, body, { error: typeof body.error === "string" ? "<parser>" : body.error }),
+    });
+  }
+  return v;
+}
+
 let firstBad = -1;
 for (let i = 0; i < script.length; i++) {
-  if (JSON.stringify(js[i]) !== JSON.stringify(cs[i])) { firstBad = i; break; }
+  if (cmp(js[i]) !== cmp(cs[i])) { firstBad = i; break; }
 }
 if (firstBad >= 0) {
   const cut = (v) => JSON.stringify(v === undefined ? null : v).slice(0, 700);
