@@ -1705,7 +1705,10 @@ wss.on("connection", (socket, req) => {
         if (gone || socket.readyState !== 1) return;
         if (tries >= RETRIES) {
           tell("offline");
-          try { socket.close(); } catch { /* */ }
+          /* 1000, said out loud: a close with no status at all reaches
+             the browser as 1005 and reads like a dropped connection,
+             which is exactly what this is not. */
+          try { socket.close(1000); } catch { /* */ }
           return;
         }
         tries += 1;
