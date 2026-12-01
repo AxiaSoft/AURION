@@ -60,15 +60,41 @@ public sealed class AurionApp : Application
         var lang = Language();
         var shell = new Shell(theme, lang);
 
+        /* One client for the whole window.
+           Every view reading the desk through the same HttpClient is
+           how they end up agreeing with each other: one connection
+           pool, one timeout, one answer per poll. */
+        var desk = new DeskClient();
+
+        var command = new CommandPage(shell, lang, desk);
         /* The page drives the light in the bar: there is one poll, and
            everything that shows the engine's state reads the same
            answer from it. Two pollers would eventually disagree, and
            the one on screen would be whichever answered last. */
-        var page = new CommandPage(shell, lang);
-        page.EngineStateChanged += shell.SetEngineState;
-        page.ReadSupport();
+        command.EngineStateChanged += shell.SetEngineState;
+        command.ReadSupport();
 
-        var root = shell.Build(page.Build());
+        /* The pages exist from the start, and the Shell builds each
+           one's element the first time it is shown. Keeping the page
+           objects rather than making them per visit is what lets
+           Command own the engine light the bar reads: a page thrown
+           away on navigation would take the bar's only source of
+           truth with it. Their timers still stop on Unloaded, so a
+           page nobody is looking at costs nothing. */
+        var pages = new Dictionary<string, IPage>
+        {
+            ["command"] = command,
+            ["markets"] = new MarketsPage(shell, lang, desk),
+        };
+        foreach (var key in pages.Keys) shell.Ready.Add(key);
+
+        shell.Navigated += key =>
+        {
+            if (pages.TryGetValue(key, out var page)) shell.Show(page);
+        };
+
+        var root = shell.Build(new Grid());
+        shell.Show(command);
 
         /* Under the acrylic, not instead of it: the backdrop is what
            the glass has to frost, and a fully opaque root would leave

@@ -44,6 +44,19 @@ public sealed class DeskClient : IDisposable
     /// </summary>
     public Task<JsonNode?> Health() => Get("api/health");
 
+    /// <summary>
+    /// Everything the desk knows in one answer - ticks, positions,
+    /// account, the AI's reading. The web desk polls this and so does
+    /// this one, rather than each view asking for its own slice: the
+    /// slices would arrive at different moments and the page would
+    /// show a position priced against a tick from four seconds ago.
+    ///
+    /// It is behind the session gate, so before sign-in it answers
+    /// auth_required and the views say they have nothing. That is the
+    /// truth and it is drawn as such.
+    /// </summary>
+    public Task<JsonNode?> Snapshot() => Get("api/snapshot");
+
     private async Task<JsonNode?> Get(string path)
     {
         try

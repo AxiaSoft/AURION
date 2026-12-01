@@ -26,6 +26,8 @@ const SOURCES = [
   "native/AurionDesk.App/CommandPage.cs",
   "native/AurionDesk.App/DeskClient.cs",
   "native/AurionDesk.App/LiveSocket.cs",
+  "native/AurionDesk.App/MarketsPage.cs",
+  "native/AurionDesk.App/IPage.cs",
   "native/AurionDesk.App/Program.cs",
   "native/AurionDesk.Ui/Glass.cs",
   "native/AurionDesk.Ui/GlassLayer.cs",

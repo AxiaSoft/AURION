@@ -1,0 +1,193 @@
+using System.Text.Json.Nodes;
+using Microsoft.UI.Dispatching;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
+
+namespace Aurion.Desk.App;
+
+/*
+ * Markets - the watchlist, natively.
+ *
+ * The web page is a chart, a watchlist and the whole position book.
+ * This is the watchlist: bid, ask and spread for every instrument the
+ * engine is actually receiving ticks for. The chart is a milestone of
+ * its own and is not faked here with a flat rectangle in the meantime
+ * - a trader shown an empty chart frame will read it as "no data",
+ * which is a different claim from "not built yet".
+ *
+ * Only instruments with a tick are listed, which is the same rule the
+ * web desk's liveSymbols() uses. A symbol the terminal has stopped
+ * sending is not a symbol at nought - and a row that keeps its last
+ * price while the feed is gone is the most expensive kind of wrong
+ * thing to put on a trading screen.
+ */
+public sealed class MarketsPage : IPage
+{
+    private readonly Shell _shell;
+    private readonly string _lang;
+    private readonly DeskClient _desk;
+
+    private readonly StackPanel _rows = new() { Spacing = 2 };
+    private readonly TextBlock _note = new();
+
+    private DispatcherQueueTimer? _timer;
+
+    public MarketsPage(Shell shell, string lang, DeskClient desk)
+    {
+        _shell = shell;
+        _lang = lang;
+        _desk = desk;
+    }
+
+    public string TitleKey => "nav.markets";
+
+    public UIElement Build()
+    {
+        _note.Foreground = _shell.Text("Muted");
+        _note.TextWrapping = TextWrapping.Wrap;
+        _note.Text = Say("markets.loading_tf");
+
+        var body = new StackPanel { Spacing = 10 };
+        body.Children.Add(new TextBlock
+        {
+            Text = Say("markets.title"),
+            FontSize = 13,
+            CharacterSpacing = 40,
+            Foreground = _shell.Text("Muted"),
+        });
+        body.Children.Add(Head());
+        body.Children.Add(_rows);
+        body.Children.Add(_note);
+
+        var page = new ScrollViewer
+        {
+            Content = _shell.Card(body),
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+        };
+        page.Loaded += (_, _) => Start(page.DispatcherQueue);
+        page.Unloaded += (_, _) => Stop();
+        return page;
+    }
+
+    /* ---- the table ----------------------------------------------------- */
+
+    private Grid Head()
+    {
+        var head = Row();
+        head.Children.Add(Cell(Say("markets.symbol"), 0, "Faint"));
+        head.Children.Add(Cell(Say("markets.bid"), 1, "Faint"));
+        head.Children.Add(Cell(Say("markets.ask"), 2, "Faint"));
+        head.Children.Add(Cell(Say("markets.spread"), 3, "Faint"));
+        return head;
+    }
+
+    private static Grid Row()
+    {
+        var row = new Grid { Padding = new Thickness(0, 6, 0, 6) };
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(2, GridUnitType.Star) });
+        for (var i = 0; i < 3; i++)
+        {
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        }
+
+        return row;
+    }
+
+    private TextBlock Cell(string text, int column, string token)
+    {
+        var cell = new TextBlock
+        {
+            Text = text,
+            FontSize = 12,
+            Foreground = _shell.Text(token),
+            /* Prices line up or they cannot be compared down a column,
+               and a proportional font puts a 1 and a 7 in different
+               places. The web watchlist is .mono for the same reason. */
+            FontFamily = new FontFamily("Consolas"),
+        };
+        Grid.SetColumn(cell, column);
+        return cell;
+    }
+
+    /* ---- the poll ------------------------------------------------------ */
+
+    private void Start(DispatcherQueue queue)
+    {
+        if (_timer is not null) return;
+        _timer = queue.CreateTimer();
+        /* Two seconds. Prices are the one thing on the desk where a
+           stale number is worse than a missing one, and this costs a
+           loopback request against a snapshot the desk already has. */
+        _timer.Interval = TimeSpan.FromSeconds(2);
+        _timer.Tick += async (_, _) => await Refresh();
+        _timer.Start();
+        _ = Refresh();
+    }
+
+    private void Stop()
+    {
+        _timer?.Stop();
+        _timer = null;
+    }
+
+    private async Task Refresh()
+    {
+        var snap = await _desk.Snapshot();
+        var ticks = snap?["data"]?["ticks"] as JsonObject;
+
+        _rows.Children.Clear();
+        if (ticks is null || ticks.Count == 0)
+        {
+            /* Three different silences, and the desk already
+               distinguishes them: no answer at all, an answer that
+               carries no feed, and an answer whose feed is empty
+               because no bridge chart is attached. The last is the
+               one a trader can do something about, so it is the one
+               named. */
+            _note.Text = snap is null ? Say("status.engine_down") : Say("markets.empty");
+            _note.Visibility = Visibility.Visible;
+            return;
+        }
+
+        _note.Visibility = Visibility.Collapsed;
+        foreach (var (symbol, tick) in ticks)
+        {
+            _rows.Children.Add(Tick(symbol, tick));
+        }
+    }
+
+    private Grid Tick(string symbol, JsonNode? tick)
+    {
+        var bid = Number(tick?["bid"]);
+        var ask = Number(tick?["ask"]);
+
+        var row = Row();
+        row.Children.Add(Cell(symbol, 0, "Ink"));
+        row.Children.Add(Cell(Show(bid), 1, "Ink"));
+        row.Children.Add(Cell(Show(ask), 2, "Ink"));
+        /* The spread is computed here rather than trusted from the
+           feed: the engine does not always send one, and a blank
+           where a cost should be reads as "free". */
+        row.Children.Add(Cell(
+            bid is null || ask is null ? Show(null) : Show(ask - bid), 3, "Muted"));
+        return row;
+    }
+
+    private static double? Number(JsonNode? node)
+    {
+        try { return node?.GetValue<double>(); }
+        catch { return null; }
+    }
+
+    /// <summary>
+    /// A price, or the dash the web desk prints. Never a zero: a
+    /// number that was never sent and a number that is nought are
+    /// opposite facts and must not share a glyph.
+    /// </summary>
+    private static string Show(double? value) =>
+        value is null ? "\u2014" : value.Value.ToString("0.#####");
+
+    private string Say(string dotted) => I18n.T(_lang, dotted);
+}

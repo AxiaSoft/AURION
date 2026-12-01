@@ -22,11 +22,11 @@ namespace Aurion.Desk.App;
  * "busy" as its own state for exactly that reason, and this shows it
  * rather than rounding it down to offline.
  */
-public sealed class CommandPage
+public sealed class CommandPage : IPage
 {
     private readonly Shell _shell;
     private readonly string _lang;
-    private readonly DeskClient _desk = new();
+    private readonly DeskClient _desk;
 
     private readonly TextBlock _engine = new();
     private readonly TextBlock _build = new();
@@ -36,11 +36,14 @@ public sealed class CommandPage
     private DispatcherQueueTimer? _timer;
     private DispatcherQueue? _queue;
 
-    public CommandPage(Shell shell, string lang)
+    public CommandPage(Shell shell, string lang, DeskClient desk)
     {
         _shell = shell;
         _lang = lang;
+        _desk = desk;
     }
+
+    public string TitleKey => "nav.command";
 
     /// <summary>Called when the state the top bar shows has changed.</summary>
     public event Action<string>? EngineStateChanged;

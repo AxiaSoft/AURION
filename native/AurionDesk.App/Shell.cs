@@ -30,6 +30,9 @@ namespace Aurion.Desk.App;
  */
 public sealed class Shell
 {
+    private readonly Dictionary<IPage, UIElement> _views = new();
+    private readonly Border _stage = new();
+    private readonly TextBlock _title = new();
     private readonly string _theme;
     private readonly string _lang;
 
@@ -75,11 +78,9 @@ public sealed class Shell
         Grid.SetRow(bar, 0);
         root.Children.Add(bar);
 
-        var stageHost = new Border
-        {
-            Padding = new Thickness(16),
-            Child = stage,
-        };
+        var stageHost = _stage;
+        stageHost.Padding = new Thickness(16);
+        stageHost.Child = stage;
         Grid.SetColumn(stageHost, 1);
         Grid.SetRow(stageHost, 1);
         root.Children.Add(stageHost);
@@ -138,7 +139,31 @@ public sealed class Shell
         },
     };
 
-    private Button NavButton(string key) => new()
+    /// <summary>The rail was used. The window decides what that means.</summary>
+    public event Action<string>? Navigated;
+
+    /// <summary>
+    /// Which nav keys have a page behind them yet.
+    ///
+    /// The rail lists the whole desk from the first build, because the
+    /// shape of the product is not a secret and a rail that grows an
+    /// item a week is a rail nobody can learn. The ones not ported
+    /// yet are disabled rather than wired to a "coming soon" panel:
+    /// a greyed item says "not here" without a sentence, and a
+    /// sentence is exactly what would have to be invented, in three
+    /// languages, for a state the finished product never has.
+    /// </summary>
+    public ISet<string> Ready { get; } = new HashSet<string>();
+
+    private Button NavButton(string key)
+    {
+        var button = NavChrome(key);
+        button.IsEnabled = Ready.Contains(key);
+        button.Click += (_, _) => Navigated?.Invoke(key);
+        return button;
+    }
+
+    private Button NavChrome(string key) => new()
     {
         Content = new TextBlock { Text = Say("nav." + key) },
         HorizontalAlignment = HorizontalAlignment.Stretch,
@@ -151,6 +176,33 @@ public sealed class Shell
         Foreground = Colour("Muted"),
     };
 
+    /// <summary>
+    /// Put a page on the stage, and say so in the bar.
+    ///
+    /// One place does both. When the title was set by whoever happened
+    /// to swap the content, a page could be shown under the previous
+    /// page's name - and the trader has no way of telling which of
+    /// the two is lying to them.
+    /// </summary>
+    public void Show(IPage page)
+    {
+        _title.Text = Say(page.TitleKey);
+        /* Build once per page, then keep it.
+           Build() is not idempotent - it hands out the same TextBlocks
+           the page holds references to, and a XAML element may have
+           exactly one parent, so a second call on a page the trader
+           has already visited throws rather than redrawing. Keeping
+           the element is also what keeps a scroll position and a
+           chosen row across navigation. */
+        if (!_views.TryGetValue(page, out var view))
+        {
+            view = page.Build();
+            _views[page] = view;
+        }
+
+        _stage.Child = view;
+    }
+
     /* ---- the bar ------------------------------------------------------- */
 
     private Border TopBar()
@@ -162,13 +214,11 @@ public sealed class Shell
             Padding = new Thickness(18, 10, 18, 10),
             VerticalAlignment = VerticalAlignment.Center,
         };
-        row.Children.Add(new TextBlock
-        {
-            Text = Say("nav.command"),
-            FontSize = 17,
-            Foreground = Colour("Ink"),
-            VerticalAlignment = VerticalAlignment.Center,
-        });
+        _title.Text = Say("nav.command");
+        _title.FontSize = 17;
+        _title.Foreground = Colour("Ink");
+        _title.VerticalAlignment = VerticalAlignment.Center;
+        row.Children.Add(_title);
         row.Children.Add(Chip("Engine", "Bad", _engineChip));
         row.Children.Add(Chip("MT5", "Bad", new TextBlock()));
         row.Children.Add(Chip("EA", "Muted", new TextBlock()));
