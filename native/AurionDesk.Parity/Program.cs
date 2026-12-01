@@ -2033,12 +2033,17 @@ if (job["updScript"] is JsonArray updScript)
         upSent.Add(new JsonObject
         {
             ["host"] = host,
+            /* fixed for this transport: it only ever issues GETs over tls */
+            ["port"] = 443,
             ["path"] = pathName,
+            ["method"] = "GET",
             ["timeout"] = timeout,
             ["auth"] = headers.ContainsKey("Authorization") ? "bearer" : "",
             ["ifNoneMatch"] = headers.TryGetValue("If-None-Match", out var upInm) ? upInm : "",
             ["accept"] = headers.TryGetValue("Accept", out var upAcc) ? upAcc : "",
             ["agent"] = headers.TryGetValue("User-Agent", out var upUa) ? upUa : "",
+            ["contentType"] = "",
+            ["contentLength"] = "",
         });
         var next = upGhReplies.Count > 0 ? upGhReplies.Dequeue() : new JsonObject { ["fault"] = "ENOREPLY" };
         /* a cancel pressed while the install is running - it comes from
