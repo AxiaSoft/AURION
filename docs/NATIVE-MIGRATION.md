@@ -212,6 +212,7 @@ check in `tests/parity/`:
 | `backend/src/i18n.js` (79) + `owner.js` (89) — partial | `I18n.cs`, `Owner.cs` | **481 steps**: lookups interleaved with replacing the pack files on disk, every `$` escape in a substitution, and the owner pin judged through config-and-file precedence |
 | `backend/src/db.js` (227) — the spawn protocol, not the database | `Db.cs` | **118 steps, 37 assertions**: both sides really launch an interpreter and hand it the real `access_db.py`, and a stand-in reports back argv, stdin and environment. Five nudged stand-ins proved red. The SQLite connection itself is Stage 2 — a proved-equivalent replacement, not a port |
 | `backend/src/otp.js` (143) + `notify.js` (61) | `Otp.cs`, `Notify.cs` | **202 steps, 48 assertions**: twenty spellings of a six-digit code, the rate limit across the hour boundary, the store read back after every verify, and every notification statement read off the wire. Seven nudged stand-ins proved red |
+| `backend/src/billing.js` (298) — everything but the TLS socket | `Billing.cs` | **338 steps, 97 assertions**: the double callback, verify code 101, eight ways of failing after the money is taken, and six spellings of the sandbox switch. Six nudged stand-ins proved red |
 | `bcryptjs` (the dependency, not a file) | `Bcrypt.cs` | **390 steps, checked both ways**: every hash the C# makes is verified by bcryptjs and every hash bcryptjs makes is verified by the C#, and the strings are compared character for character |
 | `backend/src/support-window.js` + `engine.js` — partial | `SupportWindow.cs`, `Engine.cs` | a 602-step script against a stand-in engine in its own process: 261 malformed update-states at nine moments each, the busy/offline machine on a clock the test controls, and real requests to a route that never answers |
 
@@ -519,3 +520,30 @@ rejected. JavaScript hangs `items` and `attempts` off the array, so
 properties again and writes `[]` back. The user is sent a code that
 can never verify. The port reproduces it exactly, and
 `tests/parity/otp.parity.mjs` pins all three steps of it.
+
+## What porting `billing.js` turned up
+
+Four C# faults, all found by CI rather than by the local stand-in, and
+all of the kind that compiles and quietly misbehaves:
+
+* **`String(number)` is not `JSON.stringify(number)`.** A nonsense
+  port in the config really does make the desk build
+  `http://127.0.0.1:NaN`; the port wrote `null`.
+* **`res && res.data` keeps three states apart that C# collapses into
+  one `null`** - no answer at all, an answer with no `data` key, and
+  an answer whose `data` is null - and they produce three different
+  reply bodies.
+* **`user.gmail || user.phone || user.username` can be undefined**,
+  and an undefined property is dropped from the request body rather
+  than sent as `""`. The engine sees a licence request with no
+  identity key at all.
+* **`sort((a, b) => b - a)` is descending.** An insertion sort written
+  with the comparator the wrong way round warned the customer at the
+  wrong threshold - which is a message about their own money.
+
+And one behaviour of the desk worth stating plainly, because it is
+load-bearing rather than accidental: **`z.sandbox !== false` means
+anything that is not literally the boolean false keeps the gateway in
+sandbox mode** - a missing key, `0`, `null`, and the string `"false"`
+all stay in the sandbox. Six spellings are driven in the harness.
+Getting this backwards takes real money on a test install.
