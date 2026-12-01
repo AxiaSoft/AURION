@@ -29,6 +29,19 @@ const buildId = require("./build-id");
 const buildSeq_ = require("./build-seq");
 const buildStamp = require("./build-stamp");
 
+/* Embedded, for a test that needs the real desk rather than a copy of it.
+ *
+ * Everything in this file that reaches outside the process - binding the
+ * port, starting the engine supervisor, watching the owner pid, the
+ * support timers and the update checker - is held back under
+ * AURION_DESK_EMBED=1, and the app itself is exported instead. The
+ * routing table, every handler and every decision are untouched: a
+ * harness drives the same Express app the trader does, over a real
+ * socket on a port it chose.
+ *
+ * Nothing else reads this variable, and unset is the product. */
+const EMBED = process.env.AURION_DESK_EMBED === "1";
+
 ensureDirs();
 auth.boot();
 const cfg = load();
@@ -445,8 +458,10 @@ function watchOwner(pid, everyMs) {
 
 /* The desk's own terminate. A console AURION is stopped with Ctrl-C or
  * by a service manager, and that must take the engine with it too. */
-for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) {
-  try { process.on(signal, () => { shutdownAurion(signal.toLowerCase(), { hard: signal === "SIGHUP" }); }); } catch { /* */ }
+if (!EMBED) {
+  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) {
+    try { process.on(signal, () => { shutdownAurion(signal.toLowerCase(), { hard: signal === "SIGHUP" }); }); } catch { /* */ }
+  }
 }
 
 app.get("/api/meta", async (req, res) => {
@@ -1533,7 +1548,7 @@ app.use((err, req, res, _next) => {
  * one request's, while the state certainly lost by exiting is the
  * trader's whole session.
  */
-for (const signal of ["unhandledRejection", "uncaughtException"]) {
+for (const signal of EMBED ? [] : ["unhandledRejection", "uncaughtException"]) {
   process.on(signal, (err) => {
     try {
       console.error(JSON.stringify({
@@ -1729,7 +1744,7 @@ updater.setAutoInstallGuard(async () => {
 // Start update auto-checker. It runs whatever the switch says: the
 // switch decides whether what it finds is installed, not whether the
 // desk is allowed to know about it.
-try { updater.startAutoChecker(); } catch {}
+if (!EMBED) { try { updater.startAutoChecker(); } catch {} }
 
 /* The support clock has to be wound by something.
  *
@@ -1785,7 +1800,7 @@ async function supportWatchTick() {
     else armSupportDeadline(st);
   } catch { /* never let the policy crash the desk */ }
 }
-try {
+function supportBoot() {
   /* Before any network call, from what is already on disk.
    *
    * A build that has been sitting on a shelf comes back up knowing
@@ -1795,14 +1810,19 @@ try {
    * already knew. The stored answer is also the only one available to
    * a machine that is offline, and a grace period does not pause
    * because GitHub is unreachable. */
-  const startup = support.status();
-  if (startup.expired) haltTradingForSupport();
-  else armSupportDeadline(startup);
-} catch { /* never let the policy stop the desk starting */ }
-try {
-  setTimeout(() => { supportWatchTick(); }, 45000);
-  setInterval(() => { supportWatchTick(); }, SUPPORT_WATCH_MS);
-} catch {}
+  try {
+    const startup = support.status();
+    if (startup.expired) haltTradingForSupport();
+    else armSupportDeadline(startup);
+  } catch { /* never let the policy stop the desk starting */ }
+}
+if (!EMBED) {
+  supportBoot();
+  try {
+    setTimeout(() => { supportWatchTick(); }, 45000);
+    setInterval(() => { supportWatchTick(); }, SUPPORT_WATCH_MS);
+  } catch {}
+}
 /* Keep the engine running.
  *
  * Reported from the field: after an update the engine did not come up
@@ -1811,11 +1831,11 @@ try {
  * a process that lost the race for its port - which is exactly what an
  * update restart risks - left a healthy desk talking to nothing, with
  * no way to fix it from inside the product. */
-try { supervisor.start(); } catch { /* never let it stop the desk starting */ }
+if (!EMBED) { try { supervisor.start(); } catch { /* never let it stop the desk starting */ } }
 
 /* ...and stop everything when whoever started us is killed. See
    watchOwner: the window passes its own pid in AURION_OWNER_PID. */
-try { watchOwner(process.env.AURION_OWNER_PID); } catch { /* */ }
+if (!EMBED) { try { watchOwner(process.env.AURION_OWNER_PID); } catch { /* */ } }
 
 /* Somebody already has the port.
  *
@@ -1850,7 +1870,7 @@ function whoHasPort(cb) {
   req.on("error", () => cb(null));
 }
 
-server.on("error", (err) => {
+if (!EMBED) server.on("error", (err) => {
   if (!err || err.code !== "EADDRINUSE") throw err;
   whoHasPort((mine) => {
     const ts = new Date().toISOString();
@@ -1868,6 +1888,35 @@ server.on("error", (err) => {
   });
 });
 
-server.listen(port, host, () => {
-  console.log(JSON.stringify({ ts: new Date().toISOString(), msg: `AURION desk on ${host}:${port}` }));
-});
+if (!EMBED) {
+  server.listen(port, host, () => {
+    console.log(JSON.stringify({ ts: new Date().toISOString(), msg: `AURION desk on ${host}:${port}` }));
+  });
+}
+
+/* Only for the embedded case. The product does not read these. */
+module.exports = {
+  app,
+  server,
+  shutdownAurion,
+  supportBoot,
+  supportWatchTick,
+  armSupportDeadline,
+  haltTradingForSupport,
+  rateLimited,
+  gateThrottle,
+  passthrough,
+  watchOwner,
+  pidAlive,
+  whoHasPort,
+  tokenFromRequest,
+  /* Both throttles keep their counts in this process; a harness that
+     wants a fresh desk without starting one says so. */
+  _resetThrottles() {
+    rateHits.clear();
+    gateHits.clear();
+    pendingSignup.clear();
+    tradingHaltedForSupport = false;
+  },
+  _pendingSignup: pendingSignup,
+};
