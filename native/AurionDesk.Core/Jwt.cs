@@ -4,7 +4,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
-namespace AurionDesk.Core;
+namespace Aurion.Desk;
 
 /* The slice of `jsonwebtoken` 9.0.2 that auth.js actually uses: HS256
  * sign with an `expiresIn` in hours, and verify.

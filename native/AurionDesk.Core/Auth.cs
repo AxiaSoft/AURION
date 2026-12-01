@@ -6,7 +6,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 
-namespace AurionDesk.Core;
+namespace Aurion.Desk;
 
 /* backend/src/auth.js
  *
