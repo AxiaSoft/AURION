@@ -216,6 +216,7 @@ check in `tests/parity/`:
 | `bcryptjs` (the dependency, not a file) | `Bcrypt.cs` | **390 steps, checked both ways**: every hash the C# makes is verified by bcryptjs and every hash bcryptjs makes is verified by the C#, and the strings are compared character for character |
 | `backend/src/excel.js` (443) — everything but the compressed bytes | `Excel.cs` | **177 steps, 49 assertions**: the XML parts, the CRC-32, the ZIP container field by field, and each side's finished workbook read back through a real unzipper. Six nudged stand-ins proved red |
 | `backend/src/auth.js` (647) + the HS256 slice of `jsonwebtoken` | `Auth.cs`, `Jwt.cs` | **201 steps, 105 assertions**: the owner protections, the session epoch, the bearer rule, the two-factor round trip and the lone-surrogate guard. Eight nudged stand-ins proved red |
+| `backend/src/engine-supervisor.js` (589) — every decision, not the spawn | `EngineSupervisor.cs` | **184 steps, 78 assertions**: three strikes, the doubling backoff, the ceiling, the ten-minute rest, busy-not-gone, and every log line verbatim. Seven nudged stand-ins proved red |
 | `backend/src/support-window.js` + `engine.js` — partial | `SupportWindow.cs`, `Engine.cs` | a 602-step script against a stand-in engine in its own process: 261 malformed update-states at nine moments each, the busy/offline machine on a clock the test controls, and real requests to a route that never answers |
 
 `proveExists()` in `identity.js` is deliberately not ported yet: it does a
@@ -667,3 +668,56 @@ harness now prints passes only when it is not on CI, repeats its
 failures at the end, names the section it reached, and treats an
 assertion that throws as a failure that still says which step it was
 reading.
+
+## What porting `engine-supervisor.js` turned up
+
+This module DECIDES, so the decision is what is tested. The spawn is
+taken away - a suite that really starts interpreters leaves processes
+behind on whatever machine runs it, and the JavaScript already had
+that seam before the port existed. The clock, the health answer, the
+port probe, the engine's HTTP replies, the platform and the PowerShell
+fallback are driven the same way, so both sides see one world.
+
+What remains is all of the interesting part, and it is compared step
+by step: three missed checks before it acts and never one, the wait
+doubling between attempts, the ceiling, the ten-minute rest after it,
+and **the log lines verbatim** - those sentences are what support
+reads, so they are a product decision, not debug output.
+
+The behaviours that were bugs before are the ones most worth holding:
+
+* an engine that **holds the port is busy, not gone**: nothing is
+  started, and `attempts` is not incremented, so an engine that is up
+  can never walk the supervisor towards giving up;
+* **giving up is a rest, not a death**, and a person reloading the
+  page is a reason to try again, logged by name;
+* a replace that cannot stop the old engine **does not start a new
+  one** - the newcomer loses the race for the port, exits, and the
+  survivor keeps answering, which looks like success to anything that
+  only checks health;
+* persist comes before shutdown and is allowed longer, because a kill
+  would skip the trader's settings.
+
+### Three things the harness measured that nobody had written down
+
+All three are reproduced rather than repaired: the desk and its
+replacement have to behave identically before either can change.
+
+* **`Number(AURION_ENGINE_PORT)` of nonsense is NaN**, and that NaN
+  really does reach the log line and the `port + 1` arithmetic. The
+  C# returns a `double` for exactly that reason - an `int` would have
+  quietly turned the port into zero, which is a different bug wearing
+  the same face.
+* **A healthy tick clears the counters but not the time of the last
+  attempt**, so the backoff from the previous collapse is still
+  running when the next one begins.
+* **`stopEngine` on an engine that was already gone returns before the
+  counter reset**, so a supervisor mid-recovery keeps its place.
+
+### And one about Windows paths
+
+The harness compared an interpreter path against the tree each side
+was given, and failed on the runner: Windows handed back the long
+form of a directory whose short 8.3 form had been written into the
+file. Same directory, two spellings. Both sides now normalise the
+separators and fall back to the last segment of the root.
