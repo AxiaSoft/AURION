@@ -363,7 +363,11 @@ function shutdownAurion(reason, opts) {
     }));
     /* The desk last, so the caller could be told what happened. */
     try { server.close(); } catch { /* */ }
-    setTimeout(() => process.exit(0), hard ? 150 : 400).unref?.();
+    /* Embedded - under the parity harness - the desk is a library in
+       somebody else's process, and ending that process is the one
+       outward effect it must not have. Everything above it, including
+       what is reported, is unchanged. */
+    if (!EMBED) setTimeout(() => process.exit(0), hard ? 150 : 400).unref?.();
     return { ok: true, reason: why, steps };
   })();
   return shuttingDown;

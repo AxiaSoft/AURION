@@ -59,6 +59,10 @@ public static class Desk
         _tradingHaltedForSupport = false;
         Shutdown = null;
         HostRestart = null;
+        CloseServer = null;
+        _shuttingDown = null;
+        LogLine = line => Console.WriteLine(line);
+        PidAlive = DefaultPidAlive;
         Now = () => DateTime.UtcNow;
     }
 
@@ -507,7 +511,10 @@ public static class Desk
                 ["stopping"] = true,
                 ["reason"] = reason,
             });
-            Shutdown?.Invoke(reason, hard);
+            /* Answered first, stopped afterwards: a caller that is told
+               nothing cannot tell a shutdown from a hang. */
+            if (Shutdown is not null) Shutdown.Invoke(reason, hard);
+            else _ = Task.Run(async () => { await Task.Delay(10); await ShutdownAurion(reason, hard); });
             return true;
         }
 
@@ -1956,6 +1963,162 @@ public static class Desk
         return res;
     }
 
+    /* ---- stopping the whole product --------------------------------- */
+
+    /// <summary>
+    /// True while the desk is a library inside another process - the
+    /// parity harness. It gates the one effect a library must not have:
+    /// ending the host process.
+    /// </summary>
+    public static bool Embedded;
+
+    private static Task<JsonObject>? _shuttingDown;
+
+    /// <summary>What the log line of a shutdown is written with.</summary>
+    public static Action<string> LogLine = line => Console.WriteLine(line);
+
+    /// <summary>Closing the listening socket, which Listen() fills in.</summary>
+    public static Action? CloseServer;
+
+    /// <summary>
+    /// The desk's own terminate: the relaunch promise first, then
+    /// nothing that could restart what is being stopped, then the
+    /// engine, and the desk itself last so the caller could be told.
+    /// Idempotent - the second caller gets the first one's answer.
+    /// </summary>
+    public static Task<JsonObject> ShutdownAurion(string? reason = null, bool hard = false)
+    {
+        if (_shuttingDown is not null) return _shuttingDown;
+        var why = string.IsNullOrEmpty(reason) ? "requested" : reason!;
+        _shuttingDown = Run();
+        return _shuttingDown;
+
+        async Task<JsonObject> Run()
+        {
+            var steps = new JsonArray();
+            /* First of all: keep the promise to come back. The script
+               that reopens AURION is on a short timer in this process,
+               and this routine ends in an exit, which never runs it. */
+            try
+            {
+                if (Host.FlushPendingRestart()) steps.Add("relaunch script started");
+            }
+            catch { /* never block a shutdown over this */ }
+            try { EngineSupervisor.Stop(); steps.Add("supervisor stopped"); } catch { }
+            try
+            {
+                var halt = await Task.Run(() => EngineSupervisor.StopEngine(new JsonObject
+                {
+                    /* A kill is not allowed to be slow. A requested
+                       shutdown is, because that is the one that saves
+                       the settings. */
+                    ["budgetMs"] = hard ? 6000 : 25000,
+                    ["persist"] = !hard,
+                }));
+                if (halt["steps"] is JsonArray hs)
+                    foreach (var one in hs) steps.Add(one?.DeepClone());
+                steps.Add(Auth.Truthy(halt["stopped"]) ? "engine stopped"
+                    : (Auth.Truthy(halt["gone"]) ? "no engine to stop" : "engine would not stop"));
+            }
+            catch (Exception err)
+            {
+                steps.Add("stopping the engine failed: "
+                    + (err.Message.Length > 0 ? err.Message : "unknown"));
+            }
+            var said = new List<string>();
+            foreach (var one in steps) said.Add(Auth.JsText(one));
+            LogLine(new JsonObject
+            {
+                ["ts"] = NowIso(),
+                ["msg"] = $"AURION shutting down ({why}): {string.Join("; ", said)}",
+            }.ToJsonString(Compact));
+            /* The desk last, so the caller could be told what happened. */
+            try { CloseServer?.Invoke(); } catch { }
+            if (!Embedded)
+            {
+                var delay = hard ? 150 : 400;
+                _ = Task.Run(async () => { await Task.Delay(delay); Environment.Exit(0); });
+            }
+            return new JsonObject { ["ok"] = true, ["reason"] = why, ["steps"] = steps };
+        }
+    }
+
+    /* ---- the window that started us --------------------------------- */
+
+    /// <summary>
+    /// Is that process there? Asked with signal 0 in the JavaScript,
+    /// where "you may not touch it" (EPERM) means it is very much
+    /// alive. The same distinction here: a process that exists but
+    /// cannot be opened is alive, not gone.
+    /// </summary>
+    public static Func<int, bool> PidAlive = DefaultPidAlive;
+
+    private static bool DefaultPidAlive(int pid)
+    {
+        if (pid <= 0) return false;
+        try
+        {
+            using var proc = System.Diagnostics.Process.GetProcessById(pid);
+            return !proc.HasExited;
+        }
+        catch (ArgumentException) { return false; /* no such process */ }
+        catch (System.ComponentModel.Win32Exception) { return true; /* EPERM: alive */ }
+        catch (InvalidOperationException) { return false; }
+    }
+
+    /// <summary>
+    /// Stop everything when whoever started us is killed. A pid that was
+    /// already dead at boot is a stale variable inherited from a window
+    /// that had gone, not a window that vanished - a relaunch after an
+    /// update used to shut the new desk down within two seconds because
+    /// of exactly that.
+    /// </summary>
+    public static System.Threading.Timer? WatchOwner(string? pid, int everyMs = 0)
+    {
+        var owner = (int)Auth.ToNumber(JsonValue.Create(pid));
+        var parsed = Auth.ToNumber(JsonValue.Create(pid));
+        if (!double.IsFinite(parsed) || parsed <= 0) return null;
+        if (!PidAlive(owner))
+        {
+            LogLine(new JsonObject
+            {
+                ["ts"] = NowIso(),
+                ["msg"] = $"AURION_OWNER_PID={owner} was not running when the desk started - "
+                    + "ignoring it (a stale value inherited from a window that has already gone)",
+            }.ToJsonString(Compact));
+            return null;
+        }
+        var every = Math.Max(500, everyMs);
+        System.Threading.Timer? timer = null;
+        timer = new System.Threading.Timer(_ =>
+        {
+            if (PidAlive(owner)) return;
+            timer?.Dispose();
+            LogLine(new JsonObject
+            {
+                ["ts"] = NowIso(),
+                ["msg"] = $"the AURION window (pid {owner}) is gone - "
+                    + "shutting the desk and the engine down with it",
+            }.ToJsonString(Compact));
+            _ = ShutdownAurion("owner_gone", true);
+        }, null, every, every);
+        return timer;
+    }
+
+    /* ---- somebody already has the port ------------------------------ */
+
+    /// <summary>
+    /// What the thing on the port said about itself. An AURION desk
+    /// means this process is not needed; anything else is a real
+    /// conflict a person has to resolve.
+    /// </summary>
+    public static JsonObject? WhoHasPort(JsonNode? answered) =>
+        answered is JsonObject o
+        && Auth.JsText(o["product"]) == "AURION"
+        && Auth.JsText(o["role"]) == "desk"
+            ? o.DeepClone().AsObject()
+            : null;
+
     /* ---- the listener ------------------------------------------------- */
 
     /// <summary>Serve on a loopback port and answer until stopped.</summary>
@@ -1964,6 +2127,7 @@ public static class Desk
         var listener = new HttpListener();
         listener.Prefixes.Add($"http://127.0.0.1:{port}/");
         listener.Start();
+        CloseServer = () => { try { listener.Stop(); } catch { } };
         _ = Task.Run(async () =>
         {
             while (listener.IsListening)

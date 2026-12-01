@@ -2521,8 +2521,9 @@ if (job["deskScript"] is JsonArray deskScript)
     Auth.Boot();
     var dkRelaunches = 0;
     Desk.HostRestart = _ => dkRelaunches += 1;
-    var dkStopped = false;
-    Desk.Shutdown = (_, _) => dkStopped = true;
+    Desk.Embedded = true;
+    /* The desk's own log lines must not share stdout with the answer. */
+    Desk.LogLine = line => Console.Error.WriteLine(line);
 
     var dkPort = 0;
     HttpListener? dkListener = null;
@@ -2633,8 +2634,13 @@ if (job["deskScript"] is JsonArray deskScript)
                     break;
                 }
 
-                case "resetDesk": Desk.Reset(); Desk.HostRestart = _ => dkRelaunches += 1;
-                    Desk.Shutdown = (_, _) => dkStopped = true; v = "reset"; break;
+                case "resetDesk":
+                    Desk.Reset();
+                    Desk.Embedded = true;
+                    Desk.LogLine = line => Console.Error.WriteLine(line);
+                    Desk.HostRestart = _ => dkRelaunches += 1;
+                    v = "reset";
+                    break;
 
                 case "makeOwner":
                 {
@@ -2688,6 +2694,49 @@ if (job["deskScript"] is JsonArray deskScript)
                 }
 
                 case "supportBootUpd": v = "booted"; break;
+
+                case "supUpd":
+                    EngineSupervisor.Healthy = () => false;
+                    EngineSupervisor.PortHeld = () => false;
+                    EngineSupervisor.StopScript = () => (1, "");
+                    EngineSupervisor.RealExecutable = _ => null;
+                    EngineSupervisor.Sleep = _ => { };
+                    v = "supervisor stubbed";
+                    break;
+
+                case "waitUpd":
+                    await Task.Delay((int)Auth.ToNumber(o["ms"]));
+                    v = "waited";
+                    break;
+
+                case "shutdownUpd":
+                {
+                    try
+                    {
+                        v = await Desk.ShutdownAurion(
+                            o["reason"] is null ? null : o["reason"]!.GetValue<string>(),
+                            Auth.Truthy(o["hard"]));
+                    }
+                    catch (Exception e) { v = "error:" + e.Message; }
+                    break;
+                }
+
+                case "watchOwnerUpd":
+                {
+                    var pidText = o["pid"]!.GetValue<string>();
+                    var pid = pidText == "<self>"
+                        ? Environment.ProcessId
+                        : (int)Auth.ToNumber(JsonValue.Create(pidText));
+                    var said = new JsonArray();
+                    var previous = Desk.LogLine;
+                    Desk.LogLine = line => said.Add(line.Replace(pid.ToString(), "<pid>"));
+                    System.Threading.Timer? watch = null;
+                    try { watch = Desk.WatchOwner(pid.ToString(), 60000); }
+                    finally { Desk.LogLine = previous; }
+                    watch?.Dispose();
+                    v = new JsonObject { ["watching"] = watch is not null, ["said"] = said };
+                    break;
+                }
 
                 case "fileUpd":
                 {
@@ -2830,7 +2879,6 @@ if (job["deskScript"] is JsonArray deskScript)
         }
     }
 
-    _ = dkStopped;
     _ = dkRelaunches;
     result["deskScript"] = dkAnswers;
     try { dkListener?.Stop(); } catch { }

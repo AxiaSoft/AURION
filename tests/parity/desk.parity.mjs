@@ -335,10 +335,20 @@ req({ method: "POST", path: "/api/auth/login", auth: false, raw: true,
   "a body that is not the json it says it is");
 req({ method: "POST", path: "/api/profile", body: null }, "a post with no body at all");
 
+/* ---- the window that started us ------------------------------------------ */
+push({ op: "watchOwnerUpd", pid: "0" }, "a pid that is not a number at all");
+push({ op: "watchOwnerUpd", pid: "4000000" }, "a pid that was already dead at boot");
+push({ op: "watchOwnerUpd", pid: "<self>" }, "and the window that is really there");
+
 /* The shutdown is last on purpose: it answers first and then ends the
-   process, which is exactly what it is for. */
+   process, which is exactly what it is for. Embedded, the ending is
+   held back and everything up to it is compared. */
+push({ op: "supUpd" }, "the supervisor's seams, armed the same on both sides");
 req({ method: "POST", path: "/api/shutdown", auth: false, body: { reason: "parity" } },
   "the one call that stops the product");
+push({ op: "waitUpd", ms: 400 }, "long enough for the shutdown behind the reply");
+push({ op: "shutdownUpd", reason: "second-caller" },
+  "and a second caller, who gets the first one's answer");
 
 /* ---- running both sides ------------------------------------------------ */
 
@@ -523,6 +533,23 @@ ok(at("a database url of the wrong kind").body.error === "db_url",
   "a database url that is not postgres is refused");
 ok(at("and getting it wrong").status === 401 && at("and then right").status === 200,
   "a channel is proven by the code and nothing else");
+const stale = at("a pid that was already dead at boot");
+ok(stale.watching === false && String(stale.said[0] || "").includes("stale value"),
+  "a pid that was dead before the desk started is a stale variable, not a window that vanished",
+  JSON.stringify(stale.said));
+ok(at("a pid that is not a number at all").watching === false,
+  "and no pid at all is nothing to watch");
+ok(at("and the window that is really there").watching === true,
+  "a live window is watched");
+const bye = at("and a second caller, who gets the first one's answer");
+ok(bye.ok === true && bye.reason === "parity",
+  "a shutdown happens once: the second caller is given the first one's answer",
+  JSON.stringify(bye).slice(0, 200));
+ok(Array.isArray(bye.steps) && bye.steps.includes("supervisor stopped")
+  && bye.steps.indexOf("supervisor stopped") < bye.steps.length - 1,
+  "nothing may restart the engine before the engine is stopped",
+  JSON.stringify(bye.steps));
+
 ok(at("promoting somebody who is not there").status === 404
   && at("and disabling them").status === 404,
   "a user who is not there is a 404, not a crash");

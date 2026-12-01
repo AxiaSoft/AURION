@@ -15,6 +15,10 @@ const fs = require("node:fs");
 const http = require("node:http");
 const path = require("node:path");
 
+/* The desk writes to the console - a boot line, a shutdown line - and
+   this process answers on stdout. They are not allowed to share it. */
+console.log = (...parts) => process.stderr.write(parts.join(" ") + "\n");
+
 const REPO = process.env.AURION_PARITY_REPO;
 const job = JSON.parse(fs.readFileSync(0, "utf8"));
 
@@ -246,6 +250,42 @@ startAll((desk, port) => {
           });
         }
         case "supportBootUpd": desk.supportBoot(); return record("booted");
+
+        /* ---- stopping, and the window that started us -------------- */
+        case "supUpd": {
+          /* The supervisor's own seams, armed the same on both sides,
+             so a shutdown is compared for what it does and in what
+             order rather than for what is installed on the runner. */
+          const sup = require(path.join(REPO, "backend/src/engine-supervisor.js"));
+          sup._setSeams({
+            healthy: async () => false,
+            portHeld: () => false,
+            stopScript: () => ({ status: 1, said: "" }),
+            realExe: () => null,
+            sleep: async () => {},
+          });
+          return record("supervisor stubbed");
+        }
+        case "waitUpd":
+          return setTimeout(() => record("waited"), Number(step.ms) || 0);
+        case "shutdownUpd": {
+          return desk.shutdownAurion(step.reason, { hard: Boolean(step.hard) })
+            .then((v) => record(v), (e) => record("error:" + e.message));
+        }
+        case "watchOwnerUpd": {
+          const pid = step.pid === "<self>" ? process.pid : Number(step.pid);
+          const said = [];
+          const real = console.log;
+          console.log = (line) => { said.push(String(line)); };
+          let timer = null;
+          try { timer = desk.watchOwner(pid, 60000); } finally { console.log = real; }
+          if (timer) clearInterval(timer);
+          return record({
+            watching: Boolean(timer),
+            said: said.map((l) => l.replace(String(pid), "<pid>")),
+          });
+        }
+
         case "fileUpd": {
           const full = path.join(process.env.AURION_ROOT, step.path);
           fs.mkdirSync(path.dirname(full), { recursive: true });
