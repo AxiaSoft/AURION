@@ -426,6 +426,149 @@ static JsonNode Survivors(string root)
     return arr;
 }
 
+/* --- payments ---------------------------------------------------------- */
+
+if (job["billScript"] is JsonArray billScript)
+{
+    Paths.Root = job["root"]?.GetValue<string>() ?? ".";
+    Db.Reset();
+    Notify.Reset();
+    Billing.Reset();
+
+    var gatewayCalls = new JsonArray();
+    var engineCalls = new JsonArray();
+    var delivered = new JsonArray();
+    var gatewayAnswers = new Queue<JsonNode?>();
+    var engineAnswers = new Queue<JsonNode?>();
+
+    Billing.NowIso = () => "2026-10-05T12:00:00.000Z";
+    Billing.NewId = () => "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
+    Notify.NowIso = () => "2026-10-05T12:00:00.000Z";
+    Notify.NewId = () => "11111111-2222-4333-8444-555555555555";
+
+    Billing.HttpsJson = (url, body) =>
+    {
+        gatewayCalls.Add(new JsonObject { ["url"] = url, ["body"] = body?.DeepClone() });
+        var next = gatewayAnswers.Count > 0 ? gatewayAnswers.Dequeue() : null;
+        /* A scripted answer of {"throw": "..."} stands for the
+           transport failing, which is a different path from the
+           gateway answering badly. */
+        if (next is JsonObject t && t["throw"] is not null)
+            throw new InvalidOperationException(t["throw"]!.GetValue<string>());
+        return next?.DeepClone();
+    };
+    Billing.EngineProxy = (method, path, body) =>
+    {
+        engineCalls.Add(new JsonObject
+        {
+            ["method"] = method, ["path"] = path, ["body"] = body?.DeepClone(),
+        });
+        var next = engineAnswers.Count > 0 ? engineAnswers.Dequeue() : null;
+        if (next is JsonObject t && t["throw"] is not null)
+            throw new InvalidOperationException(t["throw"]!.GetValue<string>());
+        return next?.DeepClone();
+    };
+    Billing.Deliver = msg => delivered.Add(msg.DeepClone());
+
+    var answers = new JsonArray();
+    foreach (var step in billScript)
+    {
+        var o = step!.AsObject();
+        try
+        {
+            switch (o["op"]!.GetValue<string>())
+            {
+                case "writeConfigBill":
+                    Directory.CreateDirectory(Paths.ConfigDir);
+                    File.WriteAllText(Paths.Config, o["text"]!.GetValue<string>(), new UTF8Encoding(false));
+                    answers.Add("written");
+                    break;
+                case "gatewaySays":
+                    gatewayAnswers.Clear();
+                    foreach (var a in (JsonArray)o["list"]!) gatewayAnswers.Enqueue(a?.DeepClone());
+                    answers.Add("scripted");
+                    break;
+                case "engineSays":
+                    engineAnswers.Clear();
+                    foreach (var a in (JsonArray)o["list"]!) engineAnswers.Enqueue(a?.DeepClone());
+                    answers.Add("scripted");
+                    break;
+                case "takeCalls":
+                {
+                    var snap = new JsonObject
+                    {
+                        ["gateway"] = gatewayCalls.DeepClone(),
+                        ["engine"] = engineCalls.DeepClone(),
+                        ["delivered"] = delivered.DeepClone(),
+                    };
+                    /* C# closures capture the VARIABLE, not the
+                       value, so rebinding these three is enough - the
+                       hooks installed above will append to the new
+                       arrays. */
+                    gatewayCalls = new JsonArray();
+                    engineCalls = new JsonArray();
+                    delivered = new JsonArray();
+                    answers.Add(snap);
+                    break;
+                }
+                case "catalog": answers.Add(Billing.Catalog(o["lang"]?.GetValue<string>() ?? "en").DeepClone()); break;
+                case "planOf": answers.Add(Billing.PlanOf(o["id"]?.GetValue<string>())?.DeepClone()); break;
+                case "configured": answers.Add(Billing.Configured()); break;
+                case "support": answers.Add(Billing.Support()); break;
+                case "publicBase": answers.Add(Billing.PublicBase()); break;
+                case "publicPay": answers.Add(Billing.PublicPay(o["row"]?.DeepClone()).DeepClone()); break;
+                case "checkout":
+                    answers.Add(Billing.Checkout((JsonObject)o["user"]!.DeepClone(),
+                                                 o["plan"]?.GetValue<string>()).DeepClone());
+                    break;
+                case "handleCallback":
+                    answers.Add(Billing.HandleCallback((JsonObject)o["query"]!.DeepClone()).DeepClone());
+                    break;
+                case "history": answers.Add(Billing.History(o["userId"]?.DeepClone()).DeepClone()); break;
+                case "findById": answers.Add(Billing.FindById(o["id"]?.DeepClone())?.DeepClone()); break;
+                case "warnExpiry":
+                    Billing.WarnExpiry(o["user"]?.DeepClone() as JsonObject,
+                                       o["license"]?.DeepClone() as JsonObject);
+                    answers.Add("warned");
+                    break;
+                case "okHtml":
+                    answers.Add(Billing.OkHtml(o["plan"]!.GetValue<string>(),
+                                               o["prefix"]?.GetValue<string>(),
+                                               o["key"]?.GetValue<string>()));
+                    break;
+                case "failHtml": answers.Add(Billing.FailHtml(o["why"]!.GetValue<string>())); break;
+                case "setModeBill":
+                    Environment.SetEnvironmentVariable("AURION_FAKE_DB_MODE", o["mode"]!.GetValue<string>());
+                    answers.Add("mode");
+                    break;
+                case "clearWireBill":
+                {
+                    var w = Path.Combine(Paths.Data, "wire.log");
+                    if (File.Exists(w)) File.Delete(w);
+                    answers.Add("cleared");
+                    break;
+                }
+                case "readWireBill":
+                {
+                    var w = Path.Combine(Paths.Data, "wire.log");
+                    answers.Add(File.Exists(w)
+                        ? File.ReadAllText(w, new UTF8Encoding(false)).Trim()
+                        : "<nothing>");
+                    break;
+                }
+                default: answers.Add("unknown-op"); break;
+            }
+        }
+        catch (Exception e)
+        {
+            answers.Add("error:" + e.Message);
+        }
+    }
+    result["billScript"] = answers;
+    Billing.Reset();
+    Notify.Reset();
+}
+
 /* --- one-time codes, and notifications --------------------------------- */
 
 if (job["otpScript"] is JsonArray otpScript)

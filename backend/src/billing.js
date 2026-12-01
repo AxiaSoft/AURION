@@ -10,8 +10,18 @@ const engine = require("./engine");
 
 const PLAN_IDS = ["m1", "m3", "m6", "y1"];
 
+/* Four seams, so the C# parity harness can drive both implementations
+   through the same clock, the same uuid, the same scripted gateway
+   answers and the same engine answers. The desk never replaces them;
+   the defaults below are exactly what the module did before. */
+let _clock = () => new Date().toISOString();
+let _ids = () => uuid();
+let _gateway = (url, body) => httpsJson(url, body);
+let _engineProxy = (method, path, body) => engine.proxy(method, path, body);
+let _deliver = (msg) => mailer.deliver(msg);
+
 function nowIso() {
-  return new Date().toISOString();
+  return _clock();
 }
 
 function billingCfg() {
@@ -111,14 +121,14 @@ async function checkout(user, planId, req) {
   const z = billingCfg().zarinpal || {};
   const merchant = String(z.merchant_id || "").trim();
   const sandbox = z.sandbox !== false;
-  const id = uuid();
+  const id = _ids();
   const callback = publicBase() + "/api/billing/callback";
   const host = sandbox ? "sandbox.zarinpal.com" : "api.zarinpal.com";
   const startHost = sandbox ? "sandbox.zarinpal.com" : "www.zarinpal.com";
   let authority = "";
   let url = "";
   try {
-    const res = await httpsJson(`https://${host}/pg/v4/payment/request.json`, {
+    const res = await _gateway(`https://${host}/pg/v4/payment/request.json`, {
       merchant_id: merchant,
       amount: plan.amount,
       callback_url: callback,
@@ -153,7 +163,7 @@ function findById(id) {
 }
 
 async function fulfill(row, user) {
-  const issued = await engine.proxy("POST", "/v1/license/issue", {
+  const issued = await _engineProxy("POST", "/v1/license/issue", {
     plan: row.plan,
     identity: user.gmail || user.phone || user.username,
     note: `paid:${row.id}`,
@@ -162,7 +172,7 @@ async function fulfill(row, user) {
     return { ok: false, error: "issue_failed", detail: issued && issued.error };
   }
   const key = issued.key;
-  const act = await engine.proxy("POST", "/v1/license/activate", {
+  const act = await _engineProxy("POST", "/v1/license/activate", {
     key,
     identity: user.gmail || user.phone || user.username,
   });
@@ -175,7 +185,7 @@ async function fulfill(row, user) {
     ["paid", nowIso(), nowIso(), prefix, row.id]
   );
   const text = `AURION plan ${row.plan} is active.\nActivation key: ${key}\nKeep this key. It cannot be reused after activation.`;
-  await mailer.deliver({
+  await _deliver({
     gmail: user.gmail_verified ? user.gmail : (String(user.username || "").includes("@") ? user.username : ""),
     phone: user.phone_verified ? user.phone : (String(user.username || "").startsWith("09") ? user.username : ""),
     subject: "AURION activation key",
@@ -225,7 +235,7 @@ async function handleCallback(query) {
   const sandbox = z.sandbox !== false;
   const host = sandbox ? "sandbox.zarinpal.com" : "api.zarinpal.com";
   try {
-    const res = await httpsJson(`https://${host}/pg/v4/payment/verify.json`, {
+    const res = await _gateway(`https://${host}/pg/v4/payment/verify.json`, {
       merchant_id: merchant,
       amount: Number(row.amount),
       authority,
@@ -285,6 +295,20 @@ function warnExpiry(user, license) {
 }
 
 module.exports = {
+  _setSeams(seams) {
+    if (seams.clock) _clock = seams.clock;
+    if (seams.ids) _ids = seams.ids;
+    if (seams.gateway) _gateway = seams.gateway;
+    if (seams.engineProxy) _engineProxy = seams.engineProxy;
+    if (seams.deliver) _deliver = seams.deliver;
+  },
+  _publicBase: publicBase,
+  _billingCfg: billingCfg,
+  _fulfill: fulfill,
+  _failPayment: failPayment,
+  _findByAuthority: findByAuthority,
+  _okHtml: okHtml,
+  _failHtml: failHtml,
   catalog,
   planOf,
   configured,

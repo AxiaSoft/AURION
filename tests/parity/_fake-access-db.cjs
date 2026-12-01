@@ -147,6 +147,18 @@ switch (cmd) {
        report from this stand-in rides along INSIDE the row, because
        query() returns only the rows and discards everything else. */
     if (mode === "rows0") answer({ ok: true, rows: [], seen });
+    /* A payments row, pending or already paid, so the billing harness
+       can drive the callback without a database. */
+    if (mode === "payrow" || mode === "paidrow") {
+      const paid = mode === "paidrow";
+      answer({ ok: true, rows: [{
+        id: "p1", user_id: "u1", plan: "m1", amount: 1000000, currency: "IRR",
+        provider: "zarinpal", authority: "A1", ref_id: paid ? "555" : null,
+        status: paid ? "paid" : "pending", created: "2026-10-01T00:00:00.000Z",
+        updated: "2026-10-01T00:00:00.000Z", paid_at: paid ? "2026-10-02T00:00:00.000Z" : null,
+        fail_reason: null, key_prefix: paid ? "AURION-KEY-0\u2026" : null, key_hash: null,
+      }], seen });
+    }
     if (mode === "rows1") answer({ ok: true, rows: [{ id: "n1", seen }], seen });
     answer({ ok: true, rows: [{ echoed: true }, { seen }], seen });
     break;
