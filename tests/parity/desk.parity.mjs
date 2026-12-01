@@ -335,6 +335,32 @@ req({ method: "POST", path: "/api/auth/login", auth: false, raw: true,
   "a body that is not the json it says it is");
 req({ method: "POST", path: "/api/profile", body: null }, "a post with no body at all");
 
+/* ---- what an automatic install has to wait on ----------------------------- */
+push({ op: "engineUpd", replies: { "/v1/positions": { body: [] } } });
+push({ op: "guardUpd" }, "an engine with nothing open");
+push({ op: "engineUpd", replies: { "/v1/positions": { body: [{ ticket: 1 }] } } });
+push({ op: "guardUpd" }, "an engine with a position open");
+push({ op: "engineUpd", replies: { "/v1/positions": { body: { ok: true } } } });
+push({ op: "guardUpd" }, "an engine whose answer has no list in it");
+push({ op: "engineUpd", replies: { "/v1/positions": { status: 502, body: { error: "down" } } } });
+push({ op: "guardUpd" }, "an engine that answers with an error");
+push({ op: "engineUpd", replies: { "/v1/positions": { body: { positions: [] } } } });
+push({ op: "guardUpd" }, "and a list under a key instead of at the top");
+
+/* ---- the support clock ---------------------------------------------------- */
+push({ op: "supportDelayUpd", status: { ms_left: 5000 } }, "a deadline five seconds out");
+push({ op: "supportDelayUpd", status: { ms_left: 0 } }, "a deadline that has already passed");
+push({ op: "supportDelayUpd", status: {} }, "a status with no deadline in it");
+push({ op: "supportDelayUpd", status: { ms_left: 7 * 60 * 60 * 1000 } },
+  "a deadline further out than this process can see");
+
+/* ---- somebody already has the port ---------------------------------------- */
+push({ op: "busyPortUpd", answered: { product: "AURION", role: "desk", pid: 4242 } },
+  "the port is held by another AURION desk");
+push({ op: "busyPortUpd", answered: { product: "AURION", role: "engine" } },
+  "the port is held by the engine, not a desk");
+push({ op: "busyPortUpd", answered: null }, "the port is held by something that will not say");
+
 /* ---- the live socket ------------------------------------------------------ */
 push({ op: "clearToken" });
 push({ op: "wsUpd", auth: false, ms: 7000 }, "a socket that never says who it is");
@@ -549,6 +575,36 @@ ok(at("a database url of the wrong kind").body.error === "db_url",
   "a database url that is not postgres is refused");
 ok(at("and getting it wrong").status === 401 && at("and then right").status === 200,
   "a channel is proven by the code and nothing else");
+ok(at("an engine with nothing open").ok === true,
+  "an update may install itself when nothing is open");
+ok(at("an engine with a position open").why === "positions_open",
+  "and not while a position is open");
+ok(at("an engine whose answer has no list in it").why === "positions_unknown",
+  "an answer with no list in it is not read as an empty one");
+ok(at("an engine that answers with an error").why === "engine_unreachable",
+  "and an engine that cannot say is a refusal, never a green light");
+ok(at("and a list under a key instead of at the top").ok === true,
+  "a list under positions counts as the list");
+
+ok(at("a deadline five seconds out").delay === 6000,
+  "the one shot fires a second after the deadline, not exactly on it");
+ok(at("a deadline that has already passed").delay === -1
+  && at("a status with no deadline in it").delay === -1,
+  "nothing is armed for a deadline that is past or unknown");
+ok(at("a deadline further out than this process can see").delay === -1,
+  "nor for one four ticks away - that is the next tick's business");
+
+const held = at("the port is held by another AURION desk");
+ok(held.exit === 0 && held.msg.includes("pid 4242") && held.stream === "out",
+  "a desk that is already running is not a conflict - this one stands down, quietly and with 0",
+  JSON.stringify(held));
+ok(at("the port is held by the engine, not a desk").exit === 1,
+  "the engine answering on the desk's port is still a conflict");
+const stranger = at("the port is held by something that will not say");
+ok(stranger.exit === 1 && stranger.stream === "err" && stranger.msg.includes("8080"),
+  "and something that will not say who it is names the port, on stderr, with 1",
+  JSON.stringify(stranger));
+
 const nameless = at("a socket that never says who it is");
 ok(nameless.closed === 4401 && nameless.frames.some((f) => f.error === "auth_required"),
   "a socket that never says who it is is told so and closed with 4401",

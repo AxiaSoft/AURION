@@ -1,4 +1,6 @@
 using System.Net.WebSockets;
+using System.Net.Sockets;
+using System.Net.Http;
 using System.Net;
 using System.Text;
 using System.Text.Json;
@@ -64,6 +66,12 @@ public static class Desk
         _shuttingDown = null;
         LogLine = line => Console.WriteLine(line);
         PidAlive = DefaultPidAlive;
+        try { _supportDeadlineTimer?.Dispose(); } catch { }
+        try { _supportFirstTick?.Dispose(); } catch { }
+        try { _supportEveryTick?.Dispose(); } catch { }
+        _supportDeadlineTimer = null;
+        _supportFirstTick = null;
+        _supportEveryTick = null;
         Now = () => DateTime.UtcNow;
     }
 
@@ -2106,6 +2114,134 @@ public static class Desk
         return timer;
     }
 
+    /* ---- what an automatic install has to wait for ------------------- */
+
+    /// <summary>
+    /// Whether an update may install itself right now.
+    ///
+    /// Only consulted for an AUTOMATIC install - an owner pressing the
+    /// button has decided for themselves and is not second-guessed.
+    /// An engine that cannot be reached is a refusal, not a green
+    /// light: "I could not tell" must never be read as "nothing is
+    /// open". Declining costs nothing, because there is another check
+    /// along in half an hour.
+    /// </summary>
+    public static async Task<JsonObject> AutoInstallGuard()
+    {
+        JsonNode? data;
+        try { data = await Engine.Proxy(Where(), "GET", "/v1/positions"); }
+        catch { return Refuse("engine_unreachable"); }
+        if (data is null || (data is JsonObject e && e["error"] is not null
+            && Auth.Truthy(e["error"])))
+            return Refuse("engine_unreachable");
+
+        var rows = data as JsonArray
+            ?? (data as JsonObject)?["positions"] as JsonArray
+            ?? (data as JsonObject)?["data"] as JsonArray;
+        if (rows is null) return Refuse("positions_unknown");
+        if (rows.Count > 0) return Refuse("positions_open");
+        return new JsonObject { ["ok"] = true };
+
+        static JsonObject Refuse(string why) =>
+            new() { ["ok"] = false, ["why"] = why };
+    }
+
+    /* ---- the support clock ------------------------------------------- */
+
+    /// <summary>Four checks a day - how the desk LEARNS, not how the deadline is kept.</summary>
+    public const long SupportWatchMs = 6L * 60 * 60 * 1000;
+
+    private static Timer? _supportDeadlineTimer;
+    private static Timer? _supportFirstTick;
+    private static Timer? _supportEveryTick;
+
+    /// <summary>
+    /// When the one shot should fire, or -1 for not at all.
+    ///
+    /// Separated from the timer so the rule can be read and compared:
+    /// no known time left, a deadline already past, or one further out
+    /// than this process can see to the end of, are all "not this
+    /// timer's business". Everything else fires a second after the
+    /// moment, because a timer that fires exactly on it can run while
+    /// the clock still reads one millisecond short of expired.
+    /// </summary>
+    public static double SupportDeadlineDelay(JsonNode? st)
+    {
+        var left = Auth.ToNumber((st as JsonObject)?["ms_left"]);
+        if (double.IsNaN(left) || double.IsInfinity(left) || left <= 0) return -1;
+        if (left > SupportWatchMs) return -1;
+        return left + 1000;
+    }
+
+    /// <summary>
+    /// The deadline itself, to the minute. The six-hourly tick is not
+    /// how it is kept: a grace period that ends at 14:05 and is
+    /// enforced at 18:00 is a five day policy plus however long the
+    /// next tick takes, and a trader watching their own countdown
+    /// reach zero while the desk keeps trading is being shown
+    /// something untrue.
+    /// </summary>
+    public static void ArmSupportDeadline(JsonNode? st)
+    {
+        try { _supportDeadlineTimer?.Dispose(); } catch { }
+        _supportDeadlineTimer = null;
+        var delay = SupportDeadlineDelay(st);
+        if (delay < 0) return;
+        _supportDeadlineTimer = new Timer(_ =>
+        {
+            _supportDeadlineTimer = null;
+            try
+            {
+                if (Auth.Truthy(SupportWindow.Status()["expired"])) HaltTradingForSupport();
+            }
+            catch { /* never let the policy crash the desk */ }
+        }, null, (long)delay, System.Threading.Timeout.Infinite);
+    }
+
+    /// <summary>One round: learn, then enforce what was learnt.</summary>
+    public static void SupportWatchTick()
+    {
+        try { Updater.CheckForUpdates(); } catch { /* offline is not a lockout */ }
+        try
+        {
+            var st = SupportWindow.Status();
+            if (Auth.Truthy(st["expired"])) HaltTradingForSupport();
+            else ArmSupportDeadline(st);
+        }
+        catch { /* never let the policy crash the desk */ }
+    }
+
+    /// <summary>
+    /// Before any network call, from what is already on disk.
+    ///
+    /// A build that has been sitting on a shelf comes back up knowing
+    /// perfectly well that it is out of support - the last check wrote
+    /// it down - and it must not spend the first forty-five seconds of
+    /// that boot with auto-trading armed. The stored answer is also the
+    /// only one a machine that is offline has, and a grace period does
+    /// not pause because GitHub is unreachable.
+    /// </summary>
+    public static void SupportBoot()
+    {
+        try
+        {
+            var startup = SupportWindow.Status();
+            if (Auth.Truthy(startup["expired"])) HaltTradingForSupport();
+            else ArmSupportDeadline(startup);
+        }
+        catch { /* never let the policy stop the desk starting */ }
+    }
+
+    /// <summary>The independent tick: the first at 45s, then every six hours.</summary>
+    public static void StartSupportWatch()
+    {
+        SupportBoot();
+        _supportFirstTick = new Timer(_ => SupportWatchTick(), null,
+            45_000, System.Threading.Timeout.Infinite);
+        _supportEveryTick = new Timer(_ => SupportWatchTick(), null,
+            SupportWatchMs, SupportWatchMs);
+    }
+
     /* ---- somebody already has the port ------------------------------ */
 
     /// <summary>
@@ -2119,6 +2255,72 @@ public static class Desk
         && Auth.JsText(o["role"]) == "desk"
             ? o.DeepClone().AsObject()
             : null;
+
+    /// <summary>
+    /// What to do about it, once the holder has answered.
+    ///
+    /// Nine times in ten the other program is AURION - a desk from a
+    /// previous start that is still perfectly alive - and the right
+    /// thing to do about a desk that is already running is nothing at
+    /// all: say so plainly and exit 0, and the window attaches to the
+    /// one that is already there. Anything else is a real conflict a
+    /// person has to resolve, so name the port and exit non-zero.
+    /// </summary>
+    public static JsonObject BusyPortVerdict(JsonNode? answered, string host, int port)
+    {
+        var mine = WhoHasPort(answered);
+        if (mine is not null)
+        {
+            var pid = Auth.Truthy(mine["pid"]) ? Auth.JsText(mine["pid"]) : "?";
+            return new JsonObject
+            {
+                ["exit"] = 0,
+                ["stream"] = "out",
+                ["msg"] = $"an AURION desk is already running on {host}:{port} (pid {pid}) - "
+                    + "this one is not needed, leaving it to serve",
+            };
+        }
+        return new JsonObject
+        {
+            ["exit"] = 1,
+            ["stream"] = "err",
+            ["msg"] = $"port {port} is held by something that is not an AURION desk. "
+                + "AURION cannot start while another program has it - close that program, "
+                + "or set AURION_PORT to a free port.",
+        };
+    }
+
+    /// <summary>
+    /// Bind, or stand down. An address already in use is not a stack
+    /// trace here: it is a question about who has it.
+    /// </summary>
+    public static HttpListener? ListenOrYield(string host, int port)
+    {
+        try { return Listen(port); }
+        catch (HttpListenerException) { /* fall through: ask who it is */ }
+        catch (SocketException) { }
+
+        var verdict = BusyPortVerdict(AskWhoHasPort(port), host, port);
+        var line = new JsonObject { ["ts"] = NowIso(), ["msg"] = verdict["msg"]!.DeepClone() }
+            .ToJsonString(Compact);
+        if (Auth.JsText(verdict["stream"]) == "err") Console.Error.WriteLine(line);
+        else LogLine(line);
+        if (!Embedded) Environment.Exit((int)Auth.ToNumber(verdict["exit"]));
+        return null;
+    }
+
+    /// <summary>Two seconds for the holder to say what it is. Silence is "not AURION".</summary>
+    private static JsonNode? AskWhoHasPort(int port)
+    {
+        try
+        {
+            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(2) };
+            var body = http.GetStringAsync($"http://127.0.0.1:{port}/api/alive")
+                .GetAwaiter().GetResult();
+            return JsonNode.Parse(body);
+        }
+        catch { return null; }
+    }
 
     /* ---- what never reaches the log file ---------------------------- */
 

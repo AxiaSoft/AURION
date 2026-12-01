@@ -2776,6 +2776,21 @@ if (job["deskScript"] is JsonArray deskScript)
                     break;
                 }
 
+                case "guardUpd":
+                    v = await Desk.AutoInstallGuard();
+                    break;
+
+                case "supportDelayUpd":
+                    v = new JsonObject
+                    {
+                        ["delay"] = Desk.SupportDeadlineDelay(o["status"]),
+                    };
+                    break;
+
+                case "busyPortUpd":
+                    v = Desk.BusyPortVerdict(o["answered"], "127.0.0.1", 8080);
+                    break;
+
                 case "waitUpd":
                     await Task.Delay((int)Auth.ToNumber(o["ms"]));
                     v = "waited";

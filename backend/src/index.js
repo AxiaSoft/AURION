@@ -1748,7 +1748,7 @@ const port = Number(process.env.AURION_PORT || cfg.backend.port || 8080);
  *
  * An engine that cannot be reached is a refusal, not a green light.
  * "I could not tell" must never be read as "nothing is open". */
-updater.setAutoInstallGuard(async () => {
+async function autoInstallGuard() {
   let data = null;
   try {
     data = await engine.proxy("GET", "/v1/positions");
@@ -1763,7 +1763,8 @@ updater.setAutoInstallGuard(async () => {
   if (rows === null) return { ok: false, why: "positions_unknown" };
   if (rows.length) return { ok: false, why: "positions_open" };
   return { ok: true };
-});
+}
+updater.setAutoInstallGuard(autoInstallGuard);
 
 // Start update auto-checker. It runs whatever the switch says: the
 // switch decides whether what it finds is installed, not whether the
@@ -1800,19 +1801,32 @@ const SUPPORT_WATCH_MS = 6 * 60 * 60 * 1000;
  * next tick re-reads them and this timer finds an unexpired desk and
  * does nothing. */
 let supportDeadlineTimer = null;
+
+/* When the one shot should fire, or -1 for not at all.
+ *
+ * Separated from the timer so the rule itself can be read and
+ * compared: no known time left, a deadline already past, or one
+ * further out than this process can see to the end of, are all "not
+ * this timer's business". Everything else fires a second after the
+ * moment, because a timer that fires exactly on it can run while the
+ * clock still reads one millisecond short of expired. */
+function supportDeadlineDelay(st) {
+  const left = Number(st && st.ms_left);
+  if (!Number.isFinite(left) || left <= 0) return -1;
+  if (left > SUPPORT_WATCH_MS) return -1;
+  return left + 1000;
+}
+
 function armSupportDeadline(st) {
   if (supportDeadlineTimer) { clearTimeout(supportDeadlineTimer); supportDeadlineTimer = null; }
-  const left = Number(st && st.ms_left);
-  if (!Number.isFinite(left) || left <= 0) return;
-  /* Only the window this process can see to the end of. A deadline
-     four days out is the next tick's business, not a four day timer. */
-  if (left > SUPPORT_WATCH_MS) return;
+  const delay = supportDeadlineDelay(st);
+  if (delay < 0) return;
   supportDeadlineTimer = setTimeout(() => {
     supportDeadlineTimer = null;
     try {
       if (support.status().expired) haltTradingForSupport();
     } catch { /* never let the policy crash the desk */ }
-  }, left + 1000);
+  }, delay);
   if (typeof supportDeadlineTimer.unref === "function") supportDeadlineTimer.unref();
 }
 
@@ -1885,7 +1899,7 @@ function whoHasPort(cb) {
       res.on("end", () => {
         try {
           const j = JSON.parse(body);
-          cb(j && j.product === "AURION" && j.role === "desk" ? j : null);
+          cb(holderIsAurion(j));
         } catch { cb(null); }
       });
     },
@@ -1894,21 +1908,37 @@ function whoHasPort(cb) {
   req.on("error", () => cb(null));
 }
 
+/* Whether the thing on the port is one of ours. */
+function holderIsAurion(j) {
+  return j && j.product === "AURION" && j.role === "desk" ? j : null;
+}
+
+function busyPortVerdict(answered, atHost, atPort) {
+  const mine = holderIsAurion(answered);
+  if (mine) {
+    return {
+      exit: 0,
+      stream: "out",
+      msg: `an AURION desk is already running on ${atHost}:${atPort} (pid ${mine.pid || "?"}) - `
+        + "this one is not needed, leaving it to serve",
+    };
+  }
+  return {
+    exit: 1,
+    stream: "err",
+    msg: `port ${atPort} is held by something that is not an AURION desk. `
+      + "AURION cannot start while another program has it - close that program, "
+      + "or set AURION_PORT to a free port.",
+  };
+}
+
 if (!EMBED) server.on("error", (err) => {
   if (!err || err.code !== "EADDRINUSE") throw err;
   whoHasPort((mine) => {
-    const ts = new Date().toISOString();
-    if (mine) {
-      console.log(JSON.stringify({ ts, msg:
-        `an AURION desk is already running on ${host}:${port} (pid ${mine.pid || "?"}) - `
-        + "this one is not needed, leaving it to serve" }));
-      process.exit(0);
-    }
-    console.error(JSON.stringify({ ts, msg:
-      `port ${port} is held by something that is not an AURION desk. `
-      + "AURION cannot start while another program has it - close that program, "
-      + "or set AURION_PORT to a free port." }));
-    process.exit(1);
+    const verdict = busyPortVerdict(mine, host, port);
+    const line = JSON.stringify({ ts: new Date().toISOString(), msg: verdict.msg });
+    if (verdict.stream === "err") console.error(line); else console.log(line);
+    process.exit(verdict.exit);
   });
 });
 
@@ -1935,6 +1965,9 @@ module.exports = {
   whoHasPort,
   tokenFromRequest,
   _redactArg: redactArg,
+  _autoInstallGuard: autoInstallGuard,
+  _busyPortVerdict: busyPortVerdict,
+  _supportDeadlineDelay: supportDeadlineDelay,
   _redactLine: redactLine,
   /* Both throttles keep their counts in this process; a harness that
      wants a fresh desk without starting one says so. */

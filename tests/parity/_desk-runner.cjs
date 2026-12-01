@@ -273,7 +273,10 @@ startAll((desk, port) => {
           });
         /* ---- the live socket -------------------------------------- */
         case "wsUpd": {
-          const WebSocket = require(path.join(REPO, "backend/node_modules/ws"));
+          /* resolved the way the desk resolves it, not from a guessed
+             path: the harness and the product share one install */
+          const WebSocket = require("module")
+            .createRequire(path.join(REPO, "backend/src/index.js"))("ws");
           const headers = {};
           if (step.auth !== false && token) headers.Authorization = "Bearer " + token;
           const seen = [];
@@ -303,6 +306,13 @@ startAll((desk, port) => {
           sock.on("error", () => { /* a refused socket closes too */ });
           return undefined;
         }
+        case "guardUpd":
+          desk._autoInstallGuard().then(record, () => record({ ok: false, why: "guard_threw" }));
+          return undefined;
+        case "supportDelayUpd":
+          return record({ delay: desk._supportDeadlineDelay(step.status) });
+        case "busyPortUpd":
+          return record(desk._busyPortVerdict(step.answered, "127.0.0.1", 8080));
         case "waitUpd":
           return setTimeout(() => record("waited"), Number(step.ms) || 0);
         case "shutdownUpd": {
