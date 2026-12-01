@@ -335,6 +335,14 @@ req({ method: "POST", path: "/api/auth/login", auth: false, raw: true,
   "a body that is not the json it says it is");
 req({ method: "POST", path: "/api/profile", body: null }, "a post with no body at all");
 
+/* ---- the live socket ------------------------------------------------------ */
+push({ op: "clearToken" });
+push({ op: "wsUpd", auth: false, ms: 7000 }, "a socket that never says who it is");
+push({ op: "wsUpd", auth: false, ms: 1200, send: { type: "hello" } },
+  "and one whose first word is not a login");
+push({ op: "tokenFor", username: "firstowner@gmail.com" });
+push({ op: "wsUpd", ms: 4000 }, "a socket with a session, against an engine with no stream");
+
 /* ---- what never reaches the log file -------------------------------------- */
 push({ op: "redactUpd", value: "sent code=123456 to the owner" }, "a one-time code in a line");
 push({ op: "redactUpd", value: 'Authorization: Bearer abc.DEF-123_x' }, "a session token in a line");
@@ -541,6 +549,20 @@ ok(at("a database url of the wrong kind").body.error === "db_url",
   "a database url that is not postgres is refused");
 ok(at("and getting it wrong").status === 401 && at("and then right").status === 200,
   "a channel is proven by the code and nothing else");
+const nameless = at("a socket that never says who it is");
+ok(nameless.closed === 4401 && nameless.frames.some((f) => f.error === "auth_required"),
+  "a socket that never says who it is is told so and closed with 4401",
+  JSON.stringify(nameless).slice(0, 200));
+ok(at("and one whose first word is not a login").closed === 4401,
+  "and a first word that is not a login is the same answer");
+const live = at("a socket with a session, against an engine with no stream");
+ok(live.frames.some((f) => f.type === "ready" && f.user === true),
+  "a session is answered with ready, and the user it belongs to",
+  JSON.stringify(live.frames).slice(0, 200));
+ok(live.frames.some((f) => f.type === "engine" && f.data && f.data.state === "offline"),
+  "an engine that will not take the stream is called offline - after the retries, not on the first drop",
+  JSON.stringify(live.frames).slice(0, 200));
+
 ok(at("a one-time code in a line").line.includes("code=***"),
   "a one-time code never reaches the log file");
 ok(at("a session token in a line").line.includes("Bearer ***"),

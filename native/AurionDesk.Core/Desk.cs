@@ -1,3 +1,4 @@
+using System.Net.WebSockets;
 using System.Net;
 using System.Text;
 using System.Text.Json;
@@ -2202,6 +2203,216 @@ public static class Desk
         catch { }
     }
 
+    /* ---- the live socket -------------------------------------------- */
+
+    /// <summary>
+    /// The token a socket arrives with. The header only, never the
+    /// query string: a url is written to every log on the way.
+    /// </summary>
+    public static string TokenFromRequest(string? authorization)
+    {
+        var header = authorization ?? "";
+        if (!header.StartsWith("Bearer ", StringComparison.Ordinal)) return "";
+        var t = header.Substring(7).Trim('\uFEFF').Trim();
+        if (t.Length >= 20 && !Regex.IsMatch(t, @"\s")) return t;
+        return "";
+    }
+
+    /// <summary>How long a socket may stay silent before it is closed.</summary>
+    public const int WsAuthGraceMs = 5000;
+    private const int WsRetries = 4;
+    private const int WsRetryMs = 600;
+
+    /// <summary>
+    /// /ws: a session, then a proxy of the engine's own stream.
+    ///
+    /// The engine light in the header is fed from here, which is why a
+    /// dropped upstream is not reported as a dead engine: every hiccup
+    /// used to say "offline" to the browser and close its socket, and
+    /// the trader watched that cycle instead of their chart. It is
+    /// reconnected a few times first, and only a refusal that outlasts
+    /// those says offline.
+    /// </summary>
+    private static async Task ServeWebSocket(HttpListenerContext ctx)
+    {
+        HttpListenerWebSocketContext wsCtx;
+        try { wsCtx = await ctx.AcceptWebSocketAsync(null); }
+        catch { try { ctx.Response.Abort(); } catch { } return; }
+        var socket = wsCtx.WebSocket;
+
+        JsonNode? user = null;
+        var authenticated = false;
+        try
+        {
+            var token = TokenFromRequest(ctx.Request.Headers["Authorization"]);
+            if (token.Length > 0)
+            {
+                var full = Auth.TokenValid(Auth.Verify(token));
+                if (Auth.Truthy(full)) { user = Auth.PublicUser(full); authenticated = true; }
+            }
+        }
+        catch { /* an unreadable token is simply not one */ }
+
+        async Task Send(JsonObject payload)
+        {
+            if (socket.State != WebSocketState.Open) return;
+            try
+            {
+                var bytes = Encoding.UTF8.GetBytes(payload.ToJsonString(Compact));
+                await socket.SendAsync(bytes, WebSocketMessageType.Text, true, CancellationToken.None);
+            }
+            catch { /* a socket that has gone is not an error here */ }
+        }
+
+        async Task CloseUnauth()
+        {
+            await Send(new JsonObject { ["type"] = "error", ["error"] = "auth_required" });
+            try
+            {
+                await socket.CloseAsync((WebSocketCloseStatus)4401, "auth_required",
+                    CancellationToken.None);
+            }
+            catch { }
+        }
+
+        var buffer = new byte[64 * 1024];
+
+        async Task<string?> ReadOne(CancellationToken token)
+        {
+            var sb = new StringBuilder();
+            while (true)
+            {
+                WebSocketReceiveResult got;
+                try { got = await socket.ReceiveAsync(buffer, token); }
+                catch { return null; }
+                if (got.MessageType == WebSocketMessageType.Close) return null;
+                sb.Append(Encoding.UTF8.GetString(buffer, 0, got.Count));
+                if (got.EndOfMessage) return sb.ToString();
+            }
+        }
+
+        if (!authenticated)
+        {
+            /* The token may be the first message instead. Five seconds,
+               and then the socket is closed with 4401. */
+            using var grace = new CancellationTokenSource(WsAuthGraceMs);
+            var first = await ReadOne(grace.Token);
+            if (first is not null)
+            {
+                try
+                {
+                    var msg = JsonNode.Parse(first) as JsonObject;
+                    if (msg is not null && Auth.JsText(msg["type"]) == "auth"
+                        && Auth.Truthy(msg["token"]))
+                    {
+                        var full = Auth.TokenValid(Auth.Verify(Auth.JsText(msg["token"])));
+                        if (Auth.Truthy(full)) { user = Auth.PublicUser(full); authenticated = true; }
+                    }
+                }
+                catch { }
+            }
+            if (!authenticated)
+            {
+                await CloseUnauth();
+                return;
+            }
+        }
+
+        await Send(new JsonObject { ["type"] = "ready", ["user"] = user?.DeepClone() });
+
+        /* ---- the engine's stream, proxied ---------------------------- */
+
+        var at = Where();
+        var gone = false;
+        var tries = 0;
+        ClientWebSocket? upstream = null;
+
+        async Task Tell(string state) =>
+            await Send(new JsonObject
+            {
+                ["type"] = "engine",
+                ["data"] = new JsonObject { ["state"] = state },
+            });
+
+        /* Everything the browser says goes up, except a second attempt
+           to log in: the socket is already authenticated and the engine
+           has no use for it. */
+        var fromBrowser = Task.Run(async () =>
+        {
+            while (!gone && socket.State == WebSocketState.Open)
+            {
+                var text = await ReadOne(CancellationToken.None);
+                if (text is null) { gone = true; break; }
+                try
+                {
+                    if (JsonNode.Parse(text) is JsonObject m && Auth.JsText(m["type"]) == "auth")
+                        continue;
+                }
+                catch { }
+                if (upstream is { State: WebSocketState.Open })
+                {
+                    try
+                    {
+                        await upstream.SendAsync(Encoding.UTF8.GetBytes(text),
+                            WebSocketMessageType.Text, true, CancellationToken.None);
+                    }
+                    catch { }
+                }
+            }
+        });
+
+        while (!gone && socket.State == WebSocketState.Open)
+        {
+            upstream = new ClientWebSocket();
+            var opened = false;
+            try
+            {
+                await upstream.ConnectAsync(
+                    new Uri($"ws://{at.Host}:{at.Port}/v1/stream"), CancellationToken.None);
+                opened = true;
+            }
+            catch { /* the engine is not listening, or not yet */ }
+
+            if (opened)
+            {
+                tries = 0;
+                await Tell("online");
+                var up = new byte[64 * 1024];
+                while (!gone && upstream.State == WebSocketState.Open)
+                {
+                    WebSocketReceiveResult got;
+                    try { got = await upstream.ReceiveAsync(up, CancellationToken.None); }
+                    catch { break; }
+                    if (got.MessageType == WebSocketMessageType.Close) break;
+                    if (socket.State != WebSocketState.Open) { gone = true; break; }
+                    try
+                    {
+                        await socket.SendAsync(new ArraySegment<byte>(up, 0, got.Count),
+                            WebSocketMessageType.Text, got.EndOfMessage, CancellationToken.None);
+                    }
+                    catch { gone = true; break; }
+                }
+            }
+            try { upstream.Dispose(); } catch { }
+            if (gone || socket.State != WebSocketState.Open) break;
+            if (tries >= WsRetries)
+            {
+                await Tell("offline");
+                try
+                {
+                    await socket.CloseAsync(WebSocketCloseStatus.NormalClosure, "",
+                        CancellationToken.None);
+                }
+                catch { }
+                break;
+            }
+            tries += 1;
+            await Task.Delay(WsRetryMs);
+        }
+        gone = true;
+        await Task.WhenAny(fromBrowser, Task.Delay(50));
+    }
+
     /* ---- the listener ------------------------------------------------- */
 
     /// <summary>Serve on a loopback port and answer until stopped.</summary>
@@ -2220,7 +2431,16 @@ public static class Desk
                 catch { return; }
                 _ = Task.Run(async () =>
                 {
-                    try { await Serve(ctx); }
+                    try
+                    {
+                        if (ctx.Request.IsWebSocketRequest
+                            && (ctx.Request.Url?.AbsolutePath ?? "") == "/ws")
+                        {
+                            await ServeWebSocket(ctx);
+                            return;
+                        }
+                        await Serve(ctx);
+                    }
                     catch (Exception e)
                     {
                         /* Not a silent abort: a listener that swallows its

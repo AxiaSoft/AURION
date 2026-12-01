@@ -1,3 +1,4 @@
+using System.Net.WebSockets;
 using System.Net.Http;
 using System.Net;
 using System.IO.Compression;
@@ -2715,6 +2716,63 @@ if (job["deskScript"] is JsonArray deskScript)
                         ["arg"] = Desk.RedactArg(value),
                         ["line"] = Desk.RedactLine(asText),
                     };
+                    break;
+                }
+
+                /* ---- the live socket ------------------------------ */
+                case "wsUpd":
+                {
+                    var seen = new JsonArray();
+                    JsonNode? closedCode = null;
+                    using var sock = new ClientWebSocket();
+                    var usesAuth = !(o["auth"] is not null
+                        && o["auth"]!.GetValueKind() == JsonValueKind.False);
+                    if (usesAuth && dkToken.Length > 0)
+                        sock.Options.SetRequestHeader("Authorization", "Bearer " + dkToken);
+                    var budget = (int)Auth.ToNumber(o["ms"]);
+                    if (budget <= 0) budget = 1500;
+                    using var life = new CancellationTokenSource(budget);
+                    try
+                    {
+                        await sock.ConnectAsync(
+                            new Uri($"ws://127.0.0.1:{dkPort}/ws"), life.Token);
+                        if (o["send"] is not null)
+                        {
+                            await sock.SendAsync(
+                                Encoding.UTF8.GetBytes(o["send"]!.ToJsonString()),
+                                WebSocketMessageType.Text, true, life.Token);
+                        }
+                        var buf = new byte[64 * 1024];
+                        while (!life.IsCancellationRequested
+                            && sock.State == WebSocketState.Open)
+                        {
+                            var got = await sock.ReceiveAsync(buf, life.Token);
+                            if (got.MessageType == WebSocketMessageType.Close)
+                            {
+                                closedCode = (int?)sock.CloseStatus ?? 0;
+                                break;
+                            }
+                            var text = Encoding.UTF8.GetString(buf, 0, got.Count);
+                            JsonNode? frame;
+                            try { frame = JsonNode.Parse(text); }
+                            catch { frame = new JsonObject { ["_text"] = text }; }
+                            /* the user row is the login's business */
+                            if (frame is JsonObject fo && Auth.JsText(fo["type"]) == "ready")
+                            {
+                                frame = new JsonObject
+                                {
+                                    ["type"] = "ready",
+                                    ["user"] = Auth.Truthy(fo["user"]),
+                                };
+                            }
+                            seen.Add(frame);
+                        }
+                    }
+                    catch (OperationCanceledException) { /* the budget ran out */ }
+                    catch { /* a refused socket closes too */ }
+                    if (closedCode is null && sock.CloseStatus is not null)
+                        closedCode = (int)sock.CloseStatus;
+                    v = new JsonObject { ["frames"] = seen, ["closed"] = closedCode };
                     break;
                 }
 

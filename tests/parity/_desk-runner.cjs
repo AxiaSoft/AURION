@@ -271,6 +271,38 @@ startAll((desk, port) => {
             arg: desk._redactArg(step.value),
             line: desk._redactLine(typeof step.value === "string" ? step.value : JSON.stringify(step.value)),
           });
+        /* ---- the live socket -------------------------------------- */
+        case "wsUpd": {
+          const WebSocket = require(path.join(REPO, "backend/node_modules/ws"));
+          const headers = {};
+          if (step.auth !== false && token) headers.Authorization = "Bearer " + token;
+          const seen = [];
+          let closed = null;
+          const sock = new WebSocket("ws://127.0.0.1:" + port + "/ws", { headers });
+          /* Once: the close event and the budget's timer both end
+             this step, and whichever is second must not answer twice. */
+          let answered = false;
+          const finish = () => {
+            if (answered) return;
+            answered = true;
+            try { sock.close(); } catch { /* */ }
+            record({ frames: seen, closed });
+          };
+          const timer = setTimeout(finish, Number(step.ms) || 1500);
+          sock.on("open", () => {
+            if (step.send) { try { sock.send(JSON.stringify(step.send)); } catch { /* */ } }
+          });
+          sock.on("message", (buf) => {
+            let parsed;
+            try { parsed = JSON.parse(buf.toString()); } catch { parsed = { _text: buf.toString() }; }
+            /* the user row is the login's business, not this socket's */
+            if (parsed && parsed.type === "ready") parsed = { type: "ready", user: Boolean(parsed.user) };
+            seen.push(parsed);
+          });
+          sock.on("close", (code) => { closed = code; clearTimeout(timer); finish(); });
+          sock.on("error", () => { /* a refused socket closes too */ });
+          return undefined;
+        }
         case "waitUpd":
           return setTimeout(() => record("waited"), Number(step.ms) || 0);
         case "shutdownUpd": {
