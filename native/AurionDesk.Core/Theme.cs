@@ -29,6 +29,10 @@ public static class Theme
     /// <summary>One blurred surface recipe: what the CSS backdrop-filter asked for.</summary>
     public readonly record struct GlassRecipe(string Key, double Blur, double? Saturation);
 
+    /// <summary>The two dictionaries, by the names the generator gives them.</summary>
+    public const string Dark = "dark";
+    public const string Light = "light";
+
     /// <summary>Where the generated dictionaries live.</summary>
     public static string Dir =>
         Environment.GetEnvironmentVariable("AURION_THEME_DIR") is { Length: > 0 } d
@@ -137,6 +141,23 @@ public static class Theme
         }
         _colours[theme] = table;
         return table;
+    }
+
+    /// <summary>
+    /// A metric - a radius, a control height, the nav width - in
+    /// device-independent pixels.
+    ///
+    /// Unlike a colour this takes a fallback, because a missing length
+    /// has a sane answer and a missing colour does not: a panel with
+    /// slightly the wrong corner radius is a panel, a panel painted
+    /// transparent black is a hole.
+    /// </summary>
+    public static double Metric(string theme, string key, double fallback)
+    {
+        var file = theme.Equals(Light, StringComparison.OrdinalIgnoreCase)
+            ? "Tokens.Light.xaml"
+            : "Tokens.Dark.xaml";
+        return Doubles(Path.Combine(Dir, file)).TryGetValue(key, out var v) ? v : fallback;
     }
 
     /* ---- reading the dictionaries -------------------------------------- */

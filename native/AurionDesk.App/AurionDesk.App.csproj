@@ -1,0 +1,59 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- ==========================================================================
+       AURION - the native window
+
+       Stage 4 of docs/NATIVE-MIGRATION.md. One process: this window hosts the
+       ported desk (AurionDesk.Core) in-process and draws the interface itself,
+       which is the whole point of the migration - no Node to start, no port to
+       lose a race for, no second program to fail to come up.
+
+       Written entirely in C#, with no .xaml files. That is a deliberate
+       constraint rather than a style: the WinUI markup compiler only runs
+       inside a Visual Studio installation, so a window with XAML in it could
+       not be built by CI, and CI is the only compiler this migration has.
+       Everything here is therefore constructed in code, and every appearance
+       it uses comes from the generated theme.
+       ========================================================================== -->
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
+    <SupportedOSPlatformVersion>10.0.17763.0</SupportedOSPlatformVersion>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <RootNamespace>Aurion.Desk.App</RootNamespace>
+    <AssemblyName>AURION</AssemblyName>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+
+    <UseWinUI>true</UseWinUI>
+    <!-- See AurionDesk.Ui.csproj: true so that `dotnet build` can
+         generate the resource index at all, not because anything here
+         is packaged. -->
+    <EnableMsixTooling>true</EnableMsixTooling>
+    <WindowsPackageType>None</WindowsPackageType>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <Platforms>x64</Platforms>
+
+    <!-- No App.xaml means no generated entry point, so Program.cs
+         provides one. -->
+    <DefineConstants>$(DefineConstants);DISABLE_XAML_GENERATED_MAIN</DefineConstants>
+
+    <Product>AURION</Product>
+    <Company>AxiaSoft</Company>
+    <AssemblyTitle>AURION</AssemblyTitle>
+    <Description>AURION desk</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\AurionDesk.Core\AurionDesk.Core.csproj" />
+    <ProjectReference Include="..\AurionDesk.Ui\AurionDesk.Ui.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.WindowsAppSDK" Version="1.6.241114003" />
+  </ItemGroup>
+
+</Project>

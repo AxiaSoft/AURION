@@ -235,8 +235,9 @@ jobs:
           dotnet build native/AurionDesk.Core/AurionDesk.Core.csproj -c Release
           dotnet build native/AurionDesk.Parity/AurionDesk.Parity.csproj -c Release
 
-      # Stage 4: the surface. Only here - the Windows App SDK's
-      # resource compiler does not run on Linux.
+      # Stage 4: the surface and the window that wears it. Building the
+      # window builds the surface with it. Only here - the Windows App
+      # SDK's resource compiler does not run on Linux.
       - name: Build the native surface
         # bash on the Windows runner, so the failure can be turned into
         # annotations: the logs for this job cannot be downloaded after
@@ -244,7 +245,7 @@ jobs:
         # can read.
         shell: bash
         run: |
-          if ! dotnet build native/AurionDesk.Ui/AurionDesk.Ui.csproj -c Release > ui.log 2>&1; then
+          if ! dotnet build native/AurionDesk.App/AurionDesk.App.csproj -c Release > ui.log 2>&1; then
             cat ui.log
             grep -iE "error|unable to|not found" ui.log | head -20 | while IFS= read -r line; do
               echo "::error::ui: $line"

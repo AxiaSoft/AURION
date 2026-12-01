@@ -32,6 +32,11 @@
     <RootNamespace>Aurion.Desk.Ui</RootNamespace>
     <AssemblyName>AurionDesk.Ui</AssemblyName>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <!-- Microsoft.UI.Xaml, for the one class that has to hang a visual
+         off an element. No XAML files live here, deliberately: the
+         markup compiler is the part of this toolchain that does not
+         run outside Visual Studio. -->
+    <UseWinUI>true</UseWinUI>
 
     <!-- Win2D ships per-architecture native bits and refuses to be
          referenced correctly from an AnyCPU build. The product is
