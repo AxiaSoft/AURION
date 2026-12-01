@@ -447,9 +447,12 @@ const cs = runCs().authScript;
 /* ---- judging ------------------------------------------------------------- */
 
 let failures = 0;
+const failLines = [];
 const fail = (what, why) => {
   failures++;
-  console.log("FAIL " + what + (why ? "  \u2014 " + why : ""));
+  const line = "FAIL " + what + (why ? "  \u2014 " + why : "");
+  failLines.push(line);
+  console.log(line);
 };
 const ok = (cond, what, why) => {
   if (cond) console.log("ok   " + what + (why ? "  \u2014 " + why : ""));
@@ -752,6 +755,10 @@ ok(local.id === "local" && local.is_owner === true && local.created === null,
 
 console.log("");
 if (failures) {
+  /* CI turns only the last 25 lines into annotations, so the
+     failures are repeated here where they can be seen. */
+  console.log("FAILURES:");
+  for (const line of failLines.slice(0, 12)) console.log(line.slice(0, 900));
   console.log(`auth parity: ${failures} failure(s).`);
   process.exit(1);
 }
