@@ -32,6 +32,12 @@
     <RootNamespace>Aurion.Desk.Ui</RootNamespace>
     <AssemblyName>AurionDesk.Ui</AssemblyName>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+
+    <!-- Win2D ships per-architecture native bits and refuses to be
+         referenced correctly from an AnyCPU build. The product is
+         win-x64 everywhere else too. -->
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <Platforms>x64</Platforms>
   </PropertyGroup>
 
   <ItemGroup>
