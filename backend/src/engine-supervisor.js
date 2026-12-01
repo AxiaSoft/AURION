@@ -107,10 +107,50 @@ let gaveUpAt = 0;
    so the explanation appears once rather than every five seconds. */
 let busyNoted = false;
 
+/* Additive test seams. Production behaviour is unchanged: every one
+   defaults to what this module did before. They exist so the C#
+   parity harness can drive both implementations through the same
+   health answers, the same clock and the same port probe - and so
+   that neither side ever really spawns an interpreter or really waits
+   five seconds. */
+let _now = () => Date.now();
+let _healthy = null;      /* null means ask the engine module */
+let _portHeld = null;     /* null means really open a socket */
+let _request = null;      /* null means ask the engine module */
+let _platform = () => process.platform;
+let _stopScript = null;   /* null means really run powershell */
+let _sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+let _realExe = null;      /* null means really probe the interpreter */
+let _logSink = null;
+
+function _setSeams(seams = {}) {
+  if (seams.now) _now = seams.now;
+  if ("healthy" in seams) _healthy = seams.healthy;
+  if ("portHeld" in seams) _portHeld = seams.portHeld;
+  if ("request" in seams) _request = seams.request;
+  if (seams.platform) _platform = seams.platform;
+  if ("stopScript" in seams) _stopScript = seams.stopScript;
+  if (seams.sleep) _sleep = seams.sleep;
+  if ("realExe" in seams) _realExe = seams.realExe;
+  if ("logSink" in seams) _logSink = seams.logSink;
+}
+
+function _resetState() {
+  misses = 0;
+  attempts = 0;
+  lastAttemptAt = 0;
+  starting = false;
+  everSeenHealthy = false;
+  gaveUpAt = 0;
+  busyNoted = false;
+  if (timer) { clearInterval(timer); timer = null; }
+}
+
 function logLine(text) {
+  if (_logSink) _logSink(text);
   const file = path.join(DATA, "logs", "desk.log");
   try { fs.mkdirSync(path.join(DATA, "logs"), { recursive: true }); } catch { /* */ }
-  try { fs.appendFileSync(file, `[${new Date().toISOString()}] supervisor: ${text}\n`); } catch { /* */ }
+  try { fs.appendFileSync(file, `[${new Date(_now()).toISOString()}] supervisor: ${text}\n`); } catch { /* */ }
 }
 
 /**
@@ -139,6 +179,7 @@ const STORE_ALIAS = /WindowsApps/i;
  * engine that would otherwise die without writing a line.
  */
 function realExecutable(cmd, args) {
+  if (_realExe) return _realExe(cmd, args);
   try {
     const { spawnSync } = require("child_process");
     const out = spawnSync(cmd, [...args, "-c", "import sys;print(sys.executable)"], {
@@ -167,12 +208,12 @@ function findPython() {
     }
   } catch { /* no file is normal */ }
 
-  const bundled = process.platform === "win32"
+  const bundled = _platform() === "win32"
     ? path.join(ROOT, "runtime", "python", "python.exe")
     : path.join(ROOT, "runtime", "python", "bin", "python3");
   if (fs.existsSync(bundled)) return { cmd: bundled, args: [], from: "bundled runtime" };
 
-  if (process.platform === "win32") {
+  if (_platform() === "win32") {
     /* The launcher, newest supported version first - and each one is
        asked where it really lives before it is believed. Refusing the
        alias only when runtime.env named it was half a guard: the same
@@ -225,6 +266,7 @@ function setStarter(fn) { starter = typeof fn === "function" ? fn : null; }
  * second engine", and the safe answer to any doubt is no.
  */
 function portHeld(timeoutMs = 1500) {
+  if (_portHeld) return Promise.resolve(_portHeld());
   const port = enginePort();
   return new Promise((resolve) => {
     let done = false;
@@ -253,7 +295,7 @@ function startEngine() {
 
   try {
     let child;
-    if (process.platform === "win32") {
+    if (_platform() === "win32") {
       /* Through hidden.vbs, like the launcher: a detached console window
          popping up on a trader's screen every time the engine is
          recovered would be its own bug report. */
@@ -292,13 +334,13 @@ function startEngine() {
  */
 async function stopEngine(opts) {
   const budgetMs = Number((opts && opts.budgetMs) || 30000);
-  const deadline = Date.now() + budgetMs;
+  const deadline = _now() + budgetMs;
   const port = enginePort();
   const steps = [];
   const persist = !opts || opts.persist !== false;
 
   const alive = async () => {
-    try { return await engine.healthy(); } catch { return false; }
+    try { return await (_healthy ? _healthy() : engine.healthy()); } catch { return false; }
   };
 
   if (!(await alive())) {
@@ -309,14 +351,14 @@ async function stopEngine(opts) {
   /* 1. Save, then ask it to go. A kill would skip the saving. */
   if (persist) {
     try {
-      await engine.request("POST", "/v1/persist", {}, 8000);
+      await (_request ? _request("POST", "/v1/persist", {}, 8000) : engine.request("POST", "/v1/persist", {}, 8000));
       steps.push("settings persisted");
     } catch (err) {
       steps.push("persist failed: " + (err && err.message ? err.message : "unknown"));
     }
   }
   try {
-    await engine.request("POST", "/v1/shutdown", {}, 5000);
+    await (_request ? _request("POST", "/v1/shutdown", {}, 5000) : engine.request("POST", "/v1/shutdown", {}, 5000));
     steps.push("shutdown requested");
   } catch (err) {
     /* The connection dying mid-reply IS the shutdown working. */
@@ -325,21 +367,20 @@ async function stopEngine(opts) {
 
   /* 2. Wait for it to actually be gone. */
   let gone = false;
-  while (Date.now() < deadline) {
+  while (_now() < deadline) {
     if (!(await alive())) { gone = true; break; }
-    await new Promise((r) => setTimeout(r, 500));
+    await _sleep(500);
   }
 
   /* 3. Still there: make it go, carefully, and only on Windows where
         the script that knows how to do it safely lives. */
   let forced = false;
-  if (!gone && process.platform === "win32") {
+  if (!gone && _platform() === "win32") {
     forced = true;
     steps.push("asking stop-engine.ps1 to free port " + port);
     try {
-      const { spawnSync } = require("child_process");
       const script = path.join(ROOT, "scripts", "stop-engine.ps1");
-      const run = spawnSync("powershell", [
+      const run = _stopScript ? _stopScript() : require("child_process").spawnSync("powershell", [
         "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script,
         "-Root", ROOT,
         /* ONLY the engine's ports. The desk's own port is deliberately
@@ -347,7 +388,7 @@ async function stopEngine(opts) {
            the request that asked for this. */
         "-Ports", String(port) + "," + String(port + 1),
         "-TimeoutSec", "15",
-      ], { timeout: Math.max(5000, deadline - Date.now()), windowsHide: true, encoding: "utf8" });
+      ], { timeout: Math.max(5000, deadline - _now()), windowsHide: true, encoding: "utf8" });
       const said = String((run && (run.stdout || "")) || "").trim();
       if (said) steps.push(said.split(/\r?\n/).slice(-4).join(" "));
       gone = run && run.status === 0;
@@ -406,7 +447,7 @@ async function replaceEngine(opts) {
   const steps = [];
 
   const alive = async () => {
-    try { return await engine.healthy(); } catch { return false; }
+    try { return await (_healthy ? _healthy() : engine.healthy()); } catch { return false; }
   };
 
   if (!(await alive())) {
@@ -445,7 +486,7 @@ async function replaceEngine(opts) {
 async function tick() {
   if (starting) return;
   let alive = false;
-  try { alive = await engine.healthy(); } catch { alive = false; }
+  try { alive = await (_healthy ? _healthy() : engine.healthy()); } catch { alive = false; }
 
   if (alive) {
     if (misses >= MISSES_BEFORE_START || attempts > 0) {
@@ -467,13 +508,13 @@ async function tick() {
        restarting cannot fix, and the engine log is where it is. */
     if (attempts === MAX_ATTEMPTS) {
       attempts += 1;
-      gaveUpAt = Date.now();
+      gaveUpAt = _now();
       logLine(`the engine did not come up after ${MAX_ATTEMPTS} attempts - see data/logs/engine.log. Resting for ${Math.round(GIVE_UP_REST_MS / 60000)} minutes, then trying again.`);
     }
     /* ...and then tried again. A desk that has given up for ever is a
        desk that can only be fixed by closing the product, and that is
        the bug, not the remedy. */
-    if (gaveUpAt && Date.now() - gaveUpAt >= GIVE_UP_REST_MS) {
+    if (gaveUpAt && _now() - gaveUpAt >= GIVE_UP_REST_MS) {
       logLine("trying the engine again after a rest");
       resume("rest over");
     }
@@ -481,14 +522,14 @@ async function tick() {
   }
 
   const wait = BACKOFF_BASE_MS * Math.pow(2, attempts);
-  if (lastAttemptAt && Date.now() - lastAttemptAt < wait) return;
+  if (lastAttemptAt && _now() - lastAttemptAt < wait) return;
 
   starting = true;
   try {
     /* Asked again immediately before spawning: everything above took
        seconds, and the engine may have come back inside them. */
     let nowAlive = false;
-    try { nowAlive = await engine.healthy(); } catch { nowAlive = false; }
+    try { nowAlive = await (_healthy ? _healthy() : engine.healthy()); } catch { nowAlive = false; }
     if (nowAlive) { misses = 0; attempts = 0; gaveUpAt = 0; return; }
 
     /* Silent, but listening.
@@ -516,7 +557,7 @@ async function tick() {
     busyNoted = false;
 
     attempts += 1;
-    lastAttemptAt = Date.now();
+    lastAttemptAt = _now();
     logLine(`the engine has not answered ${misses} checks in a row - starting it (attempt ${attempts} of ${MAX_ATTEMPTS})`);
     startEngine();
   } finally {
@@ -586,4 +627,4 @@ function state() {
   };
 }
 
-module.exports = { start, stop, resume, state, startEngine, stopEngine, replaceEngine, setStarter, findPython, tick, enginePort, CHECK_MS, MISSES_BEFORE_START, MAX_ATTEMPTS, GIVE_UP_REST_MS };
+module.exports = { _setSeams, _resetState, _logLine: logLine, _portHeld: portHeld, _startEngineReal: startEngine, start, stop, resume, state, startEngine, stopEngine, replaceEngine, setStarter, findPython, tick, enginePort, CHECK_MS, MISSES_BEFORE_START, MAX_ATTEMPTS, GIVE_UP_REST_MS };

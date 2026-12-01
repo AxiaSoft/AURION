@@ -428,6 +428,201 @@ static JsonNode Survivors(string root)
     return arr;
 }
 
+/* --- keeping the engine alive ------------------------------------------ */
+
+if (job["supScript"] is JsonArray supScript)
+{
+    Paths.Root = job["root"]?.GetValue<string>() ?? ".";
+    EngineSupervisor.Reset();
+
+    var supNow = 1_000_000L;
+    var supHealthy = false;
+    var supHealthyFor = -1;
+    var supHeld = false;
+    var supWindows = false;
+    var supStarts = new JsonArray();
+    var supLogs = new JsonArray();
+    var supCalls = new JsonArray();
+    var supStartOk = true;
+    var supRequestAnswers = new Queue<JsonNode?>();
+    var supStopStatus = 1;
+    var supStopSaid = "";
+    var supExe = new Queue<JsonNode?>();
+
+    EngineSupervisor.Now = () => DateTime.UnixEpoch.AddMilliseconds(supNow);
+    EngineSupervisor.Healthy = () =>
+    {
+        if (supHealthyFor < 0) return supHealthy;
+        if (supHealthyFor == 0) return false;
+        supHealthyFor -= 1;
+        return true;
+    };
+    EngineSupervisor.PortHeld = () => supHeld;
+    EngineSupervisor.IsWindows = () => supWindows;
+    EngineSupervisor.LogSink = t => supLogs.Add(t);
+    EngineSupervisor.Sleep = ms => { supNow += ms; };
+    EngineSupervisor.Starter = () =>
+    {
+        supStarts.Add(supNow);
+        return supStartOk;
+    };
+    EngineSupervisor.Request = (method, pathName, body, timeout) =>
+    {
+        supCalls.Add(new JsonObject
+        {
+            ["method"] = method, ["path"] = pathName, ["timeout"] = timeout,
+        });
+        var next = supRequestAnswers.Count > 0 ? supRequestAnswers.Dequeue() : null;
+        if (next is JsonObject t && t["throw"] is not null)
+            throw new InvalidOperationException(t["throw"]!.GetValue<string>());
+        return next?.DeepClone();
+    };
+    EngineSupervisor.StopScript = () => (supStopStatus, supStopSaid);
+    EngineSupervisor.RealExecutable = _ =>
+    {
+        var next = supExe.Count > 0 ? supExe.Dequeue() : null;
+        return next is null || next.GetValueKind() == JsonValueKind.Null ? null : next.GetValue<string>();
+    };
+
+    var supAnswers = new JsonArray();
+    foreach (var step in supScript)
+    {
+        var o = step!.AsObject();
+        try
+        {
+            switch (o["op"]!.GetValue<string>())
+            {
+                case "writeConfigSup":
+                    Directory.CreateDirectory(Paths.ConfigDir);
+                    File.WriteAllText(Paths.Config, o["text"]!.GetValue<string>(), new UTF8Encoding(false));
+                    supAnswers.Add("written");
+                    break;
+
+                case "writeFileSup":
+                {
+                    var full = Path.Combine(Paths.Root, o["path"]!.GetValue<string>());
+                    Directory.CreateDirectory(Path.GetDirectoryName(full)!);
+                    File.WriteAllText(full, o["text"]!.GetValue<string>(), new UTF8Encoding(false));
+                    supAnswers.Add("written");
+                    break;
+                }
+
+                case "setEnvSup":
+                {
+                    var val = o["value"];
+                    Environment.SetEnvironmentVariable(o["name"]!.GetValue<string>(),
+                        val is null || val.GetValueKind() == JsonValueKind.Null ? null : val.GetValue<string>());
+                    supAnswers.Add("set");
+                    break;
+                }
+
+                case "world":
+                    if (o.ContainsKey("now")) supNow = o["now"]!.GetValue<long>();
+                    if (o.ContainsKey("healthy")) { supHealthy = Auth.Truthy(o["healthy"]); supHealthyFor = -1; }
+                    if (o.ContainsKey("healthyFor")) supHealthyFor = (int)Auth.ToNumber(o["healthyFor"]);
+                    if (o.ContainsKey("held")) supHeld = Auth.Truthy(o["held"]);
+                    if (o.ContainsKey("windows")) supWindows = Auth.Truthy(o["windows"]);
+                    if (o.ContainsKey("startOk")) supStartOk = Auth.Truthy(o["startOk"]);
+                    if (o.ContainsKey("stopStatus")) supStopStatus = (int)Auth.ToNumber(o["stopStatus"]);
+                    if (o.ContainsKey("stopSaid")) supStopSaid = o["stopSaid"]!.GetValue<string>();
+                    if (o.ContainsKey("requests"))
+                    {
+                        supRequestAnswers.Clear();
+                        foreach (var r in o["requests"]!.AsArray()) supRequestAnswers.Enqueue(r?.DeepClone());
+                    }
+                    if (o.ContainsKey("exe"))
+                    {
+                        supExe.Clear();
+                        foreach (var e in o["exe"]!.AsArray()) supExe.Enqueue(e?.DeepClone());
+                    }
+                    supAnswers.Add("world");
+                    break;
+
+                case "advance": supNow += o["ms"]!.GetValue<long>(); supAnswers.Add(supNow); break;
+
+                case "tick": EngineSupervisor.Tick(); supAnswers.Add("ticked"); break;
+                case "state": supAnswers.Add(EngineSupervisor.State()); break;
+                case "resume": supAnswers.Add(EngineSupervisor.Resume(o["why"])); break;
+                case "startWatch": supAnswers.Add(EngineSupervisor.Start()); break;
+                case "stopWatch": EngineSupervisor.Stop(); supAnswers.Add("stopped"); break;
+                case "enginePort":
+                {
+                    var p2 = EngineSupervisor.EnginePort();
+                    /* JSON has no NaN; JavaScript writes null for it */
+                    supAnswers.Add(double.IsNaN(p2) ? null : JsonValue.Create(p2));
+                    break;
+                }
+
+                case "findPython":
+                {
+                    var py = EngineSupervisor.FindPython();
+                    supAnswers.Add(new JsonObject
+                    {
+                        ["cmd"] = Rel(py.Cmd),
+                        ["args"] = new JsonArray(py.Args.Select(a => (JsonNode)a!).ToArray()),
+                        ["from"] = py.From,
+                    });
+                    break;
+                }
+
+                case "stopEngine": supAnswers.Add(EngineSupervisor.StopEngine(o["opts"]?.AsObject())); break;
+                case "replaceEngine": supAnswers.Add(EngineSupervisor.ReplaceEngine(o["opts"]?.AsObject())); break;
+
+                case "drain":
+                    supAnswers.Add(new JsonObject
+                    {
+                        ["logs"] = supLogs.DeepClone(),
+                        ["starts"] = supStarts.DeepClone(),
+                        ["calls"] = supCalls.DeepClone(),
+                    });
+                    supLogs = new JsonArray();
+                    supStarts = new JsonArray();
+                    supCalls = new JsonArray();
+                    EngineSupervisor.LogSink = t => supLogs.Add(t);
+                    EngineSupervisor.Starter = () => { supStarts.Add(supNow); return supStartOk; };
+                    EngineSupervisor.Request = (method, pathName, body, timeout) =>
+                    {
+                        supCalls.Add(new JsonObject
+                        {
+                            ["method"] = method, ["path"] = pathName, ["timeout"] = timeout,
+                        });
+                        var next = supRequestAnswers.Count > 0 ? supRequestAnswers.Dequeue() : null;
+                        if (next is JsonObject t2 && t2["throw"] is not null)
+                            throw new InvalidOperationException(t2["throw"]!.GetValue<string>());
+                        return next?.DeepClone();
+                    };
+                    break;
+
+                case "deskLog":
+                {
+                    var f = Path.Combine(Paths.Data, "logs", "desk.log");
+                    supAnswers.Add(File.Exists(f)
+                        ? new JsonArray(File.ReadAllLines(f, new UTF8Encoding(false))
+                            .Where(l => l.Length > 0).Select(l => (JsonNode)l!).ToArray())
+                        : new JsonArray());
+                    break;
+                }
+
+                default: supAnswers.Add("unknown-op"); break;
+            }
+        }
+        catch (Exception e)
+        {
+            supAnswers.Add("error:" + e.Message);
+        }
+    }
+    result["supScript"] = supAnswers;
+    EngineSupervisor.Reset();
+
+    /* A path under the tree each side was given, so the two answers do
+       not differ by which temporary directory this run happened to
+       get. */
+    string Rel(string p) =>
+        p.StartsWith(Paths.Root, StringComparison.Ordinal)
+            ? "<root>" + p.Substring(Paths.Root.Length).Replace('\\', '/')
+            : p;
+}
+
 /* --- accounts, sessions and tokens ------------------------------------- */
 
 if (job["authScript"] is JsonArray authScript)
