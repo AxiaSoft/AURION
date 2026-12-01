@@ -123,7 +123,7 @@ public static class Billing
            configured as nonsense really does produce
            "http://127.0.0.1:NaN" rather than a silent 8080. */
         var port = Truthy(backend?["port"]) ? ToNumber(backend!["port"]) : 8080;
-        return "http://127.0.0.1:" + JsJson.NumberToString(port);
+        return "http://127.0.0.1:" + NumberText(port);
     }
 
     /* ------------------------------------------------------------- rows */
@@ -540,7 +540,7 @@ public static class Billing
         if (hit is null) return;
 
         Notify.Push(JsStringOrNull(user["id"]), "plan_expiring", "Plan ending soon",
-            $"Your Axiasoft plan has {JsJson.NumberToString(days)} day(s) left. Renew whenever you want.",
+            $"Your Axiasoft plan has {NumberText(days)} day(s) left. Renew whenever you want.",
             new JsonObject { ["days"] = Num(JsonValue.Create(hit.Value)) });
     }
 
@@ -628,7 +628,7 @@ public static class Billing
                 JsonValueKind.Null => "null",
                 JsonValueKind.True => "true",
                 JsonValueKind.False => "false",
-                JsonValueKind.Number => JsJson.NumberToString(ToNumber(n)),
+                JsonValueKind.Number => NumberText(ToNumber(n)),
                 _ => n.ToJsonString(),
             };
         }
@@ -639,6 +639,19 @@ public static class Billing
     }
 
     private static string? JsStringOrNull(JsonNode? n) => n is null ? null : JsString(n);
+
+    /* String(number), NOT JSON.stringify(number): a template literal
+       writes "NaN" and "Infinity" where JSON writes null, and
+       publicBase puts the port straight into a url. CI caught this -
+       the desk really does produce "http://127.0.0.1:NaN" for a
+       nonsense port, and the port has to say the same thing. */
+    public static string NumberText(double d)
+    {
+        if (double.IsNaN(d)) return "NaN";
+        if (double.IsPositiveInfinity(d)) return "Infinity";
+        if (double.IsNegativeInfinity(d)) return "-Infinity";
+        return JsJson.NumberToString(d);
+    }
 
     private static string Slice(string s, int n) => s.Length <= n ? s : s[..n];
 }
