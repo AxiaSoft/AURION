@@ -427,6 +427,268 @@ static JsonNode Survivors(string root)
     return arr;
 }
 
+/* --- accounts, sessions and tokens ------------------------------------- */
+
+if (job["authScript"] is JsonArray authScript)
+{
+    Paths.Root = job["root"]?.GetValue<string>() ?? ".";
+    Db.Reset();
+    Auth.Reset();
+
+    var auNow = 1_770_000_000_000L;
+    var auUuids = new Queue<string>();
+    var auRandom = new Queue<string>();
+
+    Auth.Now = () => DateTime.UnixEpoch.AddMilliseconds(auNow);
+    Auth.NewId = () => auUuids.Count > 0 ? auUuids.Dequeue() : "00000000-0000-4000-8000-000000000000";
+    Auth.RandomBytes = n =>
+    {
+        if (auRandom.Count > 0) return Convert.FromHexString(auRandom.Dequeue());
+        var filled = new byte[n];
+        for (var i = 0; i < n; i++) filled[i] = (byte)(i & 0xff);
+        return filled;
+    };
+
+    JsonNode? AuUser(JsonNode? o) => o is null ? null
+        : (o.GetValueKind() == JsonValueKind.String ? Auth.FindById(o) : o);
+
+    var auAnswers = new JsonArray();
+    foreach (var step in authScript)
+    {
+        var o = step!.AsObject();
+        try
+        {
+            switch (o["op"]!.GetValue<string>())
+            {
+                case "writeConfigAuth":
+                    Directory.CreateDirectory(Paths.ConfigDir);
+                    File.WriteAllText(Paths.Config, o["text"]!.GetValue<string>(), new UTF8Encoding(false));
+                    auAnswers.Add("written");
+                    break;
+
+                case "seed":
+                    auNow = o["now"]!.GetValue<long>();
+                    auUuids.Clear();
+                    foreach (var u in o["uuids"]?.AsArray() ?? new JsonArray())
+                        auUuids.Enqueue(u!.GetValue<string>());
+                    auRandom.Clear();
+                    foreach (var r in o["random"]?.AsArray() ?? new JsonArray())
+                        auRandom.Enqueue(r!.GetValue<string>());
+                    auAnswers.Add("seeded");
+                    break;
+
+                case "tick":
+                    auNow += o["ms"]!.GetValue<long>();
+                    auAnswers.Add(auNow);
+                    break;
+
+                case "boot": Auth.Boot(); auAnswers.Add("booted"); break;
+                case "bootId": auAnswers.Add(Auth.BootId()); break;
+                case "rotateBoot": auAnswers.Add(Auth.RotateBoot()); break;
+                case "secret": auAnswers.Add(Auth.Secret()); break;
+                case "nowIso": auAnswers.Add(Auth.NowIso()); break;
+                case "sessionHours": auAnswers.Add(Auth.SessionHours()); break;
+                case "bcryptSafe": auAnswers.Add(Auth.BcryptSafe(o["text"])); break;
+                case "clientIp": auAnswers.Add(Auth.ClientIp(o["req"])); break;
+                case "clientUa": auAnswers.Add(Auth.ClientUa(o["req"])); break;
+                case "extractToken": auAnswers.Add(Auth.ExtractToken(o["req"])); break;
+                case "localOperator": auAnswers.Add(Auth.LocalOperator()); break;
+                case "publicUser": auAnswers.Add(Auth.PublicUser(o["user"])); break;
+                case "publicSettings": auAnswers.Add(Auth.PublicSettings(o["row"])); break;
+
+                case "createUser": auAnswers.Add(Auth.CreateUser(o["opts"]!.AsObject())); break;
+
+                case "authenticate":
+                {
+                    var u = Auth.Authenticate(o["login"], o["password"]);
+                    /* never answer with the stored hash; the id is
+                       enough to say who got in */
+                    auAnswers.Add(u is null ? null : Auth.PublicUser(u));
+                    break;
+                }
+
+                case "findByUsername": auAnswers.Add(Auth.PublicUser(Auth.FindByUsername(o["name"]))); break;
+                case "findById": auAnswers.Add(Auth.PublicUser(Auth.FindById(o["id"]))); break;
+                case "findByIdentity": auAnswers.Add(Auth.PublicUser(Auth.FindByIdentity(o["raw"]))); break;
+                case "hasOwner": auAnswers.Add(Auth.HasOwner()); break;
+                case "firstRun": auAnswers.Add(Auth.FirstRun()); break;
+                case "needsOwner": auAnswers.Add(Auth.NeedsOwner()); break;
+                case "listUsers": auAnswers.Add(Auth.ListUsers()); break;
+                case "listAccess": auAnswers.Add(Auth.ListAccess(o["limit"])); break;
+
+                case "sign": auAnswers.Add(Auth.Sign(AuUser(o["user"]), o["req"])); break;
+                case "verify": auAnswers.Add(Auth.Verify(o["token"]?.GetValue<string>())); break;
+                case "tokenValid": auAnswers.Add(Auth.PublicUser(Auth.TokenValid(o["payload"]))); break;
+                case "middleware": auAnswers.Add(Auth.MiddlewareDecision(o["req"])); break;
+                case "optional": auAnswers.Add(Auth.OptionalDecision(o["req"])); break;
+
+                case "requireRole":
+                {
+                    var roles = (o["roles"]?.AsArray() ?? new JsonArray())
+                        .Select(r => r!.GetValue<string>()).ToArray();
+                    auAnswers.Add(Auth.RoleDecision(o["user"], roles));
+                    break;
+                }
+
+                case "revokeSession": Auth.RevokeSession(o["jti"]); auAnswers.Add("revoked"); break;
+                case "revokeUserSessions": Auth.RevokeUserSessions(o["id"]); auAnswers.Add("revoked"); break;
+                case "updateLanguage": auAnswers.Add(Auth.UpdateLanguage(o["id"], o["language"])); break;
+                case "setDisabled":
+                    auAnswers.Add(Auth.SetDisabled(o["id"], Auth.Truthy(o["disabled"]), o["actor"], o["req"]));
+                    break;
+                case "setRole":
+                    auAnswers.Add(Auth.SetRole(o["id"], o["role"]?.GetValue<string>(), o["actor"], o["req"]));
+                    break;
+                case "updateProfile": auAnswers.Add(Auth.UpdateProfile(o["id"], o["patch"]!.AsObject())); break;
+                case "attachChannel": auAnswers.Add(Auth.AttachChannel(o["id"], o["ident"])); break;
+                case "markVerified": auAnswers.Add(Auth.MarkVerified(o["id"], o["type"])); break;
+                case "setPassword": auAnswers.Add(Auth.SetPassword(o["id"], o["current"], o["next"])); break;
+
+                case "totpStart":
+                {
+                    var r = Auth.TotpStart(o["id"]);
+                    /* the secret is random on both sides; what is
+                       compared is that one was issued, how long it is
+                       and the otpauth shape around it */
+                    if (r["secret"] is not null)
+                    {
+                        var sec = r["secret"]!.GetValue<string>();
+                        r["secret"] = $"<{sec.Length} base32 chars>";
+                        if (r["otpauth"] is not null)
+                            r["otpauth"] = r["otpauth"]!.GetValue<string>().Replace(sec, "<secret>");
+                    }
+                    auAnswers.Add(r);
+                    break;
+                }
+                case "totpConfirm": auAnswers.Add(Auth.TotpConfirm(o["id"], o["code"]?.GetValue<string>())); break;
+                case "totpDisable": auAnswers.Add(Auth.TotpDisable(o["id"], o["code"]?.GetValue<string>())); break;
+                case "totpCheck": auAnswers.Add(Auth.TotpCheck(AuUser(o["user"]), o["code"]?.GetValue<string>())); break;
+                case "totpRoundTripDisable":
+                {
+                    var user = Auth.FindById(o["id"]);
+                    var plain = Totp.UnwrapSecret(user?["totp_secret"]?.GetValue<string>(), Auth.Secret());
+                    var realNow = (long)(DateTime.UtcNow - DateTime.UnixEpoch).TotalMilliseconds;
+                    var code = Totp.TotpAt(Totp.Base32Decode(plain), 30, realNow);
+                    var off = Auth.TotpDisable(o["id"], code);
+                    auAnswers.Add(new JsonObject
+                    {
+                        ["ok"] = off["ok"]?.DeepClone(),
+                        ["disabled"] = off["user"] is null ? null
+                            : Auth.ToNumber(off["user"]!["totp_enabled"]) == 0,
+                    });
+                    break;
+                }
+
+                case "totpRoundTrip":
+                {
+                    /* each side asks its OWN store for its own secret,
+                       makes its own code and confirms it - no secret
+                       and no code crosses the wire */
+                    var user = Auth.FindById(o["id"]);
+                    var plain = Totp.UnwrapSecret(user?["totp_secret"]?.GetValue<string>(), Auth.Secret());
+                    var realNow = (long)(DateTime.UtcNow - DateTime.UnixEpoch).TotalMilliseconds;
+                    var code = Totp.TotpAt(Totp.Base32Decode(plain), 30, realNow);
+                    var confirmed = Auth.TotpConfirm(o["id"], code);
+                    auAnswers.Add(new JsonObject
+                    {
+                        ["digits"] = code.Length,
+                        ["confirmed"] = confirmed["ok"]?.DeepClone(),
+                        ["enabled"] = confirmed["user"]?["totp_enabled"]?.DeepClone(),
+                    });
+                    break;
+                }
+
+                case "issueTicket": auAnswers.Add(Auth.IssueTotpTicket(AuUser(o["user"]))); break;
+                case "peekTicket": auAnswers.Add(Auth.PublicUser(Auth.PeekTotpTicket(o["ticket"]?.GetValue<string>()))); break;
+                case "consumeTicket": auAnswers.Add(Auth.PublicUser(Auth.ConsumeTotpTicket(o["ticket"]?.GetValue<string>()))); break;
+
+                case "getSettings": auAnswers.Add(Auth.GetSettings(o["id"])); break;
+                case "saveSettings": auAnswers.Add(Auth.SaveSettings(o["id"], o["patch"]!.AsObject())); break;
+
+                case "logAccess":
+                    Auth.LogAccess(o["user"], o["action"], o["detail"], o["req"]);
+                    auAnswers.Add("logged");
+                    break;
+
+                case "ownSecretLength": auAnswers.Add(Auth.Secret().Length); break;
+
+                case "verifyOwnToken":
+                {
+                    /* a token this side signed, verified by this side:
+                       neither the secret nor the signature travels */
+                    var tok = Auth.Sign(AuUser(o["user"]), null);
+                    JsonNode? payload;
+                    try { payload = Auth.Verify(tok); }
+                    catch (Exception e) { auAnswers.Add("error:" + e.Message); break; }
+                    var user2 = Auth.TokenValid(payload);
+                    auAnswers.Add(new JsonObject
+                    {
+                        ["parts"] = tok.Split('.').Length,
+                        ["accepted"] = Auth.Truthy(user2),
+                        ["sub"] = payload?["sub"]?.DeepClone(),
+                        ["role"] = payload?["role"]?.DeepClone(),
+                        ["owner"] = payload?["owner"]?.DeepClone(),
+                        ["exp_minus_iat"] = Auth.ToNumber(payload?["exp"]) - Auth.ToNumber(payload?["iat"]),
+                    });
+                    break;
+                }
+
+                case "dbShape":
+                {
+                    var snap = Db.Reload();
+                    JsonArray Strip(JsonNode? rows, string[] drop)
+                    {
+                        var outp = new JsonArray();
+                        foreach (var r in rows as JsonArray ?? new JsonArray())
+                        {
+                            var c = r?.DeepClone()?.AsObject() ?? new JsonObject();
+                            foreach (var d in drop) if (c.ContainsKey(d)) c[d] = c[d] is null ? null : "<redacted>";
+                            outp.Add(c);
+                        }
+                        return outp;
+                    }
+                    auAnswers.Add(new JsonObject
+                    {
+                        ["users"] = Strip(snap.Users, new[] { "password_hash", "totp_secret" }),
+                        ["sessions"] = snap.Sessions?.DeepClone(),
+                        ["access_log"] = snap.AccessLog?.DeepClone(),
+                    });
+                    break;
+                }
+
+                case "ownHashVerifies":
+                {
+                    /* the hash itself is salted and differs; what has
+                       to agree is that each side's own store accepts
+                       the password it was given and refuses another */
+                    var user = Auth.FindById(o["id"]);
+                    var hash = user?["password_hash"]?.GetValue<string>();
+                    auAnswers.Add(new JsonObject
+                    {
+                        ["right"] = Bcrypt.CompareSync(Auth.BcryptSafe(o["password"]), hash),
+                        ["wrong"] = Bcrypt.CompareSync("definitely-not-" + Auth.JsText(o["password"]), hash),
+                        ["cost"] = Bcrypt.GetRounds(hash),
+                        ["length"] = hash?.Length ?? -1,
+                    });
+                    break;
+                }
+
+                default: auAnswers.Add("unknown-op"); break;
+            }
+        }
+        catch (Auth.AuthError e)
+        {
+            auAnswers.Add($"error:{e.Status}:{e.Message}");
+        }
+        catch (Exception e)
+        {
+            auAnswers.Add("error:" + e.Message);
+        }
+    }
+    result["authScript"] = auAnswers;
+    Auth.Reset();
+}
+
 /* --- the history workbook ---------------------------------------------- */
 
 if (job["xlScript"] is JsonArray xlScript)

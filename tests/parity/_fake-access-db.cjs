@@ -80,6 +80,145 @@ const answer = (obj) => {
   process.stdout.write(JSON.stringify(obj));
   process.exit(0);
 };
+/* ------------------------------------------------------------------
+   "authdb": a tiny, honest store.
+
+   auth.js reads every user and session out of db.snapshot(), which is
+   refilled by a real `dump` after every write, so a stand-in that
+   answered with fixed rows could not exercise a single stateful path -
+   not a login, not a revocation, not a disabled account. This mode
+   keeps the rows in a JSON file (each side gets its OWN file; they are
+   compared, never shared) and applies the closed set of statements
+   auth.js actually issues. Anything it does not recognise is recorded
+   verbatim and changes nothing, so an unexpected statement shows up as
+   a divergence rather than being silently swallowed.
+------------------------------------------------------------------ */
+const STATE = process.env.AURION_FAKE_DB_STATE || "";
+
+function loadState() {
+  try { return JSON.parse(fs.readFileSync(STATE, "utf8")); }
+  catch { return { users: [], sessions: [], access_log: [], settings: {}, user_settings: {}, unknown: [] }; }
+}
+function saveState(st) {
+  try { fs.writeFileSync(STATE, JSON.stringify(st), "utf8"); } catch {}
+}
+
+function applySql(st, sql, params) {
+  const p = Array.isArray(params) ? params.slice() : [];
+  const one = String(sql).replace(/\s+/g, " ").trim();
+  let m;
+
+  if (/^INSERT INTO users/i.test(one)) {
+    const [id, username, identity_type, password_hash, language, role, is_owner,
+           created, updated, display_name, gmail, phone, gmail_verified, phone_verified] = p;
+    st.users.push({
+      id, username, identity_type, password_hash, language, role, is_owner,
+      disabled: 0, created, updated, last_login: null, display_name, gmail, phone,
+      gmail_verified, phone_verified, totp_secret: "", totp_enabled: 0, timezone: "Asia/Tehran",
+    });
+    return 1;
+  }
+
+  if (/^INSERT OR REPLACE INTO settings/i.test(one)) {
+    st.settings[p[0]] = p[1];
+    return 1;
+  }
+
+  if (/^INSERT INTO sessions/i.test(one)) {
+    const [id, user_id, boot_id, issued, expires, ip, user_agent] = p;
+    st.sessions.push({ id, user_id, boot_id, issued, expires, revoked: 0, revoked_at: null, ip, user_agent });
+    return 1;
+  }
+
+  if (/^INSERT INTO access_log/i.test(one)) {
+    const [ts, user_id, username, action, detail, ip] = p;
+    /* newest first, which is the order a real dump hands back */
+    st.access_log.unshift({ ts, user_id, username, action, detail, ip });
+    return 1;
+  }
+
+  if ((m = /^UPDATE users SET (.+) WHERE id = \?$/i.exec(one))) {
+    const sets = m[1].split(",").map((x) => x.trim());
+    const id = p[p.length - 1];
+    const vals = p.slice(0, p.length - 1);
+    let n = 0;
+    for (const u of st.users) {
+      if (u.id !== id) continue;
+      let vi = 0;
+      for (const set of sets) {
+        const [col, rhs] = set.split("=").map((x) => x.trim());
+        u[col] = rhs === "?" ? vals[vi++] : rhs.replace(/^'(.*)'$/, "$1");
+      }
+      n++;
+    }
+    return n;
+  }
+
+  if (/^UPDATE sessions SET revoked = 1/i.test(one)) {
+    const when = p[0];
+    let n = 0;
+    const byId = / WHERE id = \? AND revoked = 0$/i.test(one);
+    const byUser = / WHERE user_id = \? AND revoked = 0$/i.test(one);
+    for (const s2 of st.sessions) {
+      if (Number(s2.revoked) === 1) continue;
+      if (byId && s2.id !== p[1]) continue;
+      if (byUser && s2.user_id !== p[1]) continue;
+      s2.revoked = 1;
+      s2.revoked_at = when;
+      n++;
+    }
+    return n;
+  }
+
+  st.unknown.push({ sql: one, params: p });
+  return 0;
+}
+
+if (mode === "authdb") {
+  const st = loadState();
+  let body = {};
+  try { body = stdin ? JSON.parse(stdin) : {}; } catch { body = {}; }
+
+  switch (cmd) {
+    case "init":
+      saveState(st);
+      answer({ ok: true, driver: "sqlite", seen });
+      break;
+    case "dump":
+      answer({
+        ok: true, driver: "sqlite",
+        users: st.users, sessions: st.sessions,
+        settings: st.settings, access_log: st.access_log, seen,
+      });
+      break;
+    case "exec": {
+      const changes = applySql(st, body.sql, body.params);
+      saveState(st);
+      answer({ ok: true, changes, seen });
+      break;
+    }
+    case "query":
+      answer({ ok: true, rows: [], seen });
+      break;
+    case "get_settings":
+      answer({ ok: true, row: st.user_settings[argv[2]] ?? null, seen });
+      break;
+    case "put_settings": {
+      let payload = {};
+      try { payload = JSON.parse(argv[3] || "{}"); } catch { payload = {}; }
+      const row = Object.assign({}, st.user_settings[argv[2]] || {}, payload,
+        { user_id: argv[2], updated: "2026-10-05T12:00:00.000Z" });
+      st.user_settings[argv[2]] = row;
+      saveState(st);
+      answer({ ok: true, row, seen });
+      break;
+    }
+    default:
+      answer({ ok: true, seen });
+      break;
+  }
+}
+
 
 switch (mode) {
   case "silent":

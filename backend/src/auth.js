@@ -46,7 +46,7 @@ function secret() {
     try { fs.chmodSync(SECRET_FILE, 0o600); } catch {}
     return fs.readFileSync(SECRET_FILE, "utf8").trim();
   }
-  const value = crypto.randomBytes(48).toString("hex");
+  const value = _randomBytes(48).toString("hex");
   try {
     fs.writeFileSync(SECRET_FILE, value, { encoding: "utf8", mode: 0o600 });
     fs.chmodSync(SECRET_FILE, 0o600);
@@ -56,8 +56,30 @@ function secret() {
   return value;
 }
 
+/* Additive test seams. Production behaviour is unchanged: every one
+   of these defaults to exactly what the module did before. They exist
+   so the C# parity harness can drive both implementations from the
+   same clock, the same uuids and the same random bytes - a token
+   signed a millisecond apart is a different token. */
+let _now = () => Date.now();
+let _uuid4 = () => uuid();
+let _randomBytes = (n) => crypto.randomBytes(n);
+
+function _setSeams(seams = {}) {
+  if (seams.now) _now = seams.now;
+  if (seams.uuid) _uuid4 = seams.uuid;
+  if (seams.randomBytes) _randomBytes = seams.randomBytes;
+}
+
+function _resetSeams() {
+  _now = () => Date.now();
+  _uuid4 = () => uuid();
+  _randomBytes = (n) => crypto.randomBytes(n);
+  pendingTotp.clear();
+}
+
 function nowIso() {
-  return new Date().toISOString();
+  return new Date(_now()).toISOString();
 }
 
 function clientIp(req) {
@@ -156,7 +178,7 @@ function logAccess({ user, action, detail, req }) {
 }
 
 function rotateBoot() {
-  const id = crypto.randomBytes(16).toString("hex");
+  const id = _randomBytes(16).toString("hex");
   db.setSetting("boot_id", id);
   try {
     db.exec("UPDATE sessions SET revoked = 1, revoked_at = ? WHERE revoked = 0", [nowIso()]);
@@ -206,7 +228,7 @@ function createUser({
   const mail = String(gmail || (identity_type === "gmail" ? name : "")).toLowerCase();
   const mob = String(phone || (identity_type === "phone" ? name : ""));
   const user = {
-    id: uuid(),
+    id: _uuid4(),
     username: name,
     identity_type: identity_type || "",
     password_hash: bcrypt.hashSync(bcryptSafe(password), 12),
@@ -265,9 +287,9 @@ function sessionHours() {
 
 function sign(user, req) {
   const hours = sessionHours();
-  const jti = uuid();
+  const jti = _uuid4();
   const issued = nowIso();
-  const expDate = new Date(Date.now() + hours * 3600 * 1000).toISOString();
+  const expDate = new Date(_now() + hours * 3600 * 1000).toISOString();
   const bid = bootId();
   db.exec(
     `INSERT INTO sessions(id, user_id, boot_id, issued, expires, revoked, revoked_at, ip, user_agent)
@@ -275,6 +297,10 @@ function sign(user, req) {
     [jti, user.id, bid, issued, expDate, clientIp(req), clientUa(req)]
   );
   db.exec("UPDATE users SET last_login = ?, updated = ? WHERE id = ?", [issued, issued, user.id]);
+  /* iat is passed explicitly rather than left to jsonwebtoken's own
+     Date.now(), so the token follows the same clock as everything
+     else in this module. The value is identical to the one the
+     library would have computed; exp is still derived from it. */
   return jwt.sign(
     {
       sub: user.id,
@@ -284,6 +310,7 @@ function sign(user, req) {
       owner: Boolean(Number(user.is_owner)),
       jti,
       boot: bid,
+      iat: Math.floor(_now() / 1000),
     },
     secret(),
     { expiresIn: `${hours}h` }
@@ -291,7 +318,7 @@ function sign(user, req) {
 }
 
 function verify(token) {
-  return jwt.verify(token, secret());
+  return jwt.verify(token, secret(), { clockTimestamp: Math.floor(_now() / 1000) });
 }
 
 function sessionOf(jti) {
@@ -304,7 +331,7 @@ function tokenValid(payload) {
   if (payload.boot !== bootId()) return null;
   const sess = sessionOf(payload.jti);
   if (!sess || Number(sess.revoked) === 1) return null;
-  if (sess.expires && Date.parse(sess.expires) < Date.now()) return null;
+  if (sess.expires && Date.parse(sess.expires) < _now()) return null;
   const user = findById(payload.sub);
   if (!user || Number(user.disabled) === 1) return null;
   return user;
@@ -457,15 +484,15 @@ const totp = require("./totp");
 const pendingTotp = new Map();
 
 function issueTotpTicket(user) {
-  const ticket = uuid();
-  pendingTotp.set(ticket, { userId: user.id, exp: Date.now() + 5 * 60 * 1000 });
+  const ticket = _uuid4();
+  pendingTotp.set(ticket, { userId: user.id, exp: _now() + 5 * 60 * 1000 });
   return ticket;
 }
 
 function peekTotpTicket(ticket) {
   const row = pendingTotp.get(ticket);
   if (!row) return null;
-  if (row.exp < Date.now()) {
+  if (row.exp < _now()) {
     pendingTotp.delete(ticket);
     return null;
   }
@@ -598,6 +625,16 @@ function boot() {
 }
 
 module.exports = {
+  _setSeams,
+  _resetSeams,
+  _nowIso: nowIso,
+  _clientIp: clientIp,
+  _clientUa: clientUa,
+  _sessionHours: sessionHours,
+  _sessionOf: sessionOf,
+  _allUsers: allUsers,
+  _hasOwner: hasOwner,
+  _rotateBoot: rotateBoot,
   bcryptSafe,
   ROLES,
   WRITE_ROLES,
