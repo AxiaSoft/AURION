@@ -277,16 +277,24 @@ public static class Billing
 
     public static JsonObject Fulfill(JsonObject? row, JsonObject user)
     {
-        var identity = Truthy(user["gmail"]) ? JsString(user["gmail"])
-                     : Truthy(user["phone"]) ? JsString(user["phone"])
-                     : JsString(user["username"]);
+        /* `user.gmail || user.phone || user.username` keeps the VALUE
+           of the first truthy one, and otherwise the value of the
+           last - which is undefined when the user row has no username
+           at all, and an undefined property is DROPPED from the body
+           rather than sent as "". The engine sees a request with no
+           identity key, and that is what the desk sends it. */
+        var identityPresent = true;
+        JsonNode? identity;
+        if (Truthy(user["gmail"])) identity = user["gmail"]!.DeepClone();
+        else if (Truthy(user["phone"])) identity = user["phone"]!.DeepClone();
+        else if (user.ContainsKey("username")) identity = user["username"]?.DeepClone();
+        else { identity = null; identityPresent = false; }
 
-        var issued = EngineProxy("POST", "/v1/license/issue", new JsonObject
-        {
-            ["plan"] = row?["plan"]?.DeepClone(),
-            ["identity"] = identity,
-            ["note"] = "paid:" + JsString(row?["id"]),
-        }) as JsonObject;
+        var issueBody = new JsonObject { ["plan"] = row?["plan"]?.DeepClone() };
+        if (identityPresent) issueBody["identity"] = identity?.DeepClone();
+        issueBody["note"] = "paid:" + JsString(row?["id"]);
+
+        var issued = EngineProxy("POST", "/v1/license/issue", issueBody) as JsonObject;
 
         if (issued is null || !Truthy(issued["ok"]) || !Truthy(issued["key"]))
             return new JsonObject
@@ -295,11 +303,9 @@ public static class Billing
             };
 
         var key = issued["key"]!.DeepClone();
-        var act = EngineProxy("POST", "/v1/license/activate", new JsonObject
-        {
-            ["key"] = key.DeepClone(),
-            ["identity"] = identity,
-        }) as JsonObject;
+        var activateBody = new JsonObject { ["key"] = key.DeepClone() };
+        if (identityPresent) activateBody["identity"] = identity?.DeepClone();
+        var act = EngineProxy("POST", "/v1/license/activate", activateBody) as JsonObject;
 
         if (act is null || !Truthy(act["ok"]))
             return new JsonObject
