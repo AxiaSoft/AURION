@@ -2119,6 +2119,89 @@ public static class Desk
             ? o.DeepClone().AsObject()
             : null;
 
+    /* ---- what never reaches the log file ---------------------------- */
+
+    private static readonly Regex CodeSix = new(@"code=[0-9]{6}",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    private static readonly Regex PasswordField = new("\"password\"\\s*:\\s*\"[^\"]+\"",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    private static readonly Regex PasswordPair = new(@"password[=:]\s*\S+",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    private static readonly Regex BearerToken = new(@"Bearer\s+[A-Za-z0-9\-_.]+",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    /// <summary>
+    /// One argument on its way through the console. It is still whatever
+    /// the caller passed at this point - often an object - so it is
+    /// turned into its json and the six-digit codes taken out of that.
+    /// </summary>
+    public static string RedactArg(JsonNode? a)
+    {
+        if (a is not null && a.GetValueKind() == JsonValueKind.String)
+        {
+            var s = a.GetValue<string>();
+            s = CodeSix.Replace(s, "code=***");
+            s = PasswordField.Replace(s, "\"password\":\"***\"");
+            return s;
+        }
+        try
+        {
+            var j = a is null ? "null" : a.ToJsonString(Compact);
+            return CodeSix.Replace(j, "code=***");
+        }
+        catch { return a?.ToString() ?? ""; }
+    }
+
+    /// <summary>One line on its way to the file. Text by now.</summary>
+    public static string RedactLine(string? line)
+    {
+        var outp = line ?? "";
+        outp = CodeSix.Replace(outp, "code=***");
+        outp = PasswordPair.Replace(outp, "password=***");
+        outp = BearerToken.Replace(outp, "Bearer ***");
+        return outp.EndsWith("\n", StringComparison.Ordinal) ? outp : outp + "\n";
+    }
+
+    /// <summary>
+    /// Everything the desk says, also written to data/logs/desk.log -
+    /// the file a trader is asked for when something has gone wrong, so
+    /// it must never be the place a password or a one-time code ends up.
+    /// </summary>
+    public static void StartLogTee()
+    {
+        try
+        {
+            var logsDir = Path.Combine(Paths.Data, "logs");
+            Directory.CreateDirectory(logsDir);
+            Chmod(logsDir, "700");
+            var deskLog = Path.Combine(logsDir, "desk.log");
+            var previous = LogLine;
+            LogLine = line =>
+            {
+                previous(line);
+                try
+                {
+                    File.AppendAllText(deskLog, RedactLine(line));
+                    Chmod(deskLog, "600");
+                }
+                catch { /* a log that cannot be written is not a failure */ }
+            };
+        }
+        catch { /* keep going without the file tee */ }
+    }
+
+    private static void Chmod(string path, string mode)
+    {
+        if (OperatingSystem.IsWindows()) return;
+        try
+        {
+            File.SetUnixFileMode(path, mode == "700"
+                ? UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute
+                : UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        }
+        catch { }
+    }
+
     /* ---- the listener ------------------------------------------------- */
 
     /// <summary>Serve on a loopback port and answer until stopped.</summary>

@@ -335,6 +335,14 @@ req({ method: "POST", path: "/api/auth/login", auth: false, raw: true,
   "a body that is not the json it says it is");
 req({ method: "POST", path: "/api/profile", body: null }, "a post with no body at all");
 
+/* ---- what never reaches the log file -------------------------------------- */
+push({ op: "redactUpd", value: "sent code=123456 to the owner" }, "a one-time code in a line");
+push({ op: "redactUpd", value: 'Authorization: Bearer abc.DEF-123_x' }, "a session token in a line");
+push({ op: "redactUpd", value: '{"username":"x","password":"hunter2"}' }, "a password in some json");
+push({ op: "redactUpd", value: "password: hunter2 and more" }, "a password written as a pair");
+push({ op: "redactUpd", value: { password: "hunter2", note: "code=987654" } }, "and an object, not a string");
+push({ op: "redactUpd", value: "nothing secret here" }, "a line with nothing to hide");
+
 /* ---- the window that started us ------------------------------------------ */
 push({ op: "watchOwnerUpd", pid: "0" }, "a pid that is not a number at all");
 push({ op: "watchOwnerUpd", pid: "4000000" }, "a pid that was already dead at boot");
@@ -533,6 +541,19 @@ ok(at("a database url of the wrong kind").body.error === "db_url",
   "a database url that is not postgres is refused");
 ok(at("and getting it wrong").status === 401 && at("and then right").status === 200,
   "a channel is proven by the code and nothing else");
+ok(at("a one-time code in a line").line.includes("code=***"),
+  "a one-time code never reaches the log file");
+ok(at("a session token in a line").line.includes("Bearer ***"),
+  "nor does a session token");
+ok(at("a password in some json").arg.includes('"password":"***"'),
+  "a password in json is taken out on the way through the console");
+ok(at("a password written as a pair").line.includes("password=***"),
+  "and a password written as a pair is taken out on the way to the file");
+ok(at("and an object, not a string").arg.includes("code=***"),
+  "an object is turned into its json and read the same way");
+ok(at("a line with nothing to hide").line === "nothing secret here\n",
+  "a line with nothing to hide is written as it was said, with one newline");
+
 const stale = at("a pid that was already dead at boot");
 ok(stale.watching === false && String(stale.said[0] || "").includes("stale value"),
   "a pid that was dead before the desk started is a stale variable, not a window that vanished",

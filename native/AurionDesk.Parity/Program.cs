@@ -2704,6 +2704,20 @@ if (job["deskScript"] is JsonArray deskScript)
                     v = "supervisor stubbed";
                     break;
 
+                case "redactUpd":
+                {
+                    var value = o["value"];
+                    var asText = value is not null && value.GetValueKind() == JsonValueKind.String
+                        ? value.GetValue<string>()
+                        : (value?.ToJsonString() ?? "null");
+                    v = new JsonObject
+                    {
+                        ["arg"] = Desk.RedactArg(value),
+                        ["line"] = Desk.RedactLine(asText),
+                    };
+                    break;
+                }
+
                 case "waitUpd":
                     await Task.Delay((int)Auth.ToNumber(o["ms"]));
                     v = "waited";

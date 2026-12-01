@@ -266,6 +266,11 @@ startAll((desk, port) => {
           });
           return record("supervisor stubbed");
         }
+        case "redactUpd":
+          return record({
+            arg: desk._redactArg(step.value),
+            line: desk._redactLine(typeof step.value === "string" ? step.value : JSON.stringify(step.value)),
+          });
         case "waitUpd":
           return setTimeout(() => record("waited"), Number(step.ms) || 0);
         case "shutdownUpd": {

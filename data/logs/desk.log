@@ -13,3 +13,5 @@
 [2026-11-30T18:24:11.544Z] supervisor: the engine has not answered 3 checks in a row - starting it (attempt 1 of 5)
 [2026-11-30T18:47:10.879Z] supervisor: the engine is not answering but still holds port 39073 - it is busy, not gone; not starting a second one
 [2026-11-30T18:47:30.904Z] supervisor: the engine has not answered 3 checks in a row - starting it (attempt 1 of 5)
+Bearer *** code=*** password=***
+{"password":"***","code":"code=***"}

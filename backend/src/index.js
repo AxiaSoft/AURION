@@ -42,6 +42,34 @@ const buildStamp = require("./build-stamp");
  * Nothing else reads this variable, and unset is the product. */
 const EMBED = process.env.AURION_DESK_EMBED === "1";
 
+/* What never reaches the log file.
+ *
+ * Two passes, because they are applied at two different moments and
+ * catch different shapes: an argument on its way through console.log is
+ * still whatever the caller passed - often an object - and a line on its
+ * way to the file is text. Named and exported so the port is compared
+ * against these rules rather than against a copy of them. */
+function redactArg(a) {
+  if (typeof a === "string") {
+    let s = a;
+    s = s.replace(/code=\d{6}/gi, "code=***");
+    s = s.replace(/"password"\s*:\s*"[^"]+"/gi, '"password":"***"');
+    return s;
+  }
+  try {
+    const j = JSON.stringify(a);
+    return String(j).replace(/code=\d{6}/gi, "code=***");
+  } catch { return String(a); }
+}
+
+function redactLine(line) {
+  let out = String(line);
+  out = out.replace(/code=\d{6}/gi, "code=***");
+  out = out.replace(/password[=:]\s*\S+/gi, "password=***");
+  out = out.replace(/Bearer\s+[A-Za-z0-9\-_\.]+/gi, "Bearer ***");
+  return out.endsWith("\n") ? out : out + "\n";
+}
+
 ensureDirs();
 auth.boot();
 const cfg = load();
@@ -52,32 +80,13 @@ try {
   const deskLog = path.join(logsDir, "desk.log");
   const appendDesk = (line) => {
     try {
-      // redact sensitive patterns
-      let out = String(line);
-      out = out.replace(/code=\d{6}/gi, "code=***");
-      out = out.replace(/password[=:]\s*\S+/gi, "password=***");
-      out = out.replace(/Bearer\s+[A-Za-z0-9\-_\.]+/gi, "Bearer ***");
-      fs.appendFileSync(deskLog, out.endsWith("\n") ? out : out + "\n");
+      fs.appendFileSync(deskLog, redactLine(line));
       try { fs.chmodSync(deskLog, 0o600); } catch {}
     } catch { /* */ }
   };
   const wrap = (fn) => (...args) => {
     fn(...args);
-    try {
-      const safeArgs = args.map((a) => {
-        if (typeof a === "string") {
-          let s = a;
-          s = s.replace(/code=\d{6}/gi, "code=***");
-          s = s.replace(/\"password\"\s*:\s*\"[^\"]+\"/gi, '"password":"***"');
-          return s;
-        }
-        try {
-          const j = JSON.stringify(a);
-          return j.replace(/code=\d{6}/gi, "code=***");
-        } catch { return String(a); }
-      });
-      appendDesk(safeArgs.join(" "));
-    } catch {}
+    try { appendDesk(args.map(redactArg).join(" ")); } catch {}
   };
   console.log = wrap(console.log.bind(console));
   console.error = wrap(console.error.bind(console));
@@ -1922,6 +1931,8 @@ module.exports = {
   pidAlive,
   whoHasPort,
   tokenFromRequest,
+  _redactArg: redactArg,
+  _redactLine: redactLine,
   /* Both throttles keep their counts in this process; a harness that
      wants a fresh desk without starting one says so. */
   _resetThrottles() {
