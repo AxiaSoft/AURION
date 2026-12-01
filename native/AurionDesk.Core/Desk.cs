@@ -429,8 +429,19 @@ public static class Desk
         if (p == "/api/health" && m == "GET")
         {
             var at = Where();
-            var healthData = await Engine.Proxy(at, "GET", "/v1/health");
-            var online = healthData is JsonObject ho && Auth.Truthy(ho["ok"]);
+            /* engine.buildState(): the health check is asked for at
+               "/health", not "/v1/health", and it waits only the health
+               timeout rather than the full engine patience. Silence is
+               not a mismatch - a failure leaves the data empty. */
+            JsonNode? healthData = new JsonObject();
+            var online = false;
+            try
+            {
+                var hr = await Engine.Request(at, "GET", "/health", null, Engine.HealthTimeoutMs);
+                healthData = hr.Data as JsonObject ?? new JsonObject();
+                online = healthData is JsonObject ho && Auth.Truthy(ho["ok"]);
+            }
+            catch { healthData = new JsonObject(); online = false; }
             var build = Engine.DeriveBuildState(healthData, online);
             res.Json(new JsonObject
             {
