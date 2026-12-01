@@ -2714,10 +2714,16 @@ if (job["deskScript"] is JsonArray deskScript)
                     var text = await reply.Content.ReadAsStringAsync();
                     var got = new JsonObject();
                     var seen = new SortedDictionary<string, string>(StringComparer.Ordinal);
-                    foreach (var h in reply.Headers)
-                        if (!dkIgnored.Contains(h.Key)) seen[h.Key.ToLowerInvariant()] = string.Join(", ", h.Value);
-                    foreach (var h in reply.Content.Headers)
-                        if (!dkIgnored.Contains(h.Key)) seen[h.Key.ToLowerInvariant()] = string.Join(", ", h.Value);
+                    /* NonValidated, because the typed accessors re-serialise
+                       what they parse: Cache-Control came back as
+                       "must-revalidate, no-cache" when the desk had sent
+                       "no-cache, must-revalidate". */
+                    foreach (var h in reply.Headers.NonValidated)
+                        if (!dkIgnored.Contains(h.Key))
+                            seen[h.Key.ToLowerInvariant()] = string.Join(", ", h.Value);
+                    foreach (var h in reply.Content.Headers.NonValidated)
+                        if (!dkIgnored.Contains(h.Key))
+                            seen[h.Key.ToLowerInvariant()] = string.Join(", ", h.Value);
                     foreach (var kv in seen) got[kv.Key] = kv.Value;
                     JsonNode? parsed;
                     try { parsed = JsonNode.Parse(text); }
