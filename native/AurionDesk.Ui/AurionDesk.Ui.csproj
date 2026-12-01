@@ -56,9 +56,16 @@
   </ItemGroup>
 
   <PropertyGroup>
-    <!-- No XAML and no package here: this is a library of brushes. The
-         MSIX tooling is the part that insists on Windows. -->
-    <EnableMsixTooling>false</EnableMsixTooling>
+    <!-- True, counter-intuitively, for a library that is never packaged.
+         Without it the Windows App SDK generates its resource index with
+         ExpandPriContent, an MSBuild task that only exists inside a
+         Visual Studio installation, and `dotnet build` fails with
+         MSB4062 - the error this project spent three CI rounds on. The
+         flag switches that step to the single-project MSIX tooling,
+         which ships in the package. It does NOT make this a package:
+         WindowsPackageType below is what decides that, and it stays
+         None. See microsoft/WindowsAppSDK#3939. -->
+    <EnableMsixTooling>true</EnableMsixTooling>
     <WindowsPackageType>None</WindowsPackageType>
   </PropertyGroup>
 
