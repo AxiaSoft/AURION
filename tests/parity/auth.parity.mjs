@@ -87,14 +87,20 @@ push({ op: "secret" }, "and both sides derive it the same way from the same byte
 push({ op: "secret" }, "and reading it twice does not change it");
 
 /* the lone-surrogate guard ------------------------------------------ */
-for (const [text, tag] of [
-  ["\ud83d", "half an emoji on its own"],
-  ["\udca9", "a trailing surrogate on its own"],
-  ["\ud83d\udca9", "a whole emoji is left alone"],
-  ["a\ud800b", "a lone surrogate in the middle"],
-  ["plain", "an ordinary password"],
-  ["", "an empty password"],
-]) push({ op: "bcryptSafe", text }, `bcryptSafe: ${tag}`);
+/* The lone surrogates are sent as CODE UNITS, not as text. A lone
+   surrogate cannot survive a round trip through JSON - the writers
+   and readers on both sides are entitled to replace it - so each side
+   builds the string from the numbers and the transport never has to
+   carry something that is not valid text. The answers come back as
+   code units for the same reason. */
+for (const [codes, tag] of [
+  [[0xd83d], "half an emoji on its own"],
+  [[0xdca9], "a trailing surrogate on its own"],
+  [[0xd83d, 0xdca9], "a whole emoji is left alone"],
+  [[0x61, 0xd800, 0x62], "a lone surrogate in the middle"],
+  [[0x70, 0x6c, 0x61, 0x69, 0x6e], "an ordinary password"],
+  [[], "an empty password"],
+]) push({ op: "bcryptSafeCodes", codes }, `bcryptSafe: ${tag}`);
 push({ op: "bcryptSafe", text: null }, "bcryptSafe of null is the string null");
 push({ op: "bcryptSafe", text: 42 }, "bcryptSafe of a number");
 
@@ -521,9 +527,11 @@ try {
   ok(at("bcryptSafe: half an emoji on its own") !== "\ud83d",
     "a lone surrogate never reaches bcrypt",
     "hashing one aborts the process - this is the fix, in both languages");
-  ok(at("bcryptSafe: a whole emoji is left alone") === "\ud83d\udca9",
+  ok(JSON.stringify(at("bcryptSafe: a whole emoji is left alone")) === JSON.stringify([0xd83d, 0xdca9]),
     "but a whole emoji is untouched",
     "the guard must not mangle a password somebody actually uses");
+  ok(JSON.stringify(at("bcryptSafe: a lone surrogate in the middle")) === JSON.stringify([0x61, 0xfffd, 0x62]),
+    "and only the broken half is replaced, in place");
 
   mark("requests and tokens");
   ok(at("ip: the first hop of a forwarded chain") === "203.0.113.9",

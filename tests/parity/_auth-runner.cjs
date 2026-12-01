@@ -59,6 +59,12 @@ for (const step of job.authScript) {
       case "nowIso": v = auth._nowIso(); break;
       case "sessionHours": v = auth._sessionHours(); break;
       case "bcryptSafe": v = auth.bcryptSafe(step.text); break;
+      case "bcryptSafeCodes": {
+        const text = String.fromCharCode(...step.codes);
+        const outp = auth.bcryptSafe(text);
+        v = Array.from(outp).flatMap((ch) => (ch.length === 2 ? [ch.charCodeAt(0), ch.charCodeAt(1)] : [ch.charCodeAt(0)]));
+        break;
+      }
       case "clientIp": v = auth._clientIp(step.req); break;
       case "clientUa": v = auth._clientUa(step.req); break;
       case "extractToken": v = auth.extractToken(step.req); break;

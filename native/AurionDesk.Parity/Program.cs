@@ -490,6 +490,16 @@ if (job["authScript"] is JsonArray authScript)
                 case "nowIso": auAnswers.Add(Auth.NowIso()); break;
                 case "sessionHours": auAnswers.Add(Auth.SessionHours()); break;
                 case "bcryptSafe": auAnswers.Add(Auth.BcryptSafe(o["text"])); break;
+                case "bcryptSafeCodes":
+                {
+                    var chars = (o["codes"]?.AsArray() ?? new JsonArray())
+                        .Select(c2 => (char)c2!.GetValue<int>()).ToArray();
+                    var safe = Auth.BcryptSafe(new string(chars));
+                    var codes = new JsonArray();
+                    foreach (var ch in safe) codes.Add((int)ch);
+                    auAnswers.Add(codes);
+                    break;
+                }
                 case "clientIp": auAnswers.Add(Auth.ClientIp(o["req"])); break;
                 case "clientUa": auAnswers.Add(Auth.ClientUa(o["req"])); break;
                 case "extractToken": auAnswers.Add(Auth.ExtractToken(o["req"])); break;
