@@ -828,7 +828,7 @@ public static class Auth
 
     private static string Slice(string s, int n) => s.Length <= n ? s : s.Substring(0, n);
 
-    internal static JsonNode? Clone(JsonNode? n) => n?.DeepClone();
+    public static JsonNode? Clone(JsonNode? n) => n?.DeepClone();
 
     private static JsonNode BoolNum(JsonNode? n) => ToNumber(n) != 0 && !double.IsNaN(ToNumber(n));
 
@@ -857,7 +857,7 @@ public static class Auth
 
     private static string? JsTextOrNull(JsonNode? n) => n is null ? null : JsText(n);
 
-    internal static string JsText(object? o)
+    public static string JsText(object? o)
     {
         if (o is null) return "";
         if (o is string s) return s;
@@ -883,7 +883,7 @@ public static class Auth
         }
     }
 
-    internal static double ToNumber(JsonNode? n)
+    public static double ToNumber(JsonNode? n)
     {
         if (n is null) return 0;
         try
@@ -908,7 +908,7 @@ public static class Auth
         catch { return double.NaN; }
     }
 
-    internal static bool Truthy(JsonNode? n)
+    public static bool Truthy(JsonNode? n)
     {
         if (n is null) return false;
         try
