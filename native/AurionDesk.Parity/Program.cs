@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using System.Text;
 using System.Text.Json.Nodes;
 using Aurion.Desk;
@@ -424,6 +425,886 @@ static JsonNode Survivors(string root)
     var arr = new JsonArray();
     foreach (var x in list) arr.Add(x);
     return arr;
+}
+
+/* --- the history workbook ---------------------------------------------- */
+
+if (job["xlScript"] is JsonArray xlScript)
+{
+    Paths.Root = job["root"]?.GetValue<string>() ?? ".";
+    Excel.Reset();
+    Excel.Now = () => new DateTime(2026, 10, 5, 12, 0, 0, 0, DateTimeKind.Utc);
+
+    var answers = new JsonArray();
+    foreach (var step in xlScript)
+    {
+        var o = step!.AsObject();
+        try
+        {
+            switch (o["op"]!.GetValue<string>())
+            {
+                case "xmlEscape": answers.Add(Excel.Xml(o["s"]?.DeepClone())); break;
+                case "colName": answers.Add(Excel.ColName(o["n"]!.GetValue<double>())); break;
+                case "cellXml":
+                    answers.Add(Excel.CellXml(o["ref"]!.GetValue<string>(),
+                                              o["v"]?.DeepClone(), o["s"]?.DeepClone()));
+                    break;
+                case "sheetXml":
+                {
+                    var opts = new Excel.SheetOpts();
+                    if (o["opts"] is JsonObject so)
+                    {
+                        if (so["widths"] is JsonArray wa)
+                            opts.Widths = wa.Select(x => x!.GetValue<double>()).ToArray();
+                        if (so["freeze"] is not null) opts.Freeze = so["freeze"]!.GetValue<double>();
+                        if (so["titleRow"] is not null) opts.TitleRow = so["titleRow"]!.GetValue<bool>();
+                        if (so.ContainsKey("defaultStyle")) opts.DefaultStyle = so["defaultStyle"]?.DeepClone();
+                    }
+                    answers.Add(Excel.SheetXml((JsonArray)o["rows"]!.DeepClone(), opts));
+                    break;
+                }
+                case "contentTypes": answers.Add(Excel.ContentTypes(o["n"]!.GetValue<int>())); break;
+                case "workbookXml":
+                    answers.Add(Excel.WorkbookXml(((JsonArray)o["names"]!).Select(x => x?.DeepClone()).ToList()));
+                    break;
+                case "workbookRels": answers.Add(Excel.WorkbookRels(o["n"]!.GetValue<int>())); break;
+                case "styles": answers.Add(Excel.Styles); break;
+                case "rootRels": answers.Add(Excel.RootRels); break;
+                case "crc32":
+                    answers.Add(Excel.Crc32(new UTF8Encoding(false).GetBytes(o["s"]!.GetValue<string>())));
+                    break;
+                case "isFinished": answers.Add(Excel.IsFinishedTrade(o["trade"]?.DeepClone())); break;
+                case "num": answers.Add(Excel.Num(o["v"]?.DeepClone())); break;
+                case "sideStyle": answers.Add(Excel.SideStyle(o["v"]?.DeepClone())); break;
+                case "profitStyle": answers.Add(Excel.ProfitStyle(o["v"]?.DeepClone())); break;
+                case "zipShape":
+                {
+                    /* Everything about the container except the
+                       compressed bytes, which differ between zlib and
+                       DeflateStream and which nothing observable
+                       depends on. */
+                    var entries = ((JsonArray)o["files"]!).Select(f =>
+                        new Excel.ZipEntry(f!["name"]!.GetValue<string>(),
+                            new UTF8Encoding(false).GetBytes(f["data"]!.GetValue<string>()))).ToList();
+                    answers.Add(ZipShape(Excel.ZipStore(entries), entries.Count));
+                    break;
+                }
+                case "exportHistory":
+                {
+                    var built = Excel.ExportHistory(
+                        o["lang"]!.GetValue<string>(),
+                        o["trades"]?.DeepClone() as JsonArray,
+                        o["equity"]?.DeepClone() as JsonArray,
+                        o["account"]?.DeepClone() as JsonObject,
+                        o["metrics"]?.DeepClone() as JsonObject);
+
+                    var parts = new JsonObject();
+                    /* Read the file back out of the archive that was
+                       actually written, rather than reporting what
+                       went in: that is what proves the container is
+                       one a reader can open. */
+                    using (var zip = ZipFile.OpenRead(built.Path))
+                        foreach (var e in zip.Entries)
+                        {
+                            using var sr = new StreamReader(e.Open(), new UTF8Encoding(false));
+                            parts[e.FullName] = sr.ReadToEnd();
+                        }
+
+                    answers.Add(new JsonObject
+                    {
+                        ["filename"] = built.Filename,
+                        ["locale"] = built.Locale,
+                        ["parts"] = parts,
+                        ["order"] = new JsonArray(built.Files
+                            .Select(f => (JsonNode)JsonValue.Create(f.Name)!).ToArray()),
+                        ["shape"] = ZipShape(File.ReadAllBytes(built.Path), built.Files.Count),
+                    });
+                    break;
+                }
+                case "writePack":
+                {
+                    var dir = Path.Combine(Paths.Root, "lang");
+                    Directory.CreateDirectory(dir);
+                    File.WriteAllText(Path.Combine(dir, o["lang"]!.GetValue<string>() + ".json"),
+                        o["text"]!.GetValue<string>(), new UTF8Encoding(false));
+                    answers.Add("written");
+                    break;
+                }
+                default: answers.Add("unknown-op"); break;
+            }
+        }
+        catch (Exception e)
+        {
+            answers.Add("error:" + e.Message);
+        }
+    }
+    result["xlScript"] = answers;
+    Excel.Reset();
+}
+
+/* --- payments ---------------------------------------------------------- */
+
+if (job["billScript"] is JsonArray billScript)
+{
+    Paths.Root = job["root"]?.GetValue<string>() ?? ".";
+    Db.Reset();
+    Notify.Reset();
+    Billing.Reset();
+
+    var gatewayCalls = new JsonArray();
+    var engineCalls = new JsonArray();
+    var delivered = new JsonArray();
+    var gatewayAnswers = new Queue<JsonNode?>();
+    var engineAnswers = new Queue<JsonNode?>();
+
+    Billing.NowIso = () => "2026-10-05T12:00:00.000Z";
+    Billing.NewId = () => "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
+    Notify.NowIso = () => "2026-10-05T12:00:00.000Z";
+    Notify.NewId = () => "11111111-2222-4333-8444-555555555555";
+
+    Billing.HttpsJson = (url, body) =>
+    {
+        gatewayCalls.Add(new JsonObject { ["url"] = url, ["body"] = body?.DeepClone() });
+        var next = gatewayAnswers.Count > 0 ? gatewayAnswers.Dequeue() : null;
+        /* A scripted answer of {"throw": "..."} stands for the
+           transport failing, which is a different path from the
+           gateway answering badly. */
+        if (next is JsonObject t && t["throw"] is not null)
+            throw new InvalidOperationException(t["throw"]!.GetValue<string>());
+        return next?.DeepClone();
+    };
+    Billing.EngineProxy = (method, path, body) =>
+    {
+        engineCalls.Add(new JsonObject
+        {
+            ["method"] = method, ["path"] = path, ["body"] = body?.DeepClone(),
+        });
+        var next = engineAnswers.Count > 0 ? engineAnswers.Dequeue() : null;
+        if (next is JsonObject t && t["throw"] is not null)
+            throw new InvalidOperationException(t["throw"]!.GetValue<string>());
+        return next?.DeepClone();
+    };
+    Billing.Deliver = msg => delivered.Add(msg.DeepClone());
+
+    var answers = new JsonArray();
+    foreach (var step in billScript)
+    {
+        var o = step!.AsObject();
+        try
+        {
+            switch (o["op"]!.GetValue<string>())
+            {
+                case "writeConfigBill":
+                    Directory.CreateDirectory(Paths.ConfigDir);
+                    File.WriteAllText(Paths.Config, o["text"]!.GetValue<string>(), new UTF8Encoding(false));
+                    answers.Add("written");
+                    break;
+                case "gatewaySays":
+                    gatewayAnswers.Clear();
+                    foreach (var a in (JsonArray)o["list"]!) gatewayAnswers.Enqueue(a?.DeepClone());
+                    answers.Add("scripted");
+                    break;
+                case "engineSays":
+                    engineAnswers.Clear();
+                    foreach (var a in (JsonArray)o["list"]!) engineAnswers.Enqueue(a?.DeepClone());
+                    answers.Add("scripted");
+                    break;
+                case "takeCalls":
+                {
+                    var snap = new JsonObject
+                    {
+                        ["gateway"] = gatewayCalls.DeepClone(),
+                        ["engine"] = engineCalls.DeepClone(),
+                        ["delivered"] = delivered.DeepClone(),
+                    };
+                    /* C# closures capture the VARIABLE, not the
+                       value, so rebinding these three is enough - the
+                       hooks installed above will append to the new
+                       arrays. */
+                    gatewayCalls = new JsonArray();
+                    engineCalls = new JsonArray();
+                    delivered = new JsonArray();
+                    answers.Add(snap);
+                    break;
+                }
+                case "catalog": answers.Add(Billing.Catalog(o["lang"]?.GetValue<string>() ?? "en").DeepClone()); break;
+                case "planOf": answers.Add(Billing.PlanOf(o["id"]?.GetValue<string>())?.DeepClone()); break;
+                case "configured": answers.Add(Billing.Configured()); break;
+                case "support": answers.Add(Billing.Support()); break;
+                case "publicBase": answers.Add(Billing.PublicBase()); break;
+                case "publicPay": answers.Add(Billing.PublicPay(o["row"]?.DeepClone()).DeepClone()); break;
+                case "checkout":
+                    answers.Add(Billing.Checkout((JsonObject)o["user"]!.DeepClone(),
+                                                 o["plan"]?.GetValue<string>()).DeepClone());
+                    break;
+                case "handleCallback":
+                    answers.Add(Billing.HandleCallback((JsonObject)o["query"]!.DeepClone()).DeepClone());
+                    break;
+                case "history": answers.Add(Billing.History(o["userId"]?.DeepClone()).DeepClone()); break;
+                case "findById": answers.Add(Billing.FindById(o["id"]?.DeepClone())?.DeepClone()); break;
+                case "warnExpiry":
+                    Billing.WarnExpiry(o["user"]?.DeepClone() as JsonObject,
+                                       o["license"]?.DeepClone() as JsonObject);
+                    answers.Add("warned");
+                    break;
+                case "okHtml":
+                    answers.Add(Billing.OkHtml(o["plan"]!.GetValue<string>(),
+                                               o["prefix"]?.GetValue<string>(),
+                                               o["key"]?.GetValue<string>()));
+                    break;
+                case "failHtml": answers.Add(Billing.FailHtml(o["why"]!.GetValue<string>())); break;
+                case "setModeBill":
+                    Environment.SetEnvironmentVariable("AURION_FAKE_DB_MODE", o["mode"]!.GetValue<string>());
+                    answers.Add("mode");
+                    break;
+                case "clearWireBill":
+                {
+                    var w = Path.Combine(Paths.Data, "wire.log");
+                    if (File.Exists(w)) File.Delete(w);
+                    answers.Add("cleared");
+                    break;
+                }
+                case "readWireBill":
+                {
+                    var w = Path.Combine(Paths.Data, "wire.log");
+                    answers.Add(File.Exists(w)
+                        ? File.ReadAllText(w, new UTF8Encoding(false)).Trim()
+                        : "<nothing>");
+                    break;
+                }
+                default: answers.Add("unknown-op"); break;
+            }
+        }
+        catch (Exception e)
+        {
+            answers.Add("error:" + e.Message);
+        }
+    }
+    result["billScript"] = answers;
+    Billing.Reset();
+    Notify.Reset();
+}
+
+/* --- one-time codes, and notifications --------------------------------- */
+
+if (job["otpScript"] is JsonArray otpScript)
+{
+    Paths.Root = job["root"]?.GetValue<string>() ?? ".";
+    Otp.Reset();
+    Notify.Reset();
+    Db.Reset();
+
+    /* Both sides are driven through the same clock and the same code.
+       A one-time code is random and a timestamp moves, and neither is
+       the thing under test: what is under test is what gets stored,
+       what gets logged, and what gets accepted. */
+    long fakeNow = 0;
+    var codeQueue = new Queue<int>();
+    Otp.Now = () => fakeNow;
+    Otp.NextCode = () => codeQueue.Count > 0 ? codeQueue.Dequeue() : 100000;
+
+    var answers = new JsonArray();
+    foreach (var step in otpScript)
+    {
+        var o = step!.AsObject();
+        try
+        {
+            switch (o["op"]!.GetValue<string>())
+            {
+                case "now": fakeNow = o["ms"]!.GetValue<long>(); answers.Add("now"); break;
+                case "codes":
+                    codeQueue.Clear();
+                    foreach (var c in (JsonArray)o["list"]!) codeQueue.Enqueue(c!.GetValue<int>());
+                    answers.Add("codes");
+                    break;
+                case "writeStore":
+                    Directory.CreateDirectory(Paths.Data);
+                    File.WriteAllText(Otp.File_, o["text"]!.GetValue<string>(), new UTF8Encoding(false));
+                    answers.Add("written");
+                    break;
+                case "deleteStore":
+                    if (File.Exists(Otp.File_)) File.Delete(Otp.File_);
+                    answers.Add("deleted");
+                    break;
+                case "readStoreRaw":
+                    answers.Add(File.Exists(Otp.File_)
+                        ? File.ReadAllText(Otp.File_, new UTF8Encoding(false))
+                        : "<no file>");
+                    break;
+                case "readDb": answers.Add(Otp.ReadDbNode().DeepClone()); break;
+                case "checkStored":
+                {
+                    /* Each side verifies its OWN hash: a random salt
+                       means the bytes can never match, but the answer
+                       must. */
+                    var row = (Otp.ReadDb()["items"] as JsonObject)?[o["key"]!.GetValue<string>()] as JsonObject;
+                    answers.Add(row is null
+                        ? "no such row"
+                        : (JsonNode)JsonValue.Create(
+                            Bcrypt.CompareSync(o["code"]!.GetValue<string>(), row["hash"]?.ToString()))!);
+                    break;
+                }
+                case "hashShape":
+                {
+                    var row = (Otp.ReadDb()["items"] as JsonObject)?[o["key"]!.GetValue<string>()] as JsonObject;
+                    var h = row?["hash"]?.ToString();
+                    answers.Add(h is null ? "no such row" : h[..7] + ":" + h.Length);
+                    break;
+                }
+                case "clearWire":
+                {
+                    var w = Path.Combine(Paths.Data, "wire.log");
+                    if (File.Exists(w)) File.Delete(w);
+                    answers.Add("cleared");
+                    break;
+                }
+                case "readWire":
+                {
+                    var w = Path.Combine(Paths.Data, "wire.log");
+                    answers.Add(File.Exists(w)
+                        ? File.ReadAllText(w, new UTF8Encoding(false)).Trim()
+                        : "<nothing>");
+                    break;
+                }
+                case "canIssue": answers.Add(Otp.CanIssue(o["id"]!.GetValue<string>())); break;
+                case "recordAttempt":
+                    Otp.RecordAttempt(o["id"]!.GetValue<string>());
+                    answers.Add("recorded");
+                    break;
+                case "issue":
+                    answers.Add(Otp.Issue(o["id"]?.GetValue<string>(),
+                                          o["purpose"]?.GetValue<string>() ?? "verify").DeepClone());
+                    break;
+                case "verify":
+                    answers.Add(Otp.Verify(o["id"]?.GetValue<string>(), o["code"]?.GetValue<string>(),
+                                           o["purpose"]?.GetValue<string>() ?? "verify"));
+                    break;
+                case "sixDigits": answers.Add(Otp.SixAsciiDigits(o["s"]!.GetValue<string>())); break;
+                case "messageFor":
+                    answers.Add(Otp.MessageFor(o["id"]!.GetValue<string>(), o["code"]!.GetValue<string>()));
+                    break;
+                case "readLog":
+                {
+                    var f = Mailer.LogFile;
+                    answers.Add(File.Exists(f) ? File.ReadAllText(f, new UTF8Encoding(false)) : "<no log>");
+                    break;
+                }
+
+                /* notifications */
+                case "notifyAt":
+                    {
+                        var iso = o["iso"]!.GetValue<string>();
+                        var id = o["id"]!.GetValue<string>();
+                        Notify.NowIso = () => iso;
+                        Notify.NewId = () => id;
+                        answers.Add("set");
+                        break;
+                    }
+                case "list":
+                    answers.Add(Notify.List(o["userId"]?.GetValue<string>(),
+                                            o["all"]?.GetValue<bool>() ?? false).DeepClone());
+                    break;
+                case "push":
+                    answers.Add(Notify.Push(o["userId"]?.GetValue<string>(), o["kind"]?.GetValue<string>(),
+                                            o["title"]?.GetValue<string>(), o["body"]?.GetValue<string>(),
+                                            o["payload"]?.DeepClone()).DeepClone());
+                    break;
+                case "dismiss":
+                    answers.Add(Notify.Dismiss(o["userId"]?.GetValue<string>(),
+                                               o["id"]?.GetValue<string>()).DeepClone());
+                    break;
+                case "publicRow": answers.Add(Notify.PublicRow(o["row"]?.DeepClone()).DeepClone()); break;
+
+                case "setMode":
+                    Environment.SetEnvironmentVariable("AURION_FAKE_DB_MODE", o["mode"]!.GetValue<string>());
+                    answers.Add("mode");
+                    break;
+                case "setEnvOtp":
+                    Environment.SetEnvironmentVariable(o["name"]!.GetValue<string>(),
+                        o["value"] is null ? null : o["value"]!.GetValue<string>());
+                    answers.Add("env");
+                    break;
+                case "writeConfigOtp":
+                    Directory.CreateDirectory(Paths.ConfigDir);
+                    File.WriteAllText(Paths.Config, o["text"]!.GetValue<string>(), new UTF8Encoding(false));
+                    answers.Add("written");
+                    break;
+                default: answers.Add("unknown-op"); break;
+            }
+        }
+        catch (Exception e)
+        {
+            answers.Add("error:" + e.Message);
+        }
+    }
+    result["otpScript"] = answers;
+    Otp.Reset();
+    Notify.Reset();
+}
+
+/* --- the database gateway ---------------------------------------------- */
+
+if (job["dbScript"] is JsonArray dbScript)
+{
+    Paths.Root = job["root"]?.GetValue<string>() ?? ".";
+    Db.Reset();
+    var answers = new JsonArray();
+    foreach (var step in dbScript)
+    {
+        var o = step!.AsObject();
+        try
+        {
+            switch (o["op"]!.GetValue<string>())
+            {
+                case "launcher":
+                {
+                    var l = Db.PythonLauncher();
+                    answers.Add(new JsonObject
+                    {
+                        ["cmd"] = l.Cmd,
+                        ["prefix"] = new JsonArray(l.Prefix.Select(x => (JsonNode)JsonValue.Create(x)!).ToArray()),
+                    });
+                    break;
+                }
+                case "label": answers.Add(Db.PythonLabel()); break;
+                case "dbReset": Db.Reset(); answers.Add("reset"); break;
+                /* Each side writes its OWN config file, in its own
+                   tree. Handing the C# a parsed value instead would
+                   test neither side's reading of the file. */
+                case "writeConfig":
+                    Directory.CreateDirectory(Paths.ConfigDir);
+                    File.WriteAllText(Paths.Config, o["text"]!.GetValue<string>(), new UTF8Encoding(false));
+                    answers.Add("written");
+                    break;
+                case "writeConfigHuge":
+                    Directory.CreateDirectory(Paths.ConfigDir);
+                    File.WriteAllText(Paths.Config,
+                        "{\"database\":{\"url\":\"postgres://x/y\"},\"pad\":\"" +
+                        new string('x', 1024 * 1024 + 16) + "\"}", new UTF8Encoding(false));
+                    answers.Add("written");
+                    break;
+                case "setMode":
+                    Environment.SetEnvironmentVariable("AURION_FAKE_DB_MODE", o["mode"]!.GetValue<string>());
+                    answers.Add("mode");
+                    break;
+                case "urlFromConfig": answers.Add(Db.DatabaseUrlFromConfig()); break;
+                case "run":
+                {
+                    var extra = (o["extra"] as JsonArray ?? new JsonArray())
+                        .Select(x => x!.GetValue<string>()).ToArray();
+                    answers.Add(Db.Run(o["cmd"]!.GetValue<string>(), extra).DeepClone());
+                    break;
+                }
+                case "query":
+                    answers.Add(Db.Query(o["sql"]!.GetValue<string>(),
+                                         o["params"]?.DeepClone() as JsonArray).DeepClone());
+                    break;
+                case "exec":
+                    answers.Add(Db.Exec(o["sql"]!.GetValue<string>(),
+                                        o["params"]?.DeepClone() as JsonArray).DeepClone());
+                    break;
+                case "reload":
+                {
+                    var c = Db.Reload();
+                    answers.Add(SnapshotNode(c));
+                    break;
+                }
+                case "init":
+                {
+                    var c = Db.Init();
+                    answers.Add(SnapshotNode(c));
+                    break;
+                }
+                case "snapshot": answers.Add(SnapshotNode(Db.CurrentSnapshot())); break;
+                case "setting":
+                    answers.Add(Db.Setting(o["key"]!.GetValue<string>(), o["fallback"]?.DeepClone())?.DeepClone());
+                    break;
+                case "setSetting":
+                    Db.SetSetting(o["key"]!.GetValue<string>(), o["value"]!.GetValue<string>());
+                    answers.Add("set");
+                    break;
+                case "info": answers.Add(Db.Info().DeepClone()); break;
+                case "getUserSettings": answers.Add(Db.GetUserSettings(o["userId"]?.GetValue<string>())?.DeepClone()); break;
+                case "putUserSettings":
+                    answers.Add(Db.PutUserSettings(o["userId"]?.GetValue<string>(), o["payload"]?.DeepClone())?.DeepClone());
+                    break;
+                case "setEnv":
+                    Environment.SetEnvironmentVariable(o["name"]!.GetValue<string>(),
+                        o["value"] is null ? null : o["value"]!.GetValue<string>());
+                    answers.Add("env");
+                    break;
+                default: answers.Add("unknown-op"); break;
+            }
+        }
+        catch (Exception e)
+        {
+            /* The message is the answer. These strings are what an
+               operator reads in the diagnostics panel, so they are
+               compared like any other output. */
+            answers.Add("error:" + e.Message);
+        }
+    }
+    result["dbScript"] = answers;
+}
+
+/* --- the language packs and the owner pin ------------------------------ */
+
+if (job["i18nScript"] is JsonArray i18nScript)
+{
+    Paths.Root = job["root"]?.GetValue<string>() ?? ".";
+    I18n.Reset();
+    var answers = new JsonArray();
+    foreach (var step in i18nScript)
+    {
+        var o = step!.AsObject();
+        try
+        {
+            switch (o["op"]!.GetValue<string>())
+            {
+                case "pack":
+                {
+                    var pack = I18n.Pack(o["lang"]?.GetValue<string>());
+                    answers.Add(pack?.DeepClone());
+                    break;
+                }
+                case "t":
+                {
+                    List<KeyValuePair<string, string>>? vars = null;
+                    if (o["vars"] is JsonObject vo)
+                    {
+                        vars = new List<KeyValuePair<string, string>>();
+                        /* Insertion order, which is the order the
+                           JavaScript's Object.entries gives back - and
+                           it matters, because one substitution can
+                           introduce the placeholder of another. */
+                        foreach (var kv in vo) vars.Add(new(kv.Key, kv.Value?.ToString() ?? "undefined"));
+                    }
+                    answers.Add(I18n.T(o["lang"]?.GetValue<string>(), o["key"]!.GetValue<string>(), vars));
+                    break;
+                }
+                case "detect":
+                    answers.Add(I18n.Detect(o["query"]?.GetValue<string>(),
+                                            o["user"]?.GetValue<string>(),
+                                            o["accept"]?.GetValue<string>()));
+                    break;
+                case "i18nReset": I18n.Reset(); answers.Add("reset"); break;
+                case "writePack":
+                {
+                    var file = Path.Combine(Paths.Lang, o["lang"]!.GetValue<string>() + ".json");
+                    Directory.CreateDirectory(Paths.Lang);
+                    File.WriteAllText(file, o["text"]!.GetValue<string>(), new UTF8Encoding(false));
+                    answers.Add("written");
+                    break;
+                }
+                case "deletePack":
+                {
+                    var file = Path.Combine(Paths.Lang, o["lang"]!.GetValue<string>() + ".json");
+                    if (File.Exists(file)) File.Delete(file);
+                    answers.Add("deleted");
+                    break;
+                }
+
+                case "ownerFile": answers.Add(Owner.File_.Replace('\\', '/')); break;
+                case "readFileGmail": answers.Add(Owner.ReadFileGmail()); break;
+                case "normalizeGmail": answers.Add(Owner.NormalizeGmail(o["raw"]?.GetValue<string>())); break;
+                case "maskGmail": answers.Add(Owner.MaskGmail(o["raw"]?.GetValue<string>())); break;
+                case "lockedOwnerGmail": answers.Add(Owner.LockedOwnerGmail()); break;
+                case "lockOwnerGmail":
+                {
+                    try { answers.Add(Owner.LockOwnerGmail(o["raw"]?.GetValue<string>())); }
+                    catch (OwnerGmailException e) { answers.Add("error:" + e.Message + ":" + e.Status); }
+                    break;
+                }
+                case "writeOwnerFile":
+                {
+                    Directory.CreateDirectory(Path.GetDirectoryName(Owner.File_)!);
+                    File.WriteAllText(Owner.File_, o["text"]!.GetValue<string>(), new UTF8Encoding(false));
+                    answers.Add("written");
+                    break;
+                }
+                case "deleteOwnerFile":
+                    if (File.Exists(Owner.File_)) File.Delete(Owner.File_);
+                    answers.Add("deleted");
+                    break;
+                case "saveOwnerConfig":
+                {
+                    var cfg = Config.Load();
+                    var ow = cfg["owner"] as JsonObject;
+                    var next = new JsonObject();
+                    if (ow is not null) foreach (var kv in ow) next[kv.Key] = kv.Value?.DeepClone();
+                    next["gmail"] = o["gmail"]!.GetValue<string>();
+                    cfg["owner"] = next;
+                    Config.Save(cfg);
+                    answers.Add("saved");
+                    break;
+                }
+                case "ownerConfig": answers.Add(Config.Load()["owner"]?.DeepClone()); break;
+                case "slurpOwnerFile":
+                    answers.Add(File.Exists(Owner.File_)
+                        ? File.ReadAllText(Owner.File_, new UTF8Encoding(false))
+                        : null);
+                    break;
+
+                default: answers.Add("unknown-op"); break;
+            }
+        }
+        catch (Exception)
+        {
+            answers.Add("throw");
+        }
+    }
+    result["i18nScript"] = answers;
+}
+
+/* --- bcrypt ------------------------------------------------------------ */
+
+if (job["bcryptScript"] is JsonArray bcryptScript)
+{
+    var answers = new JsonArray();
+    foreach (var step in bcryptScript)
+    {
+        var o = step!.AsObject();
+        try
+        {
+            switch (o["op"]!.GetValue<string>())
+            {
+                case "hash":
+                    answers.Add(Bcrypt.HashSync(o["password"]!.GetValue<string>(),
+                                                o["salt"]!.GetValue<string>()));
+                    break;
+                case "verify":
+                    answers.Add(Bcrypt.CompareSync(o["password"]?.GetValue<string>(),
+                                                   o["hash"]?.GetValue<string>()));
+                    break;
+                case "rounds":
+                {
+                    var r = Bcrypt.GetRounds(o["hash"]?.GetValue<string>());
+                    answers.Add(r is null ? null : JsonValue.Create(r.Value));
+                    break;
+                }
+                case "gensalt":
+                    /* Random, so the harness judges its shape and its
+                       uniqueness, never its value. */
+                    answers.Add(Bcrypt.GenSalt(o["rounds"]!.GetValue<int>()));
+                    break;
+                default: answers.Add("unknown-op"); break;
+            }
+        }
+        catch (Exception)
+        {
+            /* The JavaScript throws on these too. "throw" is an answer
+               like any other and is compared as one. */
+            answers.Add("throw");
+        }
+    }
+    result["bcryptScript"] = answers;
+}
+
+/* --- support window and engine ---------------------------------------- */
+
+if (job["engineScript"] is JsonArray escript)
+{
+    Environment.SetEnvironmentVariable("AURION_DATA_DIR", job["dataDir"]?.GetValue<string>());
+    Paths.Root = job["root"]?.GetValue<string>() ?? ".";
+    BuildId.SourceDir = job["engineDir"]?.GetValue<string>() ?? string.Empty;
+    Engine.ForgetHealth();
+
+    /* Time is held still, so "busy" and "offline" are decided by the
+       script rather than by how long the C# took to start. */
+    long clock = job["startClock"]?.GetValue<long>() ?? 0;
+    Engine.Now = () => clock;
+
+    var at = new Engine.Endpoint("127.0.0.1",
+        (job["enginePort"]?.GetValue<int>() ?? 0).ToString(System.Globalization.CultureInfo.InvariantCulture));
+
+    var answers = new JsonArray();
+    foreach (var step in escript)
+    {
+        var o = step!.AsObject();
+        try
+        {
+            switch (o["op"]?.GetValue<string>())
+            {
+                case "evaluate":
+                    answers.Add(SupportWindow.Evaluate(o["state"], o["now"]?.GetValue<long>()));
+                    break;
+                case "allowed":
+                    answers.Add(SupportWindow.IsAllowedWhileExpired(
+                        o["method"]?.GetValue<string>(), o["path"]?.GetValue<string>()));
+                    break;
+                case "normalise":
+                    answers.Add(SupportWindow.NormalisePath(o["path"]?.GetValue<string>()));
+                    break;
+                case "parseWhen":
+                {
+                    var v = SupportWindow.ParseWhen(o["value"]?.GetValue<string>());
+                    answers.Add(v is null ? null : JsonValue.Create(v.Value));
+                    break;
+                }
+
+                case "tick": clock = o["to"]!.GetValue<long>(); answers.Add(clock); break;
+                case "note": answers.Add(Engine.NoteHealthy(o["ok"]!.GetValue<bool>())); break;
+                case "liveness": answers.Add(Engine.Liveness(o["ok"]!.GetValue<bool>())); break;
+                case "forget": Engine.ForgetHealth(); answers.Add("forgotten"); break;
+                case "derive":
+                    answers.Add(Engine.DeriveBuildState(o["data"], o["online"]!.GetValue<bool>()));
+                    break;
+                case "base":
+                {
+                    Environment.SetEnvironmentVariable("AURION_ENGINE_HOST", o["envHost"]?.GetValue<string>());
+                    Environment.SetEnvironmentVariable("AURION_ENGINE_PORT", o["envPort"]?.GetValue<string>());
+                    var b = Engine.Base(o["cfg"]!.AsObject());
+                    answers.Add(new JsonObject { ["host"] = b.Host, ["port"] = b.Port });
+                    break;
+                }
+
+                case "proxy":
+                {
+                    var answer = await Engine.Proxy(at, o["method"]!.GetValue<string>(),
+                                                    o["path"]!.GetValue<string>(), o["body"],
+                                                    o["timeout"]?.GetValue<int>() ?? 25000);
+                    answers.Add(answer);
+                    break;
+                }
+                case "healthy": answers.Add(await Engine.Healthy(at)); break;
+                case "requestStatus":
+                {
+                    var r = await Engine.Request(at, o["method"]!.GetValue<string>(),
+                                                 o["path"]!.GetValue<string>(), o["body"],
+                                                 o["timeout"]?.GetValue<int>() ?? 25000);
+                    answers.Add(new JsonObject { ["status"] = r.Status, ["data"] = r.Data });
+                    break;
+                }
+                case "constants":
+                    answers.Add(new JsonObject
+                    {
+                        ["health"] = Engine.HealthTimeoutMs,
+                        ["grace"] = Engine.EngineBusyGraceMs,
+                        ["days"] = SupportWindow.SupportGraceDays,
+                        ["graceMs"] = SupportWindow.GraceMs,
+                        ["dayMs"] = SupportWindow.DayMs,
+                    });
+                    break;
+
+                default: answers.Add("unknown-op"); break;
+            }
+        }
+        catch (Exception ex)
+        {
+            answers.Add("throw:" + ex.GetType().Name);
+        }
+    }
+    result["engineScript"] = answers;
+}
+
+static JsonNode? SlurpOrNull(string path)
+{
+    try { return JsonValue.Create(File.ReadAllText(path)); } catch { return null; }
+}
+
+/* `at` is a wall clock and can never match across two processes; the
+   judge checks its shape separately and compares the rest exactly. */
+static JsonNode? StampNode(BuildStamp.Stamp? s) => s is null ? null : new JsonObject
+{
+    ["date"] = s.Date,
+    ["seq"] = s.Seq,
+    ["version"] = s.Version,
+    ["fingerprint"] = s.Fingerprint,
+    ["at"] = s.At,
+};
+
+/* An identity is a type and a value, or nothing at all; null and the
+   string "null" must not be allowed to look alike to the judge. */
+static JsonNode? Describe(Identity.Ident? i) =>
+    i is null ? null : new JsonObject { ["type"] = i.Type, ["value"] = i.Value };
+
+/* No options object here. Handing JsonNode.ToJsonString a bare
+   JsonSerializerOptions makes it demand a TypeInfoResolver the moment a
+   node holds a value it boxed itself - the bools from Verify() - and it
+   throws at the last line after all the work is done. The default
+   overload is both correct and what was wanted: compact JSON. */
+stdout.Write(result.ToJsonString());
+stdout.Flush();
+
+static JsonNode SnapshotNode(Db.Snapshot c) => new JsonObject
+{
+    ["users"] = c.Users.DeepClone(),
+    ["sessions"] = c.Sessions.DeepClone(),
+    ["settings"] = c.Settings.DeepClone(),
+    ["access_log"] = c.AccessLog.DeepClone(),
+    ["driver"] = c.Driver,
+    ["error"] = c.Error,
+};
+
+static JsonNode ZipShape(byte[] zip, int count)
+{
+    /* The local headers and the central directory, field by field,
+       with the compressed length and the compressed bytes left out -
+       they are the only part two valid writers may legitimately
+       disagree about. */
+    uint R32(int at) => (uint)(zip[at] | (zip[at + 1] << 8) | (zip[at + 2] << 16) | (zip[at + 3] << 24));
+    int R16(int at) => zip[at] | (zip[at + 1] << 8);
+
+    var locals = new JsonArray();
+    var at = 0;
+    for (var i = 0; i < count; i++)
+    {
+        var nameLen = R16(at + 26);
+        var compLen = R32(at + 18);
+        locals.Add(new JsonObject
+        {
+            ["signature"] = R32(at).ToString("X8"),
+            ["version"] = R16(at + 4),
+            ["flags"] = R16(at + 6),
+            ["method"] = R16(at + 8),
+            ["modTime"] = R16(at + 10),
+            ["modDate"] = R16(at + 12),
+            ["crc"] = R32(at + 14).ToString("X8"),
+            ["uncompressed"] = R32(at + 22),
+            ["nameLength"] = nameLen,
+            ["extraLength"] = R16(at + 28),
+            ["name"] = Encoding.UTF8.GetString(zip, at + 30, nameLen),
+        });
+        at += 30 + nameLen + (int)compLen;
+    }
+
+    var centralStart = at;
+    var central = new JsonArray();
+    for (var i = 0; i < count; i++)
+    {
+        var nameLen = R16(at + 28);
+        central.Add(new JsonObject
+        {
+            ["signature"] = R32(at).ToString("X8"),
+            ["versionMadeBy"] = R16(at + 4),
+            ["versionNeeded"] = R16(at + 6),
+            ["flags"] = R16(at + 8),
+            ["method"] = R16(at + 10),
+            ["crc"] = R32(at + 16).ToString("X8"),
+            ["uncompressed"] = R32(at + 24),
+            ["nameLength"] = nameLen,
+            ["commentLength"] = R16(at + 32),
+            ["diskStart"] = R16(at + 34),
+            ["internalAttrs"] = R16(at + 36),
+            ["externalAttrs"] = R32(at + 38),
+            ["name"] = Encoding.UTF8.GetString(zip, at + 46, nameLen),
+        });
+        at += 46 + nameLen;
+    }
+
+    var end = at;
+    return new JsonObject
+    {
+        ["locals"] = locals,
+        ["central"] = central,
+        ["endSignature"] = R32(end).ToString("X8"),
+        ["entriesOnDisk"] = R16(end + 8),
+        ["entriesTotal"] = R16(end + 10),
+        ["centralSize"] = R32(end + 12) == (uint)(end - centralStart),
+        ["centralOffsetIsEndOfBody"] = R32(end + 16) == (uint)centralStart,
+        ["commentLength"] = R16(end + 20),
+        ["trailingBytes"] = zip.Length - (end + 22),
+    };
 }
 
 /* --- payments ---------------------------------------------------------- */

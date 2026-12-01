@@ -311,6 +311,10 @@ function isFinishedTrade(trade) {
     .some((v) => v !== null && v !== undefined && v !== "" && Number(v) !== 0);
 }
 
+/* A seam for the C# parity harness, so both implementations stamp the
+   same filename. The desk never replaces it. */
+let _clock = () => new Date();
+
 async function exportHistory({ lang, trades, equity, account, metrics }) {
   fs.mkdirSync(EXPORTS, { recursive: true });
   const meta = localeFor(lang);
@@ -433,11 +437,33 @@ async function exportHistory({ lang, trades, equity, account, metrics }) {
       data: sheetXml(cover, { widths: [28, 40], titleRow: true }),
     },
   ];
-  const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+  const stamp = _clock().toISOString().replace(/[:.]/g, "-");
   const filename = `aurion-history-${lang}-${stamp}.xlsx`;
   const dest = path.join(EXPORTS, filename);
   fs.writeFileSync(dest, zipStore(files));
-  return { filename, path: dest, locale: meta.locale };
+  return { filename, path: dest, locale: meta.locale, files };
 }
 
-module.exports = { exportHistory, isFinishedTrade };
+/* Exported additively so the C# parity harness drives the real
+   functions rather than copies of them. Nothing in the desk uses the
+   underscored names. */
+module.exports = {
+  exportHistory,
+  isFinishedTrade,
+  _setClock(fn) { _clock = fn; },
+  _xml: xml,
+  _colName: colName,
+  _cellXml: cellXml,
+  _sheetXml: sheetXml,
+  _contentTypes: contentTypes,
+  _workbookXml: workbookXml,
+  _workbookRels: workbookRels,
+  _rootRels: ROOT_RELS,
+  _styles: STYLES,
+  _crc32: crc32,
+  _zipStore: zipStore,
+  _num: num,
+  _sideStyle: sideStyle,
+  _profitStyle: profitStyle,
+  _S: S,
+};
