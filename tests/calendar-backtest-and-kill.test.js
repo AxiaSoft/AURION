@@ -415,7 +415,10 @@ check("it asks the engine to persist before stopping it", () => {
 
 check("stopping the engine means waiting until it has stopped", () => {
   const fn = body(supJs, "stopEngine");
-  if (!/while \(Date\.now\(\) < deadline\)/.test(fn)) throw new Error("it does not wait at all");
+  /* _now(), not Date.now(): the supervisor's clock is a seam so the
+     parity harness can drive it. What this check is about is the wait,
+     not which function reads the time. */
+  if (!/while \((?:Date\.now|_now)\(\) < deadline\)/.test(fn)) throw new Error("it does not wait at all");
   if (!/gone = true/.test(fn)) throw new Error("nothing records that it went");
 });
 
