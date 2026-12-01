@@ -454,9 +454,16 @@ const fail = (what, why) => {
   failLines.push(line);
   console.log(line);
 };
+/* On CI only the LAST 25 lines of output become annotations, and a
+   hundred passing lines push every failure out of that window. So on
+   CI the passes are counted and not printed; locally they are shown,
+   because locally the whole run is readable. */
+const QUIET = Boolean(process.env.CI);
+let passes = 0;
 const ok = (cond, what, why) => {
-  if (cond) console.log("ok   " + what + (why ? "  \u2014 " + why : ""));
-  else fail(what, why);
+  if (!cond) { fail(what, why); return; }
+  passes++;
+  if (!QUIET) console.log("ok   " + what + (why ? "  \u2014 " + why : ""));
 };
 function die(message) {
   console.log("FAIL " + message);
@@ -496,7 +503,7 @@ process.on("exit", (code) => {
   if (code !== 0) console.log("-- auth parity ended at: " + section);
 });
 let section = "before judging";
-const mark = (name) => { section = name; console.log("-- " + name); };
+const mark = (name) => { section = name; if (!QUIET) console.log("-- " + name); };
 
 /* An assertion that throws is a failure like any other, and it has to
    say which step it was reading - a bare TypeError two thousand miles
@@ -803,4 +810,4 @@ if (failures) {
   console.log(`auth parity: ${failures} failure(s).`);
   process.exit(1);
 }
-console.log("auth parity: the C# matches the JavaScript.");
+console.log(`auth parity: the C# matches the JavaScript - ${script.length} steps, ${passes} assertions.`);
