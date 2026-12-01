@@ -129,7 +129,18 @@ jobs:
       # only part that needs Windows types - the numbers behind it are
       # checked by the parity run below, on this same Linux runner.
       - name: Build the native surface
-        run: dotnet build native/AurionDesk.Ui/AurionDesk.Ui.csproj -c Release
+        # Reported as annotations, not just as log lines: the logs for
+        # these jobs cannot be downloaded after the fact, so a failure
+        # that is only in the log is a failure nobody can read.
+        run: |
+          if ! dotnet build native/AurionDesk.Ui/AurionDesk.Ui.csproj -c Release > /tmp/ui.log 2>&1; then
+            cat /tmp/ui.log
+            grep -iE "error|unable to|not found" /tmp/ui.log | head -20 | while IFS= read -r line; do
+              echo "::error::ui: $line"
+            done
+            exit 1
+          fi
+          cat /tmp/ui.log
 
       - name: The library the port has to match
         # bcrypt parity compares against bcryptjs itself, in both
@@ -235,7 +246,18 @@ jobs:
       # only part that needs Windows types - the numbers behind it are
       # checked by the parity run below, on this same Linux runner.
       - name: Build the native surface
-        run: dotnet build native/AurionDesk.Ui/AurionDesk.Ui.csproj -c Release
+        # Reported as annotations, not just as log lines: the logs for
+        # these jobs cannot be downloaded after the fact, so a failure
+        # that is only in the log is a failure nobody can read.
+        run: |
+          if ! dotnet build native/AurionDesk.Ui/AurionDesk.Ui.csproj -c Release > /tmp/ui.log 2>&1; then
+            cat /tmp/ui.log
+            grep -iE "error|unable to|not found" /tmp/ui.log | head -20 | while IFS= read -r line; do
+              echo "::error::ui: $line"
+            done
+            exit 1
+          fi
+          cat /tmp/ui.log
 
       # Deliberately NOT chcp 65001. A fix that only works because the
       # workflow changed the console code page would not be a fix for the
