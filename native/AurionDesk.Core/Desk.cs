@@ -2296,7 +2296,7 @@ public static class Desk
     /// </summary>
     public static HttpListener? ListenOrYield(string host, int port)
     {
-        try { return Listen(port); }
+        try { return Listen(port, host); }
         catch (HttpListenerException) { /* fall through: ask who it is */ }
         catch (SocketException) { }
 
@@ -2625,13 +2625,69 @@ public static class Desk
         await Task.WhenAny(fromBrowser, Task.Delay(50));
     }
 
+    /* ---- boot --------------------------------------------------------- */
+
+    /// <summary>Where the desk serves, environment first, then the config.</summary>
+    public static (string Host, int Port) Address()
+    {
+        var cfg = Config.Load();
+        var host = Environment.GetEnvironmentVariable("AURION_HOST");
+        if (string.IsNullOrEmpty(host))
+            host = Auth.JsText((cfg as JsonObject)?["backend"]?["host"]);
+        if (string.IsNullOrEmpty(host)) host = "0.0.0.0";
+
+        var port = (int)Auth.ToNumber(Environment.GetEnvironmentVariable("AURION_PORT"));
+        if (port <= 0) port = (int)Auth.ToNumber((cfg as JsonObject)?["backend"]?["port"]);
+        if (port <= 0) port = 8080;
+        return (host, port);
+    }
+
+    /// <summary>
+    /// Everything that happens between the process starting and the
+    /// desk serving, in the order the JavaScript does it.
+    ///
+    /// The order is the point. The log tee comes first so that what
+    /// follows is on the record; the support clock is read off disk
+    /// before any network call, so a desk that already knows it is out
+    /// of support never spends its first forty-five seconds with
+    /// auto-trading armed; and the port is the last thing asked for,
+    /// because standing down for a desk that is already there is a
+    /// normal outcome rather than a failure.
+    /// </summary>
+    public static HttpListener? Boot()
+    {
+        StartLogTee();
+        Updater.SetAutoInstallGuard(() => AutoInstallGuard().GetAwaiter().GetResult());
+        try { Updater.StartAutoChecker(); } catch { }
+        StartSupportWatch();
+        try { EngineSupervisor.Start(); }
+        catch { /* never let it stop the desk starting */ }
+        try { WatchOwner(Environment.GetEnvironmentVariable("AURION_OWNER_PID")); }
+        catch { }
+
+        var (host, port) = Address();
+        var listener = ListenOrYield(host, port);
+        if (listener is not null)
+        {
+            LogLine(new JsonObject
+            {
+                ["ts"] = NowIso(),
+                ["msg"] = $"AURION desk on {host}:{port}",
+            }.ToJsonString(Compact));
+        }
+        return listener;
+    }
+
     /* ---- the listener ------------------------------------------------- */
 
     /// <summary>Serve on a loopback port and answer until stopped.</summary>
-    public static HttpListener Listen(int port)
+    public static HttpListener Listen(int port, string host = "127.0.0.1")
     {
         var listener = new HttpListener();
-        listener.Prefixes.Add($"http://127.0.0.1:{port}/");
+        /* 0.0.0.0 is "every address this machine has", which HttpListener
+           spells with a plus. Anything else is taken literally. */
+        var at = host is "0.0.0.0" or "::" or "*" ? "+" : host;
+        listener.Prefixes.Add($"http://{at}:{port}/");
         listener.Start();
         CloseServer = () => { try { listener.Stop(); } catch { } };
         _ = Task.Run(async () =>
