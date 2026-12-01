@@ -34,8 +34,12 @@ public static class Program
 
         var desk = Boot();
 
-        Application.Start(_ =>
+        /* The parameter is named, not discarded: `_` as a lambda
+           parameter is a real variable, and assigning the app to it
+           was the first thing this file got wrong. */
+        Application.Start(startup =>
         {
+            _ = startup;
             var queue = DispatcherQueue.GetForCurrentThread();
             var context = new DispatcherQueueSynchronizationContext(queue);
             System.Threading.SynchronizationContext.SetSynchronizationContext(context);
