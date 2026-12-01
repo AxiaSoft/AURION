@@ -46,7 +46,7 @@
          Windows.UI.Composition. Mixing the two compiles in places and
          fails at runtime, which is the worst way to find out. -->
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="1.5.240607001" />
-    <PackageReference Include="Microsoft.Graphics.Win2D" Version="1.2.0" />
+    <PackageReference Include="Microsoft.Graphics.Win2D" Version="1.3.2" />
   </ItemGroup>
 
   <PropertyGroup>
