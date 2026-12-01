@@ -911,6 +911,14 @@ public static class Auth
                 case JsonValueKind.Number:
                     if (n.AsValue().TryGetValue<long>(out var l)) return l;
                     if (n.AsValue().TryGetValue<double>(out var d)) return d;
+                    /* A JsonValue built in memory from an int is backed by
+                       an int, and TryGetValue asks for an exact type: a
+                       plain 401 read back as NaN, and the status line of a
+                       refused request became a number no socket can send.
+                       The text of the value is the one representation every
+                       backing type agrees on. */
+                    if (double.TryParse(n.ToJsonString(), NumberStyles.Float,
+                            CultureInfo.InvariantCulture, out var dj)) return dj;
                     return double.NaN;
                 case JsonValueKind.True: return 1;
                 case JsonValueKind.False: return 0;
