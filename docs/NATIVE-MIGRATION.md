@@ -214,6 +214,7 @@ check in `tests/parity/`:
 | `backend/src/otp.js` (143) + `notify.js` (61) | `Otp.cs`, `Notify.cs` | **202 steps, 48 assertions**: twenty spellings of a six-digit code, the rate limit across the hour boundary, the store read back after every verify, and every notification statement read off the wire. Seven nudged stand-ins proved red |
 | `backend/src/billing.js` (298) — everything but the TLS socket | `Billing.cs` | **338 steps, 97 assertions**: the double callback, verify code 101, eight ways of failing after the money is taken, and six spellings of the sandbox switch. Six nudged stand-ins proved red |
 | `bcryptjs` (the dependency, not a file) | `Bcrypt.cs` | **390 steps, checked both ways**: every hash the C# makes is verified by bcryptjs and every hash bcryptjs makes is verified by the C#, and the strings are compared character for character |
+| `backend/src/excel.js` (443) — everything but the compressed bytes | `Excel.cs` | **177 steps, 49 assertions**: the XML parts, the CRC-32, the ZIP container field by field, and each side's finished workbook read back through a real unzipper. Six nudged stand-ins proved red |
 | `backend/src/support-window.js` + `engine.js` — partial | `SupportWindow.cs`, `Engine.cs` | a 602-step script against a stand-in engine in its own process: 261 malformed update-states at nine moments each, the busy/offline machine on a clock the test controls, and real requests to a route that never answers |
 
 `proveExists()` in `identity.js` is deliberately not ported yet: it does a
@@ -547,3 +548,47 @@ anything that is not literally the boolean false keeps the gateway in
 sandbox mode** - a missing key, `0`, `null`, and the string `"false"`
 all stay in the sandbox. Six spellings are driven in the harness.
 Getting this backwards takes real money on a test install.
+
+## What porting `excel.js` turned up
+
+`excel.js` writes an `.xlsx` with nothing between it and the bytes -
+the XML parts, the CRC-32 and the ZIP container are all hand-rolled -
+so the port is judged against the bytes.
+
+**One divergence is deliberate: the compressed payload.** Node's zlib
+and .NET's `DeflateStream` both emit valid raw deflate, they do not
+emit the same bytes, and nothing a user can observe depends on which,
+because a spreadsheet is judged by what a reader gets out of it. So
+the harness compares the container field by field with the compressed
+bytes excluded - signatures, flags, method, the zeroed timestamps that
+make the output reproducible, name lengths, offsets, the end record -
+compares the CRC-32 and the uncompressed lengths, which are what
+protect the reader, and then has **each side read its own finished
+archive back through a real unzipper** and compares the recovered
+parts. A port that wrote a corrupt file fails that last step.
+
+### Three faults this port had, and what they teach
+
+* **`String(["nested"])` is `"nested"`, not `["nested"]`.** JavaScript
+  stringifies an array by joining it with commas; the C# was writing
+  JSON into the cell. A spreadsheet full of `[&quot;…&quot;]` would
+  have reached a user.
+* **A C# raw string literal inherits the newlines of the file it is
+  written in**, so the stylesheet came out CRLF on the Windows runner
+  and LF everywhere else - the same source producing two different
+  workbooks depending on how the repository was checked out.
+* The parity `Program.cs` was pasted in twice by a bad merge and the
+  compiler, not a reviewer, caught it.
+
+### Two behaviours reproduced rather than repaired
+
+* **A closed trade whose profit, swap, commission and net are all
+  exactly zero is dropped along with the entry rows.** The rule that
+  decides what belongs in the sheet has only money-that-moved to go
+  on, and none moved. The sheet still matches the screen, which is
+  what matters for reconciliation, so both sides keep the behaviour.
+* **`workbookXml` escapes the sheet name and *then* cuts it to 31
+  characters**, so a name whose 31st character lands inside an
+  `&amp;` is truncated to broken XML and Excel refuses to open the
+  file. Reproduced exactly in `Excel.cs`; the repair belongs in its
+  own commit, against the Node desk and the port together.
