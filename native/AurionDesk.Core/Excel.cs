@@ -1,3 +1,4 @@
+using System.Linq;
 using System.IO.Compression;
 using System.Text;
 using System.Text.Json;
@@ -722,7 +723,12 @@ public static class Excel
                 JsonValueKind.False => "false",
                 JsonValueKind.Number => JsJson.NumberToString(ToNumber(n)),
                 JsonValueKind.Object => "[object Object]",
-                _ => n.ToJsonString(),
+                /* String(array) is Array.prototype.join(","), NOT JSON:
+                   String(["a"]) is "a", not "[\"a\"]". A null or an
+                   undefined element joins as an empty string, and a
+                   nested array is flattened by the same rule. */
+                JsonValueKind.Array => string.Join(",",
+                    ((JsonArray)n).Select(e => e is null ? "" : JsString(e))),
             };
         }
         catch
