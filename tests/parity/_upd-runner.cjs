@@ -139,7 +139,10 @@ function scrub(v) {
     let s = v;
     s = s.split("\\").join("/");
     const root = String(process.env.AURION_ROOT).split("\\").join("/");
-    /* the root turns up inside file contents too, not only at the start */
+    /* the root turns up inside file contents too, not only at the start -
+       and in a JSON file its separators are escaped, so it arrives
+       doubled once the backslashes have been turned round */
+    s = s.split(root.split("/").join("//")).join("<root>");
     s = s.split(root).join("<root>");
     s = s.replace(/[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+Z/g, "<iso>");
     s = s.replace(/_[0-9]{13}(?![0-9])/g, "_<ms>");

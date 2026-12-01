@@ -33,7 +33,10 @@ const RUNNER = path.join(HERE, "_upd-runner.cjs");
 const EXE = process.env.AURION_PARITY_EXE
   || path.join(REPO, "native", "AurionDesk.Parity", "bin", "Release", "net8.0", "AurionDesk.Parity");
 
-const TMP = fs.mkdtempSync(path.join(os.tmpdir(), "aurion-upd-parity-"));
+/* realpath, because on Windows os.tmpdir() hands back the 8.3 short
+   form and the modules resolve the long one - two names for the same
+   directory that no string comparison can reconcile. */
+const TMP = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "aurion-upd-parity-")));
 const jsRoot = path.join(TMP, "js");
 const csRoot = path.join(TMP, "cs");
 for (const r of [jsRoot, csRoot]) {

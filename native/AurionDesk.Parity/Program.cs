@@ -2123,8 +2123,10 @@ if (job["updScript"] is JsonArray updScript)
         if (v.GetValueKind() != JsonValueKind.String) return v.DeepClone();
         var s = v.GetValue<string>().Replace("\\", "/");
         var root = Paths.Root.Replace("\\", "/");
-        /* the root turns up inside file contents too, not only at the start */
-        s = s.Replace(root, "<root>");
+        /* the root turns up inside file contents too, not only at the start -
+           and in a JSON file its separators are escaped, so it arrives
+           doubled once the backslashes have been turned round */
+        s = s.Replace(root.Replace("/", "//"), "<root>").Replace(root, "<root>");
         s = System.Text.RegularExpressions.Regex.Replace(s,
             "[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+Z", "<iso>");
         s = System.Text.RegularExpressions.Regex.Replace(s, "_[0-9]{13}(?![0-9])", "_<ms>");
