@@ -1980,6 +1980,435 @@ if (job["ghScript"] is JsonArray ghScript)
     GithubUpdate.Reset();
 }
 
+
+/* --- updater: the whole module, with the clock, the platform, the old
+       server's sockets, the PowerShell and the timer as the only seams - */
+
+if (job["updScript"] is JsonArray updScript)
+{
+    Paths.Root = job["root"]?.GetValue<string>() ?? ".";
+    GithubUpdate.Reset();
+    Updater.Reset();
+    BuildStamp.Reset();
+
+    var upNow = 1_700_000_000_000L;
+    var upWindows = false;
+    var upGhReplies = new Queue<JsonObject>();
+    var upSrvReplies = new Queue<JsonObject>();
+    var upSent = new JsonArray();
+    var upSrvSent = new JsonArray();
+    var upRelaunches = 0;
+    var upEa = new JsonArray();
+    var upTimers = new JsonArray();
+    var upGhCalls = 0;
+    var upCancelAfter = -1;
+
+    List<byte[]> UpChunks(JsonObject reply)
+    {
+        var body = Convert.FromBase64String(reply["b64"] is null ? "" : reply["b64"]!.GetValue<string>());
+        var span = reply["chunk"] is null ? 0 : (int)reply["chunk"]!.GetValue<double>();
+        if (span <= 0) span = Math.Max(1, body.Length);
+        var chunks = new List<byte[]>();
+        for (var i = 0; i < body.Length; i += span)
+        {
+            var take = Math.Min(span, body.Length - i);
+            var piece = new byte[take];
+            Array.Copy(body, i, piece, 0, take);
+            chunks.Add(piece);
+        }
+        return chunks;
+    }
+
+    Dictionary<string, string> UpHeaders(JsonObject reply)
+    {
+        var headers = new Dictionary<string, string>();
+        foreach (var kv in reply["headers"] as JsonObject ?? new JsonObject())
+            headers[kv.Key] = kv.Value is null ? "" : kv.Value.GetValue<string>();
+        return headers;
+    }
+
+    GithubUpdate.Now = () => DateTime.UnixEpoch.AddMilliseconds(upNow);
+    GithubUpdate.Transport = (host, pathName, headers, timeout) =>
+    {
+        upSent.Add(new JsonObject
+        {
+            ["host"] = host,
+            ["path"] = pathName,
+            ["timeout"] = timeout,
+            ["auth"] = headers.ContainsKey("Authorization") ? "bearer" : "",
+            ["ifNoneMatch"] = headers.TryGetValue("If-None-Match", out var upInm) ? upInm : "",
+            ["accept"] = headers.TryGetValue("Accept", out var upAcc) ? upAcc : "",
+            ["agent"] = headers.TryGetValue("User-Agent", out var upUa) ? upUa : "",
+        });
+        var next = upGhReplies.Count > 0 ? upGhReplies.Dequeue() : new JsonObject { ["fault"] = "ENOREPLY" };
+        /* a cancel pressed while the install is running - it comes from
+           outside the module, which is where a user is */
+        upGhCalls += 1;
+        if (upCancelAfter >= 0 && upGhCalls >= upCancelAfter)
+        {
+            upCancelAfter = -1;
+            try { Updater.CancelApply(); } catch { /* nothing running */ }
+        }
+        if (next.ContainsKey("fault"))
+            throw new GithubUpdate.TransportFault(next["fault"] is null ? "" : next["fault"]!.GetValue<string>());
+        if (next["timeout"] is not null && next["timeout"]!.GetValue<bool>())
+            throw new GithubUpdate.TransportFault("");
+        return new GithubUpdate.Reply((int)next["status"]!.GetValue<double>(), UpHeaders(next), UpChunks(next));
+    };
+
+    Updater.Now = () => DateTime.UnixEpoch.AddMilliseconds(upNow);
+    Updater.IsWindows = () => upWindows;
+    Updater.CopyEaScript = () => upEa.Add("copy-ea.ps1");
+    Updater.ScheduleTimer = ms => upTimers.Add(ms);
+    Func<Updater.ServerRequest, GithubUpdate.Reply> upSocket = req =>
+    {
+        upSrvSent.Add(new JsonObject
+        {
+            ["host"] = req.Host,
+            ["port"] = req.Port,
+            ["path"] = req.Path,
+            ["method"] = req.Method,
+            ["timeout"] = req.TimeoutMs,
+            ["auth"] = "",
+            ["ifNoneMatch"] = "",
+            ["accept"] = req.Headers.TryGetValue("Accept", out var upSa) ? upSa : "",
+            ["agent"] = req.Headers.TryGetValue("User-Agent", out var upSu) ? upSu : "",
+            ["contentType"] = req.Headers.TryGetValue("Content-Type", out var upCt) ? upCt : "",
+            ["contentLength"] = req.Headers.TryGetValue("Content-Length", out var upCl) ? upCl : "",
+            ["body"] = req.Body,
+        });
+        var next = upSrvReplies.Count > 0 ? upSrvReplies.Dequeue() : new JsonObject { ["fault"] = "ENOREPLY" };
+        if (next.ContainsKey("fault"))
+        {
+            var code = next["fault"] is null ? "" : next["fault"]!.GetValue<string>();
+            /* node hands this error straight to the caller, code and all */
+            throw new InvalidOperationException(code.Length > 0 ? code : "network_error");
+        }
+        if (next["timeout"] is not null && next["timeout"]!.GetValue<bool>())
+            throw new InvalidOperationException("timeout");
+        return new GithubUpdate.Reply((int)next["status"]!.GetValue<double>(), UpHeaders(next), UpChunks(next));
+    };
+    Updater.ServerSocket = upSocket;
+    Updater.Relaunch = () => upRelaunches += 1;
+
+    /* Paths and times are the two things two different trees on two
+       different runs cannot agree on, so they are stated in terms both
+       sides can. */
+    JsonNode? UpScrub(JsonNode? v)
+    {
+        switch (v)
+        {
+            case null: return null;
+            case JsonArray arr:
+            {
+                var outArr = new JsonArray();
+                foreach (var e in arr) outArr.Add(UpScrub(e?.DeepClone()));
+                return outArr;
+            }
+            case JsonObject obj:
+            {
+                var outObj = new JsonObject();
+                foreach (var kv in obj) outObj[kv.Key] = UpScrub(kv.Value?.DeepClone());
+                return outObj;
+            }
+        }
+        if (v.GetValueKind() != JsonValueKind.String) return v.DeepClone();
+        var s = v.GetValue<string>().Replace("\\", "/");
+        var root = Paths.Root.Replace("\\", "/");
+        /* the root turns up inside file contents too, not only at the start */
+        s = s.Replace(root, "<root>");
+        s = System.Text.RegularExpressions.Regex.Replace(s,
+            "[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+Z", "<iso>");
+        s = System.Text.RegularExpressions.Regex.Replace(s, "_[0-9]{13}(?![0-9])", "_<ms>");
+        s = System.Text.RegularExpressions.Regex.Replace(s, "\\.tmp\\.[0-9]{13}", ".tmp.<ms>");
+        return s;
+    }
+
+    string UpRel(string p)
+    {
+        var norm = p.Replace("\\", "/");
+        var root = Paths.Root.Replace("\\", "/");
+        if (norm.StartsWith(root, StringComparison.OrdinalIgnoreCase)) return "<root>" + norm.Substring(root.Length);
+        var leaf = "/" + root.TrimEnd('/').Split('/').Last() + "/";
+        var cut = norm.IndexOf(leaf, StringComparison.OrdinalIgnoreCase);
+        return cut >= 0 ? "<root>" + norm.Substring(cut + leaf.Length - 1) : norm;
+    }
+
+    JsonArray UpList(string dir)
+    {
+        var rows = new List<string>();
+        void Walk(string d)
+        {
+            string[] entries;
+            try { entries = Directory.GetFileSystemEntries(d); }
+            catch { return; }
+            foreach (var e in entries)
+            {
+                if (Directory.Exists(e)) Walk(e);
+                else rows.Add(Path.GetRelativePath(dir, e).Replace("\\", "/"));
+            }
+        }
+        Walk(dir);
+        rows.Sort(StringComparer.Ordinal);
+        return new JsonArray(rows.Select(r => (JsonNode)r!).ToArray());
+    }
+
+    var upAnswers = new JsonArray();
+    foreach (var step in updScript)
+    {
+        var o = step!.AsObject();
+        try
+        {
+            JsonNode? v;
+            switch (o["op"]!.GetValue<string>())
+            {
+                case "writeRootUpd":
+                {
+                    var full = Path.Combine(Paths.Root, o["path"]!.GetValue<string>());
+                    Directory.CreateDirectory(Path.GetDirectoryName(full)!);
+                    File.WriteAllBytes(full, Convert.FromBase64String(o["b64"]!.GetValue<string>()));
+                    v = "written";
+                    break;
+                }
+
+                case "rmRootUpd":
+                {
+                    var full = Path.Combine(Paths.Root, o["path"]!.GetValue<string>());
+                    if (Directory.Exists(full)) Directory.Delete(full, true);
+                    else if (File.Exists(full)) File.Delete(full);
+                    v = "removed";
+                    break;
+                }
+
+                case "setEnvUpd":
+                    Environment.SetEnvironmentVariable(o["name"]!.GetValue<string>(),
+                        o["value"] is null || o["value"]!.GetValueKind() == JsonValueKind.Null
+                            ? null : o["value"]!.GetValue<string>());
+                    v = "set";
+                    break;
+
+                case "clockUpd": upNow = (long)o["ms"]!.GetValue<double>(); v = upNow; break;
+                case "platformUpd": upWindows = o["windows"]!.GetValue<bool>(); v = upWindows; break;
+
+                case "netUpd":
+                    upGhReplies.Clear();
+                    foreach (var r in o["replies"] as JsonArray ?? new JsonArray())
+                        upGhReplies.Enqueue((JsonObject)r!.DeepClone());
+                    upGhCalls = 0;
+                    upCancelAfter = o["cancelAfter"] is null ? -1 : (int)o["cancelAfter"]!.GetValue<double>();
+                    v = "armed";
+                    break;
+
+                case "srvUpd":
+                    upSrvReplies.Clear();
+                    foreach (var r in o["replies"] as JsonArray ?? new JsonArray())
+                        upSrvReplies.Enqueue((JsonObject)r!.DeepClone());
+                    v = "armed";
+                    break;
+
+                case "dropGhCache": GithubUpdate.DropCacheMemory(); v = "dropped"; break;
+
+                case "resetUpd":
+                {
+                    /* a fresh process: the one-per-process token purge
+                       has not happened yet */
+                    Updater.Reset();
+                    Updater.Now = () => DateTime.UnixEpoch.AddMilliseconds(upNow);
+                    Updater.IsWindows = () => upWindows;
+                    Updater.CopyEaScript = () => upEa.Add("copy-ea.ps1");
+                    Updater.ScheduleTimer = ms => upTimers.Add(ms);
+                    Updater.ServerSocket = upSocket;
+                    Updater.Relaunch = () => upRelaunches += 1;
+                    v = "reset";
+                    break;
+                }
+
+                case "sourceKind": v = Updater.GetSourceKind(); break;
+                case "sourceUrl": v = Updater.GetSourceUrl(); break;
+                case "settings": v = Updater.GetSettings(); break;
+                case "saveSettings": v = Updater.SaveSettings(o["patch"]); break;
+                case "purgeToken": v = Updater.PurgeStoredToken(); break;
+
+                case "manifest":
+                {
+                    var m = Updater.CollectLocalManifest();
+                    var paths = (m["files"] as JsonArray ?? new JsonArray())
+                        .Select(f => f!["path"]!.GetValue<string>())
+                        .OrderBy(x => x, StringComparer.Ordinal).ToList();
+                    v = new JsonObject
+                    {
+                        ["version"] = m["version"]?.DeepClone(),
+                        ["files"] = new JsonArray(paths.Select(x => (JsonNode)x!).ToArray()),
+                        ["count"] = paths.Count,
+                    };
+                    break;
+                }
+
+                case "manifestCount":
+                    v = (Updater.CollectLocalManifest()["files"] as JsonArray ?? new JsonArray()).Count;
+                    break;
+
+                case "fileHash":
+                    v = Updater.ComputeFileHash(Path.Combine(Paths.Root, o["path"]!.GetValue<string>()));
+                    break;
+
+                case "checkUpd": v = Updater.CheckForUpdates(); break;
+                case "stateUpd": v = Updater.GetUpdateState(); break;
+                case "progressUpd": v = Updater.GetApplyProgress(); break;
+                case "cancelUpd": v = Updater.CancelApply(); break;
+
+                case "applyUpd":
+                    v = Updater.ApplyUpdate(o["id"]!.GetValue<string>(),
+                        o["serverUrl"] is null ? "" : o["serverUrl"]!.GetValue<string>(),
+                        o["opts"] as JsonObject);
+                    break;
+
+                case "repairUpd": v = Updater.RepairInstall(o["opts"] as JsonObject); break;
+
+                case "purgeBytecodeUpd":
+                {
+                    var root = o["root"] is null ? null : Path.Combine(Paths.Root, o["root"]!.GetValue<string>());
+                    var rows = Updater.PurgeBytecode(root).Select(UpRel).OrderBy(x => x, StringComparer.Ordinal);
+                    v = new JsonArray(rows.Select(r => (JsonNode)r!).ToArray());
+                    break;
+                }
+
+                case "purgeCachesUpd":
+                {
+                    var root = o["root"] is null ? null : Path.Combine(Paths.Root, o["root"]!.GetValue<string>());
+                    var rows = Updater.PurgeCaches(root).Select(UpRel).OrderBy(x => x, StringComparer.Ordinal);
+                    v = new JsonArray(rows.Select(r => (JsonNode)r!).ToArray());
+                    break;
+                }
+
+                case "webviewProfile": v = Updater.WebviewProfileDir().Length > 0 ? "<profile>" : ""; break;
+
+                case "nextDelay":
+                    v = Updater.NextCheckDelayMs(
+                        o["last"] is null || o["last"]!.GetValueKind() == JsonValueKind.Null
+                            ? double.NaN : o["last"]!.GetValue<double>(),
+                        o["now"]!.GetValue<double>());
+                    break;
+
+                case "guardUpd":
+                {
+                    var verdict = o["verdict"];
+                    if (verdict is null || (verdict.GetValueKind() == JsonValueKind.String
+                        && verdict.GetValue<string>() == "none"))
+                    {
+                        Updater.SetAutoInstallGuard(null);
+                    }
+                    else if (verdict.GetValueKind() == JsonValueKind.String
+                             && verdict.GetValue<string>() == "throws")
+                    {
+                        Updater.SetAutoInstallGuard(() => throw new InvalidOperationException("guard blew up"));
+                    }
+                    else
+                    {
+                        var frozen = verdict.DeepClone();
+                        Updater.SetAutoInstallGuard(() => frozen.DeepClone());
+                    }
+                    v = "guard";
+                    break;
+                }
+
+                case "maybeAuto": v = Updater.MaybeAutoInstall(o["res"]); break;
+                case "startAuto": Updater.StartAutoChecker(); v = Updater.AutoCheckerArmed; break;
+                case "stopAuto": Updater.StopAutoChecker(); v = Updater.AutoCheckerArmed; break;
+
+                case "takeFromSnapshotUpd":
+                {
+                    var snap = new Dictionary<string, byte[]>();
+                    foreach (var e in o["entries"] as JsonArray ?? new JsonArray())
+                    {
+                        snap[e!["name"]!.GetValue<string>()] =
+                            Convert.FromBase64String(e["b64"]!.GetValue<string>());
+                    }
+                    var got = Updater.TakeFromSnapshot(snap, o["file"]);
+                    v = got is null ? null : new JsonObject
+                    {
+                        ["filePath"] = got.FilePath,
+                        ["hash"] = got.Hash,
+                        ["len"] = got.Buffer.Length,
+                    };
+                    break;
+                }
+
+                case "restoreUpd":
+                {
+                    var list = (o["applied"] as JsonArray ?? new JsonArray())
+                        .Select(a => a!.GetValue<string>()).ToList();
+                    var rows = Updater.RestoreFromBackup(
+                        Path.Combine(Paths.Root, o["backupDir"]!.GetValue<string>()), list);
+                    rows.Sort(StringComparer.Ordinal);
+                    v = new JsonArray(rows.Select(r => (JsonNode)r!).ToArray());
+                    break;
+                }
+
+                case "readFileUpd":
+                {
+                    var full = Path.Combine(Paths.Root, o["path"]!.GetValue<string>());
+                    v = File.Exists(full) ? File.ReadAllText(full, new UTF8Encoding(false)) : null;
+                    break;
+                }
+
+                case "sha256Upd":
+                {
+                    var full = Path.Combine(Paths.Root, o["path"]!.GetValue<string>());
+                    v = File.Exists(full)
+                        ? Convert.ToHexString(
+                            System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(full)))
+                            .ToLowerInvariant()
+                        : null;
+                    break;
+                }
+
+                case "lsUpd": v = UpList(Path.Combine(Paths.Root, o["path"]!.GetValue<string>())); break;
+
+                case "stampUpd":
+                {
+                    var st = BuildStamp.Read();
+                    v = st is null ? null : new JsonObject
+                    {
+                        ["date"] = st.Date,
+                        ["seq"] = st.Seq,
+                        ["version"] = st.Version,
+                        ["fingerprint"] = st.Fingerprint,
+                        ["at"] = st.At,
+                    };
+                    break;
+                }
+
+                case "drainUpd":
+                    v = new JsonObject
+                    {
+                        ["sent"] = upSent.DeepClone(),
+                        ["srvSent"] = upSrvSent.DeepClone(),
+                        ["relaunches"] = upRelaunches,
+                        ["eaCopies"] = upEa.DeepClone(),
+                        ["timers"] = upTimers.DeepClone(),
+                    };
+                    upSent = new JsonArray();
+                    upSrvSent = new JsonArray();
+                    upRelaunches = 0;
+                    upEa = new JsonArray();
+                    upTimers = new JsonArray();
+                    break;
+
+                default: v = "unknown-op"; break;
+            }
+            upAnswers.Add(UpScrub(v is null ? null : v.DeepClone()));
+        }
+        catch (Exception e)
+        {
+            upAnswers.Add("error:" + e.Message);
+        }
+    }
+    result["updScript"] = upAnswers;
+    GithubUpdate.Reset();
+    Updater.Reset();
+}
+
 stdout.Write(result.ToJsonString());
 stdout.Flush();
 
