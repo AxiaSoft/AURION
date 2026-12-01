@@ -183,6 +183,10 @@ startAll((desk, port) => {
              own, not here. */
           const v = engineCalls.filter((c) => !String(c.url).startsWith("/v1/license/bind"));
           engineCalls.length = 0;
+          /* Four questions asked at once arrive in whatever order the
+             sockets happen to settle: that they were all asked is the
+             behaviour, the order is the weather. */
+          if (step.sorted) v.sort((a, b) => (a.method + a.url).localeCompare(b.method + b.url));
           return record(v);
         }
         case "resetDesk": desk._resetThrottles(); return record("reset");

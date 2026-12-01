@@ -291,7 +291,7 @@ push({ op: "drainEngine" }, "which the engine is told about");
 req({ path: "/api/profile/settings" }, "and which is remembered on the account");
 req({ method: "POST", path: "/api/export/excel", body: { lang: "en" } },
   "exporting the history as a workbook");
-push({ op: "drainEngine" }, "four questions asked at once");
+push({ op: "drainEngine", sorted: true }, "four questions asked at once");
 req({ method: "POST", path: "/api/database", body: { url: "mysql://nope" } },
   "a database url of the wrong kind");
 req({ method: "POST", path: "/api/database", body: { url: "" } },

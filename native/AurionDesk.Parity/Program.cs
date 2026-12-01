@@ -2614,6 +2614,19 @@ if (job["deskScript"] is JsonArray deskScript)
                             if (curl.StartsWith("/v1/license/bind", StringComparison.Ordinal)) continue;
                             kept.Add(c!.DeepClone());
                         }
+                        /* Four questions asked at once arrive in whatever
+                           order the sockets settle. */
+                        if (Auth.Truthy(o["sorted"]))
+                        {
+                            var ordered = kept
+                                .OrderBy(c => (c?["method"]?.GetValue<string>() ?? "")
+                                    + (c?["url"]?.GetValue<string>() ?? ""), StringComparer.Ordinal)
+                                .Select(c => c!.DeepClone())
+                                .ToList();
+                            var sortedArr = new JsonArray();
+                            foreach (var c in ordered) sortedArr.Add(c);
+                            kept = sortedArr;
+                        }
                         v = kept;
                         for (var i = dkCalls.Count - 1; i >= 0; i--) dkCalls.RemoveAt(i);
                     }
