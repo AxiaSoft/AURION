@@ -216,12 +216,17 @@ public static class Billing
                been known to answer with the string "100", and that is
                NOT a successful payment request. */
             if (data is null || !IsExactly(data["code"], 100) || !Truthy(data["authority"]))
-                return new JsonObject
-                {
-                    ["ok"] = false,
-                    ["error"] = "gateway",
-                    ["detail"] = data?["message"]?.DeepClone(),
-                };
+            {
+                /* `detail: data && data.message`. With no data at all
+                   that is null and the key is KEPT; with data but no
+                   message it is undefined and JSON.stringify DROPS the
+                   key. Third time this distinction has mattered in
+                   this migration. */
+                var fail = new JsonObject { ["ok"] = false, ["error"] = "gateway" };
+                if (data is null) fail["detail"] = null;
+                else if (data.ContainsKey("message")) fail["detail"] = data["message"]?.DeepClone();
+                return fail;
+            }
             authority = JsString(data["authority"]);
             url = $"https://{startHost}/pg/StartPay/{authority}";
         }
