@@ -485,6 +485,19 @@ if (firstBad >= 0) {
 }
 if (js.length !== cs.length) fail("both sides answered every step", `JS ${js.length} vs C# ${cs.length}`);
 
+/* It has died once in CI with no verdict at all - the last line was
+   an ok and then nothing - so the judging reports where it got to and
+   says something even on a hard exit. */
+process.on("uncaughtException", (e) => {
+  console.log("FAIL the harness died outside any assertion  \u2014 " + (e && e.stack ? e.stack.slice(0, 600) : String(e)));
+  process.exit(1);
+});
+process.on("exit", (code) => {
+  if (code !== 0) console.log("-- auth parity ended at: " + section);
+});
+let section = "before judging";
+const mark = (name) => { section = name; console.log("-- " + name); };
+
 /* An assertion that throws is a failure like any other, and it has to
    say which step it was reading - a bare TypeError two thousand miles
    away in CI tells nobody anything. */
@@ -505,6 +518,7 @@ try {
     "but a whole emoji is untouched",
     "the guard must not mangle a password somebody actually uses");
 
+  mark("requests and tokens");
   ok(at("ip: the first hop of a forwarded chain") === "203.0.113.9",
     "only the first hop of a forwarded chain is recorded");
   ok(at("ip: x-forwarded-for wins") === "1.1.1.1",
@@ -519,6 +533,7 @@ try {
      && at("token: twenty is the first length accepted") !== "",
     "and twenty characters is exactly the floor");
 
+  mark("making users");
   ok(String(at("a username that is only spaces is no username")).startsWith("error:400:"),
     "a blank username is a 400, not a user");
   ok(String(at("a second owner is refused while the first is active")).startsWith("error:409:"),
@@ -555,6 +570,7 @@ try {
     "an array takes the object branch and then finds no value, so it matches nobody",
     "measured rather than assumed - typeof [] is \"object\", so it is NOT wrapped");
 
+  mark("logging in");
   ok(at("login: the right password") !== null, "the right password gets in");
   ok(at("login: in the wrong case") !== null, "and the username is case insensitive");
   ok(at("login: the wrong password") === null, "the wrong one does not");
@@ -570,6 +586,7 @@ try {
   ok(hashes && hashes.cost === 12, "at cost 12", `cost ${hashes && hashes.cost}`);
   ok(hashes && hashes.length === 60, "and is a 60-character bcrypt string");
 
+  mark("roles and profiles");
   ok(String(at("but nobody can be promoted to owner through this door")).startsWith("error:400:"),
     "owner is not a role anybody can be given");
   ok(String(at("and the owner cannot be demoted")).startsWith("error:403:"),
@@ -598,6 +615,7 @@ try {
      && at("the phone flag is its own flag").gmail_verified === true,
     "the two channels are verified independently");
 
+  mark("sessions and jwt");
   ok(at("the session length comes from the config") === 9,
     "the session length comes from the config, not a constant");
 
@@ -631,6 +649,7 @@ try {
     "and a forged signature says so",
     "auth.js reads this message to choose between invalid_token and token_expired");
 
+  mark("middleware");
   ok(at("no token is a 401 asking for auth").status === 401
      && at("no token is a 401 asking for auth").error === "auth_required",
     "no token is a 401 asking for auth");
@@ -656,6 +675,7 @@ try {
     "a revoked session carries both the flag and the time",
     "the time is what makes an audit possible");
 
+  mark("revocation and passwords");
   ok(at("and a disabled user cannot log in even with the right password") === null,
     "a disabled user cannot log in with the right password");
   ok(at("and they are back") !== null, "and enabling them lets them back in");
@@ -671,6 +691,7 @@ try {
   ok(at("the old password stops working") === null && at("and the new one works") !== null,
     "changing the password really changes the password");
 
+  mark("two factor");
   ok(at("enrolling a user who does not exist").error === "missing",
     "enrolling a user who does not exist");
   const enrol = at("enrolling the trader");
@@ -698,6 +719,7 @@ try {
   ok(at("and now there is no secret to check against") === false,
     "and the secret is really gone afterwards");
 
+  mark("tickets");
   ok(at("and peeking does not consume it") !== null
      && at("twice") !== null,
     "peeking at a ticket does not consume it");
@@ -730,6 +752,7 @@ try {
     "the user row followed the shipped language and ignored the one that is not shipped",
     "settings may hold anything; the user row holds only what the desk can render");
 
+  mark("the access log");
   const twoNewest = at("the two newest lines");
   ok(twoNewest.length === 2, "a limit of two gives two lines");
   ok(twoNewest[0].detail.length <= 400,
@@ -744,6 +767,7 @@ try {
     "a negative limit is handed to slice, which reads it as an offset from the end",
     "nobody meant that, but both sides do it, so the desk and its replacement still agree");
 
+  mark("the epoch");
   const before = at("the epoch before rotating");
   const after = at("gives a new one");
   ok(before !== after && typeof after === "string" && after.length === 32,
