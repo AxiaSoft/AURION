@@ -218,6 +218,7 @@ check in `tests/parity/`:
 | `backend/src/auth.js` (647) + the HS256 slice of `jsonwebtoken` | `Auth.cs`, `Jwt.cs` | **201 steps, 105 assertions**: the owner protections, the session epoch, the bearer rule, the two-factor round trip and the lone-surrogate guard. Eight nudged stand-ins proved red |
 | `backend/src/engine-supervisor.js` (589) — every decision, not the spawn | `EngineSupervisor.cs` | **184 steps, 78 assertions**: three strikes, the doubling backoff, the ceiling, the ten-minute rest, busy-not-gone, and every log line verbatim. Seven nudged stand-ins proved red |
 | `backend/src/github-update.js` (1,036) — everything but the socket | `GithubUpdate.cs` | **521 steps, 128 assertions**: the conditional-request cache, the hourly budget, the pinned branch, the shippable set, the landing count behind the build number, git's own blob hash, the redirect rules and the zip reader - and what TRAVELLED, header by header. Eleven nudged stand-ins proved red |
+| `backend/src/updater.js` (1,306) — everything but the old server's socket | `Updater.cs` | **187 steps, 95 assertions**: the settings the dashboard may and may not change, the stored token purged on first run, the manifest, the check, the install with its backups, the cooperative cancel that puts every file back, the forged file list that reaches nothing, the cache purge, the repair install and the automatic-install guard. Eleven nudged stand-ins proved red |
 | `backend/src/support-window.js` + `engine.js` — partial | `SupportWindow.cs`, `Engine.cs` | a 602-step script against a stand-in engine in its own process: 261 malformed update-states at nine moments each, the busy/offline machine on a clock the test controls, and real requests to a route that never answers |
 
 `proveExists()` in `identity.js` is deliberately not ported yet: it does a
@@ -765,3 +766,30 @@ base64, and does not insist on padding - is doing real work. A strict
 `Convert.FromBase64String` refuses every genuine answer GitHub gives.
 The C# therefore strips to the base64 alphabet and re-pads before
 decoding, which is what the JavaScript does in C.
+
+
+## What porting `updater.js` turned up
+
+The GitHub channel is not mocked here. Both sides run the real update
+client against its own transport seam, so the install loop in this
+harness is driven by real archives, real blob hashes and real
+rate-limit errors; only the clock, the platform, the old private update
+server's socket, the PowerShell that copies the experts and the
+auto-check timer are stood in for.
+
+Two things were learned rather than ported.
+
+**The file list is filtered twice, and either guard alone is enough.**
+A forged `data/update-state.json` naming `data/users.json` is refused
+by the protected-path test and, independently, by holding the write to
+the same set the check was allowed to read. Removing either one on its
+own changes nothing observable; the harness only goes red when both
+are gone. That is defence in depth working as intended, and it is
+recorded here so a later reader does not delete the "dead" one.
+
+**Installing an update that has just been installed is not
+`already_current`.** The state file stops offering it, so the id no
+longer matches and the module re-checks; the re-check finds the desk
+current and the call ends `update_not_found`. `already_current` is
+reached by a different road - a target whose every file is filtered
+out - which is what the forged-list step exercises.
