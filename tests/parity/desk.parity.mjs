@@ -34,7 +34,7 @@ const FACTORY = JSON.parse(fs.readFileSync(path.join(REPO, "config", "aurion.fac
 const LANGS = ["en", "fa", "ar"];
 
 for (const r of [jsRoot, csRoot]) {
-  for (const sub of ["data", "config", "lang", "apps/web"]) {
+  for (const sub of ["data", "config", "lang", "apps/web", "backend/src"]) {
     fs.mkdirSync(path.join(r, sub), { recursive: true });
   }
   fs.writeFileSync(path.join(r, "config", "aurion.factory.json"), JSON.stringify(FACTORY, null, 2));
@@ -42,6 +42,11 @@ for (const r of [jsRoot, csRoot]) {
   for (const l of LANGS) {
     fs.copyFileSync(path.join(REPO, "lang", l + ".json"), path.join(r, "lang", l + ".json"));
   }
+  /* the database is reached through a Python script that sits next to
+     the JavaScript calling it, and the C# side looks for it under its
+     own root */
+  fs.copyFileSync(path.join(REPO, "backend", "src", "access_db.py"),
+    path.join(r, "backend", "src", "access_db.py"));
   fs.writeFileSync(path.join(r, "apps", "web", "index.html"), "<!doctype html><title>AURION</title>\n");
   fs.writeFileSync(path.join(r, "apps", "web", "app.css"), "body{color:#fff}\n");
 }
