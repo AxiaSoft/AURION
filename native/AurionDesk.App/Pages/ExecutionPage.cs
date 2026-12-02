@@ -257,7 +257,7 @@ public sealed class ExecutionPage : SnapshotPage
         var close = new Button
         {
             Content = Kit.Say("exec.close"),
-            HorizontalAlignment = HorizontalAlignment.Right,
+            HorizontalAlignment = Microsoft.UI.Xaml.HorizontalAlignment.Right,
         };
         close.Click += async (s, _) => await Close((Button)s, ticket);
 
