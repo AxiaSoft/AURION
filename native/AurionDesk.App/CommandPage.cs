@@ -218,6 +218,12 @@ public sealed class CommandPage : IPage
          * window before sign-in. Whichever speaks last wins, which
          * is right: both are reporting the same engine, and the
          * fresher answer is the true one. */
+        /* Trades, spoken. The web desk makes a sound and raises a
+           Windows notification when money moves and stays silent
+           for everything else; a native window that said nothing
+           was the one place a filled order could pass unnoticed. */
+        _live.Message += frame => Post(() => Announce(frame));
+
         _live.EngineState += state => Post(() => ShowEngine(state));
         _live.Start();
 
@@ -240,6 +246,43 @@ public sealed class CommandPage : IPage
     /// touched on the one that made it.
     /// </summary>
     private void Post(Action work) => _queue?.TryEnqueue(() => work());
+
+    /// <summary>
+    /// A trade opened or closed: say so out loud, and in Windows.
+    ///
+    /// Only trades. Status frames - reconnects, saved settings,
+    /// refusals - stay silent on purpose: a sound that fires for
+    /// everything is a sound the trader learns to ignore, and the
+    /// one it needs to carry is the fill.
+    /// </summary>
+    private void Announce(JsonNode? frame)
+    {
+        if (Auth.JsText(frame?["type"]) != "trade") return;
+
+        var trade = frame?["data"] ?? frame;
+        var kind = Auth.JsText(trade?["kind"]);
+        if (kind.Length == 0) return;
+
+        var result = Auth.JsText(trade?["result"]);
+        /* A scratch is still an exit worth seeing, but it is not
+           news - it gets the quiet sound, as on the web desk. */
+        var slot = kind == "entry" ? "entry"
+            : result == "flat" ? "notice"
+            : result == "loss" ? "loss"
+            : "profit";
+        Chime.Event(slot);
+
+        if (!Prefs.Flag("windows", true)) return;
+
+        var symbol = Auth.JsText(trade?["symbol"]);
+        var side = Auth.JsText(trade?["side"]).ToUpperInvariant();
+        var title = I18n.T(_lang, kind == "entry" ? "notify.entry"
+            : result == "loss" ? "notify.exit_loss"
+            : result == "flat" ? "notify.exit_flat"
+            : "notify.exit_profit");
+        var body = (side + " " + symbol).Trim();
+        Chime.Toast(title, body.Length > 0 ? body : title);
+    }
 
     /// <summary>
     /// The engine, in the desk's own three states. Busy counts as up,

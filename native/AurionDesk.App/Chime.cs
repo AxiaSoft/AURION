@@ -1,3 +1,5 @@
+using Microsoft.Windows.AppNotifications;
+using Microsoft.Windows.AppNotifications.Builder;
 using Windows.Media.Core;
 using Windows.Media.Playback;
 
@@ -23,6 +25,7 @@ namespace Aurion.Desk.App;
 public static class Chime
 {
     private static MediaPlayer? _player;
+    private static bool _registered;
     private static readonly object Lock = new();
 
     /// <summary>
@@ -59,6 +62,44 @@ public static class Chime
                silently silent is one the trader will trust to make a
                noise it is never going to make. */
             Desk.LogLine($"the sound \"{name}\" would not play: {e.Message}");
+        }
+    }
+
+    /// <summary>
+    /// A Windows notification, for a trade the trader may not be
+    /// looking at the desk for.
+    ///
+    /// Registered lazily on the first one: an unpackaged process
+    /// has to tell Windows it exists before it is allowed to raise
+    /// a notification, and doing that at start-up would make a
+    /// feature the trader may have switched off into a thing the
+    /// window has to succeed at before it can open.
+    ///
+    /// Silent on refusal. A desk that cannot raise a toast has
+    /// still played the sound and still has the bell.
+    /// </summary>
+    public static void Toast(string title, string body)
+    {
+        try
+        {
+            lock (Lock)
+            {
+                if (!_registered)
+                {
+                    AppNotificationManager.Default.Register();
+                    _registered = true;
+                }
+            }
+
+            var note = new AppNotificationBuilder()
+                .AddText(title)
+                .AddText(body)
+                .BuildNotification();
+            AppNotificationManager.Default.Show(note);
+        }
+        catch (Exception e)
+        {
+            Desk.LogLine("Windows would not take a notification from this desk: " + e.Message);
         }
     }
 
