@@ -39,8 +39,9 @@ public sealed class Shell
     /// <summary>The nav, in the order the web desk lists it.</summary>
     private static readonly string[] NavKeys =
     {
-        "command", "markets", "intelligence", "strategies", "risk",
-        "execution", "charts", "terminal", "history", "settings",
+        "command", "markets", "intelligence", "calendar", "strategies",
+        "risk", "execution", "charts", "terminal", "backtest",
+        "history", "upgrade", "settings", "about",
     };
 
     public Shell(string theme, string lang)
@@ -173,9 +174,39 @@ public sealed class Shell
         return button;
     }
 
+    /// <summary>
+    /// Which rail item is the page on the stage.
+    ///
+    /// The web rail marks it with a tinted panel and an accent bar
+    /// down the inside edge. Without that, ten identical rows give a
+    /// trader no way of knowing where in the desk they are - and the
+    /// page title alone is three feet away at the other end of the
+    /// bar.
+    /// </summary>
+    private void Mark(string here)
+    {
+        foreach (var (key, button) in _navButtons)
+        {
+            var on = key == here;
+            button.Background = on ? Colour("Glass2") : Transparent;
+            button.Foreground = Colour(on ? "Ink" : "Muted");
+            button.BorderBrush = on ? Colour("Accent") : Transparent;
+            /* The bar is the border's inside edge, so it follows the
+               writing direction without a second rule for Persian. */
+            button.BorderThickness = new Thickness(2, 0, 0, 0);
+            button.FontWeight = on
+                ? Microsoft.UI.Text.FontWeights.SemiBold
+                : Microsoft.UI.Text.FontWeights.Normal;
+        }
+    }
+
     private Button NavChrome(string key) => new()
     {
-        Content = new TextBlock { Text = Say("nav." + key) },
+        Content = new TextBlock
+        {
+            Text = Say("nav." + key),
+            TextTrimming = TextTrimming.CharacterEllipsis,
+        },
         HorizontalAlignment = HorizontalAlignment.Stretch,
         HorizontalContentAlignment = HorizontalAlignment.Left,
         MinHeight = 44,
@@ -197,6 +228,9 @@ public sealed class Shell
     public void Show(IPage page)
     {
         _title.Text = Say(page.TitleKey);
+        Mark(page.TitleKey.StartsWith("nav.", StringComparison.Ordinal)
+            ? page.TitleKey[4..]
+            : "");
         /* Build once per page, then keep it.
            Build() is not idempotent - it hands out the same TextBlocks
            the page holds references to, and a XAML element may have
@@ -267,7 +301,14 @@ public sealed class Shell
         _actions.Children.Add(Round("\uE793", "settings.theme", () => ThemeAsked?.Invoke()));
         _actions.Children.Add(Action("", () => LanguageAsked?.Invoke(), _language));
         _actions.Children.Add(Action("exec.close_all", () => FlattenAsked?.Invoke(_flatten), _flatten));
-        _actions.Children.Add(Action("exec.kill", () => KillAsked?.Invoke(_kill), _kill, "Bad"));
+        /* Kill is .btn.tiny.danger on the web desk - filled rose with
+           white text, not another outline. The one control that stops
+           every robot on the account should not look like the one
+           that changes the language. */
+        var kill = Action("exec.kill", () => KillAsked?.Invoke(_kill), _kill, "Ink");
+        kill.Background = Colour("Bad");
+        kill.BorderBrush = Colour("Bad");
+        _actions.Children.Add(kill);
         Grid.SetColumn(_actions, 1);
         row.Children.Add(_actions);
 
@@ -300,19 +341,23 @@ public sealed class Shell
     /// <summary>A round icon button, the web header's .icon-btn.</summary>
     private Button Round(string glyph, string tip, Action press)
     {
+        /* The web desk's .icon-btn: a 42px square with a 12px
+           corner, not a circle. A radius larger than half the box
+           does not make a rounder square, it makes a lens with two
+           points on it - which is what a 999 here drew. */
         var button = new Button
         {
-            Width = 32,
-            Height = 32,
+            Width = 42,
+            Height = 42,
             Padding = new Thickness(0),
-            CornerRadius = new CornerRadius(999),
+            CornerRadius = new CornerRadius(12),
             Background = Transparent,
             BorderBrush = Colour("Line"),
             BorderThickness = new Thickness(1),
             Content = new FontIcon
             {
                 Glyph = glyph,
-                FontSize = 15,
+                FontSize = 18,
                 FontFamily = Symbols,
                 Foreground = Colour("Muted"),
             },
@@ -336,8 +381,13 @@ public sealed class Shell
            the language button says the language, not a sentence. */
         if (key.Length > 0) button.Content = Say(key);
         button.FontSize = 12;
-        button.Padding = new Thickness(12, 5, 12, 5);
-        button.CornerRadius = new CornerRadius(999);
+        /* .btn.tiny, to the pixel: 32 tall, 12 of side padding, a
+           10px corner. */
+        button.MinHeight = 32;
+        button.Height = 32;
+        button.Padding = new Thickness(12, 0, 12, 0);
+        button.CornerRadius = new CornerRadius(10);
+        button.FontWeight = Microsoft.UI.Text.FontWeights.Medium;
         button.Background = Transparent;
         button.Foreground = Colour(token);
         button.BorderBrush = Colour("Line");
