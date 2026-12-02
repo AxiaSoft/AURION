@@ -66,7 +66,7 @@ public sealed class MarketsPage : IPage
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
         };
-        page.Loaded += (_, _) => Start(page.DispatcherQueue);
+        page.Loaded += (_, _) => Program.Guarded(() => Start(page.DispatcherQueue));
         page.Unloaded += (_, _) => Stop();
         return page;
     }

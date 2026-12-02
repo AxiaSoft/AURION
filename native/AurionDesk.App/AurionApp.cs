@@ -104,10 +104,10 @@ public sealed class AurionApp : Application
             ["settings"] = new SettingsPage(shell, kit, desk, session, lang, theme),
         };
 
-        shell.Navigated += key =>
+        shell.Navigated += key => Program.Guarded(() =>
         {
             if (pages.TryGetValue(key, out var page)) shell.Show(page);
-        };
+        });
 
         /* The rail is dead until somebody is signed in.
            Not hidden - the shape of the product is not a secret, and
@@ -115,11 +115,11 @@ public sealed class AurionApp : Application
            that has to be re-learned at the worst moment. Disabled
            says the same thing without a sentence to translate. */
         var login = new LoginPage(shell, kit, desk, session);
-        session.Changed += () =>
+        session.Changed += () => Program.Guarded(() =>
         {
             shell.SetRail(session.SignedIn ? pages.Keys : Array.Empty<string>());
             shell.Show(session.SignedIn ? command : login);
-        };
+        });
 
         Program.Note("the pages are built");
         var root = shell.Build(new Grid());

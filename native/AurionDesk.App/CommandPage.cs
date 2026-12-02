@@ -72,7 +72,7 @@ public sealed class CommandPage : IPage
         /* Start listening only once the page is on screen, and stop
            when it leaves: a timer or a socket that outlives its view
            is a view that gets updated after it is gone. */
-        page.Loaded += (_, _) => Start(page.DispatcherQueue);
+        page.Loaded += (_, _) => Program.Guarded(() => Start(page.DispatcherQueue));
         page.Unloaded += (_, _) => Stop();
         return page;
     }

@@ -140,6 +140,17 @@ public static class Program
         catch (Exception e) { Note($"a handler failed: 0x{e.HResult:X8} {e}"); }
     }
 
+    /// <summary>
+    /// The same, for work that is not asynchronous. XAML raises Loaded
+    /// and Click itself, so what escapes a handler escapes into the
+    /// framework.
+    /// </summary>
+    public static void Guarded(Action work)
+    {
+        try { work(); }
+        catch (Exception e) { Note($"a handler failed: 0x{e.HResult:X8} {e}"); }
+    }
+
     /// <summary>The same record, for the window to write its own steps into.</summary>
     public static void Note(string step)
     {

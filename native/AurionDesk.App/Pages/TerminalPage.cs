@@ -58,7 +58,7 @@ public sealed class TerminalPage : IPage
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
         };
-        _scroll.Loaded += (_, _) => Start(_scroll.DispatcherQueue);
+        _scroll.Loaded += (_, _) => Program.Guarded(() => Start(_scroll.DispatcherQueue));
         _scroll.Unloaded += (_, _) => Stop();
         return _scroll;
     }

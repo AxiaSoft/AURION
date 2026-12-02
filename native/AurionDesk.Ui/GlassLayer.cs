@@ -44,6 +44,12 @@ public sealed class GlassLayer : IDisposable
     {
         ArgumentNullException.ThrowIfNull(element);
 
+        /* Everything from here on is the composition stack, which is
+           the part of the window a machine is entitled to refuse. The
+           brush builder already falls back to a flat surface; this
+           covers the plumbing around it - getting the element's
+           visual, making the sprite, attaching it - because a sprite
+           that cannot be created is still only a surface. */
         var visual = ElementCompositionPreview.GetElementVisual(element);
         var compositor = visual.Compositor;
 

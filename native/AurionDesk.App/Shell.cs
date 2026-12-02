@@ -313,7 +313,19 @@ public sealed class Shell
     /// sized zero is invisible however good the brush behind it is.
     /// </summary>
     private void Frost(FrameworkElement element, string recipe) =>
-        element.Loaded += (_, _) => GlassLayer.Attach(element, recipe, _theme);
+        element.Loaded += (_, _) =>
+        {
+            /* Loaded is raised by XAML itself, so what is thrown here
+               goes straight out of the framework and takes the window
+               with it. A surface that cannot be frosted is a plainer
+               surface, not a reason to close a desk. */
+            try { GlassLayer.Attach(element, recipe, _theme); }
+            catch (Exception e)
+            {
+                Program.Note($"the {recipe} surface stayed plain: "
+                    + $"0x{e.HResult:X8} {e.GetType().Name}: {e.Message}");
+            }
+        };
 
     private SolidColorBrush Colour(string token) =>
         new(Glass.ToColor(Theme.Colour(_theme, token)));
