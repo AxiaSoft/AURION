@@ -239,7 +239,15 @@ $keep = @(
     "-e", "*.env",
     "-e", "panel.token",
     "-e", "seed.key",
-    "-e", "data/"
+    "-e", "data/",
+    # runtime/ holds this tree's own Python - the FIRST interpreter the
+    # build looks for, and on a machine with no system Python the only
+    # one. It is untracked, so the sweep deleted it, and the next build
+    # stopped with "No usable Python was found" on a machine that had
+    # been building happily for weeks. It went unnoticed for as long as
+    # it did because the script used to die at the fetch and never
+    # reached this line.
+    "-e", "runtime/"
 )
 
 $stray = @(@(git clean -nd @keep 2>$null) | ForEach-Object { $_ -replace "^Would remove ", "" })
