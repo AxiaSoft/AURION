@@ -27,6 +27,15 @@ public sealed class StrategiesPage : SnapshotPage
     private readonly TextBlock _minConf = new();
     private readonly StackPanel _list = new();
     private readonly Button _arm = new();
+
+    /* The two guards the web robot card carries beside auto-trade.
+       Neither needs auto-trade to be on - the danger guard watches
+       trades the trader opened by hand too - which is exactly why a
+       window without them was a window that could not show, let
+       alone change, what was protecting an open position. */
+    private readonly CheckBox _danger = new();
+    private readonly CheckBox _riskFree = new();
+    private readonly TextBlock _guardSaid = new();
     private readonly DeskClient _client;
     private bool _armed;
 
@@ -51,6 +60,33 @@ public sealed class StrategiesPage : SnapshotPage
                 Kit.Line("strategies.ai_gate", _gate),
                 Kit.Line("strategies.min_conf", _minConf),
                 _arm,
+            },
+        }));
+
+        _danger.Content = Kit.Say("strategies.danger_title");
+        _danger.Checked += (_, _) => Program.Safely(() => Guard(_danger, "api/danger", true));
+        _danger.Unchecked += (_, _) => Program.Safely(() => Guard(_danger, "api/danger", false));
+
+        _riskFree.Content = Kit.Say("strategies.rf_title");
+        _riskFree.Checked += (_, _) => Program.Safely(() => Guard(_riskFree, "api/risk_free", true));
+        _riskFree.Unchecked += (_, _) => Program.Safely(() => Guard(_riskFree, "api/risk_free", false));
+
+        _guardSaid.TextWrapping = Microsoft.UI.Xaml.TextWrapping.Wrap;
+        _guardSaid.Foreground = Kit.Colour("Muted");
+
+        body.Children.Add(Shell.Card(new StackPanel
+        {
+            Spacing = 8,
+            Children =
+            {
+                Kit.Heading("strategies.danger_title"),
+                Kit.Note("strategies.danger_help"),
+                _danger,
+                Kit.Note("strategies.danger_prop_note"),
+                Kit.Heading("strategies.rf_title"),
+                Kit.Note("strategies.rf_help"),
+                _riskFree,
+                _guardSaid,
             },
         }));
 
@@ -86,6 +122,21 @@ public sealed class StrategiesPage : SnapshotPage
         _gate.Text = Kit.Say(Auth.Truthy(strategy?["ai_gate"]) ? "about.on" : "about.off");
         var minimum = PageKit.Number(strategy?["min_confidence"] ?? strategy?["min_conf"]);
         _minConf.Text = minimum is null ? PageKit.Dash : minimum.Value.ToString("0.0") + "%";
+
+        /* Painted, not posted. Setting IsChecked raises the same
+           event the trader's click does, so the echo guard is held
+           across both. */
+        _echo = true;
+        try
+        {
+            _danger.IsChecked = Auth.Truthy(strategy?["danger_guard"]?["enabled"]
+                ?? strategy?["danger"]?["enabled"]);
+            _riskFree.IsChecked = Auth.Truthy(strategy?["risk_free"]?["enabled"]);
+        }
+        finally
+        {
+            _echo = false;
+        }
 
         Fill(_list, PageKit.Rows(strategy?["list"] ?? data?["strategies"]).Select(Line));
 
@@ -162,6 +213,47 @@ public sealed class StrategiesPage : SnapshotPage
         {
             box.IsEnabled = true;
         }
+    }
+
+    /// <summary>
+    /// One of the two guards, on or off, through the same route the
+    /// browser posts to.
+    /// </summary>
+    private async Task Guard(CheckBox box, string route, bool on)
+    {
+        if (_echo) return;
+        box.IsEnabled = false;
+        try
+        {
+            var body = new JsonObject { ["enabled"] = on };
+            /* The ladder travels with the switch on risk-free: the
+               web desk sends both, and sending only "enabled" turns
+               the feature on with no rungs to climb. */
+            if (route == "api/risk_free") body["ladder"] = on;
+
+            var answer = await _client.Post(route, body);
+            if (answer is null || !Auth.Truthy(answer["ok"]))
+            {
+                _echo = true;
+                try { box.IsChecked = !on; }
+                finally { _echo = false; }
+                Said("errors.generic", "Bad");
+                return;
+            }
+            Said(route == "api/danger"
+                ? (on ? "strategies.danger_on" : "strategies.danger_off")
+                : (on ? "strategies.rf_on" : "strategies.rf_off"), on ? "Ok" : "Muted");
+        }
+        finally
+        {
+            box.IsEnabled = true;
+        }
+    }
+
+    private void Said(string key, string token)
+    {
+        _guardSaid.Text = Kit.Say(key);
+        _guardSaid.Foreground = Kit.Colour(token);
     }
 
     private async Task Arm()
