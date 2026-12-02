@@ -1138,35 +1138,19 @@ public sealed class Shell
                a 22px corner, and the window's 16 against the same
                corner read as cramped. */
             Padding = new Thickness(18, 16, 18, 16),
-            /* The card's own body, which the window did not have.
-               .card is a vertical gradient AND a backdrop-filter,
-               not just a backdrop-filter: the blur alone is a
-               window onto the wallpaper, and what makes it read as
-               a pane of glass rather than as a hole is the wash of
-               surface colour laid over it. Frosting with nothing on
-               top is most of "the glass is not complete". */
-            Background = Wash(),
+            /* No Background. A gradient wash was tried here, to copy
+               the one .card carries over its backdrop-filter, and it
+               was wrong: the frosted sprite ALREADY lays the Glass
+               tint over the blur, so a second tint on top of it -
+               and a graded one at that - made the card read solid at
+               the top and see-through at the bottom. One tint, from
+               the recipe, evenly. */
             Child = content,
         };
         Frost(card, "Glass18Sat130");
         Lip(card);
         return card;
     }
-
-    /// <summary>
-    /// The surface wash every panel carries: lighter at the top,
-    /// thinner at the bottom, exactly as .card is written.
-    /// </summary>
-    private LinearGradientBrush Wash() => new()
-    {
-        StartPoint = new Windows.Foundation.Point(0, 0),
-        EndPoint = new Windows.Foundation.Point(0, 1),
-        GradientStops =
-        {
-            new GradientStop { Offset = 0, Color = Shade("Glass", 0.62) },
-            new GradientStop { Offset = 1, Color = Shade("Glass2", 0.50) },
-        },
-    };
 
     /// <summary>
     /// The hairline across a card's top edge (.card::before): a thread

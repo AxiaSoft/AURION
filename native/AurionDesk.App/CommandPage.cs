@@ -54,6 +54,7 @@ public sealed class CommandPage : IPage
     private readonly TextBlock _server = new();
     private readonly StackPanel _positions = new();
     private readonly StackPanel _strategies = new();
+    private readonly Grid _strategyGrid = new() { ColumnSpacing = 14, RowSpacing = 14 };
 
     /* The masthead's units and the chip the share of the balance is
        drawn in: the web puts the currency one step down from the
@@ -145,10 +146,14 @@ public sealed class CommandPage : IPage
                 _positions,
             },
         }));
+        /* The live strategies, as cards in two columns - .grid.g-2
+           in the browser, which is the one place on this page the
+           stylesheet does ask for a grid. */
+        _strategies.Spacing = 14;
         cards.Children.Add(_shell.Card(new StackPanel
         {
-            Spacing = 8,
-            Children = { kit.Heading("strategies.live"), _strategies },
+            Spacing = 12,
+            Children = { Section(kit, "strategies.live"), _strategyGrid },
         }));
         /* The engine state, the build and the support window used
            to have a card each at the bottom of this page. None of
@@ -830,17 +835,48 @@ public sealed class CommandPage : IPage
         if (_positions.Children.Count == 0) _positions.Children.Add(kit.Note("status.no_positions"));
 
         var strategies = PageKit.Rows(snap?["strategy"]?["live"] ?? snap?["strategies"]);
-        _strategies.Children.Clear();
-        foreach (var row in strategies.Take(20))
+        _strategyGrid.Children.Clear();
+        _strategyGrid.RowDefinitions.Clear();
+        _strategyGrid.ColumnDefinitions.Clear();
+
+        if (strategies.Count == 0)
         {
-            _strategies.Children.Add(kit.Row(new[]
+            _strategyGrid.ColumnDefinitions.Add(new ColumnDefinition
             {
-                Text(row?["name"] ?? row?["id"]),
-                Text(row?["symbol"]),
-                Text(row?["signal"] ?? row?["state"]),
-            }, "Ink"));
+                Width = new GridLength(1, GridUnitType.Star),
+            });
+            _strategyGrid.Children.Add(kit.Note("strategies.none"));
         }
-        if (_strategies.Children.Count == 0) _strategies.Children.Add(kit.Note("strategies.none"));
+        else
+        {
+            /* Two columns, or one when there is not room for two.
+               Written out here rather than through Spread because
+               the count is not two - it is however many strategies
+               the engine is running. */
+            var columns = _width > 0 && _width < 900 ? 1 : 2;
+            for (var c = 0; c < columns; c++)
+            {
+                _strategyGrid.ColumnDefinitions.Add(new ColumnDefinition
+                {
+                    Width = new GridLength(1, GridUnitType.Star),
+                });
+            }
+
+            var taken = strategies.Take(20).ToList();
+            var rows = (taken.Count + columns - 1) / columns;
+            for (var r = 0; r < rows; r++)
+            {
+                _strategyGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            }
+
+            for (var i = 0; i < taken.Count; i++)
+            {
+                var card = StrategyCard.Build(_shell, kit, taken[i]);
+                Grid.SetColumn(card, i % columns);
+                Grid.SetRow(card, i / columns);
+                _strategyGrid.Children.Add(card);
+            }
+        }
     }
 
     /// <summary>One risk figure against the limit it is measured on.</summary>
