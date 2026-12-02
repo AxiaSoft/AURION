@@ -30,6 +30,14 @@ public sealed class BacktestPage : SnapshotPage
     private readonly ComboBox _symbol = new();
     private readonly ComboBox _timeframe = new();
     private readonly ComboBox _span = new();
+
+    /* What to replay. The web form has always had this and the
+       window had not: without it the desk replayed whatever
+       strategy happened to be active, which is the one thing a
+       backtest is for choosing. "Robot only" is not a strategy -
+       it is a replay mode the engine resolves from the kind - so
+       it is listed separately, as it is on the browser. */
+    private readonly ComboBox _strategy = new();
     private readonly Button _run = new();
     private readonly Button _cancel = new();
     private readonly TextBlock _message = new();
@@ -113,8 +121,12 @@ public sealed class BacktestPage : SnapshotPage
         _span.SelectedIndex = 2;
         _span.MinWidth = 150;
 
-        _run.Content = Kit.Say("common.apply");
-        _cancel.Content = Kit.Say("common.cancel");
+        _strategy.MinWidth = 180;
+        _strategy.IsEditable = true;
+        _strategy.PlaceholderText = Kit.Say("strategies.active");
+
+        _run.Content = Kit.Say("history.backtest_run");
+        _cancel.Content = Kit.Say("bt.cancel");
         _cancel.IsEnabled = false;
         _run.Click += (_, _) => Program.Safely(Run);
         _cancel.Click += (_, _) => Program.Safely(Cancel);
@@ -127,12 +139,21 @@ public sealed class BacktestPage : SnapshotPage
             Spacing = 10,
             Children =
             {
+                Kit.Heading("history.backtest"),
+                Kit.Note("history.backtest_hint"),
+                new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Spacing = 8,
+                    Children = { _symbol, _timeframe, _strategy },
+                },
+                Kit.Note("bt.robot_hint"),
                 Kit.Heading("bt.period"),
                 new StackPanel
                 {
                     Orientation = Orientation.Horizontal,
                     Spacing = 8,
-                    Children = { _symbol, _timeframe, _span, _run, _cancel },
+                    Children = { _span, _run, _cancel },
                 },
                 _message,
             },
@@ -174,7 +195,14 @@ public sealed class BacktestPage : SnapshotPage
         return new StackPanel
         {
             Spacing = 10,
-            Children = { Kit.Heading("bt.results"), _state, figures, _window },
+            Children =
+            {
+                Kit.Heading("bt.results"),
+                Kit.Note("bt.results_hint"),
+                _state,
+                figures,
+                _window,
+            },
         };
     }
 
@@ -199,10 +227,22 @@ public sealed class BacktestPage : SnapshotPage
             return;
         }
 
+        /* The engine wants the strategy as a kind and a name. The
+           robot is replayed as a mode rather than as a strategy -
+           it is not in the book and has no .py behind it. */
+        var strategy = (_strategy.SelectedItem as string ?? _strategy.Text).Trim();
+        var robot = strategy.Length == 0
+            || string.Equals(strategy, Kit.Say("bt.robot_only"), StringComparison.Ordinal);
+
         var body = new JsonObject
         {
             ["symbol"] = symbol,
             ["timeframe"] = _timeframe.SelectedItem as string ?? "M15",
+            ["strategy"] = new JsonObject
+            {
+                ["kind"] = robot ? "robot" : "builtin",
+                ["name"] = robot ? "robot" : strategy,
+            },
         };
 
         var days = Spans[Math.Clamp(_span.SelectedIndex, 0, Spans.Length - 1)].Days;
@@ -250,6 +290,24 @@ public sealed class BacktestPage : SnapshotPage
 
         _cancel.IsEnabled = running;
         _run.IsEnabled = !running && !_sending;
+        /* The button says what it is doing, as the web one does -
+           a run that takes minutes with an idle-looking button is
+           a run the trader will start twice. */
+        _run.Content = Kit.Say(running ? "history.backtest_running" : "history.backtest_run");
+
+        /* The strategies the desk actually holds, plus the robot.
+           Filled once: replacing the items on every poll would
+           shut the list while it was open. */
+        if (_strategy.Items.Count == 0)
+        {
+            foreach (var row in PageKit.Rows(data?["strategies"] ?? data?["strategy"]?["list"]))
+            {
+                var name = PageKit.Text(row?["name"] ?? row);
+                if (name.Length > 0) _strategy.Items.Add(name);
+            }
+
+            _strategy.Items.Add(Kit.Say("bt.robot_only"));
+        }
 
         var stats = run?["stats"] ?? run?["summary"];
         _net.Text = PageKit.Show(PageKit.Number(stats?["net"] ?? stats?["profit"]));
