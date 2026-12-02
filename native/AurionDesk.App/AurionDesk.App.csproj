@@ -41,6 +41,18 @@
          provides one. -->
     <DefineConstants>$(DefineConstants);DISABLE_XAML_GENERATED_MAIN</DefineConstants>
 
+    <!-- Both this project and AurionDesk.Ui have EnableMsixTooling on - the
+         library needs it to build at all (see its csproj) - and each
+         therefore stages its own copy of the Windows App SDK's native
+         payload under obj\...\MsixContent. Publishing sees the same
+         relative path twice and stops with NETSDK1152.
+
+         The two copies are the same files from the same package, so there
+         is nothing to choose between them; this says so. The alternative -
+         turning the tooling off in the library - brings back the MSB4062
+         that cost this branch three CI rounds. -->
+    <ErrorOnDuplicatePublishOutputFiles>false</ErrorOnDuplicatePublishOutputFiles>
+
     <Product>AURION</Product>
     <Company>AxiaSoft</Company>
     <AssemblyTitle>AURION</AssemblyTitle>
