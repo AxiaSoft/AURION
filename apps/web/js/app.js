@@ -7325,25 +7325,6 @@ function btRobot() {
  * Expressly NOT derived from the live prop switch: the point of the
  * toggle is that a run can be judged by the funded-account rules
  * while the live desk is unarmed, and the reverse. */
-/* The two limits the run will be judged against, from the desk's own
- * prop profile. Read live, not remembered: a trader who steps into
- * the prop settings, tightens the daily loss and comes back must see
- * the number they just set, or the panel is lying about the run it is
- * describing.
- */
-function btPropLimitsHtml() {
-  const pr = (S.snap && S.snap.prop && S.snap.prop.profile) || {};
-  const daily = Number(pr.max_daily_loss_pct) || 0;
-  const dd = Number(pr.max_drawdown_pct) || 0;
-  if (!daily && !dd) return "";
-  const cell = (label, v) => (v > 0
-    ? `<span>${esc(label)}</span><b class="mono">${fmt(v, 2)}%</b>` : "");
-  return `<div class="kv bt-prop-caps">
-    ${cell(I18N.t("bt.prop_daily"), daily)}
-    ${cell(I18N.t("bt.prop_dd"), dd)}
-  </div>`;
-}
-
 function btProp() {
   if (S._btProp == null) {
     try { S._btProp = localStorage.getItem("aurion.btProp") === "1"; } catch { S._btProp = false; }
@@ -14936,7 +14917,22 @@ function paintBacktestPeriod() {
   if (note) note.textContent = btPeriodNote(span, r);
 }
 
+/* The export button lives inside a card that is rewritten whenever a
+   run finishes, so it is reached by delegation from the document
+   rather than bound to an element that will not exist by the time
+   anybody presses it. */
+function bindBacktestPdf() {
+  if (S._btPdfBound) return;
+  S._btPdfBound = true;
+  document.addEventListener("click", (e) => {
+    const btn = e.target.closest && e.target.closest("#bt-pdf");
+    if (!btn) return;
+    btExportPdf(btn);
+  });
+}
+
 function bindBacktestPeriod() {
+  bindBacktestPdf();
   const seg = $("bt-span");
   if (seg) seg.onclick = (e) => {
     const b = e.target.closest("button[data-btspan]");
@@ -15020,7 +15016,7 @@ function btPropGauges(pr) {
       ${gauge("daily_loss", I18N.t("bt.prop_daily"))}
       ${gauge("drawdown", I18N.t("bt.prop_dd"))}
     </div>
-    ${pr.locked ? `<p class="bt-prop-dead">${esc(String(pr.lock_reason || ""))}</p>` : ""}
+    ${pr.locked ? `<p class="bt-prop-dead">${esc(propReasonText(pr.lock_code, pr.lock_args, pr.lock_reason))}</p>` : ""}
   </div>`;
 }
 
@@ -15213,7 +15209,7 @@ function paintPropGauges(box, pr) {
   if (pr.locked && !host.querySelector(".bt-prop-dead")) {
     const p = document.createElement("p");
     p.className = "bt-prop-dead";
-    p.textContent = String(pr.lock_reason || "");
+    p.textContent = propReasonText(pr.lock_code, pr.lock_args, pr.lock_reason);
     host.appendChild(p);
   }
 }
@@ -16090,7 +16086,178 @@ function renderBacktestCard(bt) {
       <span>${I18N.t("history.trades")}</span><b>${fmt(m.trades || (bt.trades || []).length, 0)}</b>
     </div>
     ${btPropVerdict(bt)}
-    ${btProvenance(bt)}`;
+    ${btProvenance(bt)}
+    <!-- The result, as a document.
+
+         Only here, and only on a finished run: a report of a backtest
+         that is still running would be a snapshot presented as a
+         conclusion. Asked for in those words - the PDF is taken from
+         the result. -->
+    <div class="bt-export">
+      <button type="button" class="btn tiny" id="bt-pdf">${icon("download")} ${esc(I18N.t("bt.pdf_get"))}</button>
+      <span class="sub" id="bt-pdf-note">${esc(I18N.t("bt.pdf_hint"))}</span>
+    </div>`;
+}
+
+/* ================================================== the PDF report ==
+ *
+ * One file, three languages, and nothing in it that was not in the
+ * result on screen.
+ *
+ * The data is rebuilt per language rather than formatted once and
+ * reused, because almost every line of it is translated: the side of
+ * a trade, why it closed, the verdict on the rulebook, the caveats.
+ * Formatting it once in the desk's language and stamping that into
+ * all three sections would produce a document that claims to be in
+ * Arabic and says "stop loss" in the last column.
+ */
+function btPdfSide(side, t) {
+  const key = String(side || "").toLowerCase();
+  return (key === "buy" || key === "sell") ? t("bt.side_" + key) : (key ? key.toUpperCase() : "—");
+}
+
+function btPdfWhy(reason, t) {
+  const raw = String(reason == null ? "" : reason).trim();
+  if (!raw) return "—";
+  const key = raw.toLowerCase();
+  const known = { tp: 1, sl: 1, eod: 1, strategy: 1, signal: 1, cancelled: 1 };
+  return known[key] ? t("bt.why_" + key) : raw;
+}
+
+/** Everything one language's pages need, already formatted. */
+function btPdfData(bt, t) {
+  const m = bt.metrics || {};
+  const sym = bt.symbol || "";
+  const curve = Array.isArray(bt.equity_curve)
+    ? bt.equity_curve.map(Number).filter((x) => Number.isFinite(x)) : [];
+  const trades = Array.isArray(bt.trades) ? bt.trades : [];
+  const d = bt.data || {};
+
+  let peak = curve.length ? curve[0] : 0;
+  let dd = 0;
+  for (const v of curve) { if (v > peak) peak = v; const gap = peak - v; if (gap > dd) dd = gap; }
+  const start = curve.length ? curve[0] : 0;
+  const final = curve.length ? curve[curve.length - 1] : 0;
+
+  const tiles = [
+    { k: t("history.net"), v: fmt(m.net), col: Number(m.net) >= 0 ? "#2bd47d" : "#f4596c" },
+    { k: t("history.winrate"), v: `${fmt(m.win_rate)}%` },
+    { k: t("history.trades"), v: fmt(m.trades || trades.length, 0) },
+    { k: t("history.pf"), v: fmt(m.profit_factor, 2) },
+    { k: t("history.sharpe"), v: fmt(m.sharpe, 2) },
+    { k: t("bt.dd"), v: fmt(dd) },
+  ];
+
+  /* The rulebook, when it was on. The gauges are reported as a
+     percentage OF the cap, which is the only form in which the two
+     are comparable - 3% of a 4% daily cap is a worse state than 6%
+     of a 20% drawdown cap. */
+  let prop = null;
+  const pr = bt.prop;
+  if (pr && pr.applied) {
+    const gauge = (key, label) => {
+      const now = Number(pr[key + "_pct"]) || 0;
+      const cap = Number(pr[key + "_limit"]) || 0;
+      const worst = Number(pr["worst_" + key + "_pct"]) || 0;
+      return {
+        label: `${label} · ${t("bt.prop_worst", { n: fmt(worst, 2) })}`,
+        value: cap > 0 ? `${fmt(now, 2)}% / ${fmt(cap, 2)}%` : `${fmt(now, 2)}%`,
+        of: cap > 0 ? (now / cap) * 100 : 0,
+      };
+    };
+    const stop = bt.prop_stopped;
+    prop = {
+      state: pr.passed ? "pass" : (pr.locked ? "fail" : "warn"),
+      verdict: pr.passed ? t("bt.prop_passed") : (pr.locked ? t("bt.prop_failed") : t("bt.prop_survived")),
+      profile: String(pr.profile || ""),
+      gauges: [gauge("daily_loss", t("bt.prop_daily")), gauge("drawdown", t("bt.prop_dd"))],
+      why: stop
+        ? t("bt.prop_halted", { why: btPdfReason(stop.code, stop.args, stop.why, t), at: String(stop.at || "") })
+        : (pr.locked ? btPdfReason(pr.lock_code, pr.lock_args, pr.lock_reason, t) : ""),
+    };
+  }
+
+  const notes = [];
+  if (pr && Array.isArray(pr.notes)) {
+    pr.notes.forEach((n, i) => {
+      const code = (pr.note_codes || [])[i];
+      const key = "prop.note_" + String(code || "");
+      notes.push(code ? t(key) : String(n));
+    });
+  }
+
+  const rows = trades.slice().reverse().map((x, i) => {
+    const side = String(x.type || "").toLowerCase();
+    const pips = Number(bt.pip_size) > 0 && Number.isFinite(Number(x.pips))
+      ? (Number(x.pips) > 0 ? "+" : "") + Number(x.pips).toFixed(1) : "—";
+    return {
+      band: i % 2 === 1,
+      when: btWhen(x.time),
+      side: btPdfSide(side, t),
+      buy: side === "buy",
+      lots: fmt(x.volume, 2),
+      entry: price(x.entry, sym),
+      exit: price(x.exit, sym),
+      pips,
+      pnl: fmt(x.profit),
+      win: Number(x.profit) >= 0,
+      why: btPdfWhy(x.exit_reason, t),
+    };
+  });
+
+  const replay = S._btReplay && Array.isArray(S._btReplay.bars) ? S._btReplay.bars : [];
+
+  return {
+    symbol: sym,
+    timeframe: bt.timeframe || "",
+    strategy: strategyLabel(bt.strategy),
+    window: d.first_bar && d.last_bar ? `${d.first_bar} → ${d.last_bar}` : "—",
+    stamp: new Date().toISOString().slice(0, 16).replace("T", " "),
+    tiles,
+    prop,
+    notes,
+    rows,
+    tradeCount: trades.length,
+    curve,
+    startTxt: `${t("bt.start")} ${fmt(start)}`,
+    finalTxt: `${t("bt.final")} ${fmt(final)}`,
+    bars: replay,
+  };
+}
+
+/** The lock reason, in the language the page is being written in. */
+function btPdfReason(code, args, fallback, t) {
+  const key = "prop.why_" + String(code || "");
+  if (!I18N.has(key)) return String(fallback || "");
+  const a = args && typeof args === "object" ? args : {};
+  return t(key, { pct: fmt(Number(a.pct) || 0, 2), limit: fmt(Number(a.limit) || 0, 2) });
+}
+
+async function btExportPdf(btn) {
+  const bt = S.backtest || {};
+  if (!bt.ok || bt.running) return;
+  const note = $("bt-pdf-note");
+  const was = btn ? btn.innerHTML : "";
+  if (btn) { btn.disabled = true; btn.textContent = I18N.t("bt.pdf_working"); }
+  try {
+    const blob = await AurionBtPdf.export(bt, { data: (t) => btPdfData(bt, t) });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `aurion-backtest-${(bt.symbol || "run")}-${new Date().toISOString().slice(0, 10)}.pdf`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    /* Revoked on a timer rather than immediately: some engines have
+       not finished reading the blob when click() returns, and the
+       download then arrives as a zero-byte file. */
+    setTimeout(() => URL.revokeObjectURL(url), 20000);
+    if (note) note.textContent = I18N.t("bt.pdf_done");
+  } catch (e) {
+    if (note) note.textContent = I18N.t("bt.pdf_failed");
+  } finally {
+    if (btn) { btn.disabled = false; btn.innerHTML = was; }
+  }
 }
 
 /* The prop account's verdict on the run.
@@ -16107,6 +16274,83 @@ function renderBacktestCard(bt) {
  * did not really produce this curve; it produced a different one,
  * and knowing WHICH rule did the turning away is the difference
  * between changing the session and abandoning the strategy. */
+/**
+ * The rulebook's own verdict, in the trader's language.
+ *
+ * The engine writes its reasons in English, twice over: once as a
+ * sentence, which is what belongs in a log and must not change
+ * language with a dropdown, and once as a code with the numbers
+ * beside it. This is the second one being read. Asked for directly:
+ * the English text that gives the reason has to be set up for all
+ * three languages.
+ *
+ * The English sentence is the fallback and not a failure mode - a
+ * result from an older engine, or a lock code added after this build,
+ * still says something true rather than going blank.
+ */
+function propReasonText(code, args, fallback) {
+  const key = "prop.why_" + String(code || "");
+  if (!I18N.has(key)) return String(fallback || "");
+  const a = args && typeof args === "object" ? args : {};
+  return I18N.t(key, {
+    pct: fmt(Number(a.pct) || 0, 2),
+    limit: fmt(Number(a.limit) || 0, 2),
+  });
+}
+
+/** A caveat the replay raises, by code. */
+function propNoteText(code, fallback) {
+  const key = "prop.note_" + String(code || "");
+  return I18N.has(key) ? I18N.t(key) : String(fallback || "");
+}
+
+/**
+ * Everything the run will be judged on, under the tick.
+ *
+ * It was two figures in a .kv grid, which lays a label against the
+ * left edge and its number against the right - so on a wide panel
+ * "Daily loss" and "4.00%" sat at opposite ends of the row with a
+ * hand's width of nothing between them, and the eye had to travel to
+ * pair them up. Reported exactly that way. These are now chips: the
+ * number sits against its own label and the pair moves as one.
+ *
+ * And it says more than two numbers. A trader turning this on is
+ * asking "what am I being held to", and answering with the daily loss
+ * alone left the target, the horizon and the ticket limits to be
+ * discovered by reading the result afterwards.
+ */
+function btPropLimitRows() {
+  const pr = (S.snap && S.snap.prop && S.snap.prop.profile) || {};
+  const n = (k) => Number(pr[k]) || 0;
+  const pct = (v) => `${fmt(v, 2)}%`;
+  const out = [];
+  const add = (label, value, kind) => { if (value) out.push({ label, value, kind }); };
+  /* The two that can END the run come first, and are marked, because
+     they are a different kind of rule from the rest: everything else
+     refuses a trade, these close the account. */
+  add(I18N.t("bt.prop_daily"), n("max_daily_loss_pct") ? pct(n("max_daily_loss_pct")) : "", "stop");
+  add(I18N.t("bt.prop_dd"), n("max_drawdown_pct") ? pct(n("max_drawdown_pct")) : "", "stop");
+  add(I18N.t("bt.prop_target"), n("profit_target_pct") ? pct(n("profit_target_pct")) : "", "goal");
+  add(I18N.t("bt.prop_daily_stop"), n("max_daily_profit_pct") ? pct(n("max_daily_profit_pct")) : "");
+  add(I18N.t("bt.prop_risk"), n("risk_per_trade_pct") ? pct(n("risk_per_trade_pct")) : "");
+  add(I18N.t("bt.prop_maxlot"), n("max_lot") ? fmt(n("max_lot"), 2) : "");
+  add(I18N.t("bt.prop_maxopen"), n("max_open_trades") ? fmt(n("max_open_trades"), 0) : "");
+  add(I18N.t("bt.prop_perday"), n("max_trades_per_day") ? fmt(n("max_trades_per_day"), 0) : "");
+  add(I18N.t("bt.prop_mindays"), n("min_trading_days") ? fmt(n("min_trading_days"), 0) : "");
+  const hours = String(pr.trading_hours || "").trim();
+  if (hours) add(I18N.t("bt.prop_hours"), hours);
+  return out;
+}
+
+function btPropLimitsHtml() {
+  const rows = btPropLimitRows();
+  if (!rows.length) return "";
+  const chip = (r) => `<span class="bt-cap${r.kind ? " is-" + r.kind : ""}">
+    <span class="bt-cap-k">${esc(r.label)}</span><b class="mono">${esc(r.value)}</b></span>`;
+  return `<div class="bt-prop-caps">${rows.map(chip).join("")}</div>
+    <p class="sub bt-prop-capnote">${esc(I18N.t("bt.prop_caps_note"))}</p>`;
+}
+
 function propRefusalLabel(code) {
   const key = "risk.refuse_" + String(code || "");
   return I18N.has(key) ? I18N.t(key) : String(code || "");
@@ -16137,13 +16381,14 @@ function btPropVerdict(bt) {
     <h4>${icon("shield")} ${esc(I18N.t("bt.prop_result"))}</h4>
     <p class="bt-prop-say"><b>${esc(verdict)}</b>${pr.profile ? ` · ${esc(String(pr.profile))}` : ""}</p>
     ${stop ? `<p class="bt-prop-stop">${icon("close")} ${esc(I18N.t("bt.prop_halted", {
-      why: String(stop.why || ""), at: String(stop.at || ""),
+      why: propReasonText(stop.code, stop.args, stop.why), at: String(stop.at || ""),
     }))}</p>` : ""}
     ${btPropGauges(pr)}
-    ${dead && pr.lock_reason ? `<p class="sub">${esc(String(pr.lock_reason))}${pr.locked_at ? ` · ${esc(String(pr.locked_at))}` : ""}</p>` : ""}
+    ${dead && pr.lock_reason ? `<p class="sub">${esc(propReasonText(pr.lock_code, pr.lock_args, pr.lock_reason))}${pr.locked_at ? ` · ${esc(String(pr.locked_at))}` : ""}</p>` : ""}
     ${passed && pr.target_hit_at ? `<p class="sub">${esc(I18N.t("bt.prop_target_at"))} ${esc(String(pr.target_hit_at))}</p>` : ""}
     ${rows ? `<p class="sub" style="margin-top:8px">${esc(I18N.t("bt.prop_refused"))} · ${fmt(pr.refused_total || 0, 0)}</p><div class="kv bt-prop-ref">${rows}</div>` : ""}
-    ${(pr.notes || []).length ? `<ul class="sub bt-prop-notes">${pr.notes.map((n) => `<li>${esc(String(n))}</li>`).join("")}</ul>` : ""}
+    ${(pr.notes || []).length ? `<ul class="sub bt-prop-notes">${pr.notes.map((n, i) =>
+      `<li>${esc(propNoteText((pr.note_codes || [])[i], n))}</li>`).join("")}</ul>` : ""}
   </div>`;
 }
 
