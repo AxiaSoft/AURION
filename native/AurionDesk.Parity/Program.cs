@@ -2324,6 +2324,43 @@ if (job["updScript"] is JsonArray updScript)
                     break;
                 }
 
+                /* ---- where a candle lands on the canvas ---- */
+                case "chartUpd":
+                {
+                    var plot = ChartGeometry.Lay(
+                        ChartGeometry.Read(o["candles"]),
+                        o["width"]!.GetValue<double>(),
+                        o["height"]!.GetValue<double>(),
+                        o["pad"]!.GetValue<double>());
+
+                    var bars = new JsonArray();
+                    foreach (var bar in plot.Bars)
+                    {
+                        bars.Add(new JsonObject
+                        {
+                            ["x"] = Round(bar.X),
+                            ["w"] = Round(bar.Width),
+                            ["bodyTop"] = Round(bar.BodyTop),
+                            ["bodyH"] = Round(bar.BodyHeight),
+                            ["wickTop"] = Round(bar.WickTop),
+                            ["wickH"] = Round(bar.WickHeight),
+                            ["up"] = bar.Up,
+                        });
+                    }
+
+                    var ticks = new JsonArray();
+                    foreach (var tick in plot.Ticks) ticks.Add(Round(tick));
+
+                    v = new JsonObject
+                    {
+                        ["low"] = Round(plot.Low),
+                        ["high"] = Round(plot.High),
+                        ["bars"] = bars,
+                        ["ticks"] = ticks,
+                    };
+                    break;
+                }
+
                 case "coloursUpd":
                 {
                     var table = new JsonObject();
@@ -3118,3 +3155,10 @@ static JsonNode ZipShape(byte[] zip, int count)
         ["trailingBytes"] = zip.Length - (end + 22),
     };
 }
+
+/* Six decimals. The two sides compute the same arithmetic in two
+   languages, and IEEE doubles will not always agree on the last bit
+   of a division - which is a fact about floating point, not a
+   difference between the implementations. Six places is far finer
+   than a pixel and coarse enough not to fail on one. */
+static double Round(double value) => Math.Round(value, 6);

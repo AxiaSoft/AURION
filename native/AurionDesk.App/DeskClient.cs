@@ -66,6 +66,15 @@ public sealed class DeskClient : IDisposable
     /// </summary>
     public Task<JsonNode?> Logs() => Get("api/logs");
 
+    /// <summary>
+    /// Bars for one instrument and timeframe. Only ever what the
+    /// attached bridge has actually delivered - the desk has never
+    /// invented a candle and this asks for none.
+    /// </summary>
+    public Task<JsonNode?> Candles(string symbol, string timeframe, int count) =>
+        Get($"api/candles?symbol={Uri.EscapeDataString(symbol)}"
+            + $"&timeframe={Uri.EscapeDataString(timeframe)}&count={count}");
+
     /// <summary>Ask the desk to do something, with a JSON body.</summary>
     public async Task<JsonNode?> Post(string path, JsonNode body)
     {

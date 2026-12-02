@@ -320,6 +320,58 @@ startAll((desk, port) => {
             }, (e) => record({ error: String(e && e.message) }));
           return undefined;
         }
+        case "chartUpd": {
+          /* The JavaScript mirror of ChartGeometry.
+             Written out here rather than imported from the web chart
+             because the web chart draws straight onto a 2D context
+             and has no separable geometry to import - and because a
+             port checked against a copy of itself checks nothing. */
+          const rnd = (v) => Math.round(v * 1e6) / 1e6;
+          const rows = Array.isArray(step.candles) ? step.candles : [];
+          const cs = [];
+          for (const r of rows) {
+            const n = (x) => (x === null || x === undefined || x === "" || isNaN(Number(x))
+              ? null : Number(x));
+            const o = n(r.open ?? r.o), h = n(r.high ?? r.h);
+            const l = n(r.low ?? r.l), c = n(r.close ?? r.c);
+            if (o === null || h === null || l === null || c === null) continue;
+            cs.push({ o, h, l, c });
+          }
+          const W = step.width, H = step.height, pad = step.pad;
+          if (!cs.length || W <= 0 || H <= 0) {
+            record({ low: 0, high: 0, bars: [], ticks: [] });
+            return undefined;
+          }
+          const inner = Math.max(1, H - pad * 2);
+          let low = Math.min(...cs.map((x) => x.l));
+          let high = Math.max(...cs.map((x) => x.h));
+          if (!(high > low)) {
+            const nominal = Math.abs(high) > 0 ? Math.abs(high) * 0.001 : 1;
+            low = high - nominal;
+            high = high + nominal;
+          }
+          const span = high - low;
+          const slot = W / cs.length;
+          const body = Math.max(1, slot * 0.7);
+          const y = (p) => pad + inner * (1 - (p - low) / span);
+          const bars = cs.map((c, i) => {
+            const top = y(Math.max(c.o, c.c));
+            const bottom = y(Math.min(c.o, c.c));
+            return {
+              x: rnd(i * slot + (slot - body) / 2),
+              w: rnd(body),
+              bodyTop: rnd(top),
+              bodyH: rnd(Math.max(1, bottom - top)),
+              wickTop: rnd(y(c.h)),
+              wickH: rnd(Math.max(1, y(c.l) - y(c.h))),
+              up: c.c >= c.o,
+            };
+          });
+          const ticks = [];
+          for (let i = 0; i < 5; i++) ticks.push(rnd(high - (span * i) / 4));
+          record({ low: rnd(low), high: rnd(high), bars, ticks });
+          return undefined;
+        }
         case "coloursUpd": {
           import(require("node:url").pathToFileURL(
             path.join(REPO, "scripts/gen-native-theme.mjs")).href).then((gen) => {

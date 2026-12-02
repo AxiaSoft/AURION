@@ -340,6 +340,28 @@ push({ op: "glassUpd" }, "every blurred surface in the product");
 push({ op: "coloursUpd", theme: "dark" }, "the dark theme, token by token");
 push({ op: "coloursUpd", theme: "light" }, "and the light one");
 
+/* ---- where a candle lands on the canvas ---------------------------------- */
+const tape = [
+  { open: 1.1010, high: 1.1032, low: 1.1004, close: 1.1028 },
+  { open: 1.1028, high: 1.1040, low: 1.1019, close: 1.1021 },
+  { open: 1.1021, high: 1.1025, low: 1.0990, close: 1.0996 },
+  { open: 1.0996, high: 1.1012, low: 1.0994, close: 1.1011 },
+];
+push({ op: "chartUpd", candles: tape, width: 800, height: 300, pad: 12 },
+  "four candles on a canvas");
+push({ op: "chartUpd", candles: tape.slice(0, 1), width: 120, height: 80, pad: 4 },
+  "one candle, which still has to fill its slot");
+push({ op: "chartUpd", candles: [{ open: 1, high: 1, low: 1, close: 1 }],
+  width: 200, height: 100, pad: 8 }, "a price that has not moved at all");
+push({ op: "chartUpd", candles: [{ open: 0, high: 0, low: 0, close: 0 }],
+  width: 200, height: 100, pad: 8 }, "and one that is flat at nought");
+push({ op: "chartUpd", candles: [{ open: 2, high: 3, low: 1, close: 2 }],
+  width: 200, height: 100, pad: 8 }, "a doji, whose body has no height to draw");
+push({ op: "chartUpd", candles: [{ open: "1.5", high: 2, low: 1, close: null }],
+  width: 200, height: 100, pad: 8 }, "a row the engine did not finish sending");
+push({ op: "chartUpd", candles: [], width: 200, height: 100, pad: 8 },
+  "no candles at all");
+
 /* ---- what an automatic install has to wait on ----------------------------- */
 push({ op: "engineUpd", replies: { "/v1/positions": { body: [] } } });
 push({ op: "guardUpd" }, "an engine with nothing open");
