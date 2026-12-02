@@ -48,11 +48,21 @@ public sealed class AurionApp : Application
            machine for something it may not have - a composition
            device that will do it - so a refusal is recorded and the
            window carries on with a plain background. */
-        try { _window.SystemBackdrop = new DesktopAcrylicBackdrop(); }
-        catch (Exception e)
+        /* AURION_NO_BACKDROP skips it. The backdrop is applied by the
+           composition engine on the first frame, not when it is
+           assigned, so a machine that refuses it does so from inside
+           the renderer where no try/catch of ours can stand - and the
+           only way to tell that apart from the rest of the window is
+           to be able to leave it out for one run. */
+        if (Environment.GetEnvironmentVariable("AURION_NO_BACKDROP") is null or "")
         {
-            Program.Note($"this machine will not give the window an acrylic backdrop: {e.Message}");
+            try { _window.SystemBackdrop = new DesktopAcrylicBackdrop(); }
+            catch (Exception e)
+            {
+                Program.Note($"this machine will not give the window an acrylic backdrop: {e.Message}");
+            }
         }
+        else Program.Note("the backdrop was left out, by AURION_NO_BACKDROP");
 
         /* The title bar is part of the glass, not a strip of chrome
            sitting above it. */
@@ -62,6 +72,24 @@ public sealed class AurionApp : Application
         {
             Desk.LogLine("the window is opening without a desk behind it - "
                 + "every view will report what it cannot reach");
+        }
+
+        /* AURION_BARE_WINDOW puts one line of text in the window and
+           nothing else. If that survives, the fault is in what the
+           desk draws; if it does not, it is in the window itself. A
+           bisect takes two runs and no guesses. */
+        if (Environment.GetEnvironmentVariable("AURION_BARE_WINDOW") is not (null or ""))
+        {
+            _window.Content = new TextBlock
+            {
+                Text = "AURION",
+                HorizontalAlignment = Microsoft.UI.Xaml.HorizontalAlignment.Center,
+                VerticalAlignment = Microsoft.UI.Xaml.VerticalAlignment.Center,
+            };
+            _window.Activate();
+            Program.Note("bare, by AURION_BARE_WINDOW");
+            Program.Note(Program.Up);
+            return;
         }
 
         var lang = Language();
