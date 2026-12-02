@@ -9,12 +9,15 @@ namespace Aurion.Desk.App;
 /*
  * Markets - the watchlist, natively.
  *
- * The web page is a chart, a watchlist and the whole position book.
- * This is the watchlist: bid, ask and spread for every instrument the
- * engine is actually receiving ticks for. The chart is a milestone of
- * its own and is not faked here with a flat rectangle in the meantime
- * - a trader shown an empty chart frame will read it as "no data",
- * which is a different claim from "not built yet".
+ * The web page is a chart, a watchlist and the whole position book,
+ * and so is this one. The chart leads, with the instrument and the
+ * timeframe above it; the watchlist is beside it; the whole book is
+ * under both.
+ *
+ * The book is the WHOLE book, not the symbol on screen. Filtering it
+ * to the instrument being charted was tried on the browser and
+ * reverted: switching to EURUSD made three open gold trades vanish
+ * from the page a trader was watching their exposure on.
  *
  * Only instruments with a tick are listed, which is the same rule the
  * web desk's liveSymbols() uses. A symbol the terminal has stopped
@@ -30,6 +33,19 @@ public sealed class MarketsPage : IPage
 
     private readonly StackPanel _rows = new() { Spacing = 2 };
     private readonly TextBlock _note = new();
+
+    /* The chart the web Markets page leads with, and the two
+       controls above it. A watchlist with no chart beside it is a
+       price list; the reason this page exists is to look at one
+       instrument while watching the rest. */
+    private readonly CandleView _tape;
+    private readonly ComboBox _symbolPick = new();
+    private readonly StackPanel _frames = new();
+    private readonly TextBlock _tick = new();
+    private static readonly string[] Frames = { "M1", "M5", "M15", "M30", "H1", "H4", "D1" };
+    private string _symbol = "";
+    private string _timeframe = "M15";
+    private bool _fetching;
 
     /* The web watchlist carries the open book under the prices, and
        for a reason worth keeping: a spread is only interesting
@@ -53,6 +69,7 @@ public sealed class MarketsPage : IPage
         _shell = shell;
         _lang = lang;
         _desk = desk;
+        _tape = new CandleView(new PageKit(shell, lang));
     }
 
     public string TitleKey => "nav.markets";
@@ -94,7 +111,7 @@ public sealed class MarketsPage : IPage
             Content = new StackPanel
             {
                 Spacing = 14,
-                Children = { _shell.Card(body), _shell.Card(book) },
+                Children = { _shell.Card(Chart()), _shell.Card(body), _shell.Card(book) },
             },
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
@@ -102,6 +119,98 @@ public sealed class MarketsPage : IPage
         page.Loaded += (_, _) => Program.Guarded(() => Start(page.DispatcherQueue));
         page.Unloaded += (_, _) => Stop();
         return page;
+    }
+
+    /* ---- the chart ------------------------------------------------------ */
+
+    /// <summary>
+    /// The instrument on screen, its timeframe, the live tick, and
+    /// the candles.
+    ///
+    /// The symbol list is filled from the feed rather than typed:
+    /// an instrument the terminal is not sending is one no chart
+    /// can be drawn for and no order can be routed to, so offering
+    /// it would be offering a dead end.
+    /// </summary>
+    private StackPanel Chart()
+    {
+        _symbolPick.MinWidth = 160;
+        _symbolPick.SelectionChanged += (_, _) => Program.Guarded(() =>
+        {
+            var picked = _symbolPick.SelectedItem as string ?? "";
+            if (picked.Length == 0 || picked == _symbol) return;
+            _symbol = picked;
+            Program.Safely(Tape);
+        });
+
+        _frames.Orientation = Orientation.Horizontal;
+        _frames.Spacing = 6;
+        foreach (var frame in Frames)
+        {
+            var button = new Button { Content = frame, Tag = frame, MinWidth = 44 };
+            button.Click += (s, _) => Program.Guarded(() =>
+            {
+                _timeframe = (string)((Button)s).Tag;
+                MarkFrames();
+                Program.Safely(Tape);
+            });
+            _frames.Children.Add(button);
+        }
+
+        MarkFrames();
+
+        _tick.FontFamily = new FontFamily("Consolas");
+        _tick.FontSize = 12;
+        _tick.Foreground = _shell.Text("Muted");
+        _tick.VerticalAlignment = VerticalAlignment.Center;
+
+        return new StackPanel
+        {
+            Spacing = 8,
+            Children =
+            {
+                new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Spacing = 8,
+                    Children = { _symbolPick, _frames, _tick },
+                },
+                _tape.Element,
+            },
+        };
+    }
+
+    private void MarkFrames()
+    {
+        foreach (var child in _frames.Children)
+        {
+            if (child is not Button button) continue;
+            var on = (string)button.Tag == _timeframe;
+            button.BorderBrush = _shell.Text(on ? "Accent" : "Faint");
+            button.BorderThickness = new Thickness(on ? 2 : 1);
+        }
+    }
+
+    private async Task Tape()
+    {
+        /* One request in flight. The watchlist polls every two
+           seconds and a few hundred bars take longer than that to
+           come back; two answers racing would paint one
+           instrument's candles under another's name. */
+        if (_fetching || _symbol.Length == 0) return;
+        _fetching = true;
+        try
+        {
+            var symbol = _symbol;
+            var timeframe = _timeframe;
+            var answer = await _desk.Candles(symbol, timeframe, 180);
+            if (symbol != _symbol || timeframe != _timeframe) return;
+            _tape.Show(ChartGeometry.Read(answer?["data"] ?? answer));
+        }
+        finally
+        {
+            _fetching = false;
+        }
     }
 
     /* ---- the table ----------------------------------------------------- */
@@ -185,6 +294,37 @@ public sealed class MarketsPage : IPage
         }
 
         _note.Visibility = Visibility.Collapsed;
+
+        /* The picker follows the feed. Rebuilt only when the set of
+           instruments actually changes - replacing the items on
+           every poll would close the list in the trader's face
+           every two seconds. */
+        var feed = new List<string>();
+        foreach (var (symbol, _) in ticks) feed.Add(symbol);
+        if (feed.Count != _symbolPick.Items.Count)
+        {
+            var keep = _symbol;
+            _symbolPick.Items.Clear();
+            foreach (var symbol in feed) _symbolPick.Items.Add(symbol);
+            /* The instrument the trader was on, if it is still
+               coming through; otherwise the first one, so the chart
+               is never blank while the feed is alive. */
+            var want = feed.Contains(keep) ? keep : feed.Count > 0 ? feed[0] : "";
+            if (want.Length > 0)
+            {
+                _symbol = want;
+                _symbolPick.SelectedItem = want;
+                Program.Safely(Tape);
+            }
+        }
+
+        /* The instrument on the chart, with its two prices, beside
+           the timeframe buttons - the web page's own tick legend. */
+        var shown = ticks[_symbol];
+        _tick.Text = shown is null
+            ? ""
+            : $"{_symbol}  {Show(Number(shown["bid"]))} / {Show(Number(shown["ask"]))}";
+
         foreach (var (symbol, tick) in ticks)
         {
             _rows.Children.Add(Tick(symbol, tick));
@@ -253,7 +393,18 @@ public sealed class MarketsPage : IPage
             BorderThickness = new Thickness(0),
             Padding = new Thickness(6, 0, 6, 0),
         };
-        press.Click += (_, _) => Program.Guarded(() => Picked?.Invoke(symbol));
+        press.Click += (_, _) => Program.Guarded(() =>
+        {
+            /* The chart on THIS page, as on the web watchlist.
+               Pressing an instrument here used to jump to the
+               Charts view, which is a different page with a
+               different job - the web desk changes the chart the
+               trader is already looking at and stays put. */
+            _symbol = symbol;
+            _symbolPick.SelectedItem = symbol;
+            Program.Safely(Tape);
+            Picked?.Invoke(symbol);
+        });
         return press;
     }
 

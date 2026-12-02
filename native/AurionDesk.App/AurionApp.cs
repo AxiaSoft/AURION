@@ -368,11 +368,12 @@ public sealed class AurionApp : Application, IXamlMetadataProvider
            chart and goes there, which is what the press means - the
            web desk does the same and a row that only highlights
            itself is a row that did nothing. */
-        markets.Picked += symbol => Program.Guarded(() =>
-        {
-            charts.Pick(symbol);
-            shell.Show(charts);
-        });
+        /* The two pages agree on the instrument, without either of
+           them taking the trader somewhere they did not ask to go.
+           Markets draws the pick on its own chart and stays put, as
+           the web watchlist does; Charts is simply already showing
+           the same symbol when it is next opened. */
+        markets.Picked += symbol => Program.Guarded(() => charts.Pick(symbol));
 
         shell.Navigated += key => Program.Guarded(() =>
         {
