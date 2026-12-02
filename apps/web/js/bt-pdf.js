@@ -30,6 +30,10 @@
 
   const LANGS = ["fa", "en", "ar"];
   const RTL = { fa: true, ar: true, en: false };
+  /* Each language named in itself. A reader looking for the Arabic
+     section does not necessarily read the language of the page
+     before it. */
+  const NATIVE = { fa: "فارسی", en: "English", ar: "العربية" };
 
   /* A4 at 72dpi, in points. SCALE is the supersampling factor the
      canvas is painted at: 2x is the difference between type that is
@@ -195,6 +199,25 @@
    * follows the language rather than the call site, so the same page
    * code lays out right-to-left without a single branch in it.
    */
+  /**
+   * Shorten a string until it fits `max` pixels in the current font.
+   *
+   * Binary search rather than a character-at-a-time walk: a strategy
+   * name or an exit reason can be long, and this runs once per cell
+   * on a table of forty rows, three times over.
+   */
+  function fit(g, s, max) {
+    const str = esc(s);
+    if (!(max > 0) || g.measureText(str).width <= max) return str;
+    let lo = 0, hi = str.length;
+    while (lo < hi) {
+      const mid = Math.ceil((lo + hi) / 2);
+      if (g.measureText(str.slice(0, mid) + "…").width <= max) lo = mid;
+      else hi = mid - 1;
+    }
+    return lo > 0 ? str.slice(0, lo) + "…" : "";
+  }
+
   function text(g, s, x, y, o) {
     const opt = o || {};
     const size = opt.size || 10;
@@ -207,8 +230,33 @@
     g.textBaseline = opt.baseline || "alphabetic";
     g.direction = opt.ltr ? "ltr" : (opt.rtl ? "rtl" : "ltr");
     g.textAlign = opt.align || (opt.rtl && !opt.ltr ? "right" : "left");
-    g.fillText(esc(s), x, y);
-    return g.measureText(esc(s)).width;
+    /* Nothing is allowed to leave the box it was given.
+     *
+     * Reported directly: text in the PDF must not run outside its
+     * frame, and text in a table must stay inside the table. On a
+     * canvas there is no layout engine to stop it - fillText draws
+     * wherever it is told and runs off the edge of the paper - so
+     * every caller passes the width it has and the string is cut to
+     * it. An ellipsis is the honest ending: a truncated value that
+     * LOOKS complete is worse than one that says it was cut.
+     *
+     * The clip is belt and braces for the fonts that measure
+     * differently from how they draw, which is most of them at small
+     * sizes with Arabic ligatures.
+     */
+    const cut = opt.max > 0 ? fit(g, s, opt.max) : esc(s);
+    if (opt.max > 0) {
+      g.save();
+      const left = g.textAlign === "right" ? x - opt.max : x;
+      g.beginPath();
+      g.rect(left - 1, y - size * 1.25, opt.max + 2, size * 1.7);
+      g.clip();
+      g.fillText(cut, x, y);
+      g.restore();
+    } else {
+      g.fillText(cut, x, y);
+    }
+    return g.measureText(cut).width;
   }
 
   /** Wrapped paragraph text. Returns the y it finished on. */
@@ -218,17 +266,29 @@
     const lh = opt.lh || size * 1.55;
     g.font = `${opt.weight || 400} ${size}px 'Vazirmatn', 'Noto Sans Arabic', 'Segoe UI', system-ui, sans-serif`;
     const words = esc(s).split(/\s+/).filter(Boolean);
+    /* A paragraph has a height budget as well as a width one. Without
+       the line cap a long caveat pushed itself through the bottom of
+       its card and off the page; the last line it is allowed gets an
+       ellipsis so the cut is visible. */
+    const maxLines = opt.maxLines || 4;
+    const lines = [];
     let line = "";
-    let yy = y;
     for (const word of words) {
       const next = line ? line + " " + word : word;
       if (g.measureText(next).width > w && line) {
-        text(g, line, x, yy, Object.assign({}, opt, { size }));
+        lines.push(line);
         line = word;
-        yy += lh;
+        if (lines.length >= maxLines) break;
       } else line = next;
     }
-    if (line) { text(g, line, x, yy, Object.assign({}, opt, { size })); yy += lh; }
+    if (lines.length < maxLines && line) lines.push(line);
+    let yy = y;
+    lines.forEach((ln, i) => {
+      const last = i === lines.length - 1;
+      const more = last && lines.length >= maxLines && g.measureText(words.join(" ")).width > w * maxLines;
+      text(g, more ? ln + "…" : ln, x, yy, Object.assign({}, opt, { size, max: w }));
+      yy += lh;
+    });
     return yy;
   }
 
@@ -243,11 +303,16 @@
       g.drawImage(mark, lx, 30, s, s);
     }
     const tx = rtl ? PW - 36 - 34 : 36 + 34;
+    /* The two halves of the header share the width. Without the
+       budget a long title in Arabic met the timestamp coming the
+       other way and the two overprinted each other. */
+    const half = (PW - 72 - 34) * 0.62;
     text(g, "AURION", tx, 44, { size: 15, weight: 700, rtl, ltr: true, align: rtl ? "right" : "left" });
-    text(g, title, tx, 58, { size: 9, col: C.mute, rtl });
+    text(g, title, tx, 58, { size: 9, col: C.mute, rtl, max: half });
     if (sub) {
       text(g, sub, rtl ? 36 : PW - 36, 50, {
-        size: 9, col: C.mute, rtl, mono: true, ltr: true, align: rtl ? "left" : "right",
+        size: 9, col: C.mute, rtl, mono: true, ltr: true,
+        align: rtl ? "left" : "right", max: (PW - 72 - 34) * 0.33,
       });
     }
     const rule = g.createLinearGradient(36, 0, PW - 36, 0);
@@ -262,7 +327,7 @@
     g.fillStyle = C.line;
     g.fillRect(36, PH - 46, PW - 72, 1);
     text(g, st.t("bt.pdf_footer"), st.rtl ? PW - 36 : 36, PH - 30,
-      { size: 8, col: C.mute, rtl: st.rtl });
+      { size: 8, col: C.mute, rtl: st.rtl, max: PW - 72 - 60 });
     text(g, `${n} / ${total}`, st.rtl ? 36 : PW - 36, PH - 30,
       { size: 8, col: C.mute, mono: true, ltr: true, align: st.rtl ? "left" : "right" });
   }
@@ -343,6 +408,69 @@
 
   /* ---- the pages -------------------------------------------------- */
 
+  /**
+   * The sheet that starts a language's section.
+   *
+   * Asked for directly: one file, with the three languages as
+   * separate sections, each section one language. Without a divider
+   * the file is twelve pages that change language halfway down a
+   * trades table, and a reader scrolling to find "their" part has to
+   * read a page to know whose it is. This is the page that says, in
+   * that language and large enough to see at a thumbnail: this part
+   * is yours, it is section 2 of 3, and it runs from here.
+   *
+   * The language is named in its OWN language - فارسی, not "Persian" -
+   * because the person looking for it does not necessarily read the
+   * language of the page before it.
+   */
+  function dividerPage(st, d, index, total) {
+    const { g, rtl, t } = st;
+    paper(g);
+
+    /* A heavier wash than the content pages carry. A divider is the
+       one sheet with nothing on it to read, so it can afford the
+       decoration that would get in the way anywhere else - and the
+       contrast is itself the signal that a new section has begun. */
+    const wash = g.createLinearGradient(0, 0, PW, PH);
+    wash.addColorStop(0, "rgba(124,92,255,.16)");
+    wash.addColorStop(0.55, "rgba(124,92,255,0)");
+    wash.addColorStop(1, "rgba(54,211,192,.10)");
+    g.fillStyle = wash;
+    g.fillRect(0, 0, PW, PH);
+
+    const mid = PH / 2;
+    if (st.mark) g.drawImage(st.mark, PW / 2 - 24, mid - 150, 48, 48);
+    text(g, "AURION", PW / 2, mid - 88,
+      { size: 20, weight: 700, align: "center", ltr: true });
+    text(g, t("bt.pdf_title"), PW / 2, mid - 66,
+      { size: 10, col: C.mute, align: "center", rtl, max: PW - 120 });
+
+    // The rule, and the language sitting on it.
+    const rule = g.createLinearGradient(110, 0, PW - 110, 0);
+    rule.addColorStop(0, "rgba(124,92,255,0)");
+    rule.addColorStop(0.5, C.accent);
+    rule.addColorStop(1, "rgba(54,211,192,0)");
+    g.fillStyle = rule;
+    g.fillRect(110, mid - 40, PW - 220, 1.4);
+
+    text(g, st.native, PW / 2, mid + 10,
+      { size: 34, weight: 700, align: "center", rtl, max: PW - 120 });
+    text(g, t("bt.pdf_section", { n: String(index), total: String(total) }), PW / 2, mid + 36,
+      { size: 10, col: C.mute, align: "center", rtl, max: PW - 120 });
+
+    // What is in this section, so the divider earns its page.
+    const items = [t("bt.pdf_run"), t("bt.pdf_charts"), t("bt.trades_title")]
+      .concat(d.prop ? [t("bt.prop_result")] : []);
+    let ly = mid + 76;
+    for (const item of items) {
+      text(g, "·  " + item, PW / 2, ly, { size: 9.5, col: C.mute, align: "center", rtl, max: PW - 140 });
+      ly += 17;
+    }
+
+    text(g, d.stamp, PW / 2, PH - 60,
+      { size: 8.5, col: C.mute, align: "center", mono: true, ltr: true, max: PW - 120 });
+  }
+
   function summaryPage(st, d) {
     const { g, rtl, t } = st;
     paper(g);
@@ -364,8 +492,11 @@
       const cw = (W - 28) / 2;
       const base = 14 + col * cw;
       const yy = y + 44 + row * 17;
-      text(g, f[0], sx(base), yy, { size: 8.5, col: C.mute, rtl });
-      text(g, f[1], sx(base + 86), yy, { size: 9.5, mono: true, ltr: true, rtl, align: rtl ? "right" : "left" });
+      text(g, f[0], sx(base), yy, { size: 8.5, col: C.mute, rtl, max: 80 });
+      text(g, f[1], sx(base + 86), yy, {
+        size: 9.5, mono: true, ltr: true, rtl,
+        align: rtl ? "right" : "left", max: cw - 92,
+      });
     });
     y += 86;
 
@@ -379,10 +510,10 @@
       const ty = y + row * (th + 8);
       card(g, tx, ty, tw, th);
       const ix = rtl ? tx + tw - 12 : tx + 12;
-      text(g, tile.k, ix, ty + 20, { size: 8.5, col: C.mute, rtl });
+      text(g, tile.k, ix, ty + 20, { size: 8.5, col: C.mute, rtl, max: tw - 24 });
       text(g, tile.v, ix, ty + 41, {
         size: 16, weight: 700, mono: true, ltr: true, rtl,
-        align: rtl ? "right" : "left", col: tile.col || C.ink,
+        align: rtl ? "right" : "left", col: tile.col || C.ink, max: tw - 24,
       });
     });
     y += Math.ceil(tiles.length / 3) * (th + 8) + 6;
@@ -399,7 +530,8 @@
       });
       if (p.profile) {
         text(g, p.profile, rtl ? L + 14 : L + W - 14, y + 41,
-          { size: 9, col: C.mute, mono: true, ltr: true, align: rtl ? "left" : "right" });
+          { size: 9, col: C.mute, mono: true, ltr: true,
+            align: rtl ? "left" : "right", max: W * 0.3 });
       }
 
       // The two gauges, drawn rather than listed: how close the
@@ -408,9 +540,10 @@
       for (const gauge of p.gauges) {
         const bx = rtl ? L + 14 : L + 14;
         const bw2 = W - 28;
-        text(g, gauge.label, sx(14), gy + 10, { size: 8.5, col: C.mute, rtl });
+        text(g, gauge.label, sx(14), gy + 10, { size: 8.5, col: C.mute, rtl, max: W - 150 });
         text(g, gauge.value, rtl ? L + 14 : L + W - 14, gy + 10,
-          { size: 9, mono: true, ltr: true, align: rtl ? "left" : "right" });
+          { size: 9, mono: true, ltr: true, align: rtl ? "left" : "right",
+            max: 120, col: gauge.col || C.ink });
         g.fillStyle = "rgba(255,255,255,.1)";
         rounded(g, bx, gy + 16, bw2, 5, 3);
         g.fill();
@@ -422,7 +555,7 @@
         gy += 32;
       }
       if (p.why) {
-        para(g, p.why, sx(14), gy + 10, W - 28, { size: 8.5, col: C.bad, rtl });
+        para(g, p.why, sx(14), gy + 10, W - 28, { size: 8.5, col: C.bad, rtl, maxLines: 3 });
       }
       y += h + 8;
     }
@@ -433,7 +566,7 @@
       card(g, L, y, W, h);
       let ny = y + 20;
       for (const n of d.notes) {
-        ny = para(g, "• " + n, sx(14), ny, W - 28, { size: 8, col: C.mute, rtl }) + 6;
+        ny = para(g, "• " + n, sx(14), ny, W - 28, { size: 8, col: C.mute, rtl, maxLines: 2 }) + 6;
       }
     }
   }
@@ -447,7 +580,7 @@
     const ch = 290;
     card(g, L, y, W, ch);
     text(g, t("bt.pdf_price", { symbol: d.symbol, tf: d.timeframe }),
-      rtl ? PW - 50 : 50, y + 22, { size: 10.5, weight: 700, rtl });
+      rtl ? PW - 50 : 50, y + 22, { size: 10.5, weight: 700, rtl, max: W - 28 });
     candles(g, d.bars, L + 14, y + 36, W - 28, ch - 52);
     if (!d.bars || d.bars.length < 2) {
       text(g, t("bt.pdf_nochart"), PW / 2, y + ch / 2, { size: 9, col: C.mute, align: "center", rtl });
@@ -456,26 +589,27 @@
 
     const eh = 290;
     card(g, L, y, W, eh);
-    text(g, t("bt.curve_title"), rtl ? PW - 50 : 50, y + 22, { size: 10.5, weight: 700, rtl });
+    text(g, t("bt.curve_title"), rtl ? PW - 50 : 50, y + 22, { size: 10.5, weight: 700, rtl, max: W - 28 });
     curve(g, d.curve, L + 14, y + 36, W - 28, eh - 62);
     // The two ends of the line, labelled, because a curve with no
     // numbers on it is a shape.
     if (d.curve.length > 1) {
       text(g, d.startTxt, rtl ? PW - 50 : 50, y + eh - 12,
-        { size: 8.5, col: C.mute, mono: true, ltr: true, rtl, align: rtl ? "right" : "left" });
+        { size: 8.5, col: C.mute, mono: true, ltr: true, rtl,
+          align: rtl ? "right" : "left", max: W / 2 - 20 });
       text(g, d.finalTxt, rtl ? 50 : PW - 50, y + eh - 12,
-        { size: 8.5, mono: true, ltr: true, align: rtl ? "left" : "right" });
+        { size: 8.5, mono: true, ltr: true, align: rtl ? "left" : "right", max: W / 2 - 20 });
     }
   }
 
-  function tradePage(st, d, rows, from, pageNo, pages) {
+  function tradePage(st, d, rows, from) {
     const { g, rtl, t } = st;
     paper(g);
     let y = header(g, st, t("bt.trades_title"), d.stamp);
     const L = 36, W = PW - 72;
 
     text(g, t("bt.pdf_trades_of", { a: String(from + 1), b: String(from + rows.length), n: String(d.tradeCount) }),
-      rtl ? PW - 36 : 36, y + 2, { size: 8.5, col: C.mute, rtl });
+      rtl ? PW - 36 : 36, y + 2, { size: 8.5, col: C.mute, rtl, max: W });
     y += 16;
 
     /* Column widths as fractions, laid out from the reading edge so
@@ -489,10 +623,17 @@
       for (let k = 0; k < i; k++) acc += cols[k] * W;
       return rtl ? PW - 36 - acc : 36 + acc;
     };
+    /* Every cell is bounded by its OWN column, minus the padding on
+       both sides. This is what keeps the table a table: without it a
+       long exit reason in the last column simply carried on over the
+       card's border and off the edge of the sheet, and a wide value
+       in any other column printed straight over its neighbour. */
+    const room = (i) => Math.max(10, cols[i] * W - 16);
 
     card(g, L, y, W, PH - y - 60);
     y += 20;
-    heads.forEach((h, i) => text(g, h, at(i) + (rtl ? -8 : 8), y, { size: 8, col: C.mute, rtl }));
+    heads.forEach((h, i) => text(g, h, at(i) + (rtl ? -8 : 8), y,
+      { size: 8, col: C.mute, rtl, max: room(i) }));
     y += 6;
     g.fillStyle = C.line;
     g.fillRect(L + 8, y, W - 16, 1);
@@ -516,7 +657,7 @@
       ];
       cells.forEach((c, i) => text(g, c.v, at(i) + (rtl ? -8 : 8), y, {
         size: 7.8, mono: c.mono, ltr: c.mono, col: c.col, weight: c.weight,
-        rtl, align: rtl ? "right" : "left",
+        rtl, align: rtl ? "right" : "left", max: room(i),
       }));
       y += 15;
     }
@@ -615,13 +756,16 @@
 
   /* ---- assembling one language ------------------------------------ */
 
-  function build(st, d) {
+  function build(st, d, index, sections) {
     const out = [];
     const per = 40;
     /* Counted up front so every page can say "3 / 7". A footer that
        numbers pages without a total is the one thing that makes a
-       printed report impossible to check for missing sheets. */
-    const total = 2 + Math.ceil(d.rows.length / per);
+       printed report impossible to check for missing sheets. The
+       count is PER SECTION, not for the whole file: inside the
+       Persian section, "4 / 5" means the Persian part, which is the
+       only part its reader is reading. */
+    const total = 1 + 2 + Math.ceil(d.rows.length / per);
     const shot = () => {
       const { cv, g } = page();
       out.push(cv);
@@ -630,17 +774,21 @@
     };
 
     shot();
+    dividerPage(st, d, index, sections);
+
+    shot();
     summaryPage(st, d);
-    footer(st.g, st, 1, total);
+    footer(st.g, st, 2, total);
 
     shot();
     chartPage(st, d);
-    footer(st.g, st, 2, total);
+    footer(st.g, st, 3, total);
 
-    let n = 3;
+    let n = 4;
     for (let i = 0; i < d.rows.length; i += per) {
       shot();
       tradePage(st, d, d.rows.slice(i, i + per), i, n, total);
+      footer(st.g, st, n, total);
       n++;
     }
     return out;
@@ -661,11 +809,14 @@
     const order = [I18N && I18N.lang, ...LANGS].filter((v, i, a) => v && a.indexOf(v) === i && LANGS.includes(v));
 
     const canvases = [];
-    for (const code of order) {
+    order.forEach((code, i) => {
       const t = translator(all[code] || {}, fallback);
-      const st = { t, rtl: Boolean(RTL[code]), mark, lang: code, g: null };
-      canvases.push(...build(st, h.data(t, code)));
-    }
+      const st = {
+        t, rtl: Boolean(RTL[code]), mark, lang: code, g: null,
+        native: NATIVE[code] || code.toUpperCase(),
+      };
+      canvases.push(...build(st, h.data(t, code), i + 1, order.length));
+    });
 
     const images = canvases.map((cv) => ({ w: cv.width, h: cv.height, bytes: jpegBytes(cv) }));
     return pdf(images);

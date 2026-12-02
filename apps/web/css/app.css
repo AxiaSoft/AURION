@@ -6373,6 +6373,13 @@ html[dir="rtl"] .set-focus-head .set-back svg{transform:scaleX(-1)}
 .bt-gauge.is-near .bt-gauge-track > i{background:var(--warning)}
 .bt-gauge.is-over .bt-gauge-track > i{background:var(--bad)}
 .bt-gauge.is-over .bt-gauge-top b{color:var(--bad)}
+/* The sign carries the colour, and it wins over the proximity state:
+   a figure that reads "+1.40%" in red because the WORST reading of
+   the day was near the cap would be telling the trader the opposite
+   of what the number says. */
+.bt-gauge .bt-gauge-top b.up{color:var(--ok)}
+.bt-gauge .bt-gauge-top b.down{color:var(--bad)}
+.bt-gauge .bt-gauge-top b .sub{color:var(--muted)}
 .bt-gauge p.sub{margin:0;font-size:11px}
 @media (prefers-reduced-motion:reduce){
   .bt-gauge-track > i,.bt-gauge-track > u{transition:none}

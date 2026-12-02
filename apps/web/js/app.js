@@ -14980,6 +14980,36 @@ function bindBacktestPeriod() {
  * builds a fresh PropReplay for every run, so there is no previous
  * account for a figure to survive from.
  * ------------------------------------------------------------------ */
+/**
+ * A gauge's headline figure, with its sign and the class that colours it.
+ *
+ * Asked for directly: the drawdown and the daily loss should show,
+ * by number and by colour, whether they are positive or negative.
+ *
+ * The two are not the same shape and must not be faked into one.
+ * The daily figure genuinely swings both ways - a day can be up -
+ * so it is shown signed, green above flat and red below. A drawdown
+ * cannot: it is distance below the high-water mark, so its best
+ * possible value is zero and a sign on it would be a minus that
+ * never goes away. It reads as a negative while there is one and as
+ * a flat, green "at the high" when there is not, which is the true
+ * statement rather than a symmetrical-looking one.
+ */
+function btPropSigned(pr, key) {
+  const n = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
+  if (key === "daily_loss") {
+    const move = n(pr.day_move_pct);
+    return {
+      value: move,
+      text: `${move > 0 ? "+" : move < 0 ? "−" : ""}${fmt(Math.abs(move), 2)}%`,
+      cls: move > 0 ? "up" : (move < 0 ? "down" : ""),
+    };
+  }
+  const dd = n(pr.drawdown_pct);
+  if (dd <= 0) return { value: 0, text: I18N.t("bt.prop_at_high"), cls: "up" };
+  return { value: -dd, text: `−${fmt(dd, 2)}%`, cls: "down" };
+}
+
 function btPropGauges(pr) {
   if (!pr || !pr.applied) return "";
   const gauge = (key, label) => {
@@ -14987,6 +15017,14 @@ function btPropGauges(pr) {
     const cap = Number(pr[key + "_limit"]);
     const worst = Number(pr["worst_" + key + "_pct"]);
     if (!Number.isFinite(now)) return "";
+    /* The SIGNED reading, which is what the trader actually wants to
+       see on the face of the gauge.
+       daily_loss_pct is clamped at zero so it can be measured against
+       a cap, and that clamp is right for the bar but wrong for the
+       number: a day that made 1.4% read "0.00%", which says nothing
+       about which side of flat the account is on. The signed figure
+       is reported separately by the engine and carries the colour. */
+    const signed = btPropSigned(pr, key);
     /* Against the cap where there is one. A profile that does not cap
        this figure still reports it - the measurement is a fact about
        the account - but there is no proportion to fill, so the track
@@ -15001,7 +15039,7 @@ function btPropGauges(pr) {
     return `<div class="bt-gauge ${state}">
       <div class="bt-gauge-top">
         <span>${esc(label)}</span>
-        <b class="mono"><span class="bt-gauge-now">${fmt(now, 2)}%</span>${cap > 0 ? ` <span class="sub">/ ${fmt(cap, 2)}%</span>` : ""}</b>
+        <b class="mono ${signed.cls}"><span class="bt-gauge-now">${esc(signed.text)}</span>${cap > 0 ? ` <span class="sub">/ ${fmt(cap, 2)}%</span>` : ""}</b>
       </div>
       <div class="bt-gauge-track">
         <i style="width:${of.toFixed(1)}%"></i>
@@ -15197,8 +15235,14 @@ function paintPropGauges(box, pr) {
        line changes between snapshots, only the digits, and rewriting
        the element would throw away the node the browser is currently
        animating. */
+    const signed = btPropSigned(pr, key);
     const num = el.querySelector(".bt-gauge-top b > span.bt-gauge-now");
-    if (num) num.textContent = `${fmt(now, 2)}%`;
+    if (num) num.textContent = signed.text;
+    const bold = el.querySelector(".bt-gauge-top b");
+    if (bold) {
+      bold.classList.toggle("up", signed.cls === "up");
+      bold.classList.toggle("down", signed.cls === "down");
+    }
     const note = el.querySelector("p.sub");
     if (note) note.textContent = I18N.t("bt.prop_worst", { n: fmt(worst, 2) });
     el.classList.toggle("is-over", cap > 0 && now >= cap);
@@ -16337,9 +16381,54 @@ function btPropLimitRows() {
   add(I18N.t("bt.prop_maxopen"), n("max_open_trades") ? fmt(n("max_open_trades"), 0) : "");
   add(I18N.t("bt.prop_perday"), n("max_trades_per_day") ? fmt(n("max_trades_per_day"), 0) : "");
   add(I18N.t("bt.prop_mindays"), n("min_trading_days") ? fmt(n("min_trading_days"), 0) : "");
-  const hours = String(pr.trading_hours || "").trim();
+  const hours = propHoursText(pr.trading_hours);
   if (hours) add(I18N.t("bt.prop_hours"), hours);
+  const days = propDaysText(pr.trading_hours);
+  if (days) add(I18N.t("bt.prop_days"), days);
   return out;
+}
+
+/**
+ * The session window, as something a person can read.
+ *
+ * trading_hours is an OBJECT - {start, end, weekdays, timezone} - and
+ * it was being pushed through String(), which is how a chip came to
+ * read "[object Object]". Reported exactly that way. There is no
+ * sensible default to fall back on here: a window with no start and
+ * no end is not "00:00-23:59", it is a profile that does not restrict
+ * the session, and the honest answer is to leave the chip out
+ * altogether rather than invent a rule the run was never held to.
+ */
+function propHoursText(h) {
+  if (!h || typeof h !== "object") {
+    const flat = String(h || "").trim();
+    return flat && flat !== "[object Object]" ? flat : "";
+  }
+  const start = String(h.start || "").trim();
+  const end = String(h.end || "").trim();
+  if (!start && !end) return "";
+  if (!start || !end) return start || end;
+  /* An en dash with no spaces, and the pair forced left-to-right: a
+     time range is a run of digits whatever the page's direction is,
+     and on a Persian desk "07:00-20:00" reorders into "20:00-07:00"
+     without the mark. */
+  const zone = String(h.timezone || "").trim();
+  return `\u202a${start}–${end}\u202c${zone ? ` ${zone}` : " UTC"}`;
+}
+
+/** The weekdays the profile trades, when it does not trade them all. */
+function propDaysText(h) {
+  if (!h || typeof h !== "object" || !Array.isArray(h.weekdays)) return "";
+  const days = h.weekdays.map(Number).filter((n) => Number.isInteger(n) && n >= 0 && n <= 6);
+  /* Monday to Friday is the ordinary case and says nothing. The chip
+     is only worth its space when the profile is unusual. */
+  if (!days.length || days.length >= 7) return "";
+  const weekdayOnly = days.length === 5 && [0, 1, 2, 3, 4].every((n) => days.includes(n));
+  if (weekdayOnly) return "";
+  const names = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"];
+  return days.sort((a, b) => a - b)
+    .map((n) => I18N.t("calendar.weekday_" + names[n]))
+    .join(I18N.t("common.list_sep"));
 }
 
 function btPropLimitsHtml() {
