@@ -77,7 +77,7 @@ public abstract class SnapshotPage : IPage
         if (_timer is not null) return;
         _timer = queue.CreateTimer();
         _timer.Interval = Every;
-        _timer.Tick += async (_, _) => await Refresh();
+        _timer.Tick += (_, _) => Program.Safely(Refresh);
         _timer.Start();
         _ = Refresh();
     }

@@ -77,13 +77,13 @@ public sealed class LoginPage : IPage
         _error.Visibility = Visibility.Collapsed;
 
         _enter.Content = _kit.Say("auth.enter");
-        _enter.Click += async (_, _) => await Submit();
+        _enter.Click += (_, _) => Program.Safely(Submit);
 
         /* Enter submits. A sign-in form that only answers the mouse is
            a sign-in form every keyboard user has to be told about. */
-        _pass.KeyDown += async (_, e) =>
+        _pass.KeyDown += (_, e) =>
         {
-            if (e.Key == Windows.System.VirtualKey.Enter) await Submit();
+            if (e.Key == Windows.System.VirtualKey.Enter) Program.Safely(Submit);
         };
 
         var form = new StackPanel
@@ -105,7 +105,7 @@ public sealed class LoginPage : IPage
         };
 
         var page = new Grid { Children = { _shell.Card(form) } };
-        page.Loaded += async (_, _) => await ReadMode();
+        page.Loaded += (_, _) => Program.Safely(ReadMode);
         return page;
     }
 

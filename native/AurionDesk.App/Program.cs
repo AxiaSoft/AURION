@@ -32,7 +32,7 @@ public static class Program
            evening. */
         Trace("start");
         AppDomain.CurrentDomain.UnhandledException += (_, e) =>
-            Died("while starting", e.ExceptionObject as Exception);
+            Died("on thread " + Environment.CurrentManagedThreadId, e.ExceptionObject as Exception);
         try
         {
             Run();
@@ -88,7 +88,7 @@ public static class Program
             app.UnhandledException += (_, e) =>
             {
                 e.Handled = true;
-                Died("while building the window", e.Exception);
+                Died("in the window", e.Exception);
             };
         });
         Trace("the window loop ended");
@@ -117,6 +117,23 @@ public static class Program
             Environment.Exit(1);
             return null;
         }
+    }
+
+    /// <summary>
+    /// Run work that was started by an event, and let nothing out.
+    ///
+    /// An `async void` handler - which is what an async lambda on a
+    /// Click or a Tick becomes - has nowhere to put an exception. It
+    /// goes to the thread it resumed on, and if that is not the UI
+    /// thread the window's own handler never sees it: the domain
+    /// handler does, and the domain handler cannot stop the process
+    /// ending. One poll that throws should not close a desk somebody
+    /// is trading on, so every handler goes through here.
+    /// </summary>
+    public static async void Safely(Func<Task> work)
+    {
+        try { await work(); }
+        catch (Exception e) { Note($"a handler failed: 0x{e.HResult:X8} {e}"); }
     }
 
     /// <summary>The same record, for the window to write its own steps into.</summary>

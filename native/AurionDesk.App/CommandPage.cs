@@ -122,7 +122,7 @@ public sealed class CommandPage : IPage
 
         _timer = queue.CreateTimer();
         _timer.Interval = TimeSpan.FromSeconds(5);
-        _timer.Tick += async (_, _) => await Refresh();
+        _timer.Tick += (_, _) => Program.Safely(Refresh);
         _timer.Start();
         _ = Refresh();
     }

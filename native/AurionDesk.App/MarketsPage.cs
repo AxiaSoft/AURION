@@ -121,7 +121,7 @@ public sealed class MarketsPage : IPage
            stale number is worse than a missing one, and this costs a
            loopback request against a snapshot the desk already has. */
         _timer.Interval = TimeSpan.FromSeconds(2);
-        _timer.Tick += async (_, _) => await Refresh();
+        _timer.Tick += (_, _) => Program.Safely(Refresh);
         _timer.Start();
         _ = Refresh();
     }

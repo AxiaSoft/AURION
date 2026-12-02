@@ -55,7 +55,7 @@ public sealed class StrategiesPage : SnapshotPage
         }));
 
         _arm.Content = Kit.Say("strategies.auto");
-        _arm.Click += async (_, _) => await Arm();
+        _arm.Click += (_, _) => Program.Safely(Arm);
 
         body.Children.Add(Shell.Card(new StackPanel
         {

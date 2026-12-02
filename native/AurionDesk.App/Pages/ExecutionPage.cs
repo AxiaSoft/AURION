@@ -79,9 +79,9 @@ public sealed class ExecutionPage : SnapshotPage
         _buy.Content = Kit.Say("exec.buy");
         _sell.Content = Kit.Say("exec.sell");
         _flatten.Content = Kit.Say("exec.close_all");
-        _buy.Click += async (_, _) => await Send("buy");
-        _sell.Click += async (_, _) => await Send("sell");
-        _flatten.Click += async (s, _) => await Flatten((Button)s);
+        _buy.Click += (_, _) => Program.Safely(() => Send("buy"));
+        _sell.Click += (_, _) => Program.Safely(() => Send("sell"));
+        _flatten.Click += (s, _) => Program.Safely(() => Flatten((Button)s));
 
         _message.Foreground = Kit.Colour("Muted");
         _message.TextWrapping = Microsoft.UI.Xaml.TextWrapping.Wrap;
@@ -259,7 +259,7 @@ public sealed class ExecutionPage : SnapshotPage
             Content = Kit.Say("exec.close"),
             HorizontalAlignment = Microsoft.UI.Xaml.HorizontalAlignment.Right,
         };
-        close.Click += async (s, _) => await Close((Button)s, ticket);
+        close.Click += (s, _) => Program.Safely(() => Close((Button)s, ticket));
 
         var line = new StackPanel
         {

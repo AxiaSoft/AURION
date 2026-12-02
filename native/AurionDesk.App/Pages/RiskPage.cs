@@ -57,7 +57,7 @@ public sealed class RiskPage : SnapshotPage
         };
 
         _kill.Content = Kit.Say("exec.kill");
-        _kill.Click += async (_, _) => await Toggle();
+        _kill.Click += (_, _) => Program.Safely(Toggle);
 
         var limits = new StackPanel
         {
