@@ -1,5 +1,7 @@
 using Aurion.Desk.Ui;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Markup;
+using Microsoft.UI.Xaml.XamlTypeInfo;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 
@@ -20,8 +22,31 @@ namespace Aurion.Desk.App;
  * native window has started drifting away from the desk, and nothing
  * in CI can see that happen.
  */
-public sealed class AurionApp : Application
+public sealed class AurionApp : Application, IXamlMetadataProvider
 {
+    /* Who the XAML parser asks what a type is.
+     *
+     * In an app with markup in it this interface arrives on the
+     * Application class from the generated App.g.cs, and nobody ever
+     * sees it. There is no generated code here, so the parser had
+     * nobody to ask - and a theme dictionary is a document full of
+     * types. The resource data was in the index all along; what could
+     * not be resolved was what a SolidColorBrush is.
+     *
+     * That is the whole of "Cannot find a resource with the given key:
+     * AcrylicBackgroundFillColorDefaultBrush": not a missing resource,
+     * a dictionary that could not be parsed. The framework ships the
+     * provider for its own types, and this hands every question
+     * straight to it.
+     */
+    private readonly XamlControlsXamlMetaDataProvider _types = new();
+
+    public IXamlType GetXamlType(Type type) => _types.GetXamlType(type);
+
+    public IXamlType GetXamlType(string fullName) => _types.GetXamlType(fullName);
+
+    public XmlnsDefinition[] GetXmlnsDefinitions() => _types.GetXmlnsDefinitions();
+
     /* Kept, not used for display: Boot()'s answer is how this window
        knows the desk is its own rather than one it stood down for. */
     private readonly object? _desk;

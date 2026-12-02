@@ -200,6 +200,15 @@ const recipes = new Set(
   const loaded = /MergedDictionaries\.Add\(new XamlControlsResources\(\)\)/.test(app);
   ok(loaded, "the window loads the default control styles, which no App.xaml is doing for it",
     loaded ? "XamlControlsResources" : "nothing merges XamlControlsResources");
+
+  /* And the parser has to be able to read the dictionary it is given:
+     without a metadata provider the types in it resolve to nothing,
+     which reads as a missing resource rather than as a missing
+     parser. */
+  const asks = /class AurionApp : Application, IXamlMetadataProvider/.test(app)
+    && /XamlControlsXamlMetaDataProvider/.test(app);
+  ok(asks, "and it can tell the parser what the types in those styles are",
+    asks ? "IXamlMetadataProvider" : "the application implements no metadata provider");
 }
 
 console.log(fails ? `\nnative shell: ${fails} FAILED` : "\nnative shell: all checks passed");
