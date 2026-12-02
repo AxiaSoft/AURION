@@ -995,11 +995,21 @@ public static class Desk
             var holder = Auth.Owner() ?? Auth.FindByUsername("owner");
             if (!Auth.Truthy(holder))
             {
+                /* No owner to sign in, so make one. The name must be
+                   free: a disabled or non-owner row already called
+                   "owner" is exactly the state that made this throw
+                   "username taken", leave the gate with nobody to
+                   sign, and answer owner_unavailable - which is a
+                   locked door with no key, reported to the trader as
+                   "Request failed". */
+                var name = Auth.Truthy(Auth.FindByUsername("owner"))
+                    ? "owner-" + Convert.ToHexString(Auth.RandomBytes(4)).ToLowerInvariant()
+                    : "owner";
                 try
                 {
                     holder = Auth.CreateUser(new JsonObject
                     {
-                        ["username"] = "owner",
+                        ["username"] = name,
                         ["password"] = Convert.ToHexString(Auth.RandomBytes(18)).ToLowerInvariant(),
                         ["language"] = req.Lang.Length > 0 ? req.Lang : "en",
                         ["role"] = "owner",
@@ -1007,7 +1017,15 @@ public static class Desk
                         ["req"] = ReqNode(req),
                     });
                 }
-                catch { holder = Auth.Owner() ?? Auth.FindByUsername("owner"); }
+                catch (Exception err)
+                {
+                    /* Say why in the log. The answer below cannot
+                       carry it - the gate is unauthenticated and the
+                       reason may name rows - but a silent catch here
+                       is how this cost an evening. */
+                    EngineSupervisor.LogLine("license gate could not create an owner: " + err.Message);
+                    holder = Auth.Owner() ?? Auth.FindByUsername("owner");
+                }
             }
             if (!Auth.Truthy(holder))
             {
