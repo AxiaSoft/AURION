@@ -44,6 +44,23 @@ public sealed class SettingsPage : SnapshotPage
 
     protected override TimeSpan Every => TimeSpan.FromSeconds(10);
 
+    /* The MT5 ticket, the update panel and the places they report
+       into. The web settings page carries both and the window
+       carried neither: a desk that can see the terminal but not
+       attach to it leaves the trader to do it from somewhere else. */
+    private readonly TextBox _login = new();
+    private readonly PasswordBox _password = new();
+    private readonly TextBox _mt5Server = new();
+    private readonly TextBox _path = new();
+    private readonly Button _connect = new();
+    private readonly Button _disconnect = new();
+    private readonly TextBlock _linkSaid = new();
+
+    private readonly TextBlock _build = new();
+    private readonly TextBlock _lastCheck = new();
+    private readonly TextBlock _updateSaid = new();
+    private readonly Button _check = new();
+
     protected override void Compose(StackPanel body)
     {
         body.Children.Add(Shell.Card(new StackPanel
@@ -60,6 +77,9 @@ public sealed class SettingsPage : SnapshotPage
                 Kit.Line("settings.link_trading", _trading),
             },
         }));
+
+        body.Children.Add(Shell.Card(Terminal()));
+        body.Children.Add(Shell.Card(Updates()));
 
         body.Children.Add(Shell.Card(new StackPanel
         {
@@ -78,6 +98,144 @@ public sealed class SettingsPage : SnapshotPage
                 Kit.Note("settings.liquid_glass_hint"),
             },
         }));
+    }
+
+    private StackPanel Terminal()
+    {
+        _login.PlaceholderText = Kit.Say("settings.mt5_login");
+        _password.PlaceholderText = Kit.Say("settings.mt5_password");
+        _mt5Server.PlaceholderText = Kit.Say("settings.mt5_server");
+        _path.PlaceholderText = Kit.Say("settings.mt5_path");
+        foreach (var box in new Control[] { _login, _password, _mt5Server, _path })
+        {
+            box.MinWidth = 200;
+        }
+
+        _connect.Content = Kit.Say("settings.connect");
+        _connect.Click += (_, _) => Program.Safely(Connect);
+        _disconnect.Content = Kit.Say("settings.disconnect");
+        _disconnect.Click += (s, _) => Program.Safely(() => Disconnect((Button)s));
+
+        _linkSaid.TextWrapping = Microsoft.UI.Xaml.TextWrapping.Wrap;
+        _linkSaid.Foreground = Kit.Colour("Muted");
+
+        return new StackPanel
+        {
+            Spacing = 8,
+            Children =
+            {
+                Kit.Heading("settings.why_mt5"),
+                /* The password is never stored by this window and
+                   never read back from the desk - it goes straight to
+                   the route that signs the terminal in. The web desk
+                   says the same thing in the same place. */
+                Kit.Note("settings.mt5_password_hint"),
+                new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Spacing = 8,
+                    Children = { _login, _password, _mt5Server },
+                },
+                new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Spacing = 8,
+                    Children = { _path, _connect, _disconnect },
+                },
+                Kit.Note("settings.password_note"),
+                _linkSaid,
+            },
+        };
+    }
+
+    private async Task Connect()
+    {
+        var login = _login.Text.Trim();
+        if (login.Length == 0)
+        {
+            Said(_linkSaid, "settings.mt5_login", "Gold");
+            return;
+        }
+
+        _connect.IsEnabled = false;
+        try
+        {
+            var body = new JsonObject
+            {
+                ["login"] = login,
+                ["password"] = _password.Password,
+                ["server"] = _mt5Server.Text.Trim(),
+            };
+            var path = _path.Text.Trim();
+            if (path.Length > 0) body["path"] = path;
+
+            var answer = await Desk.Post("api/mt5/connect", body);
+            var ok = answer is not null && Auth.Truthy(answer["ok"]);
+            /* Cleared whatever happened. A password left in a box on
+               a desk that stays open all day is a password on a
+               screen all day. */
+            _password.Password = "";
+            Said(_linkSaid, ok ? "status.mt5_live" : "errors.generic", ok ? "Ok" : "Bad");
+        }
+        finally
+        {
+            _connect.IsEnabled = true;
+        }
+    }
+
+    private async Task Disconnect(Button near)
+    {
+        if (!await Ask.Confirm(near, Kit, "settings.disconnect")) return;
+        var answer = await Desk.Post("api/mt5/disconnect", new JsonObject());
+        var ok = answer is not null && Auth.Truthy(answer["ok"]);
+        Said(_linkSaid, ok ? "status.mt5_down" : "errors.generic", ok ? "Muted" : "Bad");
+    }
+
+    private StackPanel Updates()
+    {
+        _check.Content = Kit.Say("upd.check");
+        _check.Click += (_, _) => Program.Safely(Check);
+        _updateSaid.TextWrapping = Microsoft.UI.Xaml.TextWrapping.Wrap;
+        _updateSaid.Foreground = Kit.Colour("Muted");
+
+        return new StackPanel
+        {
+            Spacing = 8,
+            Children =
+            {
+                Kit.Heading("upd.title"),
+                Kit.Line("upd.current_build", _build),
+                Kit.Line("upd.last_check", _lastCheck),
+                _check,
+                _updateSaid,
+            },
+        };
+    }
+
+    private async Task Check()
+    {
+        _check.IsEnabled = false;
+        _updateSaid.Text = Kit.Say("upd.checking");
+        try
+        {
+            var answer = await Desk.Post("api/system/update/check", new JsonObject());
+            var data = answer?["data"] ?? answer;
+            var latest = PageKit.Text(data?["latest"] ?? data?["version"]);
+            /* No version in the answer is not "you are up to date" -
+               it is "nothing answered", and saying otherwise is a
+               claim the desk has not earned. */
+            _updateSaid.Text = latest.Length > 0 ? latest : Kit.Say("upd.check_none");
+        }
+        finally
+        {
+            _check.IsEnabled = true;
+        }
+    }
+
+    private void Said(TextBlock where, string key, string token)
+    {
+        where.Text = Kit.Say(key);
+        where.Foreground = Kit.Colour(token);
     }
 
     private static TextBlock Value(string text) => new() { Text = text };
@@ -109,5 +267,12 @@ public sealed class SettingsPage : SnapshotPage
             ? "settings.link_offline"
             : allowed ? "settings.link_can_trade" : "settings.link_read_only");
         _trading.Foreground = Kit.Colour(connected && allowed ? "Ok" : "Gold");
+
+        _disconnect.IsEnabled = connected;
+
+        var build = data?["build"];
+        _build.Text = PageKit.Text(build?["version"]);
+        var checkedAt = PageKit.Text(build?["checked_at"] ?? data?["updates"]?["checked_at"]);
+        _lastCheck.Text = checkedAt.Length > 0 ? checkedAt : Kit.Say("upd.never_checked");
     }
 }

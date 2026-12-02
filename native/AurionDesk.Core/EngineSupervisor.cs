@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
@@ -189,18 +190,95 @@ public static class EngineSupervisor
 
     /* ---- starting ----------------------------------------------------- */
 
+    /// <summary>
+    /// Start one engine, detached, where the launcher starts it.
+    ///
+    /// This used to throw "no starter" - the port deliberately left
+    /// the spawn out while the desk was still started by the Node
+    /// launcher, which supplied one. There is no launcher any more:
+    /// the window is the product, so the window starts the engine,
+    /// and a desk that cannot is a desk with nothing behind it.
+    ///
+    /// Hidden on Windows, through the same scripts\hidden.vbs the
+    /// launcher used. A console window appearing on a trader's screen
+    /// every time the engine is recovered would be its own bug
+    /// report - and the recovery is automatic, so it would appear
+    /// without anybody asking for it.
+    ///
+    /// The child is not awaited and not held: it outlives this
+    /// process on purpose. The supervisor's health check is what
+    /// decides whether it worked, because a spawn that returns
+    /// successfully says only that Windows created a process, not
+    /// that an engine is listening.
+    /// </summary>
     public static bool StartEngine()
     {
         if (Starter is not null) return Starter();
 
         var py = FindPython();
         var port = PortText(EnginePort());
+        var log = Path.Combine(Paths.Data, "logs", "engine.log");
+        try { Directory.CreateDirectory(Path.Combine(Paths.Data, "logs")); }
+        catch { /* the spawn below reports what matters */ }
+
+        /* Where the engine actually lives. The published window sits
+           in its own folder (publish\, or the installed app's
+           directory) and the engine's source does not travel with
+           it, so the base directory alone is not enough: walk up
+           until the folder with engine\main.py in it turns up, and
+           let AURION_ROOT override the search for an installation
+           that puts them somewhere else entirely. */
+        var home = Home();
+        if (home is null)
+        {
+            LogLine("could not start the engine: no engine\\main.py under " + Paths.Root);
+            return false;
+        }
+
+        var main = Path.Combine("engine", "main.py");
+        var args = py.Args.Concat(new[] { main, "--host", "127.0.0.1", "--port", port }).ToList();
+
         try
         {
-            /* The spawn itself is the one thing this port does not do;
-               see the note at the top. Reaching here without a starter
-               means production, and production supplies one. */
-            throw new InvalidOperationException("no starter");
+            var start = new ProcessStartInfo
+            {
+                WorkingDirectory = home,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+            };
+
+            if (IsWindows())
+            {
+                start.FileName = "cscript.exe";
+                start.ArgumentList.Add("//nologo");
+                start.ArgumentList.Add(Path.Combine(home, "scripts", "hidden.vbs"));
+                start.ArgumentList.Add(home);
+                start.ArgumentList.Add(log);
+                start.ArgumentList.Add(py.Cmd);
+                foreach (var a in args) start.ArgumentList.Add(a);
+            }
+            else
+            {
+                /* No hidden.vbs to lean on, so the output is redirected
+                   here and appended to the same file the Windows path
+                   writes - one engine log, whatever started it. */
+                start.FileName = py.Cmd;
+                foreach (var a in args) start.ArgumentList.Add(a);
+                start.RedirectStandardOutput = true;
+                start.RedirectStandardError = true;
+            }
+
+            var child = Process.Start(start);
+            if (child is null)
+            {
+                LogLine($"could not start the engine with {py.Cmd}: no process");
+                return false;
+            }
+
+            if (!IsWindows()) Tee(child, log);
+
+            LogLine($"started the engine with {py.Cmd} ({py.From}) on port {port}");
+            return true;
         }
         catch (Exception err)
         {
@@ -208,6 +286,62 @@ public static class EngineSupervisor
             return false;
         }
     }
+
+    /// <summary>
+    /// The installation the engine's source is in, or null.
+    ///
+    /// Checked rather than assumed, and the check is the file
+    /// itself: a path that merely exists tells us nothing, and
+    /// starting Python on a missing script produces a traceback in a
+    /// log nobody is reading instead of a sentence here.
+    /// </summary>
+    public static string? Home()
+    {
+        var named = Environment.GetEnvironmentVariable("AURION_ROOT");
+        if (!string.IsNullOrEmpty(named) && Has(named)) return Path.GetFullPath(named);
+
+        var at = new DirectoryInfo(Paths.Root);
+        for (var i = 0; i < 6 && at is not null; i++)
+        {
+            if (Has(at.FullName)) return at.FullName;
+            at = at.Parent;
+        }
+        return null;
+    }
+
+    private static bool Has(string dir) =>
+        File.Exists(Path.Combine(dir, "engine", "main.py"));
+
+    /// <summary>
+    /// Pump a non-Windows child's output into the engine log.
+    ///
+    /// Fire and forget, and failures are swallowed: this is a
+    /// convenience for whoever reads the log afterwards, and an
+    /// engine that is running must not be brought down because its
+    /// log file could not be appended to.
+    /// </summary>
+    private static void Tee(Process child, string log)
+    {
+        void Pump(System.IO.TextReader from)
+        {
+            Task.Run(() =>
+            {
+                try
+                {
+                    while (from.ReadLine() is { } line)
+                    {
+                        lock (TeeLock) File.AppendAllText(log, line + Environment.NewLine);
+                    }
+                }
+                catch { /* the engine matters, the transcript does not */ }
+            });
+        }
+
+        Pump(child.StandardOutput);
+        Pump(child.StandardError);
+    }
+
+    private static readonly object TeeLock = new();
 
     /* ---- stopping ------------------------------------------------------ */
 
