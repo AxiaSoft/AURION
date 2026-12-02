@@ -182,11 +182,13 @@ const recipes = new Set(
    label and shows nothing at all - which is how this was found. */
 {
   const proj = fs.readFileSync("native/AurionDesk.App/AurionDesk.App.csproj", "utf8");
-  const ships = /<Content\s+Include="\.\.\\\.\.\\lang\\\*\.json"/.test(proj)
-    && /Link="lang\\/.test(proj)
-    && /CopyToOutputDirectory="PreserveNewest"/.test(proj);
-  ok(ships, "the published window carries the language packs it reads at run time",
-    ships ? "lang\\*.json, PreserveNewest" : "nothing copies lang/ into the output");
+  const copied = [...proj.matchAll(/<Content\s+Include="([^"]+)"/g)].map((m) => m[1]);
+  const wants = ["lang\\*.json", "installer\\window\\Theme\\*.xaml"];
+  const absent = wants.filter((w) =>
+    !copied.some((c) => c.endsWith(w)) || !/CopyToOutputDirectory="PreserveNewest"/.test(proj));
+  ok(absent.length === 0,
+    "the published window carries the files it reads off disk at run time",
+    absent.length ? "nothing copies " + absent.join(", ") : wants.join(", ") + ", PreserveNewest");
 }
 
 console.log(fails ? `\nnative shell: ${fails} FAILED` : "\nnative shell: all checks passed");

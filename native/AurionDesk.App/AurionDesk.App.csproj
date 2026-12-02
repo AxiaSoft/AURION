@@ -82,6 +82,15 @@
   <ItemGroup>
     <Content Include="..\..\lang\*.json" Link="lang\%(Filename)%(Extension)"
              CopyToOutputDirectory="PreserveNewest" />
+    <!-- And the generated theme, for the same reason and from the same
+         rule: Theme.Dir is installer\window\Theme under the root, and
+         the root is the folder the executable is in. The dictionaries
+         are generated from the stylesheets rather than written, so
+         what is copied is an artefact of the build, not a second
+         source of truth. -->
+    <Content Include="..\..\installer\window\Theme\*.xaml"
+             Link="installer\window\Theme\%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>
