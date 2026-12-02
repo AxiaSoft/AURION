@@ -69,6 +69,20 @@ public sealed class SettingsPage : SnapshotPage
     private readonly TextBlock _botSaid = new();
     private readonly TextBlock _botState = new();
 
+    /* The prop desk's own card. The web settings page opens on it
+       and the window had nothing: a trader running under a funded
+       account's rules could not see, from the native desk, whether
+       those rules were armed, how close today had come to the daily
+       loss, or why trading had locked. */
+    private readonly TextBlock _propState = new();
+    private readonly TextBlock _propProfile = new();
+    private readonly TextBlock _propDaily = new();
+    private readonly TextBlock _propDown = new();
+    private readonly TextBlock _propWhy = new();
+    private readonly TextBlock _propSaid = new();
+    private readonly Button _propOn = new();
+    private readonly Button _propUnlock = new();
+
     private readonly TextBlock _build = new();
     private readonly TextBlock _lastCheck = new();
     private readonly TextBlock _updateSaid = new();
@@ -91,6 +105,7 @@ public sealed class SettingsPage : SnapshotPage
             },
         }));
 
+        body.Children.Add(Shell.Card(Risk()));
         body.Children.Add(Shell.Card(Terminal()));
         body.Children.Add(Shell.Card(Telegram()));
         body.Children.Add(Shell.Card(Updates()));
@@ -112,6 +127,91 @@ public sealed class SettingsPage : SnapshotPage
                 Kit.Note("settings.liquid_glass_hint"),
             },
         }));
+    }
+
+    /// <summary>
+    /// Prop rules: armed or not, how much of today's allowance and
+    /// of the drawdown is spent, and the way back if it has locked.
+    /// </summary>
+    private StackPanel Risk()
+    {
+        _propOn.Click += (_, _) => Program.Safely(TogglePropOn);
+        _propUnlock.Content = Kit.Say("risk.unlock");
+        _propUnlock.Click += (s, _) => Program.Safely(() => Unlock((Button)s));
+        _propWhy.TextWrapping = Microsoft.UI.Xaml.TextWrapping.Wrap;
+        _propWhy.Foreground = Kit.Colour("Gold");
+        _propSaid.TextWrapping = Microsoft.UI.Xaml.TextWrapping.Wrap;
+        _propSaid.Foreground = Kit.Colour("Muted");
+
+        return new StackPanel
+        {
+            Spacing = 8,
+            Children =
+            {
+                Kit.Heading("risk.title"),
+                Kit.Note("settings.why_prop"),
+                Kit.Line("about.state", _propState),
+                Kit.Line("risk.profile", _propProfile),
+                Kit.Line("risk.daily_loss", _propDaily),
+                Kit.Line("risk.max_dd", _propDown),
+                _propWhy,
+                new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Spacing = 8,
+                    Children = { _propOn, _propUnlock },
+                },
+                _propSaid,
+            },
+        };
+    }
+
+    /* What the button would do, which is the opposite of what is on
+       now - and it is read from the painted state rather than kept
+       in a field of its own, because two places remembering whether
+       prop is armed is one place too many. */
+    private bool _propArmed = true;
+
+    private async Task TogglePropOn()
+    {
+        _propOn.IsEnabled = false;
+        try
+        {
+            var answer = await Desk.Post("api/prop/enable",
+                new JsonObject { ["enabled"] = !_propArmed });
+            var ok = answer is not null && Auth.Truthy(answer["ok"]);
+            Said(_propSaid, ok ? "risk.save" : "errors.generic", ok ? "Ok" : "Bad");
+        }
+        finally
+        {
+            _propOn.IsEnabled = true;
+        }
+    }
+
+    private async Task Unlock(Button near)
+    {
+        /* Confirmed, because this is the guard that stopped the
+           account breaching its rules: clearing it is a decision,
+           not a click. */
+        if (!await Ask.Confirm(near, Kit, "risk.unlock")) return;
+        var answer = await Desk.Post("api/prop/unlock", new JsonObject());
+        var ok = answer is not null && Auth.Truthy(answer["ok"]);
+        Said(_propSaid, ok ? "risk.save" : "errors.generic", ok ? "Ok" : "Bad");
+    }
+
+    /// <summary>
+    /// "4.10% of 5%" - the figure against the limit it is spending,
+    /// because a percentage on its own says nothing about how close
+    /// the account is to being cut off.
+    /// </summary>
+    private string Against(JsonNode? used, JsonNode? limit)
+    {
+        var now = Math.Abs(Auth.ToNumber(used));
+        var cap = Math.Abs(Auth.ToNumber(limit));
+        var pct = now.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture) + "%";
+        if (cap <= 0) return pct + " " + Kit.Say("risk.no_limit");
+        return pct + " " + Kit.Say("risk.of_limit") + " "
+            + cap.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture) + "%";
     }
 
     private StackPanel Terminal()
@@ -336,6 +436,39 @@ public sealed class SettingsPage : SnapshotPage
         }
     }
 
+    private void PaintRisk(JsonNode? prop)
+    {
+        /* enabled is absent on a desk that has never been configured,
+           and absent means armed - the same reading the web desk
+           takes. Defaulting the guard to off would be the dangerous
+           way round. */
+        var off = prop is not null && prop["enabled"] is not null && !Auth.Truthy(prop["enabled"]);
+        var locked = Auth.Truthy(prop?["locked"]);
+        _propArmed = !off;
+
+        _propState.Text = Kit.Say(off ? "risk.prop_off" : locked ? "status.safe_mode" : "status.prop_ok");
+        _propState.Foreground = Kit.Colour(off ? "Muted" : locked ? "Bad" : "Ok");
+
+        var profile = prop?["profile"];
+        var named = PageKit.Text(prop?["active_profile"] ?? profile?["name"]);
+        _propProfile.Text = named.Length > 0 ? named : Kit.Say("risk.preset_custom");
+
+        _propDaily.Text = Against(prop?["daily_pl_pct"], profile?["max_daily_loss_pct"]);
+        _propDown.Text = Against(prop?["drawdown_pct"], profile?["max_drawdown_pct"]);
+
+        /* The reason is shown only when there is one. An empty line
+           reserved for a lock that has not happened reads as a fault
+           the trader cannot find. */
+        var why = PageKit.Text(prop?["lock_reason"]);
+        _propWhy.Text = why;
+        _propWhy.Visibility = why.Length > 0
+            ? Microsoft.UI.Xaml.Visibility.Visible
+            : Microsoft.UI.Xaml.Visibility.Collapsed;
+
+        _propOn.Content = Kit.Say(off ? "risk.prop_on" : "risk.prop_off");
+        _propUnlock.IsEnabled = locked;
+    }
+
     private void Said(TextBlock where, string key, string token)
     {
         where.Text = Kit.Say(key);
@@ -391,6 +524,8 @@ public sealed class SettingsPage : SnapshotPage
             _onClose.IsChecked = Auth.Truthy(bot?["notify_close"]);
             _token.Text = PageKit.Text(bot?["token"]);
         }
+
+        PaintRisk(data?["prop"]);
 
         var build = data?["build"];
         _build.Text = PageKit.Text(build?["version"]);
