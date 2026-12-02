@@ -95,7 +95,11 @@ check("what is about to be overwritten is saved first", () => {
   };
   const saved = at("local-changes");
   const diff = at("git diff HEAD --binary");
-  const reset = at("git reset --hard FETCH_HEAD");
+  /* Matched loosely: the reset goes through the Git wrapper now, so
+     pinning the exact spelling only tests the spelling. */
+  const m = /Git\s*@\("reset",\s*"--hard",\s*"FETCH_HEAD"\)/.exec(UPDATER);
+  if (!m) throw new Error("the updater no longer resets hard to FETCH_HEAD");
+  const reset = m.index;
   if (!(diff < reset)) throw new Error("the reset happens before the patch is written");
   if (!(saved < reset)) throw new Error("the save happens after the thing it protects against");
   if (!/git apply/.test(UPDATER)) throw new Error("it never says how to get them back");
@@ -139,7 +143,64 @@ check("a difference that is only whitespace is named as one", () => {
   return "named, with the setting that stops it";
 });
 
-/* --------------------------------------------------- 6. not shipped */
+/* ------------------------------------- 6. git's chatter is not a crash */
+
+check("git's progress output cannot kill the script", () => {
+  /* Reported from D:\AURION-BUILD: the fetch worked, printed
+   *
+   *     From https://github.com/AxiaSoft/AURION
+   *        bf2056d..da74cb6  arena/... -> origin/arena/...
+   *
+   * and then the script died with a NativeCommandError pointing at the
+   * very line that printed it, "exit 1".
+   *
+   * git writes progress and "From <url>" to stderr - they are not
+   * failures. But `native 2>&1 | ...` makes PowerShell wrap each stderr
+   * line in an ErrorRecord, and with $ErrorActionPreference = "Stop" at
+   * the top of the file the first one terminates everything. So the
+   * script reliably failed on success, and the louder git was, the
+   * sooner it died.
+   *
+   * Only the exit code may decide that git failed. */
+  if (!/\$ErrorActionPreference\s*=\s*"Stop"/.test(UPDATER)) {
+    throw new Error("the Stop preference went away; this test is now checking nothing");
+  }
+  const bare = UPDATER.split("\n")
+    .filter((l) => !/^\s*#/.test(l))
+    .filter((l) => /^\s*(&\s*)?git\b/.test(l) || /\|\s*ForEach-Object/.test(l))
+    .filter((l) => /2>&1/.test(l));
+  /* The one legal place is inside the wrapper, which relaxes the
+     preference around the call. */
+  const outside = bare.filter((l) => !/&\s*git\s+@Arguments/.test(l));
+  if (outside.length) {
+    throw new Error("git's stderr is piped under Stop, which fails on success: " + outside[0].trim());
+  }
+  const wrapper = /function Git\b[\s\S]*?\n}/.exec(UPDATER);
+  if (!wrapper) throw new Error("no Git wrapper; every call site is exposed again");
+  if (!/\$ErrorActionPreference\s*=\s*"Continue"/.test(wrapper[0])) {
+    throw new Error("the wrapper does not relax the Stop preference, so it crashes like the old code");
+  }
+  if (!/ErrorRecord/.test(wrapper[0])) {
+    throw new Error("stderr lines are not unwrapped, so they print as error objects");
+  }
+  if (!/return \$LASTEXITCODE/.test(wrapper[0])) {
+    throw new Error("the wrapper swallows the exit code, so a real failure now passes silently");
+  }
+  return "stderr is text; only the exit code fails the run";
+});
+
+check("a failed fetch is still caught", () => {
+  /* The fix must not turn "ignore stderr" into "ignore everything". */
+  if (!/\$code\s*=\s*Git\s*@\("fetch"[\s\S]{0,120}?if \(\$code -ne 0\)/.test(UPDATER)) {
+    throw new Error("the fetch's exit code is no longer checked");
+  }
+  if (!/\$code\s*=\s*Git\s*@\("reset"[\s\S]{0,120}?if \(\$code -ne 0\)/.test(UPDATER)) {
+    throw new Error("the reset's exit code is no longer checked");
+  }
+  return "fetch and reset are both still gated on their exit code";
+});
+
+/* --------------------------------------------------- 7. not shipped */
 
 check("none of this reaches a trader's machine", () => {
   /* stage.ps1 copies root files by name. update.cmd is a tool for the
