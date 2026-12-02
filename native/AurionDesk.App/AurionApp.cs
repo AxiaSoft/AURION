@@ -112,6 +112,31 @@ public sealed class AurionApp : Application
         var session = new Session();
         var desk = new DeskClient(session);
 
+        /* Three rungs between the empty frame and the sign-in, because
+           the sign-in is where the first templated controls appear and
+           an unpackaged app is exactly where a default style can fail
+           to be found: "card" is a plain text block on a glass card,
+           "text" adds a TextBox, "password" adds a PasswordBox. */
+        if (stage is "card" or "text" or "password")
+        {
+            var only = Framed(shell, theme);
+            var stack = new StackPanel
+            {
+                Spacing = 12,
+                MaxWidth = 380,
+                HorizontalAlignment = Microsoft.UI.Xaml.HorizontalAlignment.Center,
+                VerticalAlignment = Microsoft.UI.Xaml.VerticalAlignment.Center,
+                Children = { new TextBlock { Text = "AURION", Foreground = Brush(theme, "Ink") } },
+            };
+            if (stage is "text" or "password") stack.Children.Add(new TextBox());
+            if (stage == "password") stack.Children.Add(new PasswordBox());
+            only.Children.Add(shell.Card(stack));
+            _window.Content = only;
+            _window.Activate();
+            Program.Note(Program.Up);
+            return;
+        }
+
         if (stage == "shell")
         {
             _window.Content = Framed(shell, theme);
