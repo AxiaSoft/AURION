@@ -1,5 +1,8 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+/* Size is Windows.Foundation's, not System.Drawing's: it is the
+   measure/arrange currency of every XAML panel. */
+using Windows.Foundation;
 
 namespace Aurion.Desk.App;
 
