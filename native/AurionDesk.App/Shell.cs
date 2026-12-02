@@ -200,12 +200,53 @@ public sealed class Shell
         }
     }
 
+    /* The rail's glyphs, one per item, in the same reading as the
+       web rail's SVGs: a grid for the command centre, a pulse for
+       markets, a spark for the AI, and so on. Segoe Fluent carries
+       all twelve, so the window does not ship an icon font of its
+       own - and the rail stops being twelve identical lines of text
+       that have to be read word by word to be told apart. */
+    private static readonly Dictionary<string, string> NavGlyphs = new(StringComparer.Ordinal)
+    {
+        ["command"] = "\uE80A",
+        ["markets"] = "\uE9D9",
+        ["intelligence"] = "\uE945",
+        ["calendar"] = "\uE787",
+        ["strategies"] = "\uE943",
+        ["charts"] = "\uE81E",
+        ["terminal"] = "\uE756",
+        ["backtest"] = "\uE9F5",
+        ["history"] = "\uE82D",
+        ["upgrade"] = "\uE192",
+        ["settings"] = "\uE713",
+        ["about"] = "\uE946",
+    };
+
     private Button NavChrome(string key) => new()
     {
-        Content = new TextBlock
+        Content = new StackPanel
         {
-            Text = Say("nav." + key),
-            TextTrimming = TextTrimming.CharacterEllipsis,
+            Orientation = Orientation.Horizontal,
+            Spacing = 10,
+            Children =
+            {
+                new FontIcon
+                {
+                    Glyph = NavGlyphs.TryGetValue(key, out var glyph) ? glyph : "\uE700",
+                    FontSize = 15,
+                    FontFamily = Symbols,
+                    /* No Foreground of its own: it inherits the
+                       button's, so it dims and lights with the label
+                       instead of staying bright on an item that is
+                       not the page you are on. */
+                },
+                new TextBlock
+                {
+                    Text = Say("nav." + key),
+                    TextTrimming = TextTrimming.CharacterEllipsis,
+                    VerticalAlignment = VerticalAlignment.Center,
+                },
+            },
         },
         HorizontalAlignment = HorizontalAlignment.Stretch,
         HorizontalContentAlignment = HorizontalAlignment.Left,
