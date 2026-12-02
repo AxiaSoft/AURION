@@ -32,6 +32,23 @@ public sealed class CommandPage : IPage
     private readonly TextBlock _build = new();
     private readonly TextBlock _support = new();
 
+    /* The account, as the web desk's Command view leads with it:
+       equity and floating P/L given the room, the reference figures
+       under them, the open book below that. Retiring the separate
+       Risk and Execution views into this page is what the browser
+       client did, and the window follows rather than keeping two
+       rail items nothing else in the product has. */
+    private readonly TextBlock _equity = new();
+    private readonly TextBlock _profit = new();
+    private readonly TextBlock _balance = new();
+    private readonly TextBlock _margin = new();
+    private readonly TextBlock _free = new();
+    private readonly TextBlock _leverage = new();
+    private readonly TextBlock _login = new();
+    private readonly TextBlock _server = new();
+    private readonly StackPanel _positions = new();
+    private readonly StackPanel _strategies = new();
+
     private readonly LiveSocket _live = new();
     private DispatcherQueueTimer? _timer;
     private DispatcherQueue? _queue;
@@ -67,7 +84,26 @@ public sealed class CommandPage : IPage
 
     public UIElement Build()
     {
+        var kit = new PageKit(_shell, _lang);
+
         var cards = new StackPanel { Spacing = 14 };
+        cards.Children.Add(_shell.Card(Money(kit)));
+        cards.Children.Add(_shell.Card(Reference(kit)));
+        cards.Children.Add(_shell.Card(new StackPanel
+        {
+            Spacing = 8,
+            Children =
+            {
+                kit.Heading("command.positions"),
+                kit.Head("exec.ticket", "markets.symbol", "exec.type", "exec.volume", "command.profit"),
+                _positions,
+            },
+        }));
+        cards.Children.Add(_shell.Card(new StackPanel
+        {
+            Spacing = 8,
+            Children = { kit.Heading("strategies.live"), _strategies },
+        }));
         cards.Children.Add(_shell.Card(Section("about.state", _engine)));
         cards.Children.Add(_shell.Card(Section("upd.current_build", _build)));
         cards.Children.Add(_shell.Card(Section("about.support", _support)));
@@ -86,6 +122,55 @@ public sealed class CommandPage : IPage
         page.Unloaded += (_, _) => Stop();
         return page;
     }
+
+    /// <summary>
+    /// The two figures a trader opens the desk for. They are bigger
+    /// than everything else on the page on purpose: equity and the
+    /// day's floating P/L are read from across the room, and the
+    /// leverage is looked up once a month.
+    /// </summary>
+    private StackPanel Money(PageKit kit)
+    {
+        _equity.FontSize = 30;
+        _equity.FontFamily = PageKit.Mono;
+        _equity.Foreground = _shell.Text("Ink");
+        _profit.FontSize = 20;
+        _profit.FontFamily = PageKit.Mono;
+
+        var figures = new Grid();
+        figures.ColumnDefinitions.Add(new ColumnDefinition
+        {
+            Width = new GridLength(1, GridUnitType.Star),
+        });
+        figures.ColumnDefinitions.Add(new ColumnDefinition
+        {
+            Width = new GridLength(1, GridUnitType.Star),
+        });
+
+        var left = kit.Metric("command.equity", _equity);
+        var right = kit.Metric("command.profit", _profit);
+        Grid.SetColumn(left, 0);
+        Grid.SetColumn(right, 1);
+        figures.Children.Add(left);
+        figures.Children.Add(right);
+
+        return new StackPanel { Spacing = 10, Children = { figures } };
+    }
+
+    private StackPanel Reference(PageKit kit) => new()
+    {
+        Spacing = 6,
+        Children =
+        {
+            kit.Heading("command.title_account"),
+            kit.Line("command.balance", _balance),
+            kit.Line("command.margin", _margin),
+            kit.Line("command.free_margin", _free),
+            kit.Line("command.leverage", _leverage),
+            kit.Line("command.login", _login),
+            kit.Line("command.server", _server),
+        },
+    };
 
     private StackPanel Section(string titleKey, TextBlock value)
     {
@@ -192,7 +277,9 @@ public sealed class CommandPage : IPage
         /* Behind the session gate, so before the gate is passed this
            answers auth_required and the header stays as it is. That
            is the truth: there is no account yet to have an equity. */
-        Snapshotted?.Invoke((await _desk.Snapshot())?["data"]);
+        var snapshot = (await _desk.Snapshot())?["data"];
+        Snapshotted?.Invoke(snapshot);
+        ShowAccount(snapshot);
 
         var build = health["build"];
         var version = Text(build?["version"]);
@@ -220,6 +307,73 @@ public sealed class CommandPage : IPage
             _support.Text = Say("about.checking");
         }
     }
+
+    /// <summary>
+    /// The account, the book and the live strategies, from the one
+    /// snapshot the header is already reading. Nothing here is
+    /// computed: a win rate or an exposure worked out in this window
+    /// would eventually disagree with the engine's own, and the
+    /// trader would have no way of telling which to believe.
+    /// </summary>
+    private void ShowAccount(JsonNode? snap)
+    {
+        var kit = new PageKit(_shell, _lang);
+        var mt5 = snap?["mt5"];
+        var account = mt5?["account"];
+        var currency = Text(account?["currency"]);
+
+        _equity.Text = Figure(account?["equity"], currency);
+        var profit = PageKit.Number(account?["profit"]);
+        _profit.Text = Figure(account?["profit"], currency);
+        /* The only colour on the page, and only on this one figure.
+           Green and red everywhere means nothing anywhere. */
+        _profit.Foreground = _shell.Text(profit is null ? "Muted" : (profit >= 0 ? "Ok" : "Bad"));
+
+        _balance.Text = Figure(account?["balance"], currency);
+        _margin.Text = Figure(account?["margin"], currency);
+        _free.Text = Figure(account?["margin_free"] ?? account?["free_margin"], currency);
+        var leverage = PageKit.Number(account?["leverage"]);
+        _leverage.Text = leverage is null ? PageKit.Dash : "1:" + PageKit.Show(leverage, 0);
+        _login.Text = Nonempty(Text(account?["login"]));
+        _server.Text = Nonempty(Text(account?["server"]));
+
+        var positions = PageKit.Rows(snap?["positions"] ?? mt5?["positions"]);
+        _positions.Children.Clear();
+        foreach (var row in positions.Take(50))
+        {
+            _positions.Children.Add(kit.Row(new[]
+            {
+                Text(row?["ticket"]),
+                Text(row?["symbol"]),
+                Text(row?["type"]),
+                PageKit.Show(PageKit.Number(row?["volume"])),
+                PageKit.Show(PageKit.Number(row?["profit"])),
+            }, "Ink"));
+        }
+        if (_positions.Children.Count == 0) _positions.Children.Add(kit.Note("status.no_positions"));
+
+        var strategies = PageKit.Rows(snap?["strategy"]?["live"] ?? snap?["strategies"]);
+        _strategies.Children.Clear();
+        foreach (var row in strategies.Take(20))
+        {
+            _strategies.Children.Add(kit.Row(new[]
+            {
+                Text(row?["name"] ?? row?["id"]),
+                Text(row?["symbol"]),
+                Text(row?["signal"] ?? row?["state"]),
+            }, "Ink"));
+        }
+        if (_strategies.Children.Count == 0) _strategies.Children.Add(kit.Note("strategies.none"));
+    }
+
+    private static string Figure(JsonNode? node, string currency)
+    {
+        var value = PageKit.Number(node);
+        if (value is null) return PageKit.Dash;
+        return (PageKit.Show(value) + " " + currency).Trim();
+    }
+
+    private static string Nonempty(string text) => text.Length > 0 ? text : PageKit.Dash;
 
     private static string Text(JsonNode? node) => Auth.JsText(node);
 

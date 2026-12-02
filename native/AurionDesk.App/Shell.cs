@@ -40,8 +40,8 @@ public sealed class Shell
     private static readonly string[] NavKeys =
     {
         "command", "markets", "intelligence", "calendar", "strategies",
-        "risk", "execution", "charts", "terminal", "backtest",
-        "history", "upgrade", "settings", "about",
+        "charts", "terminal", "backtest", "history", "upgrade",
+        "settings", "about",
     };
 
     public Shell(string theme, string lang)
@@ -347,17 +347,22 @@ public sealed class Shell
            points on it - which is what a 999 here drew. */
         var button = new Button
         {
-            Width = 42,
-            Height = 42,
+            /* The same 32 as the worded buttons beside them. On the
+               web these are 42px because the header there is 64 tall
+               and they sit alone; here they are in a row with Close
+               all and Kill, and a row of buttons at two heights
+               reads as a mistake before it reads as a hierarchy. */
+            Width = 32,
+            Height = 32,
             Padding = new Thickness(0),
-            CornerRadius = new CornerRadius(12),
+            CornerRadius = new CornerRadius(10),
             Background = Transparent,
             BorderBrush = Colour("Line"),
             BorderThickness = new Thickness(1),
             Content = new FontIcon
             {
                 Glyph = glyph,
-                FontSize = 18,
+                FontSize = 14,
                 FontFamily = Symbols,
                 Foreground = Colour("Muted"),
             },
@@ -498,10 +503,15 @@ public sealed class Shell
     /// <summary>A theme colour, for a view that needs one of its own.</summary>
     public SolidColorBrush Text(string token) => Colour(token);
 
+    /* A chip is a pill, and a pill's radius is half its height - 13
+       on a 26px chip. 999 does not round it further: past half the
+       height the corners start eating each other and the box becomes
+       a lens with a point at each end. */
     private Border Chip(string label, string token, TextBlock text) => new()
     {
-        CornerRadius = new CornerRadius(999),
-        Padding = new Thickness(10, 4, 10, 4),
+        Height = 26,
+        CornerRadius = new CornerRadius(13),
+        Padding = new Thickness(12, 0, 12, 0),
         BorderThickness = new Thickness(1),
         BorderBrush = Colour("Line"),
         VerticalAlignment = VerticalAlignment.Center,

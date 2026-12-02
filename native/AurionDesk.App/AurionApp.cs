@@ -246,9 +246,14 @@ public sealed class AurionApp : Application, IXamlMetadataProvider
             ["command"] = command,
             ["markets"] = new MarketsPage(shell, lang, desk),
             ["intelligence"] = new IntelligencePage(shell, kit, desk, session),
+            /* Risk and Execution are not in this list because they
+               are not in the web desk's rail either - it retires both
+               views into Command, and a window with two extra items
+               is as wrong as a window with two missing ones. The
+               pages themselves stay in the tree: what they draw
+               belongs on Command, and that is where it is going. */
+            ["calendar"] = new CalendarPage(shell, kit, desk, session),
             ["strategies"] = new StrategiesPage(shell, kit, desk, session),
-            ["risk"] = new RiskPage(shell, kit, desk, session),
-            ["execution"] = new ExecutionPage(shell, kit, desk, session),
             ["charts"] = new ChartsPage(shell, kit, desk, session),
             ["terminal"] = new TerminalPage(shell, kit, desk, session),
             ["backtest"] = new BacktestPage(shell, kit, desk, session),

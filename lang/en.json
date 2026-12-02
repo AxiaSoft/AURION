@@ -1221,7 +1221,10 @@
     "see_chart_none": "No chart to open — attach AurionBridge to a chart first.",
     "see_chart_short": "Your terminal does not hold candles that far back, so the chart stopped at its oldest one.",
     "chart_not_yet": "This day has not traded yet, so there is no chart for it.",
-    "chart_up_to_now": "Opens at the latest candle — the rest of today has not traded yet."
+    "chart_up_to_now": "Opens at the latest candle — the rest of today has not traded yet.",
+    "upcoming": "Upcoming releases",
+    "col_impact": "Impact",
+    "col_event": "Event"
   },
   "news": {
     "nfp": "Non-Farm Payrolls",
