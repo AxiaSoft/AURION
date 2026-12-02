@@ -118,8 +118,14 @@ public sealed class CommandPage : IPage
         /* Start listening only once the page is on screen, and stop
            when it leaves: a timer or a socket that outlives its view
            is a view that gets updated after it is gone. */
+        /* Started on Loaded as well as by the window, because either
+           can come first - but never stopped on Unloaded. This poll
+           is not just this page's: it is what the engine light in
+           the top bar is painted from, and a light that only tells
+           the truth while you happen to be standing on the Command
+           page is worse than no light. Everything else in the window
+           still stops when it leaves the screen. */
         page.Loaded += (_, _) => Program.Guarded(() => Start(page.DispatcherQueue));
-        page.Unloaded += (_, _) => Stop();
         return page;
     }
 
@@ -250,6 +256,15 @@ public sealed class CommandPage : IPage
         _engine.Text = Say(up ? "status.engine_live" : "status.engine_down");
         EngineStateChanged?.Invoke(state.Length == 0 ? "offline" : state);
     }
+
+    /// <summary>
+    /// Begin watching the desk now, before this page has ever been
+    /// shown. The window calls this so the bar's engine light is
+    /// live on the licence gate too - the first screen a trader
+    /// sees, and the one where "is the engine up" is the question
+    /// they actually have.
+    /// </summary>
+    public void Watch(DispatcherQueue queue) => Start(queue);
 
     /// <summary>
     /// Read it all again, for the header's refresh. The same work

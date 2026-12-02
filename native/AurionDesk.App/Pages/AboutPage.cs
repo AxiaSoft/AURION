@@ -39,6 +39,24 @@ public sealed class AboutPage : SnapshotPage
        whose fastest-changing fact is whether the engine is up. */
     protected override TimeSpan Every => TimeSpan.FromSeconds(10);
 
+    /* Two answers, deliberately. The engine's liveness and the build
+       live on /api/health - which needs no session, so this page is
+       honest about the engine even before the gate is passed - and
+       everything else here is account state from the snapshot. The
+       page read only the snapshot before, which has no engine field
+       at all: it printed "Offline" against a running engine. */
+    protected override async Task<JsonNode?> Fetch()
+    {
+        var health = await Desk.Health();
+        var snap = await Desk.Snapshot();
+        return new JsonObject
+        {
+            ["health"] = health?.DeepClone(),
+            ["snap"] = snap?["data"]?.DeepClone(),
+            ["ok"] = true,
+        };
+    }
+
     protected override void Compose(StackPanel body)
     {
         _check.Content = Kit.Say("about.check");
@@ -101,26 +119,27 @@ public sealed class AboutPage : SnapshotPage
 
     protected override void Paint(JsonNode? data)
     {
-        var build = data?["build"] ?? data?["meta"];
+        var health = data?["health"];
+        var snap = data?["snap"];
+        var build = health?["build"];
         var version = PageKit.Text(build?["version"]);
         var id = PageKit.Text(build?["id"] ?? build?["build"]);
         _version.Text = version.Length > 0 && id.Length > 0
             ? version + " \u00b7 " + Kit.Say("about.build") + " " + id
             : (version.Length > 0 ? version : PageKit.Dash);
 
-        var engineUp = PageKit.Text(data?["engine"]) is "online" or "busy"
-            || Auth.Truthy(data?["engine"]);
+        var engineUp = PageKit.Text(health?["engine"]) is "online" or "busy";
         _engine.Text = Kit.Say(engineUp ? "about.online" : "about.offline");
 
-        var mt5 = data?["mt5"];
+        var mt5 = snap?["mt5"];
         var live = Auth.Truthy(mt5?["connected"]) || Auth.Truthy(mt5?["live"]);
         _bridge.Text = Kit.Say(live ? "about.connected" : "about.disconnected");
         _charts.Text = PageKit.Rows(mt5?["agents"]).Count.ToString();
 
-        _auto.Text = Kit.Say(Auth.Truthy(data?["strategy"]?["auto_trade"]) ? "about.on" : "about.off");
-        _kill.Text = Kit.Say(Auth.Truthy(data?["kill_switch"]) ? "about.armed" : "about.off");
+        _auto.Text = Kit.Say(Auth.Truthy(snap?["strategy"]?["auto_trade"]) ? "about.on" : "about.off");
+        _kill.Text = Kit.Say(Auth.Truthy(snap?["kill_switch"]) ? "about.armed" : "about.off");
 
-        var premium = Auth.Truthy(data?["license"]?["premium"]);
+        var premium = Auth.Truthy(snap?["license"]?["premium"]);
         _licence.Text = Kit.Say(premium ? "lic.premium" : "lic.freemium");
     }
 }

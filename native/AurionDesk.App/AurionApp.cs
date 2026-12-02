@@ -346,6 +346,10 @@ public sealed class AurionApp : Application, IXamlMetadataProvider
         root.Background = Brush(theme, "Bg");
         _window!.Content = root;
 
+        /* The desk's heartbeat starts with the window, not with the
+           Command page being opened. See CommandPage.Watch. */
+        command.Watch(_window.DispatcherQueue);
+
         /* The system draws minimise, maximise and close over the top
            right of our own content, because the content is extended
            into the title bar. Two things follow, and both have to be
