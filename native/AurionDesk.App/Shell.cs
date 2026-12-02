@@ -217,21 +217,63 @@ public sealed class Shell
 
     private Border TopBar()
     {
-        var row = new StackPanel
-        {
-            Orientation = Orientation.Horizontal,
-            Spacing = 10,
-            Padding = new Thickness(18, 10, 18, 10),
-            VerticalAlignment = VerticalAlignment.Center,
-        };
+        var row = new Grid { Padding = new Thickness(18, 8, 14, 8) };
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
         _title.Text = Say("nav.command");
         _title.FontSize = 17;
         _title.Foreground = Colour("Ink");
         _title.VerticalAlignment = VerticalAlignment.Center;
+        Grid.SetColumn(_title, 0);
         row.Children.Add(_title);
-        row.Children.Add(Chip("Engine", "Bad", _engineChip));
-        row.Children.Add(Chip("MT5", "Bad", new TextBlock()));
-        row.Children.Add(Chip("EA", "Muted", new TextBlock()));
+
+        /* The same three lights and the same equity readout the web
+           header carries, in the same order. A trader who glances at
+           the top of one and the top of the other must not have to
+           re-learn where the engine light is. */
+        var middle = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 10,
+            Margin = new Thickness(14, 0, 14, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        /* The chips carry the desk's own sentences, not the English
+           words Engine, MT5 and EA. The web header reads "Engine
+           online" and "MT5 disconnected" in the trader's language,
+           and three untranslated labels beside a translated desk is
+           the kind of difference that reads as a different product. */
+        middle.Children.Add(Chip(Say("status.engine_down"), "Bad", _engineChip));
+        middle.Children.Add(Chip(Say("status.mt5_down"), "Bad", _bridgeChip));
+        middle.Children.Add(Chip(Say("tape.idle"), "Muted", _tapeChip));
+
+        _equity.FontFamily = PageKit.Mono;
+        _equity.FontSize = 13;
+        _equity.Foreground = Colour("Ink");
+        _equity.VerticalAlignment = VerticalAlignment.Center;
+        middle.Children.Add(_equity);
+        Grid.SetColumn(middle, 1);
+        row.Children.Add(middle);
+
+        /* The actions, right to left as the web desk has them: the
+           two dangerous ones at the end, where the hand goes last. */
+        var actions = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 6,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        actions.Children.Add(Action("common.refresh", () => Refresh?.Invoke()));
+        actions.Children.Add(Action("settings.theme", () => ThemeAsked?.Invoke()));
+        actions.Children.Add(_language);
+        _language.Click += (_, _) => LanguageAsked?.Invoke();
+        actions.Children.Add(Action("exec.close_all", () => FlattenAsked?.Invoke(_flatten), _flatten));
+        actions.Children.Add(Action("exec.kill", () => KillAsked?.Invoke(_kill), _kill, "Bad"));
+        actions.Children.Add(Action("common.logout", () => SignOut?.Invoke()));
+        Grid.SetColumn(actions, 2);
+        row.Children.Add(actions);
 
         var bar = new Border
         {
@@ -242,6 +284,94 @@ public sealed class Shell
         Frost(bar, "Glass18");
         return bar;
     }
+
+    /// <summary>One header button, worded by the desk and nothing else.</summary>
+    private Button Action(string key, Action press, Button? use = null, string token = "Muted")
+    {
+        var button = use ?? new Button();
+        button.Content = Say(key);
+        button.FontSize = 12;
+        button.Padding = new Thickness(10, 4, 10, 4);
+        button.Background = Transparent;
+        button.Foreground = Colour(token);
+        button.BorderBrush = Colour("Line");
+        button.BorderThickness = new Thickness(1);
+        button.Click += (_, _) => Program.Guarded(press);
+        return button;
+    }
+
+    private static readonly SolidColorBrush Transparent =
+        new(Microsoft.UI.Colors.Transparent);
+
+    /* The header's own controls, kept so the window can wire them and
+       the bar can repaint them without rebuilding itself. */
+    private readonly TextBlock _bridgeChip = new();
+    private readonly TextBlock _tapeChip = new();
+    private readonly TextBlock _equity = new();
+    private readonly Button _language = new();
+    private readonly Button _flatten = new();
+    private readonly Button _kill = new();
+
+    /// <summary>The refresh arrow: read everything again, now.</summary>
+    public event Action? Refresh;
+
+    /// <summary>Dark or light, from the header rather than four pages in.</summary>
+    public event Action? ThemeAsked;
+
+    /// <summary>The next of the three languages.</summary>
+    public event Action? LanguageAsked;
+
+    /// <summary>Close every position. The window confirms it first.</summary>
+    public event Action<Button>? FlattenAsked;
+
+    /// <summary>Arm or disarm the kill switch, also confirmed.</summary>
+    public event Action<Button>? KillAsked;
+
+    /// <summary>End the session and go back to the gate.</summary>
+    public event Action? SignOut;
+
+    /// <summary>What the language button says it will switch to.</summary>
+    public void SetLanguageLabel(string code) => _language.Content = code.ToUpperInvariant();
+
+    /// <summary>
+    /// The bridge and the tape, from the snapshot the desk already
+    /// polls. Two lights that never change are worse than no lights:
+    /// they are a claim the window is not making good on.
+    /// </summary>
+    public void SetBridge(bool up)
+    {
+        _bridgeChip.Text = Say(up ? "status.mt5_live" : "status.mt5_down");
+        _bridgeChip.Foreground = Colour(up ? "Ok" : "Bad");
+    }
+
+    /// <summary>
+    /// What tape the desk is on: the live EA, a backtest, or nothing.
+    /// Three states and not two - a backtest running while the chart
+    /// shows its results is the one case where a trader must not read
+    /// the screen as the live market.
+    /// </summary>
+    public void SetTape(string mode)
+    {
+        var key = mode switch
+        {
+            "live" => "tape.live",
+            "backtest" or "tester" => "tape.backtest",
+            _ => "tape.idle",
+        };
+        _tapeChip.Text = Say(key);
+        _tapeChip.Foreground = Colour(mode switch
+        {
+            "live" => "Ok",
+            "backtest" or "tester" => "Gold",
+            _ => "Muted",
+        });
+    }
+
+    /// <summary>Equity, already formatted by whoever read the account.</summary>
+    public void SetEquity(string text) => _equity.Text = text;
+
+    /// <summary>The kill switch is armed, so the header says the way out.</summary>
+    public void SetKilled(bool armed) => _kill.Content = Say(armed ? "exec.unkill" : "exec.kill");
 
     /// <summary>
     /// A status chip. Down until something says otherwise - the web
@@ -260,6 +390,8 @@ public sealed class Shell
     /// </summary>
     public void SetEngineState(string state)
     {
+        var up = state is "online" or "busy";
+        _engineChip.Text = Say(up ? "status.engine_live" : "status.engine_down");
         _engineChip.Foreground = Colour(state switch
         {
             "online" => "Ok",

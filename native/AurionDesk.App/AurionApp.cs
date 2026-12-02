@@ -196,12 +196,41 @@ public sealed class AurionApp : Application, IXamlMetadataProvider
             return;
         }
 
+        Compose(lang, theme, session, desk);
+        _window.Activate();
+        Program.Note(Program.Up);
+    }
+
+    /// <summary>
+    /// Build the whole interface for one language and one theme, and
+    /// put it in the window.
+    ///
+    /// Called again when either changes. Rebuilding rather than
+    /// re-labelling is deliberate: every page holds the TextBlocks it
+    /// wrote its own words into, and a language switch that walked
+    /// the tree looking for them would miss exactly the ones nobody
+    /// remembered to register. The browser client reloads for the
+    /// same reason. The session survives, because it is held outside
+    /// this - signing a trader out to change a colour would be
+    /// absurd.
+    /// </summary>
+    private void Compose(string lang, string theme, Session session, DeskClient desk)
+    {
+        var shell = new Shell(theme, lang);
+        var kit = new PageKit(shell, lang);
+
         var command = new CommandPage(shell, lang, desk, session);
         /* Command drives the light in the bar: there is one poll, and
            everything that shows the engine's state reads the same
            answer from it. Two pollers would eventually disagree, and
            the one on screen would be whichever answered last. */
         command.EngineStateChanged += shell.SetEngineState;
+
+        /* The header reads the same answer the Command page does.
+           See CommandPage.Snapshotted: a second poller for the bar
+           would eventually disagree with the page, and the one on
+           screen would be whichever answered last. */
+        command.Snapshotted += snap => Program.Guarded(() => PaintHeader(shell, snap));
         command.ReadSupport();
 
         /* The pages exist from the start, and the Shell builds each
@@ -225,6 +254,50 @@ public sealed class AurionApp : Application, IXamlMetadataProvider
             ["settings"] = new SettingsPage(shell, kit, desk, session, lang, theme),
         };
 
+        /* What the header's own controls do. They are the web
+           desk's: refresh, theme, language, close all, kill, sign
+           out - and the two that cannot be taken back ask first,
+           through the same dialog every other dangerous control on
+           this desk uses. */
+        /* Read everything again, now. One poll owns the desk's state,
+           so the honest way to refresh is to make that poll happen
+           rather than to have the bar fetch a second opinion. */
+        shell.Refresh += () => Program.Safely(command.ReadNow);
+
+        /* Dark and light are the two the generator compiles, so the
+           button is a switch rather than a menu of one. */
+        shell.ThemeAsked += () => Program.Guarded(() =>
+            Compose(lang, theme == Theme.Light ? Theme.Dark : Theme.Light, session, desk));
+
+        /* The three the desk speaks, in the order the web desk's own
+           pills are in. */
+        shell.LanguageAsked += () => Program.Guarded(() =>
+            Compose(Next(lang), theme, session, desk));
+
+        shell.FlattenAsked += button => Program.Safely(async () =>
+        {
+            if (!await Ask.Confirm(button, kit, "exec.confirm_flat")) return;
+            await desk.Post("api/flatten", new JsonObject { ["reason"] = "desk" });
+        });
+
+        shell.KillAsked += button => Program.Safely(async () =>
+        {
+            var arming = !_killed;
+            /* Only arming asks. Disarming is the trader deciding to
+               trade again; arming stops a live robot mid-position. */
+            if (arming && !await Ask.Confirm(button, kit, "exec.confirm_kill")) return;
+            var answer = await desk.Post("api/kill", new JsonObject { ["armed"] = arming });
+            if (answer is not null && Auth.Truthy(answer["ok"]))
+            {
+                _killed = arming;
+                shell.SetKilled(arming);
+            }
+        });
+
+        shell.SignOut += () => Program.Guarded(session.Close);
+
+        shell.SetLanguageLabel(lang);
+
         shell.Navigated += key => Program.Guarded(() =>
         {
             if (pages.TryGetValue(key, out var page)) shell.Show(page);
@@ -241,34 +314,70 @@ public sealed class AurionApp : Application, IXamlMetadataProvider
            screen. LoginPage still exists for the day an account
            screen is wanted somewhere inside the desk. */
         var login = new GatePage(shell, kit, desk, session);
-        if (stage == "login")
-        {
-            var only = Framed(shell, theme);
-            shell.SetRail(Array.Empty<string>());
-            shell.Show(login);
-            _window.Content = only;
-            _window.Activate();
-            Program.Note(Program.Up);
-            return;
-        }
-        session.Changed += () => Program.Guarded(() =>
+
+        /* The previous interface's handler goes before this one's is
+           added. A rebuild that only ever subscribes leaves the old
+           shell listening to the same session, and signing in after
+           two theme switches would paint three desks, two of them in
+           no window at all. */
+        if (_onSession is not null) session.Changed -= _onSession;
+        _onSession = () => Program.Guarded(() =>
         {
             shell.SetRail(session.SignedIn ? pages.Keys : Array.Empty<string>());
             shell.Show(session.SignedIn ? command : login);
         });
+        session.Changed += _onSession;
 
         Program.Note("the pages are built");
         var root = shell.Build(new Grid());
-        shell.SetRail(Array.Empty<string>());
-        shell.Show(login);
+        shell.SetRail(session.SignedIn ? pages.Keys : Array.Empty<string>());
+        shell.Show(session.SignedIn ? command : login);
 
         /* Under the acrylic, not instead of it: the backdrop is what
            the glass has to frost, and a fully opaque root would leave
            every recipe in this window blurring a flat colour. */
         root.Background = Brush(theme, "Bg");
-        _window.Content = root;
-        _window.Activate();
-        Program.Note(Program.Up);
+        _window!.Content = root;
+    }
+
+    /* The kill switch, as the header last saw it. Held here because
+       the header button has to say the way out of the state it is
+       in, and the snapshot is what tells it. */
+    private bool _killed;
+
+    /* What the interface currently in the window is listening to the
+       session with, so a rebuild can take it off again. */
+    private Action? _onSession;
+
+    /// <summary>
+    /// The bar, from one snapshot.
+    ///
+    /// Equity is shown only while the bridge is live, exactly as the
+    /// web header does it: a number left on screen from a terminal
+    /// that has since disconnected is worse than no number, because
+    /// it is a figure a trader might size a position against.
+    /// </summary>
+    private void PaintHeader(Shell shell, JsonNode? snap)
+    {
+        if (snap is null) return;
+
+        var mt5 = snap["mt5"];
+        var live = Auth.Truthy(mt5?["connected"]) || Auth.Truthy(mt5?["live"]);
+        shell.SetBridge(live);
+
+        var account = mt5?["account"];
+        var equity = PageKit.Number(account?["equity"]);
+        var currency = PageKit.Text(account?["currency"]);
+        shell.SetEquity(live && equity is not null
+            ? (PageKit.Show(equity) + " " + currency).Trim()
+            : "");
+
+        var running = Auth.Truthy(snap["backtest"]?["running"]);
+        var agents = PageKit.Rows(mt5?["agents"]);
+        shell.SetTape(running ? "backtest" : (agents.Count > 0 ? "live" : "idle"));
+
+        _killed = Auth.Truthy(snap["kill_switch"]);
+        shell.SetKilled(_killed);
     }
 
     /// <summary>The frame, painted and ready to be given content.</summary>
@@ -279,6 +388,14 @@ public sealed class AurionApp : Application, IXamlMetadataProvider
         root.Background = Brush(theme, "Bg");
         return root;
     }
+
+    /// <summary>The next of the three the desk speaks.</summary>
+    private static string Next(string lang) => lang switch
+    {
+        "en" => "fa",
+        "fa" => "ar",
+        _ => "en",
+    };
 
     /// <summary>
     /// Which language the window speaks. The desk's own detection,

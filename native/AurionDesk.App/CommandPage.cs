@@ -55,6 +55,16 @@ public sealed class CommandPage : IPage
     /// <summary>Called when the state the top bar shows has changed.</summary>
     public event Action<string>? EngineStateChanged;
 
+    /// <summary>
+    /// The snapshot this page just read, for the header.
+    ///
+    /// One poll, as designed: the bar's bridge light, tape, equity and
+    /// kill state come from the same answer the page is painting
+    /// itself from, so the two can never disagree about a market the
+    /// trader is looking at in both places at once.
+    /// </summary>
+    public event Action<JsonNode?>? Snapshotted;
+
     public UIElement Build()
     {
         var cards = new StackPanel { Spacing = 14 };
@@ -156,6 +166,13 @@ public sealed class CommandPage : IPage
         EngineStateChanged?.Invoke(state.Length == 0 ? "offline" : state);
     }
 
+    /// <summary>
+    /// Read it all again, for the header's refresh. The same work
+    /// the timer does, so there is still only one poll and still only
+    /// one answer on screen.
+    /// </summary>
+    public Task ReadNow() => Refresh();
+
     private async Task Refresh()
     {
         var health = await _desk.Health();
@@ -171,6 +188,11 @@ public sealed class CommandPage : IPage
         }
 
         ShowEngine(Text(health["engine"]));
+
+        /* Behind the session gate, so before the gate is passed this
+           answers auth_required and the header stays as it is. That
+           is the truth: there is no account yet to have an equity. */
+        Snapshotted?.Invoke((await _desk.Snapshot())?["data"]);
 
         var build = health["build"];
         var version = Text(build?["version"]);
