@@ -284,6 +284,14 @@ jobs:
           # runtime. Its absence is what "works here, dead there" looks like.
           ls publish-check | grep -qi "WindowsAppRuntime" || {
             echo "::error::publish: the Windows App SDK did not travel with the window"; exit 1; }
+          # AURION.pri is the application's resource index, and a WinUI
+          # control finds its default style through it. Without it the
+          # window opens and then dies at the first text field with a
+          # bare E_FAIL - which cost this branch an entire evening to
+          # corner, because nothing in the build says a word about it.
+          test -f publish-check/AURION.pri || {
+            echo "::error::publish: no resource index, so the first templated control will fail"
+            exit 1; }
           du -sh publish-check | sed "s/^/  payload: /"
 
       # The window, downloadable, without waiting for the MSI.

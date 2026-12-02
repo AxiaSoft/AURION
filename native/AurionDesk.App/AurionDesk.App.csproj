@@ -29,6 +29,11 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
 
     <UseWinUI>true</UseWinUI>
+    <!-- Index Strings\**\*.resw, which is what makes the index exist
+         at all. See Strings\en-US\Resources.resw: without an index the
+         first templated control cannot find its default style, and
+         the window dies at the first text field with E_FAIL. -->
+    <EnableDefaultPriItems>true</EnableDefaultPriItems>
     <!-- See AurionDesk.Ui.csproj: true so that `dotnet build` can
          generate the resource index at all, not because anything here
          is packaged. -->
