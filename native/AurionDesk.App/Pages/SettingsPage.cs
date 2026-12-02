@@ -825,33 +825,50 @@ public sealed class SettingsPage : SnapshotPage
     }
 
     /// <summary>One numbered limit, with the unit it is counted in.</summary>
-    private StackPanel Limit(string field, string labelKey, string unitKey)
+    /// <remarks>
+    /// A grid, not a horizontal stack. In a stack the label took a
+    /// fixed two hundred pixels and the box was measured against
+    /// infinity, so a long label and a long number between them
+    /// pushed the row out through the side of its card. Here the
+    /// label takes what is left after the number and the unit, and
+    /// wraps instead of pushing - which is what .field does in the
+    /// browser.
+    /// </remarks>
+    private Grid Limit(string field, string labelKey, string unitKey)
     {
-        var box = new TextBox { MinWidth = 90 };
+        var box = new TextBox { MinWidth = 90, MaxWidth = 140 };
         _limits[field] = box;
-        return new StackPanel
+
+        var row = new Grid { ColumnSpacing = 8 };
+        row.ColumnDefinitions.Add(new ColumnDefinition
         {
-            Orientation = Orientation.Horizontal,
-            Spacing = 8,
-            Children =
-            {
-                new TextBlock
-                {
-                    Text = Kit.Say(labelKey),
-                    MinWidth = 200,
-                    Foreground = Kit.Colour("Muted"),
-                    VerticalAlignment = Microsoft.UI.Xaml.VerticalAlignment.Center,
-                },
-                box,
-                new TextBlock
-                {
-                    Text = Kit.Say(unitKey),
-                    Foreground = Kit.Colour("Faint"),
-                    FontSize = 11,
-                    VerticalAlignment = Microsoft.UI.Xaml.VerticalAlignment.Center,
-                },
-            },
+            Width = new Microsoft.UI.Xaml.GridLength(1, Microsoft.UI.Xaml.GridUnitType.Star),
+        });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = Microsoft.UI.Xaml.GridLength.Auto });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = Microsoft.UI.Xaml.GridLength.Auto });
+
+        var label = new TextBlock
+        {
+            Text = Kit.Say(labelKey),
+            TextWrapping = Microsoft.UI.Xaml.TextWrapping.Wrap,
+            Foreground = Kit.Colour("Muted"),
+            VerticalAlignment = Microsoft.UI.Xaml.VerticalAlignment.Center,
         };
+        var unit = new TextBlock
+        {
+            Text = Kit.Say(unitKey),
+            Foreground = Kit.Colour("Faint"),
+            FontSize = 11,
+            VerticalAlignment = Microsoft.UI.Xaml.VerticalAlignment.Center,
+        };
+
+        Grid.SetColumn(label, 0);
+        Grid.SetColumn(box, 1);
+        Grid.SetColumn(unit, 2);
+        row.Children.Add(label);
+        row.Children.Add(box);
+        row.Children.Add(unit);
+        return row;
     }
 
     private CheckBox Flag(string field, string labelKey)

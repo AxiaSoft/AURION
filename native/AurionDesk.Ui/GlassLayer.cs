@@ -24,12 +24,15 @@ public sealed class GlassLayer : IDisposable
 {
     private readonly FrameworkElement _element;
     private readonly SpriteVisual _sprite;
+    private readonly CompositionRoundedRectangleGeometry? _corner;
     private bool _gone;
 
-    private GlassLayer(FrameworkElement element, SpriteVisual sprite)
+    private GlassLayer(FrameworkElement element, SpriteVisual sprite,
+        CompositionRoundedRectangleGeometry? corner)
     {
         _element = element;
         _sprite = sprite;
+        _corner = corner;
         element.SizeChanged += OnSizeChanged;
         element.Unloaded += OnUnloaded;
     }
@@ -39,8 +42,15 @@ public sealed class GlassLayer : IDisposable
     /// recipe - "Glass18Sat140" and friends, exactly as the stylesheet
     /// compiled them.
     /// </summary>
+    /// <param name="radius">
+    /// The corner the glass has to keep, in pixels. A sprite visual
+    /// is a rectangle: left square behind a rounded card it shows
+    /// four bright tabs past the card's own edge, which is the
+    /// "the glass is only half there" that the browser never has
+    /// because a CSS backdrop-filter is clipped by border-radius.
+    /// </param>
     public static GlassLayer Attach(FrameworkElement element, string recipeKey,
-        string theme = "dark", string tintToken = "Glass")
+        string theme = "dark", string tintToken = "Glass", double radius = 0)
     {
         ArgumentNullException.ThrowIfNull(element);
 
@@ -58,8 +68,17 @@ public sealed class GlassLayer : IDisposable
         sprite.Size = new System.Numerics.Vector2(
             (float)element.ActualWidth, (float)element.ActualHeight);
 
+        CompositionRoundedRectangleGeometry? corner = null;
+        if (radius > 0)
+        {
+            corner = compositor.CreateRoundedRectangleGeometry();
+            corner.CornerRadius = new System.Numerics.Vector2((float)radius);
+            corner.Size = sprite.Size;
+            sprite.Clip = compositor.CreateGeometricClip(corner);
+        }
+
         ElementCompositionPreview.SetElementChildVisual(element, sprite);
-        return new GlassLayer(element, sprite);
+        return new GlassLayer(element, sprite, corner);
     }
 
     /// <summary>The same, for a surface whose recipe has not been named yet.</summary>
@@ -67,9 +86,16 @@ public sealed class GlassLayer : IDisposable
         bool saturated, string theme = "dark", string tintToken = "Glass") =>
         Attach(element, Theme.NearestGlass(blur, saturated).Key, theme, tintToken);
 
-    private void OnSizeChanged(object sender, SizeChangedEventArgs e) =>
-        _sprite.Size = new System.Numerics.Vector2(
+    private void OnSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        var size = new System.Numerics.Vector2(
             (float)e.NewSize.Width, (float)e.NewSize.Height);
+        _sprite.Size = size;
+        /* The clip is a separate geometry and does not follow the
+           sprite: forget this and the glass is round at the size
+           the window opened at and square everywhere else. */
+        if (_corner is not null) _corner.Size = size;
+    }
 
     private void OnUnloaded(object sender, RoutedEventArgs e) => Dispose();
 

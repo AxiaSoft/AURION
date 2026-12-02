@@ -180,6 +180,11 @@ public sealed class AurionApp : Application, IXamlMetadataProvider
            Persian is not set in the Latin face. */
         Typeface.Apply(Resources, lang);
 
+        /* And the ceiling on every field, for the same reason the
+           fonts are set here: a rule stated once beats twelve pages
+           each remembering it. See Fields. */
+        Fields.Apply(Resources);
+
         /* One session and one client for the whole window.
            Every view reading the desk through the same HttpClient is
            how they end up agreeing with each other: one connection
@@ -255,6 +260,11 @@ public sealed class AurionApp : Application, IXamlMetadataProvider
            Persian is not set in the Latin face. */
         Typeface.Apply(Resources, lang);
 
+        /* And the ceiling on every field, for the same reason the
+           fonts are set here: a rule stated once beats twelve pages
+           each remembering it. See Fields. */
+        Fields.Apply(Resources);
+
         var command = new CommandPage(shell, lang, desk, session);
         /* Command drives the light in the bar: there is one poll, and
            everything that shows the engine's state reads the same
@@ -292,7 +302,6 @@ public sealed class AurionApp : Application, IXamlMetadataProvider
            the whole window, and an object inside a collection
            initialiser cannot be subscribed to. */
         var settings = new SettingsPage(shell, kit, desk, session, lang, theme);
-        var profile = new ProfilePage(shell, kit, desk, session);
 
         var pages = new Dictionary<string, IPage>
         {
@@ -314,10 +323,11 @@ public sealed class AurionApp : Application, IXamlMetadataProvider
             ["upgrade"] = new UpgradePage(shell, kit, desk, session),
             ["settings"] = settings,
             ["about"] = new AboutPage(shell, kit, desk, session, lang),
-            /* Reached from the header, like the web desk's avatar -
-               not from the rail, which lists twelve items on the
-               browser and must list twelve here. */
-            ["profile"] = profile,
+            /* No profile page. The web desk has not got one: NAV in
+               app.js lists these twelve views and no more, and the
+               account button in the rail's foot goes to Upgrade.
+               A thirteenth view invented for the window is a second
+               product to keep in step. */
         };
 
         /* What the header's own controls do. They are the web
@@ -349,10 +359,6 @@ public sealed class AurionApp : Application, IXamlMetadataProvider
                choice, not a palette the window can paint. */
             Compose(lang, Resolve(picked), session, desk));
         settings.LanguageWanted += picked => Program.Guarded(() =>
-            Compose(picked, theme, session, desk));
-        /* And from the profile page's own pills, which the web desk
-           puts next to the display name. */
-        profile.LanguageWanted += picked => Program.Guarded(() =>
             Compose(picked, theme, session, desk));
 
         /* The three the desk speaks, in the order the web desk's own
@@ -402,7 +408,9 @@ public sealed class AurionApp : Application, IXamlMetadataProvider
 
         shell.Navigated += key => Program.Guarded(() =>
         {
-            if (pages.TryGetValue(key, out var page)) shell.Show(page);
+            if (!pages.TryGetValue(key, out var page)) return;
+            _where = key;
+            shell.Show(page);
         });
 
         /* The rail is dead until somebody is signed in.
@@ -426,14 +434,14 @@ public sealed class AurionApp : Application, IXamlMetadataProvider
         _onSession = () => Program.Guarded(() =>
         {
             shell.SetRail(session.SignedIn ? pages.Keys : Array.Empty<string>());
-            shell.Show(session.SignedIn ? command : login);
+            Land(shell, pages, session, login);
         });
         session.Changed += _onSession;
 
         Program.Note("the pages are built");
         var root = shell.Build(new Grid());
         shell.SetRail(session.SignedIn ? pages.Keys : Array.Empty<string>());
-        shell.Show(session.SignedIn ? command : login);
+        Land(shell, pages, session, login);
 
         /* Under the acrylic, not instead of it: the backdrop is what
            the glass has to frost, and a fully opaque root would leave
@@ -484,6 +492,33 @@ public sealed class AurionApp : Application, IXamlMetadataProvider
     /* What the interface currently in the window is listening to the
        session with, so a rebuild can take it off again. */
     private Action? _onSession;
+
+    /// <summary>
+    /// Which page the trader is on, across a rebuild.
+    ///
+    /// Changing the theme, the accent or the language rebuilds the
+    /// whole interface - see Compose - and the rebuild used to land
+    /// on Command every time. So a trader who picked a colour on the
+    /// settings page was thrown out of settings by the act of
+    /// picking it, which read as the desk refusing the change. The
+    /// browser re-skins in place and stays where it is; the window
+    /// cannot re-skin in place, but it can come back to the same
+    /// page, which is the part the trader can see.
+    /// </summary>
+    private string _where = "command";
+
+    /// <summary>Show the page the trader was on, or the gate.</summary>
+    private void Land(Shell shell, IReadOnlyDictionary<string, IPage> pages,
+        Session session, IPage gate)
+    {
+        if (!session.SignedIn)
+        {
+            shell.Show(gate);
+            return;
+        }
+
+        shell.Show(pages.TryGetValue(_where, out var page) ? page : pages["command"]);
+    }
 
     /// <summary>
     /// The bar, from one snapshot.

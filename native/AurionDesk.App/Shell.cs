@@ -683,7 +683,11 @@ public sealed class Shell
         /* The account, where the web header puts its avatar. It is
            not a logout - this desk has none - it is the way to the
            profile: the plan, the password, the second factor. */
-        _actions.Children.Add(Round("\uE77B", "profile.title", () => Navigated?.Invoke("profile")));
+        /* No account button. The web header has a status drawer, a
+           bell, refresh, theme, language, close-all and kill - and
+           no avatar; the account chip the browser does have is in
+           the rail's foot and it goes to Upgrade, which is where
+           this window's chip already goes. */
         _actions.Children.Add(Bell());
         _actions.Children.Add(Round("\uE72C", "common.refresh", () => Refresh?.Invoke()));
         _actions.Children.Add(Round("\uE793", "settings.theme", () => ThemeAsked?.Invoke()));
@@ -1133,7 +1137,14 @@ public sealed class Shell
                goes straight out of the framework and takes the window
                with it. A surface that cannot be frosted is a plainer
                surface, not a reason to close a desk. */
-            try { GlassLayer.Attach(backing, recipe, _theme); }
+            try
+            {
+                /* The element's own corner, handed to the glass:
+                   the sprite is a rectangle and has to be told
+                   where the card stops. */
+                GlassLayer.Attach(backing, recipe, _theme, "Glass",
+                    element.CornerRadius.TopLeft);
+            }
             catch (Exception e)
             {
                 Program.Note($"the {recipe} surface stayed plain: "
