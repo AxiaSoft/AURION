@@ -42,6 +42,7 @@ const ROOT = path.join(__dirname, "..");
 const read = (p) => fs.readFileSync(path.join(ROOT, p), "utf8");
 
 const UPDATER = read("scripts/update-build-tree.ps1");
+const UPDATER_SH = read("scripts/update-build-tree.sh");
 const CMD = read("update.cmd");
 const STAGE = read("installer/tools/stage.ps1");
 
@@ -141,6 +142,35 @@ check("a difference that is only whitespace is named as one", () => {
     throw new Error("it diagnoses the cause but does not give the one-line cure");
   }
   return "named, with the setting that stops it";
+});
+
+check("the sweep does not delete this tree's own Python", () => {
+  /* The sweep took runtime\python with it, and the next build stopped
+   * on "No usable Python was found on this build machine" - on a
+   * machine that had been building for weeks. runtime/ is the FIRST
+   * candidate find-build-python.ps1 tries, and on a build box with no
+   * system interpreter it is the only one.
+   *
+   * It survived this long only because the script used to die at the
+   * fetch and never reached the clean. Fixing that bug exposed this
+   * one, which is the usual way a sweep's keep list gets audited. */
+  const finder = read("installer/tools/find-build-python.ps1");
+  if (!/runtime\\+python\\+python\.exe/.test(finder)) {
+    throw new Error("the finder no longer looks in runtime\\python (check this test)");
+  }
+  for (const [name, src] of [["ps1", UPDATER], ["sh", UPDATER_SH]]) {
+    const keep = src.slice(src.indexOf("keep"), src.indexOf("clean -nd"));
+    if (!/runtime\//.test(keep)) {
+      throw new Error(name + ": runtime/ is not protected from git clean -fd");
+    }
+  }
+  /* And belt-and-braces: untracked is what made it sweepable at all.
+     Ignored paths are invisible to `git clean -fd` without -x. */
+  const ignore = read(".gitignore");
+  if (!/^runtime\/$/m.test(ignore)) {
+    throw new Error("runtime/ is untracked rather than ignored, so a bare clean still eats it");
+  }
+  return "kept by both updaters, and ignored by git";
 });
 
 /* ------------------------------------- 6. git's chatter is not a crash */

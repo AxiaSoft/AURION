@@ -53,8 +53,11 @@ after=$(git rev-parse --short HEAD)
 # Remove what the branch removed. reset --hard drops tracked deletions;
 # an untracked leftover from an older checkout survives it and keeps
 # getting compiled. Costly or secret ignored paths are protected.
+# runtime/ is this tree's own Python - untracked, costly, and the first
+# interpreter the build looks for. Sweeping it away breaks the build on
+# any machine without a system Python.
 keep=(-e installer/vendor -e node_modules -e .venv_dev -e '*.env'
-      -e panel.token -e seed.key -e 'data/')
+      -e panel.token -e seed.key -e 'data/' -e 'runtime/')
 stray=$(git clean -nd "${keep[@]}" | sed 's/^Would remove //')
 echo
 echo "Sweeping"

@@ -51,6 +51,11 @@ installer/assets/generated/*.original.ico
 .devdata/
 installer/vendor/
 
+# This tree's own Python, unzipped by prepare-runtime.ps1. Generated,
+# large, and never belongs in a commit - and being untracked rather
+# than ignored is what let `git clean -fd` delete it.
+runtime/
+
 # Installed by the admin launchers, and the data they write.
 admin/update-server/node_modules/
 admin/update-server/data/
