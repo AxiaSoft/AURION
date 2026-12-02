@@ -110,7 +110,13 @@ public sealed class DeskClient : IDisposable
         return request;
     }
 
-    private async Task<JsonNode?> Get(string path)
+    /// <summary>
+    /// Any GET on the desk's API. Public because the views that need
+    /// a route of their own - /api/meta before sign-in, /api/logs -
+    /// should not each grow a method here; the contract is the API,
+    /// not this class.
+    /// </summary>
+    public async Task<JsonNode?> Get(string path)
     {
         try
         {

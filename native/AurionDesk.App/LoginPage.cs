@@ -19,6 +19,17 @@ namespace Aurion.Desk.App;
  * rather than a token - that second one is a real sign-in in
  * progress, so the page swaps to the code field instead of calling
  * it a failure.
+ *
+ * And on a machine where nobody has an account yet, this page is not
+ * a sign-in at all: it creates the first one, through
+ * /api/auth/setup. A desk whose first screen asks for a password
+ * that cannot exist is a desk nobody can open - which is exactly
+ * what the native window was until this existed. Which of the two
+ * modes it is in comes from /api/meta, from the desk, not from a
+ * guess here: the rules about who may be the owner (a Gmail
+ * identity, and a locked one if the machine was claimed) live on
+ * that route, and a window that decided for itself would be a second
+ * opinion about the one account that matters.
  */
 public sealed class LoginPage : IPage
 {
@@ -33,7 +44,14 @@ public sealed class LoginPage : IPage
     private readonly TextBlock _error = new();
     private readonly Button _enter = new();
 
+    private readonly TextBlock _heading;
+    private readonly TextBlock _subtitle;
+
     private string _ticket = "";
+
+    /* True when the desk says nobody has an account on this machine
+       yet. The window asks once, when the page opens. */
+    private bool _firstRun;
 
     public LoginPage(Shell shell, PageKit kit, DeskClient desk, Session session)
     {
@@ -41,6 +59,8 @@ public sealed class LoginPage : IPage
         _kit = kit;
         _desk = desk;
         _session = session;
+        _heading = kit.Heading("auth.title");
+        _subtitle = kit.Note("auth.subtitle");
     }
 
     public string TitleKey => "auth.title";
@@ -74,8 +94,8 @@ public sealed class LoginPage : IPage
             VerticalAlignment = VerticalAlignment.Center,
             Children =
             {
-                _kit.Heading("auth.title"),
-                _kit.Note("auth.subtitle"),
+                _heading,
+                _subtitle,
                 _user,
                 _pass,
                 _code,
@@ -84,7 +104,33 @@ public sealed class LoginPage : IPage
             },
         };
 
-        return new Grid { Children = { _shell.Card(form) } };
+        var page = new Grid { Children = { _shell.Card(form) } };
+        page.Loaded += async (_, _) => await ReadMode();
+        return page;
+    }
+
+    /// <summary>
+    /// Sign in, or create the first account? The desk knows; this
+    /// asks it. A failure to answer leaves the page as a sign-in -
+    /// the safe way round, since offering to create an owner on a
+    /// machine that already has one only produces a refusal from the
+    /// route anyway.
+    /// </summary>
+    private async Task ReadMode()
+    {
+        var meta = await _desk.Get("api/meta");
+        var data = meta?["data"];
+        _firstRun = Auth.Truthy(data?["first_run"]) || Auth.Truthy(data?["needs_owner"]);
+        if (!_firstRun) return;
+
+        _heading.Text = _kit.Say("auth.first_run");
+        /* The identity rules differ from a username's, so the hint
+           has to as well: the owner account is a Gmail address, and
+           an admin may also be an Iranian mobile number. */
+        _subtitle.Text = _kit.Say("auth.identity");
+        _user.PlaceholderText = _kit.Say("auth.identity_hint");
+        _enter.Content = _kit.Say(Auth.Truthy(data?["needs_owner"])
+            ? "auth.create_owner" : "auth.create");
     }
 
     private async Task Submit()
@@ -97,6 +143,7 @@ public sealed class LoginPage : IPage
         try
         {
             if (_ticket.Length > 0) await Code();
+            else if (_firstRun) await Create();
             else await Credentials();
         }
         finally
@@ -146,6 +193,63 @@ public sealed class LoginPage : IPage
         }
 
         Accept(data);
+    }
+
+    /// <summary>
+    /// The first account on this machine. The desk decides whether it
+    /// is the owner or an administrator - that depends on whether the
+    /// machine has been claimed, which this window has no business
+    /// working out for itself.
+    /// </summary>
+    private async Task Create()
+    {
+        var identity = _user.Text.Trim();
+        if (identity.Length == 0 || _pass.Password.Length == 0)
+        {
+            Fail("auth.need_fields");
+            return;
+        }
+
+        /* Checked here as well as on the route. Eight characters is
+           the desk's rule either way; refusing it in front of the
+           person typing beats a round trip that comes back with the
+           same sentence. */
+        if (_pass.Password.Length < 8)
+        {
+            Fail("auth.weak_password");
+            return;
+        }
+
+        var answer = await _desk.Post("api/auth/setup", new JsonObject
+        {
+            ["username"] = identity,
+            ["password"] = _pass.Password,
+        });
+
+        if (answer is null)
+        {
+            Fail("status.engine_down");
+            return;
+        }
+
+        if (!Auth.Truthy(answer["ok"]))
+        {
+            /* The route's own word for what is wrong, mapped to the
+               desk's own sentence for it. A generic "invalid" here
+               would hide the two cases a person can act on: the
+               owner has to be a Gmail address, and the password is
+               too short. */
+            Fail(Auth.JsText(answer["error"]) switch
+            {
+                "need_fields" => "auth.need_fields",
+                "weak_password" => "auth.weak_password",
+                "owner_gmail" or "owner_mismatch" => "auth.owner_gmail",
+                _ => "auth.identity",
+            });
+            return;
+        }
+
+        Accept(answer["data"]);
     }
 
     private async Task Code()
