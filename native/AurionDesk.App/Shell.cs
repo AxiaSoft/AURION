@@ -330,7 +330,16 @@ public sealed class Shell
         var backing = new Grid();
         var layers = new Grid();
         layers.Children.Add(backing);
-        if (element.Child is UIElement content) layers.Children.Add(content);
+
+        /* Detached before it is re-parented. An element has one
+           parent, and handing a still-attached child to another
+           collection is not a move - it is the same element claimed
+           twice, which the framework answers with an HRESULT about
+           installed components and no mention of parents at all. */
+        var content = element.Child;
+        element.Child = null;
+        if (content is not null) layers.Children.Add(content);
+
         element.Child = layers;
 
         backing.Loaded += (_, _) =>
