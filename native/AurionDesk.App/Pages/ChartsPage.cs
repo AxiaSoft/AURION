@@ -36,6 +36,13 @@ public sealed class ChartsPage : SnapshotPage
     private readonly TextBox _search = new();
     private JsonArray _agents = new();
 
+    /* The timeframe strip, as on the web chart. The terminal's own
+       timeframe is what the EA is attached at; the trader reading
+       the chart wants to change it without going back to
+       MetaTrader. */
+    private readonly StackPanel _frames = new();
+    private static readonly string[] Frames = { "M1", "M5", "M15", "M30", "H1", "H4", "D1" };
+
     private string _symbol = "";
     private string _timeframe = "";
     private bool _fetching;
@@ -71,7 +78,7 @@ public sealed class ChartsPage : SnapshotPage
         body.Children.Add(Shell.Card(new StackPanel
         {
             Spacing = 8,
-            Children = { Kit.Heading("charts.live_tape"), _tapeLabel, _tape.Element },
+            Children = { Kit.Heading("charts.live_tape"), _tapeLabel, Frameset(), _tape.Element },
         }));
     }
 
@@ -90,6 +97,42 @@ public sealed class ChartsPage : SnapshotPage
         _symbol = symbol;
         _tapeLabel.Text = symbol;
         Program.Safely(Tape);
+    }
+
+    /// <summary>The timeframe buttons, one of them marked.</summary>
+    private StackPanel Frameset()
+    {
+        _frames.Orientation = Orientation.Horizontal;
+        _frames.Spacing = 6;
+        foreach (var frame in Frames)
+        {
+            var button = new Button { Content = frame, Tag = frame, MinWidth = 44 };
+            button.Click += (s, _) => Program.Guarded(() =>
+            {
+                _timeframe = (string)((Button)s).Tag;
+                /* Asked for explicitly, so it must not be undone by
+                   the next poll reading the EA's own timeframe. */
+                _frameWanted = true;
+                MarkFrames();
+                Program.Safely(Tape);
+            });
+            _frames.Children.Add(button);
+        }
+
+        return _frames;
+    }
+
+    private bool _frameWanted;
+
+    private void MarkFrames()
+    {
+        foreach (var child in _frames.Children)
+        {
+            if (child is not Button button) continue;
+            var on = (string)button.Tag == _timeframe;
+            button.BorderBrush = Kit.Colour(on ? "Accent" : "Line");
+            button.BorderThickness = new Microsoft.UI.Xaml.Thickness(on ? 2 : 1);
+        }
     }
 
     protected override void Paint(JsonNode? data)
@@ -122,8 +165,34 @@ public sealed class ChartsPage : SnapshotPage
 
         _tapeLabel.Text = timeframe.Length > 0 ? symbol + " \u00b7 " + timeframe : symbol;
         _symbol = symbol;
-        _timeframe = timeframe.Length > 0 ? timeframe : "M5";
+        if (!_frameWanted) _timeframe = timeframe.Length > 0 ? timeframe : "M5";
+        MarkFrames();
+
+        /* The open book, laid over the bars: every position in this
+           instrument puts its entry, its stop and its target on the
+           chart. They come from the same snapshot the book is drawn
+           from, so the chart and the table cannot disagree. */
+        var levels = new List<(double, string)>();
+        foreach (var row in PageKit.Rows(data?["positions"] ?? data?["mt5"]?["positions"]))
+        {
+            if (Auth.JsText(row?["symbol"]) != symbol) continue;
+            Level(levels, row?["price_open"] ?? row?["open_price"], "Gold");
+            Level(levels, row?["sl"], "Bad");
+            Level(levels, row?["tp"], "Ok");
+        }
+
+        _tape.Mark(levels);
         _ = Tape();
+    }
+
+    private static void Level(List<(double, string)> into, JsonNode? price, string token)
+    {
+        var value = PageKit.Number(price);
+        /* Nought is not a level. MetaTrader reports "no stop" as a
+           zero and drawing it would put a line along the bottom of
+           every chart. */
+        if (value is null || value.Value <= 0) return;
+        into.Add((value.Value, token));
     }
 
     /// <summary>

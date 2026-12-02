@@ -1,5 +1,6 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Shapes;
 
 namespace Aurion.Desk.App;
@@ -30,6 +31,14 @@ public sealed class CandleView
     private readonly Grid _host;
     private IReadOnlyList<Candle> _candles = Array.Empty<Candle>();
 
+    /* Price lines drawn over the bars: an entry, a stop, a target.
+       The web chart draws them and a chart without them is a chart
+       that cannot answer "where am I stopped out", which is the
+       question a trader looks at a chart with an open position
+       for. */
+    private IReadOnlyList<(double Price, string Token)> _levels =
+        Array.Empty<(double, string)>();
+
     /// <summary>Breathing room above and below, in pixels.</summary>
     private const double Pad = 10;
 
@@ -46,6 +55,20 @@ public sealed class CandleView
     public void Show(IReadOnlyList<Candle> candles)
     {
         _candles = candles;
+        Draw();
+    }
+
+    /// <summary>
+    /// The price lines to lay over the bars - entry, stop, target -
+    /// each with the colour token it is drawn in.
+    ///
+    /// A level outside the window on screen is simply not drawn.
+    /// Clamping it to the edge would put a stop on the chart at a
+    /// price it is not at, which is worse than leaving it off.
+    /// </summary>
+    public void Mark(IReadOnlyList<(double Price, string Token)> levels)
+    {
+        _levels = levels;
         Draw();
     }
 
@@ -66,6 +89,27 @@ public sealed class CandleView
             _canvas.Children.Add(Shape(
                 bar.X + (bar.Width / 2) - 0.5, bar.WickTop, 1, bar.WickHeight, bar.Up));
             _canvas.Children.Add(Shape(bar.X, bar.BodyTop, bar.Width, bar.BodyHeight, bar.Up));
+        }
+
+        var span = plot.High - plot.Low;
+        if (span <= 0) return;
+
+        foreach (var (price, token) in _levels)
+        {
+            if (price < plot.Low || price > plot.High) continue;
+            var y = ChartGeometry.Y(price, plot.Low, span, Pad, height - (Pad * 2));
+            _canvas.Children.Add(new Line
+            {
+                X1 = 0,
+                X2 = width,
+                Y1 = y,
+                Y2 = y,
+                StrokeThickness = 1,
+                Stroke = _kit.Colour(token),
+                /* Dashed, so a level is never mistaken for a price
+                   the market actually traded at. */
+                StrokeDashArray = new DoubleCollection { 4, 3 },
+            });
         }
     }
 
