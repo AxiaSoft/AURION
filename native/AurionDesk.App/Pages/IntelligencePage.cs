@@ -53,6 +53,17 @@ public sealed class IntelligencePage : SnapshotPage
     private readonly TextBlock _need = new();
     private readonly TextBlock _why = new();
 
+    /* Which chart is being read. The web page puts a slider at the
+       top with an arrow each side, because a desk with four EAs
+       attached has four different AI reads and a page that shows
+       one without saying which is ambiguous in a direction a
+       trader can act on. */
+    private readonly Button _prev = new();
+    private readonly Button _next = new();
+    private readonly TextBlock _which = new();
+    private int _slide;
+    private int _charts;
+
     public IntelligencePage(Shell shell, PageKit kit, DeskClient desk, Session session)
         : base(shell, kit, desk, session)
     {
@@ -62,6 +73,21 @@ public sealed class IntelligencePage : SnapshotPage
 
     protected override void Compose(StackPanel body)
     {
+        _prev.Content = Kit.Say("ai.prev_chart");
+        _prev.Click += (_, _) => Program.Guarded(() => Slide(-1));
+        _next.Content = Kit.Say("ai.next_chart");
+        _next.Click += (_, _) => Program.Guarded(() => Slide(1));
+        _which.FontFamily = PageKit.Mono;
+        _which.VerticalAlignment = Microsoft.UI.Xaml.VerticalAlignment.Center;
+        _which.Foreground = Kit.Colour("Ink");
+
+        body.Children.Add(Shell.Card(new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 8,
+            Children = { _prev, _which, _next },
+        }));
+
         body.Children.Add(Shell.Card(new StackPanel
         {
             Spacing = 6,
@@ -280,6 +306,21 @@ public sealed class IntelligencePage : SnapshotPage
         if (_console.Children.Count == 0) _console.Children.Add(Kit.Note("ai.an.console_empty"));
     }
 
+    /// <summary>
+    /// Step to the chart on either side, wrapping around.
+    ///
+    /// Wrapping rather than stopping at the ends: with two charts
+    /// attached, a button that goes dead at the edge makes the
+    /// trader press the other one to get back, which is one press
+    /// more than the thing is worth.
+    /// </summary>
+    private void Slide(int step)
+    {
+        if (_charts <= 0) return;
+        _slide = ((_slide + step) % _charts + _charts) % _charts;
+        Repaint();
+    }
+
     private async Task Train()
     {
         _train.IsEnabled = false;
@@ -297,9 +338,40 @@ public sealed class IntelligencePage : SnapshotPage
         }
     }
 
+    /* The last snapshot, so stepping between charts redraws from
+       what is already in hand rather than waiting for the next
+       poll - a slider that lags a second behind the arrow does not
+       feel like a slider. */
+    private JsonNode? _last;
+
     protected override void Paint(JsonNode? data)
     {
-        var ai = data?["ai"];
+        _last = data;
+        Repaint();
+    }
+
+    private void Repaint()
+    {
+        var data = _last;
+
+        /* One read per attached chart, and the arrows choose which.
+           The per-chart list first; a desk sending a single read
+           still paints, as the one and only slide. */
+        var reads = PageKit.Rows(data?["ai_charts"] ?? data?["ai"]?["charts"]);
+        _charts = Math.Max(1, reads.Count);
+        if (_slide >= _charts) _slide = 0;
+
+        var ai = reads.Count > 0 ? reads[_slide] : data?["ai"];
+
+        var symbol = PageKit.Text(ai?["symbol"]);
+        var frame = PageKit.Text(ai?["timeframe"]);
+        _which.Text = (symbol + " " + frame).Trim() is { Length: > 0 } named
+            ? named
+            : Kit.Say("ai.no_chart_data");
+        /* Nothing to step between with one chart attached. */
+        _prev.IsEnabled = _charts > 1;
+        _next.IsEnabled = _charts > 1;
+
         foreach (var note in new[] { _regimeWhy, _patternWhy, _why })
         {
             note.TextWrapping = Microsoft.UI.Xaml.TextWrapping.Wrap;
