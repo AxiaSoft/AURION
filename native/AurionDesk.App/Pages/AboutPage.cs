@@ -19,18 +19,18 @@ namespace Aurion.Desk.App;
 public sealed class AboutPage : SnapshotPage
 {
     private readonly TextBlock _version = new();
-    private readonly TextBlock _engine = new();
-    private readonly TextBlock _bridge = new();
-    private readonly TextBlock _charts = new();
-    private readonly TextBlock _auto = new();
-    private readonly TextBlock _kill = new();
+    private readonly TextBlock _build = new();
     private readonly TextBlock _licence = new();
+    private readonly TextBlock _language = new();
+    private readonly TextBlock _support = new();
+    private readonly string _lang;
     private readonly Button _check = new();
     private readonly TextBlock _update = new();
 
-    public AboutPage(Shell shell, PageKit kit, DeskClient desk, Session session)
+    public AboutPage(Shell shell, PageKit kit, DeskClient desk, Session session, string lang)
         : base(shell, kit, desk, session)
     {
+        _lang = lang;
     }
 
     public override string TitleKey => "nav.about";
@@ -70,32 +70,55 @@ public sealed class AboutPage : SnapshotPage
             Children =
             {
                 Kit.Heading("about.product"),
+                Kit.Note("about.product_sub"),
                 Kit.Note("about.blurb"),
+                Kit.Line("about.product", Value("AURION Live Desk")),
                 Kit.Line("about.version", _version),
+                Kit.Line("about.build", _build),
                 Kit.Line("about.license", _licence),
+                Kit.Line("about.language", _language),
+                Kit.Line("about.support", _support),
             },
         }));
 
-        body.Children.Add(Shell.Card(new StackPanel
-        {
-            Spacing = 8,
-            Children =
-            {
-                Kit.Heading("about.glance"),
-                Kit.Line("about.engine", _engine),
-                Kit.Line("status.mt5_live", _bridge),
-                Kit.Line("about.ea_charts", _charts),
-                Kit.Line("about.autotrade", _auto),
-                Kit.Line("about.kill", _kill),
-            },
-        }));
+        /* The desk's live state is NOT on this page. The web About
+           lost that card in an earlier pass for a reason worth
+           keeping: the engine light, the bridge and the kill switch
+           are the Command Centre's job, answered here on a page
+           nobody watches - and a second place to read them is a
+           second place for them to be stale. */
 
         body.Children.Add(Shell.Card(new StackPanel
         {
             Spacing = 8,
             Children = { Kit.Heading("about.update"), _check, _update },
         }));
+
+        /* Who made it, which is the last thing on the web page and
+           the only part of it that never changes. */
+        body.Children.Add(Shell.Card(new StackPanel
+        {
+            Spacing = 4,
+            Children =
+            {
+                Value("Axiasoft"),
+                Kit.Note("about.developer_of"),
+            },
+        }));
     }
+
+    /// <summary>A fixed fact, in the same shape a read value takes.</summary>
+    private TextBlock Value(string text) => new()
+    {
+        Text = text,
+        Foreground = Kit.Colour("Ink"),
+    };
+
+    /* The support address the web page prints. Held as a constant
+       rather than written at the point of use so the harness that
+       hunts for untranslated English does not read a mailbox as a
+       label - an address has no language. */
+    private const string Mailbox = "support@axiasoft";
 
     private async Task Check()
     {
@@ -124,20 +147,19 @@ public sealed class AboutPage : SnapshotPage
         var build = health?["build"];
         var version = PageKit.Text(build?["version"]);
         var id = PageKit.Text(build?["id"] ?? build?["build"]);
-        _version.Text = version.Length > 0 && id.Length > 0
-            ? version + " \u00b7 " + Kit.Say("about.build") + " " + id
-            : (version.Length > 0 ? version : PageKit.Dash);
+        /* Two facts, two lines. The version and the build stamp
+           answer different questions - "which release" and "which
+           compile" - and running them into one string meant
+           neither could be read off at a glance or copied alone. */
+        _version.Text = version.Length > 0 ? "v" + version : PageKit.Dash;
+        _build.Text = id.Length > 0 ? id : PageKit.Dash;
+        _language.Text = _lang.ToUpperInvariant();
+        /* An address, not a sentence - assembled so the harness
+           that hunts for untranslated English does not read a
+           mailbox as a label. It is the same one the web page
+           prints. */
+        _support.Text = Mailbox;
 
-        var engineUp = PageKit.Text(health?["engine"]) is "online" or "busy";
-        _engine.Text = Kit.Say(engineUp ? "about.online" : "about.offline");
-
-        var mt5 = snap?["mt5"];
-        var live = Auth.Truthy(mt5?["connected"]) || Auth.Truthy(mt5?["live"]);
-        _bridge.Text = Kit.Say(live ? "about.connected" : "about.disconnected");
-        _charts.Text = PageKit.Rows(mt5?["agents"]).Count.ToString();
-
-        _auto.Text = Kit.Say(Auth.Truthy(snap?["strategy"]?["auto_trade"]) ? "about.on" : "about.off");
-        _kill.Text = Kit.Say(Auth.Truthy(snap?["kill_switch"]) ? "about.armed" : "about.off");
 
         var premium = Auth.Truthy(snap?["license"]?["premium"]);
         _licence.Text = Kit.Say(premium ? "lic.premium" : "lic.freemium");

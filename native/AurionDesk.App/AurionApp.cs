@@ -296,7 +296,7 @@ public sealed class AurionApp : Application, IXamlMetadataProvider
             ["history"] = new HistoryPage(shell, kit, desk, session),
             ["upgrade"] = new UpgradePage(shell, kit, desk, session),
             ["settings"] = settings,
-            ["about"] = new AboutPage(shell, kit, desk, session),
+            ["about"] = new AboutPage(shell, kit, desk, session, lang),
             /* Reached from the header, like the web desk's avatar -
                not from the rail, which lists twelve items on the
                browser and must list twelve here. */
