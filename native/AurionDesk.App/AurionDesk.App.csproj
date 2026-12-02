@@ -69,6 +69,11 @@
          trader pins it or finds it in the install folder. -->
     <ApplicationIcon>..\..\installer\assets\generated\aurion.ico</ApplicationIcon>
 
+    <!-- See app.manifest: an unpackaged window has no package to
+         describe it, and WinUI's text input will not attach to a
+         process that has not declared its DPI awareness. -->
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+
     <Product>AURION</Product>
     <Company>AxiaSoft</Company>
     <AssemblyTitle>AURION</AssemblyTitle>

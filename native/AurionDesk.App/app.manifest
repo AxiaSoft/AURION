@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The application manifest.
+
+  An unpackaged WinUI window has no package to describe it, so this is
+  the only place Windows is told what the process is: which Windows it
+  was tested against, that it wants the modern common controls, and
+  that it handles its own scaling per monitor.
+
+  It is not decoration. Text input in WinUI goes through the Text
+  Services Framework, and the framework reads the process's declared
+  DPI awareness and OS compatibility before it will attach: without
+  this file the window opens, and then dies with a bare E_FAIL at the
+  first TextBox - which is precisely what it did.
+
+  PerMonitorV2 is also the only honest answer for this product: a
+  trader with a laptop screen and an external monitor drags the desk
+  between two different scale factors all day, and a window that
+  scales once at launch is a blurred window for half of that.
+-->
+<assembly manifestVersion="1.0" xmlns="urn:schemas-microsoft-com:asm.v1">
+  <assemblyIdentity version="1.0.0.0" name="AxiaSoft.AURION" />
+
+  <compatibility xmlns="urn:schemas-microsoft-com:compatibility.v1">
+    <application>
+      <!-- Windows 10 and Windows 11. -->
+      <supportedOS Id="{8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a}" />
+    </application>
+  </compatibility>
+
+  <application xmlns="urn:schemas-microsoft-com:asm.v3">
+    <windowsSettings>
+      <dpiAwareness xmlns="http://schemas.microsoft.com/SMI/2016/WindowsSettings">PerMonitorV2</dpiAwareness>
+      <!-- The old attribute as well, for the path that reads it first. -->
+      <dpiAware xmlns="http://schemas.microsoft.com/SMI/2005/WindowsSettings">true/pm</dpiAware>
+    </windowsSettings>
+  </application>
+
+  <dependency>
+    <dependentAssembly>
+      <assemblyIdentity
+        type="win32"
+        name="Microsoft.Windows.Common-Controls"
+        version="6.0.0.0"
+        processorArchitecture="*"
+        publicKeyToken="6595b64144ccf1df"
+        language="*" />
+    </dependentAssembly>
+  </dependency>
+</assembly>
