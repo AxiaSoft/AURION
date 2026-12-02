@@ -143,26 +143,35 @@ const t = (code) => PDF._translator(PACKS[code], PACKS.en);
 
 /* A finished run that was killed by the daily loss, so the report has
    a prop section, a stop reason and some trades to table. */
-function runData(tr) {
+/* Numbers formatted the way the desk formats them for a section -
+   the same locale table btPdfFormat uses - so this fixture exercises
+   the thing being claimed rather than a convenient ASCII stand-in. */
+function nums(code) {
+  const loc = { fa: "fa-IR", ar: "ar-SA", en: "en-GB" }[code] || "en-GB";
+  return (v, d = 2) => Number(v).toLocaleString(loc, { maximumFractionDigits: d, minimumFractionDigits: d });
+}
+
+function runData(tr, code) {
+  const n = nums(code || "en");
   return {
     symbol: "EURUSD", timeframe: "M15", strategy: "Trend", window: "2024-03-01 → 2024-03-08",
     stamp: "2024-03-08 12:00",
-    tiles: [{ k: tr("history.net"), v: "-412.00" }, { k: tr("history.winrate"), v: "41%" },
-            { k: tr("history.trades"), v: "18" }],
+    tiles: [{ k: tr("history.net"), v: n(-412) }, { k: tr("history.winrate"), v: `${n(41)}%` },
+            { k: tr("history.trades"), v: n(18, 0) }],
     prop: {
       state: "fail",
       verdict: tr("bt.prop_failed"),
       profile: "ftmo",
       gauges: [
-        { label: tr("bt.prop_daily"), value: "5.20% / 5.00%", of: 104 },
-        { label: tr("bt.prop_dd"), value: "7.10% / 10.00%", of: 71 },
+        { label: tr("bt.prop_daily"), value: `−${n(5.2)}% / ${n(5)}%`, of: 104 },
+        { label: tr("bt.prop_dd"), value: `−${n(7.1)}% / ${n(10)}%`, of: 71 },
       ],
-      why: tr("prop.why_max_daily_loss", { pct: "5.20", limit: "5.00" }),
+      why: tr("prop.why_max_daily_loss", { pct: n(5.2), limit: n(5) }),
     },
     notes: [tr("prop.note_utc"), tr("prop.note_no_news")],
     rows: Array.from({ length: 55 }, (_, i) => ({
       band: i % 2 === 1, when: "2024-03-04 09:00", side: tr("bt.side_buy"), buy: true,
-      lots: "0.10", entry: "1.08421", exit: "1.08502", pips: "+8.1", pnl: "8.10",
+      lots: n(0.1), entry: n(1.08421, 5), exit: n(1.08502, 5), pips: `+${n(8.1, 1)}`, pnl: n(8.1),
       win: true, why: tr("bt.why_tp"),
     })),
     tradeCount: 55,
@@ -179,7 +188,7 @@ async function paint(lang) {
   canvases.length = 0;
   win.I18N.lang = lang;
   win.I18N.pack = PACKS[lang];
-  const got = await PDF.export({}, { data: (tr) => runData(tr) });
+  const got = await PDF.export({}, { data: (tr, code) => runData(tr, code) });
   return { blob: got, canvases: canvases.slice() };
 }
 
@@ -206,7 +215,8 @@ async function paint(lang) {
   check("the Persian report states the rulebook verdict in Persian",
     faPages.includes(PACKS.fa.bt.prop_failed));
   check("and the reason the account died, in Persian",
-    faPages.includes(PACKS.fa.prop.why_max_daily_loss.replace("{pct}", "5.20").replace("{limit}", "5.00")));
+    faPages.includes(PACKS.fa.prop.why_max_daily_loss
+      .replace("{pct}", nums("fa")(5.2)).replace("{limit}", nums("fa")(5))));
   check("the caveats are translated too", faPages.includes(PACKS.fa.prop.note_utc.slice(0, 20)));
   check("no English engine sentence leaks into it",
     !faPages.includes("reached the") && !faPages.includes("Hours and dates are read"));
@@ -222,10 +232,21 @@ async function paint(lang) {
     check(`the ${name} section names the instrument`, body.includes("EURUSD"));
     check(`the ${name} section has the trades table`,
       body.includes(PACKS[name].bt.trades_title));
-    check(`the ${name} section numbers its pages`, /\d \/ \d/.test(body));
-    check(`the ${name} section carries every trade`,
-      (body.match(/1\.08421/g) || []).length === 55,
-      `${(body.match(/1\.08421/g) || []).length} rows`);
+    /* In that language's digits. A page of Persian prose with Latin
+       page numbers down the corner is half-translated, and the
+       reader notices the half that was not.
+       The footer starts on page two: page one of a section is its
+       divider, which is deliberately bare. */
+    const nf = nums(name);
+    const idx = ["fa", "en", "ar"].indexOf(name) + 1;
+    check(`the ${name} section numbers its pages`,
+      body.includes(`${nf(2, 0)} / ${nf(PER, 0)}`), `expected ${nf(2, 0)} / ${nf(PER, 0)}`);
+    check(`the ${name} divider counts in its own digits`,
+      body.includes(PACKS[name].bt.pdf_section
+        .replace("{n}", nf(idx, 0)).replace("{total}", nf(3, 0))));
+    const entry = nums(name)(1.08421, 5);
+    const hits = body.split(entry).length - 1;
+    check(`the ${name} section carries every trade`, hits === 55, `${hits} rows`);
   }
 
   // Readability: the decoration must stay behind the content.
@@ -243,20 +264,56 @@ async function paint(lang) {
   // without one the file changes language halfway down a table.
   const first = all[0], fourth = all[PER], seventh = all[PER * 2];
   check("each language opens with a divider sheet",
-    [first, fourth, seventh].every((pg) => /\d+ از \d+|Section \d+ of \d+|القسم \d+ من \d+/.test(pg)),
+    [["fa", first], ["en", fourth], ["ar", seventh]].every(([code, pg], i) =>
+      pg.includes(PACKS[code].bt.pdf_section
+        .replace("{n}", nums(code)(i + 1, 0)).replace("{total}", nums(code)(3, 0)))),
     first.slice(0, 60));
   check("the divider names its language in that language",
     first.includes("فارسی") && fourth.includes("English") && seventh.includes("العربية"));
   check("the divider says which section of how many",
-    first.includes(PACKS.fa.bt.pdf_section.replace("{n}", "1").replace("{total}", "3")));
+    first.includes(PACKS.fa.bt.pdf_section
+      .replace("{n}", nums("fa")(1, 0)).replace("{total}", nums("fa")(3, 0))));
   check("a divider lists what is in its section",
     first.includes(PACKS.fa.bt.pdf_charts) && first.includes(PACKS.fa.bt.trades_title));
   check("no section's divider leaks another language's name",
     !first.includes("English") && !first.includes("العربية"));
   /* Page numbers restart per section: inside the Persian part "4 / 5"
      means the Persian part, which is the only one its reader reads. */
-  check("page numbers are counted within the section",
-    all[PER - 1].includes(`${PER} / ${PER}`), "last page of section one");
+  const faN = nums("fa")(PER, 0);
+  check("page numbers are counted within the section, not across the file",
+    all[PER - 1].includes(`${faN} / ${faN}`), "last page of section one");
+
+  // ── 2b-ii. a centred line is clipped around its centre ────────────
+  //
+  // The clip box has to know where the anchor SITS inside the run.
+  // Treating "center" as "left" put the box from the middle of the
+  // text rightwards, so the left half of every centred line simply
+  // did not appear - which is how the language names on the divider
+  // sheets came out cut in half.
+  (() => {
+    const box = PDF._clipBox;
+    const run = 200, x = 300, size = 34;
+    const centred = box("center", x, 100, run, size);
+    check("a centred run is clipped around its anchor, not from it",
+      centred.x < x && centred.x + centred.w > x,
+      `${Math.round(centred.x)}..${Math.round(centred.x + centred.w)} around ${x}`);
+    check("a centred run gets its whole width",
+      centred.x <= x - run / 2 && centred.x + centred.w >= x + run / 2);
+    const left = box("left", x, 100, run, size);
+    check("a left-aligned run starts at its anchor",
+      left.x <= x && left.x + left.w >= x + run);
+    const right = box("right", x, 100, run, size);
+    check("a right-aligned run ends at its anchor",
+      right.x <= x - run && right.x + right.w >= x);
+    /* Persian and Arabic descenders - the tail of ی, the bowl of ج -
+       drop much further below the baseline than a Latin g. */
+    check("the box leaves room for a descender", centred.y + centred.h >= 100 + size * 0.5,
+      `bottom ${Math.round(centred.y + centred.h)} vs baseline 100`);
+    check("and for an ascender", centred.y <= 100 - size);
+  })();
+
+  check("the divider's language name is not cut in half",
+    first.includes("فارسی") && !first.includes("…"), first.slice(0, 40));
 
   // ── 2c. nothing is painted outside its box ─────────────────────────
   //
@@ -298,6 +355,64 @@ async function paint(lang) {
         !body.includes("run off the sheet") && /…/.test(body));
     });
   })();
+
+  // ── 2d. every section counts in its own digits ────────────────────
+  //
+  // fmt(), price() and btWhen() all format against the DESK's
+  // locale, so a Persian desk stamped Persian digits into the
+  // English and Arabic sections too. Reported exactly that way.
+  // These pages were produced with the desk set to Persian.
+  (() => {
+    const PERSIAN = /[\u06F0-\u06F9]/;          // ۰۱۲۳۴۵۶۷۸۹
+    const ARABIC = /[\u0660-\u0669]/;           // ٠١٢٣٤٥٦٧٨٩
+    const LATIN = /[0-9]/;
+    check("the Persian section counts in Persian digits", PERSIAN.test(faPages));
+    check("the Arabic section counts in Arabic-Indic digits", ARABIC.test(arPages));
+    check("the English section counts in Latin digits", LATIN.test(enPages));
+    /* The real fault: the desk's digits leaking into the other two
+       sections. EURUSD and M15 are Latin by nature, so the check is
+       for the digit systems that can only have come from elsewhere. */
+    check("no Persian digit leaks into the English section", !PERSIAN.test(enPages));
+    check("no Persian digit leaks into the Arabic section", !PERSIAN.test(arPages));
+    check("no Arabic-Indic digit leaks into the Persian section", !ARABIC.test(faPages));
+    check("no Arabic-Indic digit leaks into the English section", !ARABIC.test(enPages));
+  })();
+
+  /* The real formatter, run for all three sections. The fixture
+     above formats its own numbers, so without this the digit test
+     would only be proving the fixture right. */
+  (() => {
+    const src = read("apps/web/js/app.js");
+    const body = src.slice(src.indexOf("function btPdfFormat(code)"));
+    const end = body.indexOf("\n}\n");
+    const fn = new Function("priceDp", "return " + body.slice(0, end + 2)
+      .replace("function btPdfFormat", "function"))(() => 5);
+    const out = { fa: fn("fa"), en: fn("en"), ar: fn("ar") };
+    check("the Persian formatter yields Persian digits", /[\u06F0-\u06F9]/.test(out.fa.num(1234.5)), out.fa.num(1234.5));
+    check("the Arabic formatter yields Arabic-Indic digits", /[\u0660-\u0669]/.test(out.ar.num(1234.5)), out.ar.num(1234.5));
+    check("the English formatter stays Latin", out.en.num(1234.5) === "1,234.5", out.en.num(1234.5));
+    check("each gets its own locale",
+      out.fa.locale === "fa-IR" && out.ar.locale === "ar-SA" && out.en.locale === "en-GB");
+    /* The sign is the whole message of a percentage and must not be
+       left to a locale to render. */
+    check("a positive percentage keeps an ASCII plus in every language",
+      ["fa", "en", "ar"].every((c) => out[c].pct(1.4).startsWith("+")));
+    check("a negative percentage keeps a true minus sign",
+      ["fa", "en", "ar"].every((c) => out[c].pct(-2.37).startsWith("−")));
+    check("a flat percentage carries no sign at all", !/[+−]/.test(out.en.pct(0)));
+    check("prices use the instrument's precision, in the section's digits",
+      /[\u06F0-\u06F9]/.test(out.fa.price(1.08421, "EURUSD")), out.fa.price(1.08421, "EURUSD"));
+    check("dates are written in the section's language",
+      out.fa.when("2024-03-04T09:00:00Z") !== out.en.when("2024-03-04T09:00:00Z"),
+      `${out.fa.when("2024-03-04T09:00:00Z")} vs ${out.en.when("2024-03-04T09:00:00Z")}`);
+  })();
+
+  check("the desk formats per section rather than per desk",
+    read("apps/web/js/app.js").includes("function btPdfFormat(code)")
+    && read("apps/web/js/app.js").includes("data: (t, code) => btPdfData(bt, t, code)"));
+  check("the page furniture counts in the section's language too",
+    read("apps/web/js/bt-pdf.js").includes("st.n(index)")
+    && read("apps/web/js/bt-pdf.js").includes("${st.n(n)} / ${st.n(total)}"));
 
   // ── 3. the engine says why in codes, not only in English ───────────
   const PY = `

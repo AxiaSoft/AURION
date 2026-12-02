@@ -16168,8 +16168,61 @@ function btPdfWhy(reason, t) {
   return known[key] ? t("bt.why_" + key) : raw;
 }
 
+/**
+ * Numbers and dates in the language of the section they appear in.
+ *
+ * fmt(), price() and btWhen() all format against I18N.locale(), which
+ * is the DESK's language - so a Persian desk stamped Persian digits
+ * into the English and Arabic sections too, and the English pages
+ * read "۱٬۲۳۴٫۵۰". Reported exactly that way.
+ *
+ * The report has one language per section, so the formatting has to
+ * be one language per section as well: the digits, the decimal
+ * separator, the thousands mark, the month name and the calendar all
+ * belong to the section, not to whoever pressed the button. The
+ * locale for each is the desk's own - fa-IR, ar-SA, en-GB - so what
+ * a reader sees in the PDF is what that same reader sees in the
+ * interface, down to the Jalali date a Persian desk already shows.
+ */
+function btPdfFormat(code) {
+  const locale = { en: "en-GB", fa: "fa-IR", ar: "ar-SA" }[code] || "en-GB";
+  const num = (n, d = 2, min) => {
+    if (n === null || n === undefined || n === "" || Number.isNaN(Number(n))) return "—";
+    const opts = { maximumFractionDigits: d };
+    if (Number.isFinite(min)) opts.minimumFractionDigits = Math.min(min, d);
+    try { return Number(n).toLocaleString(locale, opts); }
+    catch (e) { return Number(n).toLocaleString("en-GB", opts); }
+  };
+  return {
+    locale,
+    num,
+    price: (n, symbol) => { const d = priceDp(symbol, n); return num(n, d, d); },
+    /* A signed percentage, written with the section's own digits.
+       The sign stays an ASCII + and a true minus sign rather than
+       being left to the locale: those two characters are the whole
+       message of the figure and must not vary. */
+    pct: (n, d = 2) => `${Number(n) > 0 ? "+" : Number(n) < 0 ? "−" : ""}${num(Math.abs(Number(n) || 0), d)}%`,
+    when: (v) => {
+      if (v == null || v === "") return "—";
+      const date = typeof v === "number" ? new Date(v > 1e11 ? v : v * 1000) : new Date(String(v));
+      if (!date || isNaN(date.getTime())) return String(v);
+      try {
+        return date.toLocaleString(locale,
+          { month: "short", day: "2-digit", hour: "2-digit", minute: "2-digit" });
+      } catch (e) { return date.toISOString().slice(0, 16).replace("T", " "); }
+    },
+    stamp: () => {
+      try {
+        return new Date().toLocaleString(locale,
+          { year: "numeric", month: "short", day: "2-digit", hour: "2-digit", minute: "2-digit" });
+      } catch (e) { return new Date().toISOString().slice(0, 16).replace("T", " "); }
+    },
+  };
+}
+
 /** Everything one language's pages need, already formatted. */
-function btPdfData(bt, t) {
+function btPdfData(bt, t, code) {
+  const F = btPdfFormat(code);
   const m = bt.metrics || {};
   const sym = bt.symbol || "";
   const curve = Array.isArray(bt.equity_curve)
@@ -16184,12 +16237,12 @@ function btPdfData(bt, t) {
   const final = curve.length ? curve[curve.length - 1] : 0;
 
   const tiles = [
-    { k: t("history.net"), v: fmt(m.net), col: Number(m.net) >= 0 ? "#2bd47d" : "#f4596c" },
-    { k: t("history.winrate"), v: `${fmt(m.win_rate)}%` },
-    { k: t("history.trades"), v: fmt(m.trades || trades.length, 0) },
-    { k: t("history.pf"), v: fmt(m.profit_factor, 2) },
-    { k: t("history.sharpe"), v: fmt(m.sharpe, 2) },
-    { k: t("bt.dd"), v: fmt(dd) },
+    { k: t("history.net"), v: F.num(m.net), col: Number(m.net) >= 0 ? "#2bd47d" : "#f4596c" },
+    { k: t("history.winrate"), v: `${F.num(m.win_rate)}%` },
+    { k: t("history.trades"), v: F.num(m.trades || trades.length, 0) },
+    { k: t("history.pf"), v: F.num(m.profit_factor, 2) },
+    { k: t("history.sharpe"), v: F.num(m.sharpe, 2) },
+    { k: t("bt.dd"), v: F.num(dd) },
   ];
 
   /* The rulebook, when it was on. The gauges are reported as a
@@ -16203,9 +16256,22 @@ function btPdfData(bt, t) {
       const now = Number(pr[key + "_pct"]) || 0;
       const cap = Number(pr[key + "_limit"]) || 0;
       const worst = Number(pr["worst_" + key + "_pct"]) || 0;
+      const base = btPropSigned(pr, key);
+      const sign = {
+        cls: base.cls,
+        text: key === "drawdown" && !(Number(pr.drawdown_pct) > 0)
+          ? t("bt.prop_at_high")
+          : F.pct(base.value),
+      };
       return {
-        label: `${label} · ${t("bt.prop_worst", { n: fmt(worst, 2) })}`,
-        value: cap > 0 ? `${fmt(now, 2)}% / ${fmt(cap, 2)}%` : `${fmt(now, 2)}%`,
+        label: `${label} · ${t("bt.prop_worst", { n: F.num(worst, 2) })}`,
+        /* Signed and coloured, the same way the desk draws it: the
+           day can be up, and a flat "0.00%" on a day that made 1.4%
+           is the fault that was reported on screen. A drawdown has
+           no positive side, so it is reported as a negative or as
+           standing at the high. */
+        value: cap > 0 ? `${sign.text} / ${F.num(cap, 2)}%` : sign.text,
+        col: sign.cls === "up" ? "#2bd47d" : (sign.cls === "down" ? "#f4596c" : "#eef2f8"),
         of: cap > 0 ? (now / cap) * 100 : 0,
       };
     };
@@ -16216,8 +16282,11 @@ function btPdfData(bt, t) {
       profile: String(pr.profile || ""),
       gauges: [gauge("daily_loss", t("bt.prop_daily")), gauge("drawdown", t("bt.prop_dd"))],
       why: stop
-        ? t("bt.prop_halted", { why: btPdfReason(stop.code, stop.args, stop.why, t), at: String(stop.at || "") })
-        : (pr.locked ? btPdfReason(pr.lock_code, pr.lock_args, pr.lock_reason, t) : ""),
+        ? t("bt.prop_halted", {
+          why: btPdfReason(stop.code, stop.args, stop.why, t, F),
+          at: F.when(stop.at) || String(stop.at || ""),
+        })
+        : (pr.locked ? btPdfReason(pr.lock_code, pr.lock_args, pr.lock_reason, t, F) : ""),
     };
   }
 
@@ -16233,17 +16302,17 @@ function btPdfData(bt, t) {
   const rows = trades.slice().reverse().map((x, i) => {
     const side = String(x.type || "").toLowerCase();
     const pips = Number(bt.pip_size) > 0 && Number.isFinite(Number(x.pips))
-      ? (Number(x.pips) > 0 ? "+" : "") + Number(x.pips).toFixed(1) : "—";
+      ? F.pct(x.pips, 1).replace("%", "") : "—";
     return {
       band: i % 2 === 1,
-      when: btWhen(x.time),
+      when: F.when(x.time),
       side: btPdfSide(side, t),
       buy: side === "buy",
-      lots: fmt(x.volume, 2),
-      entry: price(x.entry, sym),
-      exit: price(x.exit, sym),
+      lots: F.num(x.volume, 2),
+      entry: F.price(x.entry, sym),
+      exit: F.price(x.exit, sym),
       pips,
-      pnl: fmt(x.profit),
+      pnl: F.num(x.profit),
       win: Number(x.profit) >= 0,
       why: btPdfWhy(x.exit_reason, t),
     };
@@ -16256,25 +16325,26 @@ function btPdfData(bt, t) {
     timeframe: bt.timeframe || "",
     strategy: strategyLabel(bt.strategy),
     window: d.first_bar && d.last_bar ? `${d.first_bar} → ${d.last_bar}` : "—",
-    stamp: new Date().toISOString().slice(0, 16).replace("T", " "),
+    stamp: F.stamp(),
     tiles,
     prop,
     notes,
     rows,
     tradeCount: trades.length,
     curve,
-    startTxt: `${t("bt.start")} ${fmt(start)}`,
-    finalTxt: `${t("bt.final")} ${fmt(final)}`,
+    startTxt: `${t("bt.start")} ${F.num(start)}`,
+    finalTxt: `${t("bt.final")} ${F.num(final)}`,
     bars: replay,
   };
 }
 
 /** The lock reason, in the language the page is being written in. */
-function btPdfReason(code, args, fallback, t) {
+function btPdfReason(code, args, fallback, t, F) {
   const key = "prop.why_" + String(code || "");
   if (!I18N.has(key)) return String(fallback || "");
   const a = args && typeof args === "object" ? args : {};
-  return t(key, { pct: fmt(Number(a.pct) || 0, 2), limit: fmt(Number(a.limit) || 0, 2) });
+  const n = F ? F.num : fmt;
+  return t(key, { pct: n(Number(a.pct) || 0, 2), limit: n(Number(a.limit) || 0, 2) });
 }
 
 async function btExportPdf(btn) {
@@ -16284,7 +16354,7 @@ async function btExportPdf(btn) {
   const was = btn ? btn.innerHTML : "";
   if (btn) { btn.disabled = true; btn.textContent = I18N.t("bt.pdf_working"); }
   try {
-    const blob = await AurionBtPdf.export(bt, { data: (t) => btPdfData(bt, t) });
+    const blob = await AurionBtPdf.export(bt, { data: (t, code) => btPdfData(bt, t, code) });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;

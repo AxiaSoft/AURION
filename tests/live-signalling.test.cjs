@@ -351,8 +351,15 @@ const lift = (name) => {
       Boolean(words.signal && words.signal.forming && words.signal.forming_note));
   }
   const html = fs.readFileSync(path.join(ROOT, "apps", "web", "index.html"), "utf8");
-  check("charts.js is cache-busted past the last build", /charts\.js\?v=desk2(4[2-9]|[5-9]\d)/.test(html));
-  check("app.js is cache-busted past the last build", /app\.js\?v=desk2(8[1-9]|9\d)/.test(html));
+  /* Read the stamp as a number rather than pattern-matching its
+     digits: the old regex stopped dead at desk299 and failed the
+     build the first time the counter rolled past it. */
+  const stamp = (file) => {
+    const m = html.match(new RegExp(file.replace(".", "\\.") + "\\?v=desk(\\d+)"));
+    return m ? Number(m[1]) : -1;
+  };
+  check("charts.js is cache-busted past the last build", stamp("charts.js") >= 242, `desk${stamp("charts.js")}`);
+  check("app.js is cache-busted past the last build", stamp("app.js") >= 281, `desk${stamp("app.js")}`);
 }
 
 console.log("\n" + (failed ? "FAILED " + failed : "live-signalling: all ok"));

@@ -34,6 +34,10 @@
      section does not necessarily read the language of the page
      before it. */
   const NATIVE = { fa: "فارسی", en: "English", ar: "العربية" };
+  /* The locale each section counts in. A page of Persian prose with
+     Latin page numbers down the corner is half-translated, and the
+     reader notices the half that was not. */
+  const LOCALE = { fa: "fa-IR", ar: "ar-SA", en: "en-GB" };
 
   /* A4 at 72dpi, in points. SCALE is the supersampling factor the
      canvas is painted at: 2x is the difference between type that is
@@ -218,6 +222,30 @@
     return lo > 0 ? str.slice(0, lo) + "…" : "";
   }
 
+  /**
+   * The box a string is allowed to paint in.
+   *
+   * It has to know where the anchor SITS inside the run, and that is
+   * what the alignment says: a left-aligned run starts at x, a
+   * right-aligned one ends at x, and a centred one straddles it. The
+   * first version of this treated centre as left, so every centred
+   * line was clipped from its own middle outwards and the left half
+   * simply did not appear - which is exactly how the language names
+   * on the divider sheets came out cut in half.
+   *
+   * The vertical box is generous on purpose. Persian and Arabic
+   * descenders - the tail of ی, the bowl of ج - drop much further
+   * below the baseline than a Latin g, and a box fitted to Latin
+   * metrics shaves them off.
+   */
+  function clipBox(align, x, y, max, size) {
+    const w = max + 4;
+    const left = align === "right" ? x - max - 2
+      : align === "center" ? x - w / 2
+      : x - 2;
+    return { x: left, y: y - size * 1.4, w, h: size * 2.3 };
+  }
+
   function text(g, s, x, y, o) {
     const opt = o || {};
     const size = opt.size || 10;
@@ -247,9 +275,9 @@
     const cut = opt.max > 0 ? fit(g, s, opt.max) : esc(s);
     if (opt.max > 0) {
       g.save();
-      const left = g.textAlign === "right" ? x - opt.max : x;
+      const b = clipBox(g.textAlign, x, y, opt.max, size);
       g.beginPath();
-      g.rect(left - 1, y - size * 1.25, opt.max + 2, size * 1.7);
+      g.rect(b.x, b.y, b.w, b.h);
       g.clip();
       g.fillText(cut, x, y);
       g.restore();
@@ -328,8 +356,8 @@
     g.fillRect(36, PH - 46, PW - 72, 1);
     text(g, st.t("bt.pdf_footer"), st.rtl ? PW - 36 : 36, PH - 30,
       { size: 8, col: C.mute, rtl: st.rtl, max: PW - 72 - 60 });
-    text(g, `${n} / ${total}`, st.rtl ? 36 : PW - 36, PH - 30,
-      { size: 8, col: C.mute, mono: true, ltr: true, align: st.rtl ? "left" : "right" });
+    text(g, `${st.n(n)} / ${st.n(total)}`, st.rtl ? 36 : PW - 36, PH - 30,
+      { size: 8, col: C.mute, mono: true, ltr: true, align: st.rtl ? "left" : "right", max: 56 });
   }
 
   /* ---- the charts ------------------------------------------------- */
@@ -455,7 +483,7 @@
 
     text(g, st.native, PW / 2, mid + 10,
       { size: 34, weight: 700, align: "center", rtl, max: PW - 120 });
-    text(g, t("bt.pdf_section", { n: String(index), total: String(total) }), PW / 2, mid + 36,
+    text(g, t("bt.pdf_section", { n: st.n(index), total: st.n(total) }), PW / 2, mid + 36,
       { size: 10, col: C.mute, align: "center", rtl, max: PW - 120 });
 
     // What is in this section, so the divider earns its page.
@@ -608,7 +636,8 @@
     let y = header(g, st, t("bt.trades_title"), d.stamp);
     const L = 36, W = PW - 72;
 
-    text(g, t("bt.pdf_trades_of", { a: String(from + 1), b: String(from + rows.length), n: String(d.tradeCount) }),
+    text(g, t("bt.pdf_trades_of",
+      { a: st.n(from + 1), b: st.n(from + rows.length), n: st.n(d.tradeCount) }),
       rtl ? PW - 36 : 36, y + 2, { size: 8.5, col: C.mute, rtl, max: W });
     y += 16;
 
@@ -814,6 +843,14 @@
       const st = {
         t, rtl: Boolean(RTL[code]), mark, lang: code, g: null,
         native: NATIVE[code] || code.toUpperCase(),
+        /* The section's own digits, for the furniture the pages
+           write themselves: page numbers, the section index, the
+           "trades 1-40 of 55" line. Everything else is formatted by
+           the desk before it gets here. */
+        n: (v) => {
+          try { return Number(v).toLocaleString(LOCALE[code] || "en-GB"); }
+          catch (e) { return String(v); }
+        },
       };
       canvases.push(...build(st, h.data(t, code), i + 1, order.length));
     });
@@ -828,6 +865,7 @@
        the two things worth checking without a browser. */
     _pdf: pdf,
     _translator: translator,
+    _clipBox: clipBox,
     LANGS,
   };
 }());
