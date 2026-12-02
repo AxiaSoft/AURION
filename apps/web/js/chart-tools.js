@@ -534,6 +534,25 @@
       <button type="button" class="tv-btn" data-menu="type" aria-haspopup="true">${svg(I.chart)}<span class="tvb-label" id="tv-type-label">Candles</span></button>
       <button type="button" class="tv-btn" data-menu="indicators" aria-haspopup="true">${svg(I.indicators)}<span class="tvb-label">${esc(tt("chart.indicators", "Indicators"))}</span></button>
       <button type="button" class="tv-btn" data-menu="settings" aria-haspopup="true">${svg(I.settings)}<span class="tvb-label">${esc(tt("chart.settings", "Settings"))}</span></button>
+      <!-- Replay, in the header and in red.
+
+           It used to be a tab in the side panel, which put the one
+           control that changes what the whole workspace IS three
+           steps away - open the panel, find the tab, fill the form -
+           and left it sitting in the strip as a permanent tab whose
+           contents were a form for most of the chart's life. Asked
+           for directly: take replay out of the side panel, put it in
+           the chart header in red with a play icon, and open a modal
+           to pick the dates.
+
+           Red because this is a mode, not a view. Everything else in
+           this header changes how the chart is drawn; this one makes
+           it stop being a chart of now, and that deserves to look
+           different from its neighbours. It stays red and pressed
+           while a replay is running, so the state is readable from
+           the header without opening anything. -->
+      <button type="button" class="tv-btn tv-replay" id="tv-replay" aria-haspopup="dialog"
+              aria-pressed="false" title="${esc(tt("chart.replay", "Replay"))}">${svg(I.play)}<span class="tvb-label">${esc(tt("chart.replay", "Replay"))}</span></button>
       <span class="tv-spacer"></span>
       <button type="button" class="tv-icon" id="tv-undo" title="${esc(tt("draw.undo", "Undo"))} (Ctrl+Z)" disabled>${svg(I.undo)}</button>
       <button type="button" class="tv-icon" id="tv-redo" title="${esc(tt("chart.redo", "Redo"))} (Ctrl+Shift+Z)" disabled>${svg(I.redo)}</button>
@@ -612,7 +631,6 @@
        the two are the panel's "state of the world" half; Objects and
        Properties are the editing half. */
     const tabs = [
-      ["replay", tt("chart.replay", "Replay"), "tvd-replay"],
       ["activity", tt("chart.activity", "Activity"), "tvd-activity"],
       ["objects", tt("chart.objects", "Objects"), "tvd-objects"],
       ["props", tt("chart.properties", "Properties"), "tvd-props"],
@@ -620,12 +638,31 @@
     /* The Trade tab is the manual order ticket - volume, stop, target,
        buy and sell - so it is here whenever the desk was given one. */
     if (o.ticket) tabs.push(["trade", tt("chart.trade", "Trade"), "tvd-trade"]);
+    /* Replay is here but not shown.
+
+       It is no longer a tab a trader picks: it is entered from the
+       red button in the header, and while a replay is running it
+       TAKES THE TRADE TAB'S PLACE in the strip. Asked for in those
+       words - when we go into replay, the Trade section of the side
+       panel becomes Replay and the replay can be controlled there.
+
+       Trade is the right one to displace. During a replay the order
+       ticket is the one pane in the panel that would lie: it places
+       live orders at the live price, and the trader is looking at
+       last March. Everything else - objects, properties, the
+       activity log - is still true about the chart in front of them.
+
+       The markup is emitted once and the strip is re-pointed by
+       replaySession() rather than rebuilt, so entering replay cannot
+       disturb the drawing state the other panes are holding. */
+    tabs.push(["replay", tt("chart.replay", "Replay"), "tvd-replay"]);
 
     const tab = ([id, label, pane]) => {
       const cur = id === first;
+      const off = id === "replay";
       return `<button type="button" role="tab" id="tvd-tab-${id}" data-dock="${id}"
         aria-controls="${pane}" aria-selected="${cur}" tabindex="${cur ? 0 : -1}"
-        class="tvd-tab${cur ? " on" : ""}"><span class="tvd-tab-t">${esc(label)}</span></button>`;
+        class="tvd-tab${cur ? " on" : ""}"${off ? " hidden" : ""}><span class="tvd-tab-t">${esc(label)}</span></button>`;
     };
     /* A tabpanel that scrolls has to be focusable, or a keyboard user
        can reach the tabs and then not the content under them. */
@@ -1621,6 +1658,100 @@
       title="${esc(label)}" aria-label="${esc(label)}">${svg(path)}</button>`;
   }
 
+  /* ---- the date picker, as a modal off the header button ----------
+   *
+   * The window is chosen in a dialog over the chart rather than in a
+   * pane beside it, because picking it is a one-off: two dates and a
+   * press, and then the control a trader wants in front of them for
+   * the rest of the session is the transport, not the form. Asked for
+   * directly - pressing the replay button should bring up a modal to
+   * set the dates.
+   *
+   * The field ids are the same ones the panel used, so the start
+   * handler below reads them from here without knowing which surface
+   * it was opened from.
+   */
+  function closeReplayModal() {
+    const m = $("tvr-modal");
+    if (!m) return;
+    m.remove();
+    const btn = $("tv-replay");
+    if (btn) { try { btn.focus({ preventScroll: true }); } catch (e) { btn.focus(); } }
+  }
+
+  function openReplayModal() {
+    closeReplayModal();
+    const b = replayBounds();
+    const body = !b.min
+      ? `<p class="tvd-empty">${esc(tt("chart.replay_nohist",
+          "No history loaded yet. Scroll back on the chart to download some, then come here."))}</p>`
+      : (() => {
+        const from = replayUI.from || b.min;
+        const to = replayUI.to || b.max;
+        return `
+          <p class="tvd-note">${esc(tt("chart.replay_hint",
+            "Pick a window of history and step through it candle by candle, trading it as if it were live."))}</p>
+          <label class="tvo-row tvr-date"><span>${esc(tt("bt.from", "From"))}</span>
+            ${AurionWhen.dateField({ id: "tvr-from", value: from, min: b.min, max: to || b.max, label: tt("bt.from", "From") })}
+          </label>
+          <label class="tvo-row tvr-date"><span>${esc(tt("bt.to", "To"))}</span>
+            ${AurionWhen.dateField({ id: "tvr-to", value: to, min: from || b.min, max: b.max, label: tt("bt.to", "To") })}
+          </label>
+          <p class="tvd-note sub" id="tvr-span">${esc(tt("chart.replay_loaded", "Loaded history: {from} to {to}")
+            .replace("{from}", b.min).replace("{to}", b.max))}</p>
+          <p class="tvd-note sub" id="tvr-msg" hidden></p>
+          <div class="tvr-modal-foot">
+            <button type="button" class="tvr-cancel" id="tvr-cancel" data-replay-close="1">${esc(tt("common.cancel", "Cancel"))}</button>
+            <button type="button" class="tvr-go" id="tvr-start">${svg(I.play)}<span>${esc(tt("chart.replay_start", "Start replay"))}</span></button>
+          </div>`;
+      })();
+
+    const el = document.createElement("div");
+    el.className = "tvr-modal";
+    el.id = "tvr-modal";
+    el.innerHTML = `<div class="tvr-modal-back" data-replay-close="1"></div>
+      <div class="tvr-modal-box" role="dialog" aria-modal="true" aria-labelledby="tvr-modal-h">
+        <header class="tvr-modal-head">
+          <h3 id="tvr-modal-h">${esc(tt("chart.replay", "Replay"))}</h3>
+          <button type="button" class="tv-icon" data-replay-close="1"
+                  aria-label="${esc(tt("common.close", "Close"))}">${svg(I.close)}</button>
+        </header>
+        <div class="tvr-modal-body">${body}</div>
+      </div>`;
+    /* Inside an element-level fullscreen only that element's subtree is
+       painted, so a dialog parented to <body> would not be on screen. */
+    const fs = document.fullscreenElement;
+    ((fs && fs !== document.documentElement && fs !== document.body) ? fs : document.body).appendChild(el);
+    requestAnimationFrame(() => el.classList.add("in"));
+    const first = el.querySelector("input, button");
+    if (first) { try { first.focus({ preventScroll: true }); } catch (e) { /* */ } }
+    return el;
+  }
+
+  /**
+   * Hand the Trade tab's place to Replay, and take it back again.
+   *
+   * Only the strip is touched. The panes were all emitted at build
+   * time and keep whatever state they were holding, so a trader who
+   * was half way through editing a trendline's properties finds that
+   * edit intact when the replay ends.
+   */
+  function replaySession(on) {
+    const tabR = $("tvd-tab-replay");
+    const tabT = $("tvd-tab-trade");
+    if (tabR) tabR.hidden = !on;
+    if (tabT) tabT.hidden = Boolean(on);
+    const btn = $("tv-replay");
+    if (btn) btn.setAttribute("aria-pressed", String(Boolean(on)));
+    const tv = $("tv");
+    if (tv) tv.classList.toggle("is-replay", Boolean(on));
+    if (on) { renderReplay(); showDock("replay"); return; }
+    /* Leaving. Whatever tab is showing, it must not be the one that
+       has just been hidden - a selected tab with display:none is a
+       panel that looks empty and cannot be fixed by clicking. */
+    if (ui.dockTab === "replay") showDock($("tvd-tab-trade") ? "trade" : "objects");
+  }
+
   function renderReplay() {
     const host = $("tvd-replay");
     if (!host) return;
@@ -1634,26 +1765,15 @@
           "No history loaded yet. Scroll back on the chart to download some, then come here."))}</p>`;
         return;
       }
-      /* Defaulted to the whole of what is loaded rather than left
-         blank. A blank pair of date fields is a form; a filled pair
-         is a suggestion the trader can accept with one press, and
-         the overwhelmingly common case - "replay what I am looking
-         at" - then costs nothing. */
-      const from = replayUI.from || b.min;
-      const to = replayUI.to || b.max;
+      /* No form here any more - the dates are picked in the modal the
+         header button opens. This pane is only on screen while a
+         replay is running, so the only way to reach this branch is
+         for one to have just ended; it offers the way back in rather
+         than a second copy of the picker. */
       host.innerHTML = `
         <p class="tvd-note">${esc(tt("chart.replay_hint",
           "Pick a window of history and step through it candle by candle, trading it as if it were live."))}</p>
-        <label class="tvo-row tvr-date"><span>${esc(tt("bt.from", "From"))}</span>
-          ${AurionWhen.dateField({ id: "tvr-from", value: from, min: b.min, max: to || b.max, label: tt("bt.from", "From") })}
-        </label>
-        <label class="tvo-row tvr-date"><span>${esc(tt("bt.to", "To"))}</span>
-          ${AurionWhen.dateField({ id: "tvr-to", value: to, min: from || b.min, max: b.max, label: tt("bt.to", "To") })}
-        </label>
-        <p class="tvd-note sub" id="tvr-span">${esc(tt("chart.replay_loaded", "Loaded history: {from} to {to}")
-          .replace("{from}", b.min).replace("{to}", b.max))}</p>
-        <button type="button" class="tvr-go" id="tvr-start">${svg(I.play)}<span>${esc(tt("chart.replay_start", "Start replay"))}</span></button>
-        <p class="tvd-note sub" id="tvr-msg" hidden></p>`;
+        <button type="button" class="tvr-go" id="tvr-open">${svg(I.play)}<span>${esc(tt("chart.replay_pick", "Choose a window"))}</span></button>`;
       return;
     }
 
@@ -1868,7 +1988,10 @@
     const strip = el && typeof el.closest === "function" && el.closest(".tvd-tabs");
     if (!strip) return;
     const keys = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: 1, ArrowUp: -1 };
-    const items = [...strip.querySelectorAll("[data-dock]")];
+    /* Hidden tabs are skipped. Replay and Trade swap places in this
+       strip, and an arrow key that stopped on the one currently out
+       of the strip would land focus on nothing. */
+    const items = [...strip.querySelectorAll("[data-dock]")].filter((b) => !b.hidden);
     if (!items.length) return;
     const rtl = (document.documentElement.getAttribute("dir") || "").toLowerCase() === "rtl";
     let next = -1;
@@ -2068,6 +2191,9 @@
 
     switch (e.key) {
       case "Escape":
+        /* The replay picker is modal and sits over everything, so it
+           is the first thing Escape should take down. */
+        if ($("tvr-modal")) { closeReplayModal(); return; }
         if (ui.menu) { closeMenu(); return; }
         closeFlyout();
         if (c.cancel()) { markTool(); return; }
@@ -2111,6 +2237,7 @@
        mounting another one - a different symbol, a different
        timeframe - leaves it stepping a chart nobody is looking at. */
     replayHalt();
+    closeReplayModal();
     ui.chart = chart;
     ui.ctx = ctx || {};
     ui.root = $("tv");
@@ -2370,6 +2497,19 @@
         const c = ui.chart;
         if (!c) return;
 
+        /* The header button. While a replay is running it is the way
+           back to the transport rather than a second entry point -
+           re-opening the picker over a live replay would offer to
+           start one the trader is already in. */
+        const go = e.target.closest && e.target.closest("#tv-replay");
+        if (go) {
+          if (c.replay) { replaySession(true); return; }
+          openReplayModal();
+          return;
+        }
+        if (e.target.closest && e.target.closest("#tvr-open")) { openReplayModal(); return; }
+        if (e.target.closest && e.target.closest("[data-replay-close]")) { closeReplayModal(); return; }
+
         const start = e.target.closest && e.target.closest("#tvr-start");
         if (start) {
           const from = ($("tvr-from") || {}).value || "";
@@ -2390,7 +2530,8 @@
             }
             return;
           }
-          renderReplay();
+          closeReplayModal();
+          replaySession(true);
           return;
         }
 
@@ -2399,6 +2540,7 @@
           replayHalt();
           c.stopReplay();
           renderReplay();
+          replaySession(false);
           /* The live price was suppressed throughout; put it back the
              moment the trader is looking at now again. */
           if (ui.ctx && typeof ui.ctx.onReplayEnd === "function") ui.ctx.onReplayEnd();
@@ -2747,7 +2889,14 @@
     const open = !tv.classList.contains("no-dock");
     const b = $("tv-dock-toggle");
     if (b) b.setAttribute("aria-pressed", open ? "true" : "false");
-    showDock(ui.dockTab || "objects");
+    /* A remembered tab of "replay" would select a tab that is hidden
+       until a replay is running. The strip is pointed at the session
+       the chart is actually in. */
+    replaySession(Boolean(ui.chart && ui.chart.replay));
+    if (!(ui.chart && ui.chart.replay)) {
+      const want = ui.dockTab === "replay" ? "objects" : (ui.dockTab || "objects");
+      showDock(want);
+    }
     if (!open) tv.classList.add("no-dock");
   }
 

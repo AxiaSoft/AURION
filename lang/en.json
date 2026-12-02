@@ -1839,7 +1839,8 @@
     "replay_end": "The end of the window. Rewind, or leave replay.",
     "search_objects": "Search objects",
     "no_match": "Nothing matches that.",
-    "other": "Other"
+    "other": "Other",
+    "replay_pick": "Choose a window"
   },
   "quit": {
     "menu": "Shut AURION down",
