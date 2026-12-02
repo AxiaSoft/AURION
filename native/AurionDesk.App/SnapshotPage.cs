@@ -44,6 +44,18 @@ public abstract class SnapshotPage : IPage
 
     public abstract string TitleKey { get; }
 
+    /// <summary>The desk, for the pages that also write to it.</summary>
+    protected DeskClient Desk => _desk;
+
+    /// <summary>
+    /// What this page polls. The snapshot by default, because nearly
+    /// every view is a branch of it; a page whose subject the
+    /// snapshot does not carry - a backtest run, say - names its own
+    /// route here and gets the same timer, the same three silences
+    /// and the same painting contract.
+    /// </summary>
+    protected virtual Task<JsonNode?> Fetch() => _desk.Snapshot();
+
     /// <summary>How often this view wants a fresh answer.</summary>
     protected virtual TimeSpan Every => TimeSpan.FromSeconds(5);
 
@@ -101,7 +113,7 @@ public abstract class SnapshotPage : IPage
             return;
         }
 
-        var snap = await _desk.Snapshot();
+        var snap = await Fetch();
         if (snap is null)
         {
             Say("status.engine_down");

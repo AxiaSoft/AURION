@@ -251,8 +251,11 @@ public sealed class AurionApp : Application, IXamlMetadataProvider
             ["execution"] = new ExecutionPage(shell, kit, desk, session),
             ["charts"] = new ChartsPage(shell, kit, desk, session),
             ["terminal"] = new TerminalPage(shell, kit, desk, session),
+            ["backtest"] = new BacktestPage(shell, kit, desk, session),
             ["history"] = new HistoryPage(shell, kit, desk, session),
+            ["upgrade"] = new UpgradePage(shell, kit, desk, session),
             ["settings"] = new SettingsPage(shell, kit, desk, session, lang, theme),
+            ["about"] = new AboutPage(shell, kit, desk, session),
         };
 
         /* What the header's own controls do. They are the web

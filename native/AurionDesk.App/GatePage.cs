@@ -251,7 +251,12 @@ public sealed class GatePage : IPage
     /// - and collapsing them into one "invalid" is what makes a
     /// licence screen unanswerable.
     /// </summary>
-    private static string Reason(string error) => error switch
+    /// <summary>
+    /// What a refusal from the licence routes means, in words. Shared
+    /// with the Upgrade page: one route answers both, so one mapping
+    /// answers for both.
+    /// </summary>
+    internal static string Reason(string error) => error switch
     {
         "invalid_key" => "lic.err_invalid",
         "key_used" => "lic.err_used",
