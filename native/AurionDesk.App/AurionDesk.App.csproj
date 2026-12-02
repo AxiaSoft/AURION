@@ -102,4 +102,31 @@
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="1.6.241114003" />
   </ItemGroup>
 
+  <!-- Named rather than left to the default glob, which did not pick it
+       up: without an indexed resource the tooling writes no index, and
+       without an index no templated control can find its default
+       style. See Strings\en-US\Resources.resw. -->
+  <ItemGroup>
+    <PRIResource Include="Strings\**\*.resw" />
+  </ItemGroup>
+
+  <!-- Publishing does not carry the index the way it carries an
+       assembly: it is an MSIX artefact, and this app is deliberately
+       not packaged. So it is copied by hand, and its absence is a
+       build failure rather than a window that opens and then dies at
+       the first text field. -->
+  <Target Name="AurionCopyResourceIndex" AfterTargets="Publish">
+    <ItemGroup>
+      <AurionPri Include="$(ProjectPriFullPath)" Condition="Exists('$(ProjectPriFullPath)')" />
+      <AurionPri Include="$(OutDir)$(AssemblyName).pri"
+                 Condition="'@(AurionPri)' == '' And Exists('$(OutDir)$(AssemblyName).pri')" />
+      <AurionPri Include="$(OutDir)resources.pri"
+                 Condition="'@(AurionPri)' == '' And Exists('$(OutDir)resources.pri')" />
+    </ItemGroup>
+    <Error Condition="'@(AurionPri)' == ''"
+           Text="No resource index was built. A WinUI control finds its default style through it; without one the window opens and dies at the first templated control. Check that EnableMsixTooling is on and that Strings\en-US\Resources.resw is still indexed." />
+    <Copy SourceFiles="@(AurionPri)" DestinationFiles="$(PublishDir)$(AssemblyName).pri" />
+    <Message Importance="high" Text="  resource index: @(AurionPri) -&gt; $(PublishDir)$(AssemblyName).pri" />
+  </Target>
+
 </Project>
