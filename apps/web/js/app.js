@@ -5433,6 +5433,13 @@ function show(view, opts) {
       if (changing || !$("nav")?.querySelector("button[data-view]")) renderNav();
       else markNav();
     }
+    /* A replay clock outlives nothing. The workspace is torn down on
+       every view paint, and an interval still stepping a chart that
+       is no longer on screen is a timer running for the rest of the
+       session. */
+    if (typeof AurionChartUI !== "undefined" && AurionChartUI.replayHalt) {
+      try { AurionChartUI.replayHalt(); } catch (e) { /* non-fatal */ }
+    }
     S.chart = null;
     /* Only the menus whose control has gone.
      *
@@ -17671,6 +17678,16 @@ function bindChartDesk() {
         await fetchChartSignals(S.chartFocus?.symbol, S.chartFocus?.timeframe);
       },
       onTimeframe: (tf) => switchChartTimeframe(tf),
+      /* Leaving replay puts the chart back on now, and the live bid
+         with it - the engine suppresses the tick while a replay is
+         running (see setTick) rather than remembering the last one,
+         so the price line has to be re-fed from the desk's snapshot
+         or the chart sits there without one until the next tick. */
+      onReplayEnd: () => {
+        const t = S.snap?.ticks?.[S.chartFocus?.symbol];
+        if (S.chart && t) S.chart.setTick(t);
+        paintHistoryEdge();
+      },
     });
 
     /* Opened from the grid: fill the screen immediately. Consumed here so
@@ -18513,6 +18530,17 @@ function paintHistoryEdge() {
     + `</span>`;
   el.innerHTML = (note ? row(note, pct) : "") + (scan ? row(scan, scanPct) : "");
   el.hidden = !note && !scan;
+  /* The hint now lives in the side panel's Activity tab rather than
+     over the candles, so the tab has to say there is something to
+     look at - a panel that has to be opened to discover it is empty
+     is worse than the floating box it replaced.
+
+     A dot, not a count: "two jobs running" is not a number anybody
+     acts on, and the tab is 12px of text in a 290px column. */
+  const idle = $("tvd-activity-idle");
+  if (idle) idle.hidden = Boolean(note || scan);
+  const tab = document.querySelector('[data-dock="activity"]');
+  if (tab) tab.classList.toggle("is-busy", Boolean(note || scan));
 }
 
 /* ── from a day in the calendar to the candle it happened on ───────

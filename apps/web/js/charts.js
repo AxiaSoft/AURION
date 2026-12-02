@@ -357,6 +357,30 @@ class CandleChart {
     this.opts = opts || {};
     this.bars = [];
 
+    /* ---- replay --------------------------------------------------------
+     *
+     * Manual backtesting: the trader picks a window of history, the
+     * chart is cut back to its first bar, and they step it forward one
+     * candle at a time and trade their own way through it. Asked for in
+     * those words - "pick from when to when, go into replay mode, and
+     * practise a manual backtest in my own style".
+     *
+     * The clip lives HERE rather than in the desk, and that is the
+     * whole design decision. The desk feeds this chart from five
+     * places - the warm cache, the history fetch, the backfill merge,
+     * the socket's live candle and the forming-bar tick - and a clip
+     * applied at each of them is five places for a bar from the future
+     * to leak in. One of those leaks is all it takes: a replay whose
+     * next candle is already visible is not a replay.
+     *
+     * So the engine keeps the whole series privately and publishes a
+     * prefix of it. `bars` is still "what is on the chart", every
+     * painter, hit-test and indicator reads it unchanged, and they
+     * cannot see the future because for them it does not exist.
+     */
+    this.replay = null;      // {from, to, at} once a replay is running
+    this._all = null;        // the full series while it is clipped
+
     /* ---- what is shown ------------------------------------------------ */
     this.type = "candles";
     this.grid = true;
@@ -1153,8 +1177,139 @@ class CandleChart {
     ctx.restore();
   }
 
+  /* ======================================================= replay ======
+   *
+   * Four calls, and between them they are the whole feature: start,
+   * step, jump, stop.
+   */
+
+  /**
+   * Enter replay over a window of the history already loaded.
+   *
+   * `from` and `to` are bar stamps - whatever spelling the series
+   * uses; they go through barTime like everything else. The chart
+   * opens on the FIRST bar of the window and nothing after it exists
+   * until the trader steps forward.
+   *
+   * Returns the number of bars in the window, or 0 when the window
+   * holds none - which is a real answer and not a failure: a trader
+   * who picks a fortnight the terminal has no history for should be
+   * told that, not dropped into an empty replay.
+   */
+  startReplay(from, to) {
+    const all = this._all || this.bars || [];
+    const f = barTime(from), t = barTime(to);
+    const inside = all.filter((b) => {
+      const x = barTime(b.time || b.ts);
+      if (!x) return false;
+      if (f && x < f) return false;
+      if (t && x > t) return false;
+      return true;
+    });
+    if (!inside.length) return 0;
+    this._all = all;
+    this.replay = { from: f, to: t, at: 0, total: inside.length, window: inside };
+    /* The live price line belongs to now, and now is not where the
+       trader is standing. Leaving it on draws today's bid across a
+       chart of last March. */
+    this.tick = null;
+    this._applyReplay();
+    /* Opened on a window the trader can actually read. A replay that
+       starts with one candle in a 120-bar frame is a dot. */
+    this.offset = 0;
+    this.span = Math.max(8, Math.min(120, Math.max(30, this.bars.length)));
+    this.clampOffset();
+    this.draw();
+    return inside.length;
+  }
+
+  /**
+   * Move the replay by `n` candles. Negative rewinds.
+   *
+   * Rewinding is not a luxury here. The whole point of a manual
+   * backtest is to make a decision and find out what it was worth,
+   * and the second half of that is being able to go back and look at
+   * the bar you made it on.
+   */
+  stepReplay(n) {
+    if (!this.replay) return 0;
+    const total = this.replay.total || 0;
+    const next = Math.max(0, Math.min(total - 1, (this.replay.at || 0) + Number(n || 0)));
+    if (next === this.replay.at) return this.replay.at;
+    this.replay.at = next;
+    this._applyReplay();
+    /* Follow the head. Stepping forward off the right-hand edge of
+       the frame and having the new candle appear outside the view is
+       the one thing that would make this unusable. */
+    this.offset = 0;
+    this.clampOffset();
+    this.draw();
+    return this.replay.at;
+  }
+
+  /** Jump to an absolute position in the window. */
+  seekReplay(i) {
+    if (!this.replay) return 0;
+    return this.stepReplay(Number(i || 0) - (this.replay.at || 0));
+  }
+
+  /**
+   * Leave replay and give the chart its whole series back.
+   *
+   * Everything that arrived while the replay was running is already
+   * in `_all` - the live feed was never interrupted, only hidden - so
+   * this is a restore and not a refetch.
+   */
+  stopReplay() {
+    if (!this.replay) return false;
+    const all = this._all || this.bars;
+    this.replay = null;
+    this._all = null;
+    this.setBars(all);
+    return true;
+  }
+
+  /** Where the replay has got to: for the panel that drives it. */
+  replayState() {
+    if (!this.replay) return null;
+    const r = this.replay;
+    const bar = r.window[r.at] || null;
+    return {
+      at: r.at, total: r.total,
+      from: r.from, to: r.to,
+      time: bar ? (bar.time || bar.ts || "") : "",
+      done: r.at >= r.total - 1,
+    };
+  }
+
+  /** Publish the prefix of the window the replay has reached. */
+  _applyReplay() {
+    const r = this.replay;
+    if (!r) return;
+    this.bars = r.window.slice(0, (r.at || 0) + 1);
+    this._series = null;
+    this._timeIdx = null;
+    this._rev = (this._rev || 0) + 1;
+  }
+
   setLastBar(b) {
     if (!b) return;
+    /* A live candle while a replay is running. It is kept - the feed
+       does not stop because the trader is practising, and it must be
+       there when they leave replay - but it is kept OUT of sight, in
+       the full series only. Letting it through would paint today's
+       candle onto the end of a chart of last March. */
+    if (this.replay) {
+      const all = this._all || [];
+      const t = barTime(b.time || b.ts);
+      if (!t) return;
+      let at = all.length - 1;
+      while (at >= 0 && barTime(all[at].time || all[at].ts) > t) at -= 1;
+      if (at >= 0 && barTime(all[at].time || all[at].ts) === t) all[at] = mergeBar(all[at], b);
+      else all.splice(at + 1, 0, b);
+      this._all = all;
+      return;
+    }
     if (!this.bars.length) { this.setBars([b]); return; }
     const t = barTime(b.time || b.ts);
     if (!t) return;
@@ -1187,6 +1342,25 @@ class CandleChart {
   }
 
   setBars(bars) {
+    /* During a replay the desk still feeds this chart - a history
+       backfill lands, the cache is re-read, a symbol's series is
+       refreshed. All of it goes into the full series; what is on
+       screen stays exactly where the trader left it. */
+    if (this.replay) {
+      const raw = Array.isArray(bars) ? bars.filter((b) => b && (b.close || b.c)) : [];
+      const map = new Map();
+      for (const b of (this._all || [])) {
+        const t = barTime(b.time || b.ts);
+        if (t) map.set(t, b);
+      }
+      for (const b of raw) {
+        const t = barTime(b.time || b.ts);
+        if (t) map.set(t, b);
+      }
+      this._all = [...map.values()].sort((a, b) =>
+        barTime(a.time || a.ts).localeCompare(barTime(b.time || b.ts)));
+      return;
+    }
     const had = this.bars.length > 0;
     const prevSpan = this.span;
     const prevOff = this.offset;
@@ -1225,7 +1399,13 @@ class CandleChart {
     this.draw();
   }
 
-  setTick(tick) { this.tick = tick; this.draw(); }
+  setTick(tick) {
+    // Not during a replay: see startReplay. The live bid is a fact
+    // about now, and the chart is not showing now.
+    if (this.replay) return;
+    this.tick = tick;
+    this.draw();
+  }
 
   /* ================================================================ data == */
 
