@@ -143,6 +143,8 @@ public sealed class SettingsPage : SnapshotPage
     private readonly Slider _volume = new();
     private readonly TextBlock _volumeNow = new();
     private readonly CheckBox _windows = new();
+    private readonly ComboBox _perf = new();
+    private readonly CheckBox _intro = new();
 
     /// <summary>Raised when a theme or language is picked here rather than from the header.</summary>
     public event Action<string>? ThemeWanted;
@@ -322,6 +324,41 @@ public sealed class SettingsPage : SnapshotPage
             ThemeWanted?.Invoke(pick);
         };
 
+        _perf.MinWidth = 180;
+        foreach (var (tier, key) in new[]
+                 {
+                     ("auto", "settings.perf_auto"),
+                     ("rich", "settings.perf_rich"),
+                     ("fast", "settings.perf_fast"),
+                 })
+        {
+            _perf.Items.Add(new ComboBoxItem { Content = Kit.Say(key), Tag = tier });
+            if (tier == Prefs.Text("perf", "auto")) _perf.SelectedIndex = _perf.Items.Count - 1;
+        }
+
+        _perf.SelectionChanged += (_, _) =>
+        {
+            var tier = (_perf.SelectedItem as ComboBoxItem)?.Tag as string ?? "auto";
+            Prefs.Set("perf", tier);
+            /* What it means right now, not only what was chosen:
+               "Automatic" tells the trader nothing about whether
+               this machine is actually getting the blur. */
+            Said(_lookSaid, tier == "fast" ? "settings.perf_now_fast" : "settings.perf_now_rich", "Muted");
+        };
+
+        _intro.Content = Kit.Say("settings.intro_video");
+        _intro.IsChecked = Prefs.Flag("intro_video", true);
+        _intro.Checked += (_, _) =>
+        {
+            Prefs.Set("intro_video", true);
+            Said(_lookSaid, "settings.intro_video_on", "Muted");
+        };
+        _intro.Unchecked += (_, _) =>
+        {
+            Prefs.Set("intro_video", false);
+            Said(_lookSaid, "settings.intro_video_off", "Muted");
+        };
+
         _lookSaid.TextWrapping = Microsoft.UI.Xaml.TextWrapping.Wrap;
         _lookSaid.Foreground = Kit.Colour("Muted");
 
@@ -339,10 +376,72 @@ public sealed class SettingsPage : SnapshotPage
                preference: the whole surface is composed against the
                system backdrop. The line is here so the page does not
                silently omit a setting the web desk has. */
+                Kit.Heading("settings.accent"),
+                Kit.Note("settings.accent_hint"),
+                Swatches(),
+                Kit.Heading("settings.perf"),
+                Kit.Note("settings.perf_hint"),
+                _perf,
+                Kit.Line("settings.intro_video", _intro),
+                Kit.Note("settings.intro_video_hint"),
                 Kit.Line("settings.liquid_glass", Value(Kit.Say("about.on"))),
                 Kit.Note("settings.liquid_glass_hint"),
             },
         };
+    }
+
+    /// <summary>
+    /// The twenty accents, as swatches rather than a list of names.
+    ///
+    /// "orchid" and "magenta" are not colours a trader can picture
+    /// from the word, which is why the browser shows the colour
+    /// itself; a drop-down of names here would be the one place the
+    /// two desks disagree about what choosing a colour looks like.
+    /// </summary>
+    private StackPanel Swatches()
+    {
+        var rows = new StackPanel { Spacing = 6 };
+        StackPanel? line = null;
+
+        for (var i = 0; i < Accents.All.Length; i++)
+        {
+            if (i % 10 == 0)
+            {
+                line = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+                rows.Children.Add(line);
+            }
+
+            var (name, argb) = Accents.All[i];
+            var chip = new Button
+            {
+                Width = 26,
+                Height = 26,
+                Padding = new Microsoft.UI.Xaml.Thickness(0),
+                CornerRadius = new Microsoft.UI.Xaml.CornerRadius(13),
+                Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(
+                    Windows.UI.Color.FromArgb(
+                        (byte)(argb >> 24), (byte)(argb >> 16), (byte)(argb >> 8), (byte)argb)),
+            };
+
+            /* The name in the tooltip, because the swatch cannot
+               say it and a trader describing a problem needs a word
+               for the colour they picked. */
+            ToolTipService.SetToolTip(chip, name);
+
+            chip.Click += (_, _) =>
+            {
+                Prefs.Set("accent", name);
+                /* Every brush is resolved at compose time, so the
+                   only honest way to repaint in a new accent is to
+                   build the window again - the same path the theme
+                   picker takes. */
+                ThemeWanted?.Invoke(_theme);
+            };
+
+            line!.Children.Add(chip);
+        }
+
+        return rows;
     }
 
     /// <summary>

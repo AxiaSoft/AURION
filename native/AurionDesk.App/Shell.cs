@@ -791,7 +791,9 @@ public sealed class Shell
     }
 
     private SolidColorBrush Colour(string token) =>
-        new(Glass.ToColor(Theme.Colour(_theme, token)));
+        new(token == "Accent" && Accents.Chosen() is { } picked
+            ? picked
+            : Glass.ToColor(Theme.Colour(_theme, token)));
 
     private string Say(string dotted) => I18n.T(_lang, dotted);
 }

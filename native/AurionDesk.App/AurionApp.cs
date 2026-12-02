@@ -203,6 +203,13 @@ public sealed class AurionApp : Application, IXamlMetadataProvider
         Compose(lang, theme, session, desk);
         _window.Activate();
         Program.Note(Program.Up);
+
+        /* The opening film, over the desk that is already built.
+           Over rather than before: the window is composed, live and
+           polling behind it, so the film costs the trader nothing -
+           dismissing it reveals a desk that is already current
+           rather than starting a load. */
+        Intro.Play(_window, () => Prefs.Flag("intro_video", true));
     }
 
     /// <summary>
