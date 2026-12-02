@@ -83,6 +83,20 @@ public sealed class SettingsPage : SnapshotPage
     private readonly Button _propOn = new();
     private readonly Button _propUnlock = new();
 
+    /* The prop profile itself, editable, as on the web page: a
+       preset to start from and every limit behind it. A desk that
+       could show the rules but not change them sent the trader to
+       the browser for the one thing this card exists for. */
+    private readonly ComboBox _preset = new();
+    private readonly Dictionary<string, TextBox> _limits = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, CheckBox> _flags = new(StringComparer.Ordinal);
+    private readonly TextBox _hoursFrom = new();
+    private readonly TextBox _hoursTo = new();
+    private readonly TextBox _symbols = new();
+    private readonly Button _applyPreset = new();
+    private readonly Button _saveProp = new();
+    private bool _propRead;
+
     /* The host section: the desk's own time zone, the restart, and
        the factory reset. The web settings page ends on these three
        and the window ended on the update card - a trader who needed
@@ -293,6 +307,7 @@ public sealed class SettingsPage : SnapshotPage
                 Kit.Line("risk.daily_loss", _propDaily),
                 Kit.Line("risk.max_dd", _propDown),
                 _propWhy,
+                Rules(),
                 new StackPanel
                 {
                     Orientation = Orientation.Horizontal,
@@ -302,6 +317,213 @@ public sealed class SettingsPage : SnapshotPage
                 _propSaid,
             },
         };
+    }
+
+    /// <summary>
+    /// The profile behind the meters: the preset, every limit, the
+    /// trading window and the switches.
+    ///
+    /// One Save for the lot. These are not independent settings -
+    /// a daily loss limit and a risk-per-trade that contradict each
+    /// other are a profile, not two mistakes - and the engine takes
+    /// them as one profile too.
+    /// </summary>
+    private StackPanel Rules()
+    {
+        /* Each written out, not built from a prefix: a key composed
+           at runtime is a key no tool can check, and the shell test
+           says so. */
+        var presets = new (string Id, string Key)[]
+        {
+            ("conservative", "risk.preset_conservative"),
+            ("ftmo_challenge", "risk.preset_ftmo_challenge"),
+            ("fundingpips", "risk.preset_fundingpips"),
+            ("the5ers", "risk.preset_the5ers"),
+            ("custom", "risk.preset_custom"),
+        };
+        foreach (var (id, key) in presets)
+        {
+            _preset.Items.Add(new ComboBoxItem { Content = Kit.Say(key), Tag = id });
+        }
+
+        _preset.MinWidth = 220;
+        _applyPreset.Content = Kit.Say("risk.preset");
+        _applyPreset.Click += (_, _) => Program.Safely(ApplyPreset);
+
+        _hoursFrom.PlaceholderText = Kit.Say("risk.hours_start");
+        _hoursTo.PlaceholderText = Kit.Say("risk.hours_end");
+        _symbols.PlaceholderText = Kit.Say("risk.symbols_pick");
+        _symbols.MinWidth = 280;
+        foreach (var box in new[] { _hoursFrom, _hoursTo }) box.MinWidth = 90;
+
+        _saveProp.Content = Kit.Say("risk.save");
+        _saveProp.Click += (_, _) => Program.Safely(SaveProp);
+
+        var limits = new StackPanel { Spacing = 6 };
+        limits.Children.Add(Kit.Heading("risk.sec_limits"));
+        limits.Children.Add(Limit("max_daily_loss_pct", "risk.daily_loss", "risk.u_pct_balance"));
+        limits.Children.Add(Limit("max_drawdown_pct", "risk.max_dd", "risk.u_pct_balance"));
+        limits.Children.Add(Limit("max_daily_profit_pct", "risk.daily_profit", "risk.u_pct_balance"));
+        limits.Children.Add(Limit("profit_target_pct", "risk.profit_target", "risk.u_pct_balance"));
+        limits.Children.Add(Limit("max_lot", "risk.max_lot", "risk.u_lots"));
+        limits.Children.Add(Limit("max_lot_per_symbol", "risk.max_lot_symbol", "risk.u_lots"));
+        limits.Children.Add(Limit("max_open_trades", "risk.max_trades", "risk.u_trades"));
+        limits.Children.Add(Limit("max_positions_per_symbol", "risk.per_symbol", "risk.u_positions"));
+        limits.Children.Add(Limit("max_trades_per_day", "risk.max_day_trades", "risk.u_per_day"));
+        limits.Children.Add(Limit("max_risk_per_trade_pct", "risk.risk_pct", "risk.u_pct_equity"));
+
+        var timing = new StackPanel { Spacing = 6 };
+        timing.Children.Add(Kit.Heading("risk.sec_time"));
+        timing.Children.Add(Limit("min_hold_minutes", "risk.min_hold", "risk.u_minutes"));
+        timing.Children.Add(Limit("max_hold_hours", "risk.max_hold", "risk.u_hours"));
+        timing.Children.Add(Limit("min_minutes_between_trades", "risk.gap", "risk.u_minutes"));
+        timing.Children.Add(Limit("max_consecutive_losses", "risk.consec", "risk.u_trades"));
+        timing.Children.Add(Limit("friday_close_utc_hour", "risk.friday", "risk.u_utc_hour"));
+        timing.Children.Add(Limit("news_blackout_before", "risk.news_before", "risk.u_minutes"));
+        timing.Children.Add(Limit("news_blackout_after", "risk.news_after", "risk.u_minutes"));
+        timing.Children.Add(new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 8,
+            Children = { _hoursFrom, _hoursTo },
+        });
+
+        var filters = new StackPanel { Spacing = 6 };
+        filters.Children.Add(Kit.Heading("risk.sec_filters"));
+        filters.Children.Add(_symbols);
+        filters.Children.Add(Kit.Note("risk.symbols_all_allowed"));
+        filters.Children.Add(Flag("news_filter", "risk.news"));
+        filters.Children.Add(Flag("allow_weekend", "risk.weekend"));
+        filters.Children.Add(Flag("allow_hold_over_weekend", "risk.hold_weekend"));
+        filters.Children.Add(Flag("hedging_allowed", "risk.hedge"));
+        filters.Children.Add(Flag("throttle_entries", "risk.throttle"));
+
+        return new StackPanel
+        {
+            Spacing = 10,
+            Children =
+            {
+                new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Spacing = 8,
+                    Children = { _preset, _applyPreset },
+                },
+                Kit.Note("risk.preset_locked"),
+                limits,
+                timing,
+                filters,
+                _saveProp,
+            },
+        };
+    }
+
+    /// <summary>One numbered limit, with the unit it is counted in.</summary>
+    private StackPanel Limit(string field, string labelKey, string unitKey)
+    {
+        var box = new TextBox { MinWidth = 90 };
+        _limits[field] = box;
+        return new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 8,
+            Children =
+            {
+                new TextBlock
+                {
+                    Text = Kit.Say(labelKey),
+                    MinWidth = 200,
+                    Foreground = Kit.Colour("Muted"),
+                    VerticalAlignment = Microsoft.UI.Xaml.VerticalAlignment.Center,
+                },
+                box,
+                new TextBlock
+                {
+                    Text = Kit.Say(unitKey),
+                    Foreground = Kit.Colour("Faint"),
+                    FontSize = 11,
+                    VerticalAlignment = Microsoft.UI.Xaml.VerticalAlignment.Center,
+                },
+            },
+        };
+    }
+
+    private CheckBox Flag(string field, string labelKey)
+    {
+        var box = new CheckBox { Content = Kit.Say(labelKey) };
+        _flags[field] = box;
+        return box;
+    }
+
+    private async Task ApplyPreset()
+    {
+        var id = (_preset.SelectedItem as ComboBoxItem)?.Tag as string ?? "";
+        if (id.Length == 0) return;
+
+        _applyPreset.IsEnabled = false;
+        try
+        {
+            var answer = await Desk.Post("api/prop",
+                new JsonObject { ["profile"] = new JsonObject { ["id"] = id } });
+            var ok = answer is not null && Auth.Truthy(answer["ok"]);
+            /* Read the preset's own numbers back into the boxes:
+               applying a preset and leaving the previous profile's
+               figures on screen is the page showing rules that are
+               no longer in force. */
+            if (ok) _propRead = false;
+            Said(_propSaid, ok ? "risk.preset_applied" : "errors.generic", ok ? "Ok" : "Bad");
+        }
+        finally
+        {
+            _applyPreset.IsEnabled = true;
+        }
+    }
+
+    private async Task SaveProp()
+    {
+        var profile = new JsonObject { ["id"] = "custom" };
+        foreach (var (field, box) in _limits) profile[field] = Figure(box.Text);
+        foreach (var (field, box) in _flags) profile[field] = box.IsChecked == true;
+
+        profile["trading_hours"] = new JsonObject
+        {
+            ["start"] = Clock(_hoursFrom.Text, "00:15"),
+            ["end"] = Clock(_hoursTo.Text, "23:45"),
+            /* Monday to Friday, as the web payload sends. The
+               weekend is governed by its own switch above, not by
+               silently dropping two days out of the week. */
+            ["weekdays"] = new JsonArray(0, 1, 2, 3, 4),
+        };
+        profile["allowed_symbols"] = _symbols.Text.Trim();
+
+        _saveProp.IsEnabled = false;
+        try
+        {
+            var answer = await Desk.Post("api/prop", new JsonObject { ["profile"] = profile });
+            var ok = answer is not null && Auth.Truthy(answer["ok"]);
+            Said(_propSaid, ok ? "risk.save" : "errors.generic", ok ? "Ok" : "Bad");
+        }
+        finally
+        {
+            _saveProp.IsEnabled = true;
+        }
+    }
+
+    /// <summary>
+    /// A number from a box. Invariant, and never null: the engine
+    /// reads a missing limit as "no limit", which is the one wrong
+    /// answer a blank box must not produce.
+    /// </summary>
+    private static double Figure(string text) =>
+        double.TryParse(text.Trim(), System.Globalization.NumberStyles.Float,
+            System.Globalization.CultureInfo.InvariantCulture, out var value) && value > 0
+            ? value
+            : 0;
+
+    private static string Clock(string text, string fallback)
+    {
+        var raw = text.Trim();
+        return raw.Length >= 4 && raw.Contains(':') ? raw : fallback;
     }
 
     /* What the button would do, which is the opposite of what is on
@@ -742,6 +964,33 @@ public sealed class SettingsPage : SnapshotPage
 
         _propOn.Content = Kit.Say(off ? "risk.prop_on" : "risk.prop_off");
         _propUnlock.IsEnabled = locked;
+
+        /* The boxes, once - and again after a preset is applied,
+           which is the only time the desk's figures change without
+           the trader typing them. */
+        if (_propRead || profile is null) return;
+        _propRead = true;
+
+        foreach (var (field, box) in _limits)
+        {
+            var value = PageKit.Number(profile[field]);
+            box.Text = value is null
+                ? ""
+                : value.Value.ToString("0.####", System.Globalization.CultureInfo.InvariantCulture);
+        }
+
+        foreach (var (field, box) in _flags) box.IsChecked = Auth.Truthy(profile[field]);
+
+        var hours = profile["trading_hours"];
+        _hoursFrom.Text = PageKit.Text(hours?["start"]);
+        _hoursTo.Text = PageKit.Text(hours?["end"]);
+        _symbols.Text = PageKit.Text(profile["allowed_symbols"]);
+
+        var id = PageKit.Text(profile["id"]);
+        foreach (var item in _preset.Items)
+        {
+            if (item is ComboBoxItem box && (box.Tag as string) == id) _preset.SelectedItem = box;
+        }
     }
 
     private void PaintPersonal(JsonNode? who)
