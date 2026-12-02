@@ -232,6 +232,16 @@ public sealed class AurionApp : Application, IXamlMetadataProvider
            would eventually disagree with the page, and the one on
            screen would be whichever answered last. */
         command.Snapshotted += snap => Program.Guarded(() => PaintHeader(shell, snap));
+        /* The bell. Dismissing posts and then re-reads, so a note
+           the engine refuses to drop comes back on the next poll
+           rather than silently vanishing from one window while the
+           browser still shows it. */
+        command.Noted += notes => Program.Guarded(() => shell.SetNotes(notes, id =>
+            Program.Safely(async () =>
+            {
+                await desk.Post("api/notify/" + Uri.EscapeDataString(id) + "/dismiss", new JsonObject());
+                await command.ReadNow();
+            })));
         command.ReadSupport();
 
         /* The pages exist from the start, and the Shell builds each

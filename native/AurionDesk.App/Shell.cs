@@ -297,6 +297,7 @@ public sealed class Shell
         _actions.Orientation = Orientation.Horizontal;
         _actions.Spacing = 6;
         _actions.VerticalAlignment = VerticalAlignment.Center;
+        _actions.Children.Add(Bell());
         _actions.Children.Add(Round("\uE72C", "common.refresh", () => Refresh?.Invoke()));
         _actions.Children.Add(Round("\uE793", "settings.theme", () => ThemeAsked?.Invoke()));
         _actions.Children.Add(Action("", () => LanguageAsked?.Invoke(), _language));
@@ -339,6 +340,145 @@ public sealed class Shell
         _actions.Margin = new Thickness(0, 0, width, 0);
 
     /// <summary>A round icon button, the web header's .icon-btn.</summary>
+    /* The notification bell.
+     *
+     * The web header has carried one since the engine learned to
+     * raise notes - a licence about to expire, a prop rule tripped,
+     * an update waiting - and the native window had nowhere for any
+     * of them to land. They were raised, nobody saw them, and the
+     * desk looked calm while it was trying to say something.
+     *
+     * A flyout rather than a page: a note is read and dismissed
+     * where it is, and sending the trader to a notifications screen
+     * to clear a two-line message is how they stop clearing them.
+     */
+    private readonly Button _bell = new();
+    private readonly TextBlock _bellCount = new();
+    private readonly StackPanel _notes = new();
+
+    /// <summary>Hand the bell this list, newest first, from /api/notify.</summary>
+    public void SetNotes(System.Text.Json.Nodes.JsonArray notes, Action<string> dismiss)
+    {
+        _notes.Children.Clear();
+        var live = 0;
+        foreach (var note in notes)
+        {
+            if (Auth.Truthy(note?["dismissed"])) continue;
+            live++;
+            _notes.Children.Add(Note(note, dismiss));
+        }
+
+        if (live == 0)
+        {
+            _notes.Children.Add(new TextBlock
+            {
+                Text = Say("notify.empty"),
+                Foreground = Colour("Muted"),
+                FontSize = 12,
+            });
+        }
+
+        /* The count, not a dot: "three things want you" and "one
+           thing wants you" are different amounts of interruption. */
+        _bellCount.Text = live > 0 ? live.ToString() : "";
+        _bellCount.Visibility = live > 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private FrameworkElement Note(System.Text.Json.Nodes.JsonNode? note, Action<string> dismiss)
+    {
+        var id = Auth.JsText(note?["id"]);
+        var card = new StackPanel { Spacing = 2, Margin = new Thickness(0, 0, 0, 10) };
+        card.Children.Add(new TextBlock
+        {
+            Text = Auth.JsText(note?["title"]),
+            FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+            Foreground = Colour("Ink"),
+            TextWrapping = TextWrapping.Wrap,
+        });
+        card.Children.Add(new TextBlock
+        {
+            Text = Auth.JsText(note?["body"]),
+            Foreground = Colour("Muted"),
+            FontSize = 12,
+            TextWrapping = TextWrapping.Wrap,
+        });
+
+        var clear = Action("notify.dismiss", () => { }, null);
+        clear.Click += (_, _) => Program.Guarded(() =>
+        {
+            /* Gone from the list before the request goes out. The
+               engine round trip is not the trader's problem, and a
+               note that springs back while it is being dismissed is
+               the desk arguing with them. */
+            card.Visibility = Visibility.Collapsed;
+            dismiss(id);
+        });
+        clear.HorizontalAlignment = HorizontalAlignment.Left;
+        card.Children.Add(clear);
+        return card;
+    }
+
+    private Button Bell()
+    {
+        _bell.Width = 32;
+        _bell.Height = 32;
+        _bell.Padding = new Thickness(0);
+        _bell.CornerRadius = new CornerRadius(10);
+        _bell.Background = Transparent;
+        _bell.BorderBrush = Colour("Line");
+        _bell.BorderThickness = new Thickness(1);
+
+        _bellCount.FontSize = 10;
+        _bellCount.FontWeight = Microsoft.UI.Text.FontWeights.Bold;
+        _bellCount.Foreground = Colour("Bad");
+        _bellCount.HorizontalAlignment = HorizontalAlignment.Right;
+        _bellCount.VerticalAlignment = VerticalAlignment.Top;
+        _bellCount.Margin = new Thickness(0, 1, 2, 0);
+        _bellCount.Visibility = Visibility.Collapsed;
+
+        _bell.Content = new Grid
+        {
+            Children =
+            {
+                new FontIcon
+                {
+                    Glyph = "\uEA8F",
+                    FontSize = 14,
+                    FontFamily = Symbols,
+                    Foreground = Colour("Muted"),
+                },
+                _bellCount,
+            },
+        };
+
+        _notes.Spacing = 0;
+        _bell.Flyout = new Flyout
+        {
+            Content = new ScrollViewer
+            {
+                MaxHeight = 360,
+                Content = new StackPanel
+                {
+                    Width = 300,
+                    Spacing = 8,
+                    Children =
+                    {
+                        new TextBlock
+                        {
+                            Text = Say("notify.title"),
+                            FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+                            Foreground = Colour("Ink"),
+                        },
+                        _notes,
+                    },
+                },
+            },
+        };
+
+        ToolTipService.SetToolTip(_bell, Say("notify.bell"));
+        return _bell;
+    }
+
     private Button Round(string glyph, string tip, Action press)
     {
         /* The web desk's .icon-btn: a 42px square with a 12px

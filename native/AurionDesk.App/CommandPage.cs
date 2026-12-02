@@ -273,6 +273,9 @@ public sealed class CommandPage : IPage
     /// </summary>
     public Task ReadNow() => Refresh();
 
+    /// <summary>The engine's notifications, for the header's bell.</summary>
+    public event Action<System.Text.Json.Nodes.JsonArray>? Noted;
+
     private async Task Refresh()
     {
         var health = await _desk.Health();
@@ -294,6 +297,12 @@ public sealed class CommandPage : IPage
            is the truth: there is no account yet to have an equity. */
         var snapshot = (await _desk.Snapshot())?["data"];
         Snapshotted?.Invoke(snapshot);
+
+        /* The bell's notes ride on the same poll. A second timer for
+           them would mean two clocks disagreeing about how old the
+           header is. */
+        var notes = (await _desk.Get("api/notify"))?["data"] as System.Text.Json.Nodes.JsonArray;
+        if (notes is not null) Noted?.Invoke(notes);
         ShowAccount(snapshot);
 
         var build = health["build"];
