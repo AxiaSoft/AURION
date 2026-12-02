@@ -75,6 +75,23 @@ public sealed class ChartsPage : SnapshotPage
         }));
     }
 
+    /* A symbol asked for from somewhere else - the watchlist, where
+       pressing a row should put that instrument on the chart. It
+       sticks: without it the next poll would drag the view back to
+       whichever chart the terminal happens to list first, which is
+       the desk arguing with the trader about what they are looking
+       at. */
+    private string _wanted = "";
+
+    /// <summary>Show this instrument, and keep showing it.</summary>
+    public void Pick(string symbol)
+    {
+        _wanted = symbol;
+        _symbol = symbol;
+        _tapeLabel.Text = symbol;
+        Program.Safely(Tape);
+    }
+
     protected override void Paint(JsonNode? data)
     {
         if (_search.PlaceholderText.Length == 0)
@@ -87,8 +104,13 @@ public sealed class ChartsPage : SnapshotPage
         var agents = _agents;
         ShowAgents();
 
-        var first = agents.FirstOrDefault();
-        var symbol = Auth.JsText(first?["symbol"]);
+        /* The asked-for instrument wins over the terminal's first
+           chart, and falls back to it only when the trader has not
+           asked for anything. */
+        var first = _wanted.Length > 0
+            ? agents.FirstOrDefault(a => Auth.JsText(a?["symbol"]) == _wanted) ?? agents.FirstOrDefault()
+            : agents.FirstOrDefault();
+        var symbol = _wanted.Length > 0 ? _wanted : Auth.JsText(first?["symbol"]);
         var timeframe = Auth.JsText(first?["timeframe"] ?? first?["tf"]);
         if (symbol.Length == 0)
         {

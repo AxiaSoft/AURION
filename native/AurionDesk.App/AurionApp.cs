@@ -251,10 +251,13 @@ public sealed class AurionApp : Application, IXamlMetadataProvider
            away on navigation would take the bar's only source of
            truth with it. Their timers still stop on Unloaded, so a
            page nobody is looking at costs nothing. */
+        var markets = new MarketsPage(shell, lang, desk);
+        var charts = new ChartsPage(shell, kit, desk, session);
+
         var pages = new Dictionary<string, IPage>
         {
             ["command"] = command,
-            ["markets"] = new MarketsPage(shell, lang, desk),
+            ["markets"] = markets,
             ["intelligence"] = new IntelligencePage(shell, kit, desk, session),
             /* Risk and Execution are not in this list because they
                are not in the web desk's rail either - it retires both
@@ -264,7 +267,7 @@ public sealed class AurionApp : Application, IXamlMetadataProvider
                belongs on Command, and that is where it is going. */
             ["calendar"] = new CalendarPage(shell, kit, desk, session),
             ["strategies"] = new StrategiesPage(shell, kit, desk, session),
-            ["charts"] = new ChartsPage(shell, kit, desk, session),
+            ["charts"] = charts,
             ["terminal"] = new TerminalPage(shell, kit, desk, session),
             ["backtest"] = new BacktestPage(shell, kit, desk, session),
             ["history"] = new HistoryPage(shell, kit, desk, session),
@@ -318,6 +321,16 @@ public sealed class AurionApp : Application, IXamlMetadataProvider
         });
 
         shell.SetLanguageLabel(lang);
+
+        /* Pressing an instrument in the watchlist puts it on the
+           chart and goes there, which is what the press means - the
+           web desk does the same and a row that only highlights
+           itself is a row that did nothing. */
+        markets.Picked += symbol => Program.Guarded(() =>
+        {
+            charts.Pick(symbol);
+            shell.Show(charts);
+        });
 
         shell.Navigated += key => Program.Guarded(() =>
         {

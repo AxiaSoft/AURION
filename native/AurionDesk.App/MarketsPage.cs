@@ -39,6 +39,15 @@ public sealed class MarketsPage : IPage
 
     private DispatcherQueueTimer? _timer;
 
+    /* Which way the bid moved since the last poll, per symbol. It is
+       measured, not decorative: a symbol that has not moved gets no
+       arrow at all rather than a flat one, which would read as "it
+       ticked and stayed". */
+    private readonly Dictionary<string, double> _lastBid = new(StringComparer.Ordinal);
+
+    /// <summary>A row was pressed. The window puts it on the chart.</summary>
+    public event Action<string>? Picked;
+
     public MarketsPage(Shell shell, string lang, DeskClient desk)
     {
         _shell = shell;
@@ -203,13 +212,26 @@ public sealed class MarketsPage : IPage
             : Visibility.Collapsed;
     }
 
-    private Grid Tick(string symbol, JsonNode? tick)
+    private UIElement Tick(string symbol, JsonNode? tick)
     {
         var bid = Number(tick?["bid"]);
         var ask = Number(tick?["ask"]);
 
+        /* The arrow, from the previous poll's bid for this symbol. */
+        var arrow = "";
+        if (bid is not null)
+        {
+            if (_lastBid.TryGetValue(symbol, out var before))
+            {
+                if (bid.Value > before) arrow = " \u25b2";
+                else if (bid.Value < before) arrow = " \u25bc";
+            }
+
+            _lastBid[symbol] = bid.Value;
+        }
+
         var row = Row();
-        row.Children.Add(Cell(symbol, 0, "Ink"));
+        row.Children.Add(Cell(symbol + arrow, 0, "Ink"));
         row.Children.Add(Cell(Show(bid), 1, "Ink"));
         row.Children.Add(Cell(Show(ask), 2, "Ink"));
         /* The spread is computed here rather than trusted from the
@@ -217,7 +239,22 @@ public sealed class MarketsPage : IPage
            where a cost should be reads as "free". */
         row.Children.Add(Cell(
             bid is null || ask is null ? Show(null) : Show(ask - bid), 3, "Muted"));
-        return row;
+
+        /* The whole row is the button, as on the web watchlist:
+           pressing an instrument is how you put it on the chart, and
+           a separate little "open" control beside each one would be
+           twelve more things to aim at. */
+        var press = new Button
+        {
+            Content = row,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent),
+            BorderThickness = new Thickness(0),
+            Padding = new Thickness(6, 0, 6, 0),
+        };
+        press.Click += (_, _) => Program.Guarded(() => Picked?.Invoke(symbol));
+        return press;
     }
 
     private static double? Number(JsonNode? node)
