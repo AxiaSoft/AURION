@@ -52,6 +52,23 @@ public sealed class CalendarPage : SnapshotPage
 
     private readonly Dictionary<string, List<JsonNode?>> _byDay = new(StringComparer.Ordinal);
 
+    /* The reminder, as the web desk has it: a switch, how early,
+       and how important a release has to be. It only speaks - it
+       never touches a position, which is the whole promise of the
+       feature and the reason it can be left on. */
+    private readonly CheckBox _remind = new();
+    private readonly ComboBox _lead = new();
+    private readonly ComboBox _level = new();
+
+    /* What has already been announced, so a release is not called
+       twice while the window stays open over it. Keyed by the
+       event rather than by its place in the list, because the list
+       is rebuilt every poll. */
+    private readonly HashSet<string> _said = new(StringComparer.Ordinal);
+
+    private static readonly int[] Leads = { 5, 15, 30, 60 };
+    private static readonly string[] Levels = { "high", "medium", "all" };
+
     public CalendarPage(Shell shell, PageKit kit, DeskClient desk, Session session)
         : base(shell, kit, desk, session)
     {
@@ -107,6 +124,29 @@ public sealed class CalendarPage : SnapshotPage
                 },
                 _month,
                 _dayPanel,
+            },
+        }));
+
+        body.Children.Add(Shell.Card(Reminder()));
+
+        body.Children.Add(Shell.Card(new StackPanel
+        {
+            Spacing = 8,
+            Children =
+            {
+                Kit.Heading("calendar.legend"),
+                new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Spacing = 14,
+                    Children =
+                    {
+                        Chip("calendar.impact_high", "Bad"),
+                        Chip("calendar.impact_medium", "Gold"),
+                        Chip("calendar.impact_low", "Muted"),
+                        Chip("calendar.impact_holiday", "Muted"),
+                    },
+                },
             },
         }));
 
@@ -169,6 +209,7 @@ public sealed class CalendarPage : SnapshotPage
             bucket.Add(row);
         }
 
+        Remind(events);
         DrawMonth();
     }
 
@@ -395,6 +436,145 @@ public sealed class CalendarPage : SnapshotPage
     {
         var title = PageKit.Text(row?["title"] ?? row?["event"] ?? row?["name"]);
         return title.Length > 0 ? title : Kit.Say("calendar.untitled");
+    }
+
+    private TextBlock Chip(string key, string token) => new()
+    {
+        Text = Kit.Say(key),
+        FontSize = 12,
+        Foreground = Kit.Colour(token),
+    };
+
+    /// <summary>
+    /// The reminder panel: on, how early, and for what.
+    ///
+    /// Kept to those three controls on purpose. It raises the
+    /// desk's ordinary notification a set number of minutes before
+    /// a release and does nothing else - it cannot close a trade,
+    /// widen a stop or stand a robot down, so leaving it armed
+    /// costs a trader nothing.
+    ///
+    /// The settings live in the same preferences file the rest of
+    /// the window uses, so they survive a restart the way the
+    /// browser's do.
+    /// </summary>
+    private StackPanel Reminder()
+    {
+        _remind.Content = Kit.Say("calendar.remind_title");
+        _remind.IsChecked = Prefs.Flag("cal_remind", true);
+
+        foreach (var minutes in Leads)
+        {
+            _lead.Items.Add(new ComboBoxItem
+            {
+                Content = Kit.Say("calendar.remind_lead_opt")
+                    .Replace("{mins}", Kit.Say("calendar.remind_mins").Replace("{n}", minutes.ToString())),
+                Tag = minutes,
+            });
+        }
+
+        _lead.SelectedIndex = Math.Max(0, Array.IndexOf(Leads, (int)Prefs.Figure("cal_remind_lead", 15)));
+        _lead.SelectionChanged += (_, _) => Program.Guarded(() =>
+            Prefs.Set("cal_remind_lead", Lead().ToString()));
+
+        foreach (var level in Levels)
+        {
+            _level.Items.Add(new ComboBoxItem
+            {
+                Content = Kit.Say(level switch
+                {
+                    "high" => "calendar.remind_high",
+                    "medium" => "calendar.remind_medium",
+                    _ => "calendar.remind_all",
+                }),
+                Tag = level,
+            });
+        }
+
+        _level.SelectedIndex = Math.Max(0, Array.IndexOf(Levels, Prefs.Text("cal_remind_level", "high")));
+        _level.SelectionChanged += (_, _) => Program.Guarded(() =>
+            Prefs.Set("cal_remind_level", Level()));
+
+        _remind.Checked += (_, _) => Program.Guarded(() => Armed(true));
+        _remind.Unchecked += (_, _) => Program.Guarded(() => Armed(false));
+        Armed(_remind.IsChecked == true, save: false);
+
+        return new StackPanel
+        {
+            Spacing = 8,
+            Children =
+            {
+                _remind,
+                Kit.Note("calendar.remind_sub"),
+                Kit.Line("calendar.remind_lead", _lead),
+                Kit.Line("calendar.remind_level", _level),
+            },
+        };
+    }
+
+    private void Armed(bool on, bool save = true)
+    {
+        if (save) Prefs.Set("cal_remind", on ? "1" : "0");
+        /* The two choices mean nothing with the reminder off, so
+           they say so rather than sitting there live. */
+        _lead.IsEnabled = on;
+        _level.IsEnabled = on;
+    }
+
+    private int Lead() =>
+        _lead.SelectedItem is ComboBoxItem { Tag: int minutes } ? minutes : 15;
+
+    private string Level() =>
+        _level.SelectedItem is ComboBoxItem { Tag: string level } ? level : "high";
+
+    /// <summary>
+    /// Announce whatever falls inside the window, once each.
+    ///
+    /// Run off the poll rather than off a timer of its own: the
+    /// calendar is re-read every thirty seconds anyway, and a
+    /// second clock would be a second thing to get wrong. A
+    /// release is announced when it is due within the chosen lead
+    /// and has not gone by.
+    /// </summary>
+    private void Remind(IReadOnlyList<JsonNode?> events)
+    {
+        if (_remind.IsChecked != true) return;
+
+        var now = DateTime.UtcNow;
+        var window = TimeSpan.FromMinutes(Lead());
+        var wanted = Level();
+
+        foreach (var row in events)
+        {
+            var when = When(row);
+            if (when is null) continue;
+
+            var ahead = when.Value - now;
+            if (ahead < TimeSpan.Zero || ahead > window) continue;
+
+            var impact = PageKit.Text(row?["impact"]).ToLowerInvariant();
+            /* A holiday is a closed market, not a release, and it
+               is never announced however wide the bar is set. */
+            if (impact == "holiday") continue;
+            if (wanted == "high" && impact is not ("high" or "3")) continue;
+            if (wanted == "medium" && impact is not ("high" or "3" or "medium" or "2")) continue;
+
+            var id = when.Value.ToString("O") + "|" + PageKit.Text(row?["currency"] ?? row?["symbol"])
+                + "|" + Title(row);
+            if (!_said.Add(id)) continue;
+
+            var minutes = Math.Max(1, (int)Math.Round(ahead.TotalMinutes));
+            Chime.Toast(Kit.Say("calendar.remind_title"), Kit.Say("calendar.remind_toast")
+                .Replace("{what}", Title(row))
+                .Replace("{mins}", Kit.Say("calendar.remind_mins").Replace("{n}", minutes.ToString()))
+                .Replace("{time}", when.Value.ToLocalTime().ToString("HH:mm")));
+        }
+
+        /* The ledger is only there to stop a second announcement
+           of the same release; once it is past, forgetting it
+           keeps the set from growing for as long as the window is
+           open. */
+        if (_said.Count > 500) _said.Clear();
     }
 
     private string Impact(string level) => Kit.Say(level.ToLowerInvariant() switch

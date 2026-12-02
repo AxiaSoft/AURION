@@ -416,7 +416,7 @@ public sealed class StrategiesPage : SnapshotPage
        it is a machine state, not a sentence. */
     private const string Idle = "idle";
 
-    private static TextBlock Figure(string text, string token) => new()
+    private TextBlock Figure(string text, string token) => new()
     {
         Text = text,
         FontFamily = PageKit.Mono,
