@@ -83,6 +83,19 @@ public sealed class SettingsPage : SnapshotPage
     private readonly Button _propOn = new();
     private readonly Button _propUnlock = new();
 
+    /* The host section: the desk's own time zone, the restart, and
+       the factory reset. The web settings page ends on these three
+       and the window ended on the update card - a trader who needed
+       to restart the stack or change the zone the desk reports
+       trades in had to leave the native desk to do it. */
+    private readonly ComboBox _zone = new();
+    private readonly TextBlock _zoneNow = new();
+    private readonly Button _restart = new();
+    private readonly TextBox _factoryWord = new();
+    private readonly Button _factory = new();
+    private readonly TextBlock _hostSaid = new();
+    private bool _zoneRead;
+
     private readonly TextBlock _build = new();
     private readonly TextBlock _lastCheck = new();
     private readonly TextBlock _updateSaid = new();
@@ -109,6 +122,7 @@ public sealed class SettingsPage : SnapshotPage
         body.Children.Add(Shell.Card(Terminal()));
         body.Children.Add(Shell.Card(Telegram()));
         body.Children.Add(Shell.Card(Updates()));
+        body.Children.Add(Shell.Card(Host()));
 
         body.Children.Add(Shell.Card(new StackPanel
         {
@@ -395,6 +409,94 @@ public sealed class SettingsPage : SnapshotPage
         Said(_botSaid, ok ? "telegram.saved" : "telegram.need_chat", ok ? "Ok" : "Gold");
     }
 
+    /// <summary>
+    /// The host: which clock the desk keeps, and the two buttons
+    /// that restart or erase it.
+    /// </summary>
+    /* Named Host, not System: a member called System would hide the
+       namespace of the same name for the whole class, and this file
+       qualifies System.Globalization a few lines further down. */
+    private StackPanel Host()
+    {
+        _zone.MinWidth = 240;
+        _zone.SelectionChanged += (_, _) => Program.Safely(SaveZone);
+        _zoneNow.Foreground = Kit.Colour("Muted");
+
+        _restart.Content = Kit.Say("host.restart");
+        _restart.Click += (s, _) => Program.Safely(() => Restart((Button)s));
+
+        _factoryWord.PlaceholderText = Kit.Say("host.factory_type");
+        _factoryWord.MinWidth = 220;
+        _factory.Content = Kit.Say("host.factory_go");
+        _factory.Click += (s, _) => Program.Safely(() => Factory((Button)s));
+
+        _hostSaid.TextWrapping = Microsoft.UI.Xaml.TextWrapping.Wrap;
+        _hostSaid.Foreground = Kit.Colour("Muted");
+
+        return new StackPanel
+        {
+            Spacing = 8,
+            Children =
+            {
+                Kit.Heading("host.system"),
+                Kit.Note("settings.why_system"),
+                Kit.Line("host.timezone", _zoneNow),
+                _zone,
+                Kit.Note("sys.tz_help"),
+                Kit.Note("host.restart_hint"),
+                _restart,
+                Kit.Heading("host.factory"),
+                Kit.Note("host.factory_hint"),
+                new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Spacing = 8,
+                    Children = { _factoryWord, _factory },
+                },
+                _hostSaid,
+            },
+        };
+    }
+
+    private async Task SaveZone()
+    {
+        /* Filling the list counts as a selection change. Without
+           this the first paint would post the zone back to the desk
+           as though the trader had chosen it. */
+        if (!_zoneRead || _zone.SelectedItem is not ComboBoxItem picked) return;
+        var id = picked.Tag as string ?? "";
+        if (id.Length == 0) return;
+
+        var answer = await Desk.Post("api/timezone", new JsonObject { ["timezone"] = id });
+        var ok = answer is not null && Auth.Truthy(answer["ok"]);
+        Said(_hostSaid, ok ? "sys.tz_set" : "errors.generic", ok ? "Ok" : "Bad");
+    }
+
+    private async Task Restart(Button near)
+    {
+        if (!await Ask.Confirm(near, Kit, "host.restart_confirm")) return;
+        Said(_hostSaid, "host.restarting", "Gold");
+        await Desk.Post("api/host/restart", new JsonObject { ["full"] = true });
+    }
+
+    private async Task Factory(Button near)
+    {
+        /* Two gates, both of them the web desk's: the word typed in
+           capitals, and then the dialog. This erases the access
+           database, the history and the models, and a single
+           mis-click must not be able to reach it. */
+        if (_factoryWord.Text.Trim() != "FACTORY")
+        {
+            Said(_hostSaid, "host.factory_type", "Gold");
+            return;
+        }
+        if (!await Ask.Confirm(near, Kit, "host.factory_confirm")) return;
+
+        Said(_hostSaid, "host.factory_going", "Bad");
+        _factoryWord.Text = "";
+        await Desk.Post("api/host/factory-reset", new JsonObject { ["confirm"] = "FACTORY" });
+    }
+
     private StackPanel Updates()
     {
         _check.Content = Kit.Say("upd.check");
@@ -469,6 +571,45 @@ public sealed class SettingsPage : SnapshotPage
         _propUnlock.IsEnabled = locked;
     }
 
+    private void PaintHost(JsonNode? system)
+    {
+        var current = PageKit.Text(system?["timezone"]);
+        if (current.Length == 0) current = "UTC";
+        var label = PageKit.Text(system?["label"]);
+        _zoneNow.Text = label.Length > 0 ? label : current;
+
+        /* Filled once. The list is the desk's and does not change
+           under the trader, and rebuilding it every poll would close
+           the dropdown in their face. */
+        if (_zoneRead) return;
+
+        var choices = PageKit.Rows(system?["choices"]);
+        if (choices.Count == 0) return;
+
+        foreach (var zone in choices)
+        {
+            var id = PageKit.Text(zone?["id"]);
+            if (id.Length == 0) continue;
+
+            var city = PageKit.Text(zone?["city"]);
+            var offset = PageKit.Text(zone?["offset"]);
+            var name = id switch
+            {
+                "broker" => Kit.Say("sys.tz_broker"),
+                "local" => Kit.Say("sys.tz_local"),
+                _ => city.Length > 0 ? city : id,
+            };
+            if (offset.Length > 0) name += " (" + offset + ")";
+
+            var item = new ComboBoxItem { Content = name, Tag = id };
+            _zone.Items.Add(item);
+            if (id == current) _zone.SelectedItem = item;
+        }
+
+        /* Set last, so the selection above is not read as a choice. */
+        _zoneRead = true;
+    }
+
     private void Said(TextBlock where, string key, string token)
     {
         where.Text = Kit.Say(key);
@@ -526,6 +667,7 @@ public sealed class SettingsPage : SnapshotPage
         }
 
         PaintRisk(data?["prop"]);
+        PaintHost(data?["strategy"]?["system"]);
 
         var build = data?["build"];
         _build.Text = PageKit.Text(build?["version"]);
