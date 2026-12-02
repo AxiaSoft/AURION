@@ -8,6 +8,19 @@
  *   "and the shutdown page looks like the initial loading screen -
  *    design it like the Windows XP shutdown screen"
  *
+ * ...and then, having seen it:
+ *   "the shutdown screen that has become Windows XP - change it and
+ *    make it AURION's. Also in the Windows app a loading appears in
+ *    its place that runs backwards; I want the AURION screen itself,
+ *    not that loader - the loader should only be the first one."
+ *
+ * So the XP skin is gone from the web veil and the checks below hold
+ * the product's own surface instead. What the XP round established
+ * and must NOT be lost is kept: stopping and starting may not be the
+ * same picture, and the progress may not claim a number it cannot
+ * know. The native splash keeps its separate shutdown face purely as
+ * the fallback for when there is no page to paint.
+ *
  * The second one is not decoration. Pressing the X put the START-UP
  * splash back, unchanged: same mark, same sweeping bar, same wash. So
  * the picture that means "AURION is stopping" was pixel for pixel the
@@ -220,23 +233,81 @@ check("the XP marquee is blocks that travel, not a bar that fills", () => {
   if (!/g\.Clip = clip;/.test(body)) throw new Error("the clip is never restored");
 });
 
-check("the desk's own shutdown veil is XP too, and is not themed", () => {
+check("the desk's own shutdown veil is AURION, not XP", () => {
   const veil = rule(".shutdown-veil");
-  /* A shutdown screen that changes colour with a setting nobody can
-     reach at that moment is a worse idea than a fixed one - and XP's
-     blue has no dark and light variant. */
-  if (/var\(--s1\)|var\(--bg\)/.test(veil)) {
-    throw new Error("the veil still paints itself from the theme");
+  /* The navy field, Tahoma and the green blocks were the whole of the
+     XP costume. A desk that is glass and accent for its entire life
+     and then signs off as a twenty-year-old operating system reads as
+     a different program having taken over. */
+  const sheet = CSS.replace(/\/\*[\s\S]*?\*\//g, "");   // declarations only
+  if (/#0a2259|#10387a|#050f33|#8fe06a/i.test(sheet)) {
+    throw new Error("XP's palette is still in the sheet");
   }
-  if (!/#0a2259|#10387a|#050f33/i.test(veil)) throw new Error("the veil is not XP's field");
-  if (/backdrop-filter/.test(veil)) {
-    throw new Error("the glass is still on, which is the live-looking desk showing through");
+  if (/Tahoma/i.test(sheet)) throw new Error("the veil still sets itself in Tahoma");
+  if (!/var\(--deep\)|var\(--accent-rgb\)/.test(veil)) {
+    throw new Error("the veil is not painted from the desk's own tokens");
   }
+  /* Themed on purpose now. The one screen that ignored the trader's
+     choice of dark or light had no reason to. */
+  if (!/color:var\(--ink\)/.test(veil)) throw new Error("the veil does not follow the theme");
+
+  /* The plate is the desk's card: same glass, same hairline. */
+  const card = rule(".shutdown-veil .sd-card");
+  if (!/backdrop-filter/.test(card)) throw new Error("the plate is not glass");
+  if (!/var\(--line\)/.test(card)) throw new Error("the plate has lost the desk's hairline");
+
+  /* Still indeterminate, which is the honest shape: nothing here can
+     know how long the engine takes to let go of MetaTrader. */
   const bar = rule(".shutdown-veil .sd-bar i");
-  if (!/repeating-linear-gradient/.test(bar)) {
-    throw new Error("the web marquee is a solid band, not XP's blocks");
+  if (!/var\(--accent\)/.test(bar)) throw new Error("the sweep is not the accent");
+  if (/width:\s*100%|inline-size:100%;?\s*$/.test(bar)) {
+    throw new Error("the bar fills, which invents a number");
   }
-  if (!/#8fe06a/i.test(bar)) throw new Error("the blocks are not XP's progress green");
+  if (!/animation:/.test(bar)) throw new Error("the sweep does not move");
+});
+
+check("the window lets the desk paint its own stop", () => {
+  /* The complaint in the trader's words: pressing the X brought up "a
+     loading bar that runs backwards", which is a fair description of
+     an indeterminate sweep on a START-UP panel. A loading screen
+     belongs to one moment in this product - the first one. */
+  const at = WIN.indexOf("private void ShowStoppingScreen");
+  if (at < 0) throw new Error("ShowStoppingScreen is gone");
+  const body = WIN.slice(at, WIN.indexOf("\n    }", at));
+  if (!/bool deskIsShowingItsOwn/.test(WIN.slice(at - 200, at + 120))) {
+    throw new Error("the host still covers the desk unconditionally");
+  }
+  const guard = body.indexOf("if (deskIsShowingItsOwn)");
+  if (guard < 0) throw new Error("there is no branch for a desk that is painting itself");
+  /* The early return has to come BEFORE the splash is turned on, or
+     the fallback runs anyway. */
+  const splashOn = body.indexOf("_splash.Visible = true;");
+  const ret = body.indexOf("return;", guard);
+  if (ret < 0 || (splashOn > 0 && ret > splashOn)) {
+    throw new Error("the splash is raised before the branch can get out");
+  }
+  if (!/_splash\.Visible = false;/.test(body.slice(guard, ret))) {
+    throw new Error("the splash is not kept down, so it can flash over the desk");
+  }
+});
+
+check("...and it only claims that when a live page was really told", () => {
+  /* Covering the desk is the fallback, and it must stay: a window
+     with nothing in it during a stop is worse than a borrowed
+     screen. So the flag comes from the post actually reaching a
+     visible page, not from hope. */
+  const at = WIN.indexOf("private bool TellDeskWeAreStopping");
+  if (at < 0) throw new Error("TellDeskWeAreStopping still reports nothing");
+  const body = WIN.slice(at, WIN.indexOf("\n    }", at));
+  if (!/if \(core == null\) return false;/.test(body)) {
+    throw new Error("a missing WebView still counts as the desk painting itself");
+  }
+  if (!/return _view\.Visible;/.test(body)) {
+    throw new Error("a hidden view still counts as the desk painting itself");
+  }
+  if (!/return false;/.test(body.slice(body.indexOf("catch")))) {
+    throw new Error("a throw still counts as the desk painting itself");
+  }
 });
 
 check("the veil still stands down when the product has actually stopped", () => {

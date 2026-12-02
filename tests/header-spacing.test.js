@@ -317,6 +317,25 @@ ok(resolveProp(".top-actions", "flex", 390) === "0 0 auto",
     ok(!/hdr-flat-ic[^}]*#061014/.test(css.replace(/\s/g, "")),
       "the near-black the button carries for its gradient never reaches the mark");
   }
+  /* The WORD, for exactly the reason the mark needed pinning.
+     Reported after the icon was fixed: "in the header the Close all
+     button's text has gone black in dark mode". Same fault, one
+     element over - the label was left on inheritance and kept
+     resolving to .btn's #061014, which is the near-black being
+     described. It is pinned to --ink now, so it is near-white on
+     dark and near-black on light, like every other word in the row. */
+  {
+    const label = resolveProp(".top-actions #btn-flat .hdr-flat-tx", "color", 1440);
+    const button = resolveProp(".top-actions #btn-flat", "color", 1440);
+    ok(label === "var(--ink)",
+      "the Close all label is painted from --ink, so it follows the theme",
+      String(label));
+    ok(button === "var(--ink)",
+      "and so is the button it inherits from, so nothing can leak the gradient's ink",
+      String(button));
+    ok(!/hdr-flat-tx[^}]*#061014/.test(css.replace(/\s/g, "")),
+      "the near-black the button carries for its gradient never reaches the label");
+  }
   ok(resolveProp(".top-actions #btn-flat .hdr-flat-tx", "display", 390) === "none",
     "on a phone the label is hidden and the mark stands alone");
   ok(resolveProp(".hdr-flat-ic", "display", 1440) === "none"

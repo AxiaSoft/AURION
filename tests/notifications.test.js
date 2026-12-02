@@ -271,6 +271,53 @@ ok("the leaving row travels towards the reading margin in both directions",
 ok("a row's own cross is reachable without a hover",
    /@media \(hover: none\)\{ \.notif-row \.notif-drop/.test(css));
 
+/* --- the panel opens and closes, it does not blink ------------------- */
+
+/* Asked for: "animate how the notification panel opens and closes,
+   on the desktop and on mobile". It was hidden=true/false and
+   nothing else, so it appeared and vanished between frames - and on
+   a phone, where the same markup is a sheet anchored to the bottom
+   edge, a sheet that appears without sliding is the one interaction
+   people read as a glitch rather than as a drawer. */
+const cssRule = (sel) => {
+  const at = css.indexOf("\n" + sel + "{");
+  return at < 0 ? "" : css.slice(at, css.indexOf("}", at));
+};
+
+ok("the panel has an opening animation",
+   /animation:notifIn/.test(cssRule(".notif-panel")));
+ok("it grows out of the bell rather than out of its own middle",
+   /transform-origin:100% 0/.test(cssRule(".notif-panel")),
+   "a centred scale reads as a card that was always there");
+ok("and out of the other corner when the desk is right to left",
+   /html\[dir="rtl"\] \.notif-panel\{transform-origin:0 0\}/.test(css));
+ok("the scrim fades with it instead of snapping on",
+   /\.notif-scrim\{animation:notifScrimIn/.test(css)
+   && /\.notif-scrim\.is-closing\{animation:notifScrimOut/.test(css));
+
+ok("closing has its own state, because display:none cannot be animated out of",
+   /\.notif-panel\.is-closing\{[\s\S]{0,120}animation:notifOut/.test(css));
+ok("on a phone it slides from the edge it is anchored to",
+   /animation:notifSheetIn/.test(css) && /@keyframes notifSheetIn\{[\s\S]{0,120}translateY\(100%\)/.test(css),
+   "scaling a bottom sheet from a corner is the wrong gesture entirely");
+ok("the phone sheet leaves the same way it arrived",
+   /@keyframes notifSheetOut\{[\s\S]{0,120}translateY\(100%\)/.test(css));
+ok("somebody who asked for less movement gets the panel instantly",
+   /@media \(prefers-reduced-motion:reduce\)\{\s*\.notif-panel,\.notif-panel\.is-closing/.test(css));
+
+const toggle = app.slice(app.indexOf("function toggleNotifPanel("),
+                         app.indexOf("function bindNotifPanel("));
+ok("the close waits for the animation before hiding",
+   /classList\.add\("is-closing"\)/.test(toggle) && /animationend/.test(toggle));
+ok("...but never only for it",
+   /setTimeout\(finish,/.test(toggle),
+   "a suppressed or never-fired animation must not leave the panel stuck open over the desk");
+ok("re-opening cancels a close that is still playing out",
+   /if \(S\._notifHideT\) \{ clearTimeout\(S\._notifHideT\)/.test(toggle)
+   && /if \(S\._notifOpen\) return;/.test(toggle));
+ok("opening is immediate - only the leaving is deferred",
+   /host\.hidden = false;[\s\S]{0,160}return;/.test(toggle));
+
 for (const lang of ["en", "fa", "ar"]) {
   const pack = JSON.parse(fs.readFileSync(path.join(root, "lang", `${lang}.json`), "utf8"));
   ok(`lang/${lang}.json names the clear button`,

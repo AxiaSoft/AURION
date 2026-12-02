@@ -233,8 +233,8 @@ internal sealed class AppWindow : Form
 
         _stopping = true;
         _tray.Visible = false;
-        TellDeskWeAreStopping(_askedByDesk ? "desk" : "window");
-        ShowStoppingScreen();
+        var deskTold = TellDeskWeAreStopping(_askedByDesk ? "desk" : "window");
+        ShowStoppingScreen(deskTold);
         try
         {
             await ShutdownAurionAsync(hard: false);
@@ -325,20 +325,49 @@ internal sealed class AppWindow : Form
             MessageBoxDefaultButton.Button2);
     }
 
-    /// <summary>Put the splash back, so the wait is explained rather than frozen.</summary>
-    private void ShowStoppingScreen()
+    /// <summary>
+    /// Explain the wait - with the desk's own screen wherever possible.
+    ///
+    /// This used to hide the WebView and put the native splash back up
+    /// over it, dressed as a shutdown. Reported, and fairly: the thing
+    /// that appeared on the X was "a loading bar that runs backwards",
+    /// which is not a bad description of an indeterminate sweep on a
+    /// start-up panel, and it is the wrong thing to show twice. A
+    /// loading screen belongs to one moment in this product - the
+    /// first one, before there is a desk to look at. After that the
+    /// desk is the product, and the desk already has a shutdown screen
+    /// of its own: AURION's glass, AURION's mark, in the trader's own
+    /// language, and it says it is stopping rather than implying it is
+    /// starting.
+    ///
+    /// So the WebView now stays exactly where it is and keeps
+    /// painting, and the host covers it only when it cannot: no
+    /// WebView2, a page that never loaded, a view that was already
+    /// hidden behind the splash because start-up had not finished.
+    /// That is the fallback, and it must stay, because a window with
+    /// nothing in it during a stop is worse than a borrowed screen.
+    /// </summary>
+    /// <param name="deskIsShowingItsOwn">
+    /// True when the shutdown message reached a live, visible page, so
+    /// the desk is painting its own screen and must not be covered.
+    /// </param>
+    private void ShowStoppingScreen(bool deskIsShowingItsOwn)
     {
         try
         {
+            if (deskIsShowingItsOwn)
+            {
+                // Nothing to draw. Keep the splash down so it cannot
+                // flash over the desk's screen for a frame, and let the
+                // page paint what it has already been told.
+                _splash.Visible = false;
+                _view.BringToFront();
+                Refresh();
+                return;
+            }
+
             _view.Visible = false;
             // The shutdown face, not the start-up one.
-            //
-            // This used to put the splash back exactly as it looks
-            // while AURION is starting - same mark, same sweeping bar,
-            // same wash - so "stopping" and "starting" were the same
-            // picture, and a start-up screen that will not go away
-            // reads as a product that has hung. See
-            // SplashPanel.ShuttingDown.
             _splash.ShuttingDown = true;
             _splash.Status = "AURION is shutting down\u2026";
             // Indeterminate on purpose: nothing here can know how long
@@ -1241,17 +1270,25 @@ internal sealed class AppWindow : Form
     /// Posted before anything is stopped, and never waited on: a page
     /// that is wedged, or a WebView2 that never finished starting, must
     /// not be able to delay a shutdown by one millisecond.
+    ///
+    /// Returns true when the message really went to a live page, which
+    /// is what ShowStoppingScreen uses to decide whether it needs to
+    /// cover the desk with the host's own screen at all.
     /// </summary>
-    private void TellDeskWeAreStopping(string reason)
+    private bool TellDeskWeAreStopping(string reason)
     {
         try
         {
-            _view.CoreWebView2?.PostWebMessageAsString(
+            var core = _view.CoreWebView2;
+            if (core == null) return false;
+            core.PostWebMessageAsString(
                 "{\"type\":\"shutdown\",\"reason\":\"" + Escape(reason ?? "window") + "\"}");
+            return _view.Visible;
         }
         catch
         {
             // No view, or no page. ShowStoppingScreen covers it.
+            return false;
         }
     }
 
