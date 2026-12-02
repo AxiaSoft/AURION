@@ -53,6 +53,12 @@
          that cost this branch three CI rounds. -->
     <ErrorOnDuplicatePublishOutputFiles>false</ErrorOnDuplicatePublishOutputFiles>
 
+    <!-- What Explorer, the taskbar and Alt-Tab show. The MSI's shortcut
+         carries its own copy of this icon, but a window whose executable
+         has none still looks like a stray console app the moment the
+         trader pins it or finds it in the install folder. -->
+    <ApplicationIcon>..\..\installer\assets\generated\aurion.ico</ApplicationIcon>
+
     <Product>AURION</Product>
     <Company>AxiaSoft</Company>
     <AssemblyTitle>AURION</AssemblyTitle>

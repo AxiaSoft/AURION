@@ -151,9 +151,18 @@ check("the finish page warns that a window is about to open",
 
 // All of the above is theatre if the binary that does the work is not in the
 // MSI.
+/* Which window ships changed with the native migration: AURION.exe is
+   now the ported WinUI desk, with the old WebView2 host kept behind
+   -WebViewDesk until the port is finished. Both paths have to be in
+   the script, and both have to publish into the staged payload - a
+   release cut from either side must produce an executable. */
 check("the window app is published into the payload",
-  /\$windowProject = [^\n]*AurionWindow\.csproj/.test(buildMsi) &&
-  /publish \$windowProject/.test(buildMsi));
+  /AurionDesk\.App\\AurionDesk\.App\.csproj/.test(buildMsi) &&
+  /window\\AurionWindow\.csproj/.test(buildMsi) &&
+  (buildMsi.match(/publish \(Join-Path/g) || []).length >= 2 &&
+  /-o \$stageApp/.test(buildMsi));
+check("the native window travels with its own Windows App SDK",
+  /WindowsAppSDKSelfContained=true/.test(buildMsi));
 check("the build fails rather than shipping without it",
   /AURION\.exe/.test(buildMsi) && /throw|Write-Error/.test(buildMsi));
 

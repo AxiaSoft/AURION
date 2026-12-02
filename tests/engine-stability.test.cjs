@@ -98,9 +98,16 @@ const ok = (c, m) => { if (!c) { fails += 1; console.log("FAIL " + m); } else co
 {
   const handler = INDEX.slice(INDEX.indexOf('server.on("error"'));
   ok(/EADDRINUSE/.test(handler), "the desk still dies on a taken port with a stack trace");
-  ok(/process\.exit\(0\)/.test(handler),
+
+  /* The two exit codes moved into busyPortVerdict() when the desk was
+     ported to C#: the decision is the thing both sides have to agree
+     on, and the parity harness compares it answer by answer rather
+     than by starting two desks on one port. The handler now carries
+     out the verdict; the verdict is where the codes live. */
+  const verdict = INDEX.slice(INDEX.indexOf("function busyPortVerdict"));
+  ok(/process\.exit\(verdict\.exit\)/.test(handler) && /exit: 0/.test(verdict),
     "a desk that is already running is treated as a failure instead of as the answer");
-  ok(/process\.exit\(1\)/.test(handler), "a genuine conflict has to be reported as one");
+  ok(/exit: 1/.test(verdict), "a genuine conflict has to be reported as one");
 
   ok(/An AURION desk is already running on port 8080/.test(WINDOW),
     "the failure box still blames another program for AURION's own desk");

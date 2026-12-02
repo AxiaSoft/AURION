@@ -312,7 +312,10 @@ check("the backend announces both directions on the socket", () => {
   if (!/tries >= RETRIES[\s\S]{0,160}offline/.test(fn)) {
     throw new Error("an engine that truly will not answer is never reported offline");
   }
-  if (!/tries >= RETRIES[\s\S]{0,220}socket\.close\(\)/.test(fn)) {
+  /* close(1000), said out loud. A close with no status reaches the
+     browser as 1005 and reads like a dropped connection, which is
+     exactly what this is not - so the code is allowed here. */
+  if (!/tries >= RETRIES[\s\S]{0,360}socket\.close\(\d*\)/.test(fn)) {
     throw new Error("the browser's socket is never released, so its own reconnect never runs");
   }
   return "open speaks at once; offline only after the retries";
