@@ -176,8 +176,8 @@ for (const k of ["rewind", "back", "play", "fwd"]) {
   ok(toolsJs.includes(`"${k}"`), `the transport has a ${k} control`);
 }
 ok(/data-replay-speed/.test(toolsJs), "and a speed, because a replay is watched, not scrubbed");
-ok(/function replayHalt/.test(toolsJs) && /replayHalt\(\);\s*\n\s*ui\.chart = chart/.test(toolsJs),
-  "the clock is stopped when another chart is mounted");
+ok(/function replayHalt/.test(toolsJs) && /replayHalt\(\);\s*\n\s*closeReplayModal\(\);\s*\n\s*ui\.chart = chart/.test(toolsJs),
+  "the clock is stopped, and the picker closed, when another chart is mounted");
 ok(/AurionChartUI\.replayHalt/.test(appJs),
   "and when the desk tears the workspace down - an interval outliving its chart runs all session");
 ok(/onReplayEnd/.test(toolsJs) && /onReplayEnd:/.test(appJs),

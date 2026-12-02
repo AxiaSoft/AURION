@@ -15487,8 +15487,18 @@ const BT_REPLAY_MIN_SPAN = 20;
 /** The visible slice: `span` bars ending `offset` bars from the newest. */
 function btReplayView(total) {
   const v = S._btView || null;
-  const span = Math.max(1, Math.min(v && v.span ? v.span : BT_REPLAY_SPAN, total));
-  const offset = Math.max(0, Math.min((v && v.offset) || 0, total - span));
+  /* The span is NOT clamped to how many bars there are.
+   *
+   * It used to be, and that made the frame a function of the data:
+   * a run that had produced nine bars was a nine-bar chart, so those
+   * nine were spread right across the panel - wide apart, each one
+   * capped at 9px and marooned in its own column - and as the run
+   * produced more they closed up and shrank until they were fused.
+   * Reported exactly that way. The window is a window: 160 bars wide
+   * whatever is in it, with empty space for the part not filled yet.
+   */
+  const span = Math.max(1, (v && v.span) || BT_REPLAY_SPAN);
+  const offset = Math.max(0, Math.min((v && v.offset) || 0, Math.max(0, total - span)));
   return { offset, span };
 }
 
@@ -15524,7 +15534,12 @@ function btZoomReplay(factor) {
   const g = S._btGeom;
   if (!g || !g.total) return false;
   const view = btReplayView(g.total);
-  const span = Math.max(BT_REPLAY_MIN_SPAN, Math.min(g.total, Math.round(view.span * factor)));
+  /* Zooming out past the end of the run is allowed, to about twice
+     what there is: the empty part of the frame is legitimate space,
+     and refusing it is what forced a short run to be drawn at a
+     different bar width from a long one. */
+  const span = Math.max(BT_REPLAY_MIN_SPAN,
+    Math.min(Math.max(60, g.total * 2), Math.round(view.span * factor)));
   if (span === view.span) return false;
   S._btView = { span, offset: Math.max(0, Math.min(g.total - span, view.offset)) };
   return true;
@@ -15622,9 +15637,18 @@ function drawReplayChart(all, marks) {
 
   const padL = 6, padR = 48, padT = 8, padB = 8;
   const iw = Math.max(1, w - padL - padR);
-  const x = (i) => padL + ((i + 0.5) / bars.length) * iw;
+  /* Bar width comes from the WINDOW, not from the bar count, so it
+     does not change as the run produces more of them. The shortfall
+     is empty space at the left, which keeps the newest bar pinned to
+     the right-hand edge where the run's last price is labelled -
+     a replay then grows leftwards into the frame instead of every
+     existing bar sliding on every tick. */
+  const cells = Math.max(1, Math.max(view.span, bars.length));
+  const lead = Math.max(0, cells - bars.length);
+  const cell = iw / cells;
+  const x = (i) => padL + (lead + i + 0.5) * cell;
   const y = (v) => padT + (1 - (v - lo) / (hi - lo)) * (h - padT - padB);
-  const bw = Math.max(1, Math.min(9, (iw / bars.length) * 0.68));
+  const bw = Math.max(1, Math.min(9, cell * 0.68));
 
   // The last price, labelled on the right, because that is the number
   // the replay is standing on.
@@ -15790,7 +15814,7 @@ function drawReplayChart(all, marks) {
 
   /* Everything the pointer needs, in the coordinates it arrives in. */
   S._btGeom = {
-    total: all.length, start, count: bars.length,
+    total: all.length, start, count: bars.length, cells,
     padL, padR, padT, padB, w, h, lo, hi, bw,
     marks: placed,
     box: hoverBox,
@@ -15967,7 +15991,10 @@ function btBindReplay(cv) {
   cv.addEventListener("pointermove", (e) => {
     if (drag) {
       const g = S._btGeom;
-      const per = g && g.count ? (g.w - g.padL - g.padR) / g.count : 6;
+      /* Per CELL, not per bar: the two differ whenever the window is
+         not full, and dragging by the wrong one makes a short run
+         scroll at the wrong speed under the finger. */
+      const per = g && g.cells ? (g.w - g.padL - g.padR) / g.cells : 6;
       const dx = e.clientX - drag.x;
       if (Math.abs(e.clientX - drag.from) > 4) drag.moved = true;
       const bars = dx / Math.max(1, per);

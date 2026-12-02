@@ -1214,10 +1214,17 @@ class CandleChart {
        chart of last March. */
     this.tick = null;
     this._applyReplay();
-    /* Opened on a window the trader can actually read. A replay that
-       starts with one candle in a 120-bar frame is a dot. */
+    /* The zoom the trader was already on is kept.
+       It used to be re-derived from this.bars.length, which during a
+       replay is ONE - the first candle of the window - so the frame
+       collapsed to its 30-bar floor and the opening candle was drawn
+       enormous. Bar width now comes from the span rather than from the
+       count (see layout), so the honest thing is to leave the span
+       alone: the trader entered replay looking at a chart at a zoom
+       they chose, and the candles should be that size when the replay
+       starts and that size when it finishes. */
     this.offset = 0;
-    this.span = Math.max(8, Math.min(120, Math.max(30, this.bars.length)));
+    this.span = Math.max(8, Math.min(240, Math.round(this.span) || 120));
     this.clampOffset();
     this.draw();
     return inside.length;
@@ -1392,7 +1399,14 @@ class CandleChart {
       this.offset = 0;
       this.span = Math.min(this.analyze ? 160 : 120, Math.max(30, this.bars.length || 30));
     } else {
-      this.span = Math.max(8, Math.min(this.rows().length || prevSpan, prevSpan));
+      /* The zoom survives new data. It used to be clamped down to the
+         number of bars currently loaded, so a series that arrived in
+         growing instalments - a backtest replay feeding its panel a
+         longer array every tick - re-zoomed on every one of them: the
+         bars started spread apart and closed up as the array grew.
+         A shortfall is empty space in the frame now, not a tighter
+         frame, so there is nothing left to clamp for. */
+      this.span = Math.max(8, prevSpan);
       this.offset = prevOff;
       this.clampOffset();
     }
@@ -1719,8 +1733,40 @@ class CandleChart {
     const plotH = mainB - padT;
 
     const plotW = Math.max(20, w - padL - padR - gapR);
-    const cells = rows.length + this.rightPad;
-    const bw = plotW / Math.max(1, cells);
+
+    /* A candle's width comes from the ZOOM, not from how many candles
+     * happen to exist.
+     *
+     * It used to be plotW / (rows + rightPad): whatever was loaded was
+     * stretched to fill the plot. With a full history that is the same
+     * number and nobody noticed. With a short one it is a different
+     * chart every frame, and replay is the case that makes it obvious -
+     * it starts with one candle, so that candle was drawn a plot wide,
+     * and every step forward divided the width again. Reported exactly
+     * that way: the candles start huge and shrink as more arrive. The
+     * backtest panel has the same engine under it and did the same
+     * thing, which is why its bars began far apart and ended fused.
+     *
+     * Bar width is a property of the zoom level, and a zoom level the
+     * trader did not change must not change under them. So the plot is
+     * always divided into `span` cells - the number of bars the window
+     * is set to show - and a shortfall becomes empty space instead of
+     * wider candles.
+     *
+     * The shortfall goes on the LEFT. The newest bar stays where the
+     * newest bar always is, hard against the right-hand margin, so a
+     * replay grows leftwards into the empty part of the frame rather
+     * than sliding the bar under the crosshair sideways on every step.
+     */
+    const used = rows.length + this.rightPad;
+    const cells = Math.max(1, Math.max(Math.round(this.span) || 0, used));
+    const bw = plotW / cells;
+    /* Empty cells before the first real bar, and the x they push it to.
+       Everything that converts between an x and a bar index goes
+       through cellL rather than padL - the two are the same number
+       only while the window is full. */
+    const lead = Math.max(0, cells - used);
+    const cellL = padL + lead * bw;
 
     const yOf = (p) => {
       const v = (f(Math.max(log ? 1e-9 : -Infinity, p)) - fmn) / fspan;
@@ -1746,17 +1792,17 @@ class CandleChart {
 
     return {
       w, h, padL, padR, padT, padB, gapR, rows, start, bw, mn, mx,
-      span: mx - mn, log, cells,
+      span: mx - mn, log, cells, lead, cellL,
       plotL: padL,
       plotR: padL + plotW,
       plotT: padT,
       plotB: mainB,
       axisB: h - padB,
       panes,
-      xOf: (i) => padL + i * bw + bw / 2,
+      xOf: (i) => cellL + i * bw + bw / 2,
       yOf,
       pOf,
-      iOf: (x) => Math.floor((x - padL) / bw),
+      iOf: (x) => Math.floor((x - cellL) / bw),
     };
   }
 
@@ -3964,7 +4010,7 @@ class CandleChart {
     // crosshair use the snapped index.
     return {
       L, x, y, i, gi: L.start + i,
-      gx: (x - L.padL) / (L.bw || 1) - 0.5 + L.start,
+      gx: (x - L.cellL) / (L.bw || 1) - 0.5 + L.start,
       t: row ? row.t : "",
       p: L.pOf(y),
       onPriceAxis: x > L.plotR,
@@ -4026,7 +4072,7 @@ class CandleChart {
        in the empty margin to the right of the newest candle - anywhere the
        trader put it, rather than on the nearest available bar. */
     if (Number.isFinite(pt.gx) && !pt.t) {
-      const x = L.padL + (pt.gx - L.start + 0.5) * L.bw;
+      const x = L.cellL + (pt.gx - L.start + 0.5) * L.bw;
       const far = (L.plotR - L.plotL) * 3;
       if (x < L.plotL - far || x > L.plotR + far) {
         if (pt.p == null) return null;
@@ -4038,7 +4084,7 @@ class CandleChart {
     let i = -1;
     if (pt.t) i = L.rows.findIndex((r) => r.t === pt.t);
     if (i < 0 && Number.isFinite(pt.gx)) {
-      const x = L.padL + (pt.gx - L.start + 0.5) * L.bw;
+      const x = L.cellL + (pt.gx - L.start + 0.5) * L.bw;
       return { x, y: L.yOf(pt.p), i: Math.round(pt.gx - L.start) };
     }
     if (i < 0 && Number.isFinite(pt.gi)) i = pt.gi - L.start;
@@ -4229,7 +4275,11 @@ class CandleChart {
     if (!total) return;
     const before = this.span;
     const factor = dir > 0 ? 0.82 : 1 / 0.82;
-    this.span = Math.max(8, Math.min(Math.max(20, total + this.rightPad), Math.round(before * factor)));
+    /* Zooming out past the end of the data is allowed, up to a frame
+       about twice the size of what there is: the empty part of the
+       window is legitimate space to draw in, and refusing it is what
+       made a short series impossible to see at a normal bar width. */
+    this.span = Math.max(8, Math.min(Math.max(60, (total + this.rightPad) * 2), Math.round(before * factor)));
     if (at !== undefined && at !== null && before) {
       // Keep the bar under the cursor in place by moving the window's end.
       const share = Math.max(0, Math.min(1, at / before));
@@ -5258,7 +5308,7 @@ class CandleChart {
       off: this.offset,
       // Zoom about the point between the fingers rather than the middle
       // of the screen, so the bars under the hand stay under the hand.
-      anchor: L ? ((a.x + b.x) / 2 - L.padL) / (L.bw || 1) + L.start : null,
+      anchor: L ? ((a.x + b.x) / 2 - L.cellL) / (L.bw || 1) + L.start : null,
     };
     this.canvas.style.cursor = this.cursorFor();
   }
@@ -5280,7 +5330,7 @@ class CandleChart {
       // are one gesture, which is how every map and every chart the
       // trader already uses behaves.
       if (this.pinch.anchor != null) {
-        const want = (mid - L.padL) / (L.bw || 1) + L.start;
+        const want = (mid - L.cellL) / (L.bw || 1) + L.start;
         this.offset += Math.round(want - this.pinch.anchor);
       } else {
         this.offset = this.pinch.off + Math.round((mid - this.pinch.mid) / (L.bw || 1));

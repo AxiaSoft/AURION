@@ -1005,6 +1005,76 @@ html[dir="rtl"] .tvd-sec { letter-spacing: 0; text-transform: none; font-size: 1
 }
 .tvr-exit:hover { color: var(--ink); border-color: var(--border-2, var(--line)); background: var(--surface-hover) }
 
+/* Replay, in the chart header.
+ *
+ * Red, because it is the only control up there that changes what the
+ * chart IS rather than how it is drawn. Asked for in those words:
+ * put it in the header, in red, with a play icon. The pressed state
+ * fills it in, so a trader can tell from the header alone that the
+ * candles in front of them are history being stepped through rather
+ * than the market. */
+.tv-btn.tv-replay {
+  color: var(--bad);
+  border-color: color-mix(in srgb, var(--bad) 42%, transparent);
+  background: color-mix(in srgb, var(--bad) 10%, transparent);
+}
+.tv-btn.tv-replay:hover {
+  color: var(--bad);
+  border-color: color-mix(in srgb, var(--bad) 62%, transparent);
+  background: color-mix(in srgb, var(--bad) 18%, transparent);
+}
+.tv-btn.tv-replay svg { color: var(--bad) }
+.tv-btn.tv-replay[aria-pressed="true"] {
+  color: #fff;
+  background: var(--bad);
+  border-color: var(--bad);
+}
+.tv-btn.tv-replay[aria-pressed="true"] svg { color: #fff }
+
+/* The window picker.
+ *
+ * A real modal rather than a dropdown off the button: it carries two
+ * date fields with calendars of their own, and a calendar popping out
+ * of a popup that closes on any outside click is a control that
+ * dismisses itself as you use it. */
+.tvr-modal { position: fixed; inset: 0; z-index: 90; display: grid; place-items: center }
+.tvr-modal-back {
+  position: absolute; inset: 0;
+  background: rgba(0, 0, 0, .46);
+  opacity: 0; transition: opacity .18s ease;
+}
+.tvr-modal.in .tvr-modal-back { opacity: 1 }
+.tvr-modal-box {
+  position: relative;
+  inline-size: min(380px, calc(100vw - 32px));
+  max-block-size: calc(100vh - 48px);
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface-1);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, .45);
+  opacity: 0; transform: translateY(8px) scale(.98);
+  transition: opacity .18s ease, transform .18s cubic-bezier(.2, .8, .3, 1);
+}
+.tvr-modal.in .tvr-modal-box { opacity: 1; transform: none }
+.tvr-modal-head {
+  display: flex; align-items: center; gap: 8px;
+  padding: 12px 10px 12px 14px;
+  border-bottom: 1px solid var(--line);
+}
+.tvr-modal-head h3 { margin: 0; font-size: .95rem; flex: 1 }
+.tvr-modal-body { padding: 14px }
+.tvr-modal-body .tvr-date { margin-block-end: 10px }
+.tvr-modal-foot { display: flex; gap: 8px; margin-block-start: 14px }
+.tvr-modal-foot .tvr-go { flex: 1; margin: 0 }
+.tvr-cancel {
+  min-block-size: 36px; padding: 0 14px;
+  border: 1px solid var(--line); border-radius: 10px;
+  background: transparent; color: var(--muted);
+  font: inherit; cursor: pointer;
+}
+.tvr-cancel:hover { color: var(--ink); background: var(--surface-hover) }
+
 /* The open trades, in the side panel. The rows are the chart panel's own,
    so the two never drift apart; only the chrome around them differs. */
 .tvd-badge{
@@ -1838,6 +1908,8 @@ html:fullscreen body { background: var(--bg) }
 
 @media (prefers-reduced-motion: reduce) {
   .tv-menu, .tv-flyout, .tv-body, .tv-nav, .tv-switch i { transition: none !important }
+  .tvr-modal-back, .tvr-modal-box { transition: none !important }
+  .tvr-modal-box { transform: none !important }
   .tv, .tv-rail, .tv-toolscrim { transition: none !important }
   /* And the glass. The chrome is frosted with a backdrop-filter - see
      the glass block at the top of this file - which is a composite of

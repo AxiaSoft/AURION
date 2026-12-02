@@ -434,7 +434,11 @@ check("arrow keys move between the tabs", () => withChart((win) => {
      live chart engine. That the app does attach it is asserted
      separately, below. */
   win.document.addEventListener("keydown", win.AurionChartUI.dockKey);
-  const tabs = [...win.document.querySelectorAll('.tvd-tabs [role="tab"]')];
+  /* Visible tabs only. Replay lives in this strip but stays hidden
+     until a replay is running, when it takes the Trade tab's place,
+     and the arrow keys deliberately step over whichever of the two
+     is currently out. */
+  const tabs = [...win.document.querySelectorAll('.tvd-tabs [role="tab"]')].filter((t) => !t.hidden);
   const start = tabs.find((t) => t.getAttribute("aria-selected") === "true");
   start.dispatchEvent(new win.KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
   const now = win.document.querySelectorAll('.tvd-tabs [aria-selected="true"]');
