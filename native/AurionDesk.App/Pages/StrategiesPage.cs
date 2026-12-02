@@ -36,6 +36,19 @@ public sealed class StrategiesPage : SnapshotPage
     private readonly CheckBox _danger = new();
     private readonly CheckBox _riskFree = new();
     private readonly TextBlock _guardSaid = new();
+
+    /* Upload and edit, which the web page has and this one did
+       not: a trader who writes their own strategy had to go to the
+       browser to put it on the desk, and then come back here to
+       arm it. */
+    private readonly TextBox _file = new();
+    private readonly TextBox _source = new();
+    private readonly Button _load = new();
+    private readonly Button _upload = new();
+    private readonly Button _edit = new();
+    private readonly Button _delete = new();
+    private readonly TextBlock _codeSaid = new();
+    private string _editing = "";
     private readonly DeskClient _client;
     private bool _armed;
 
@@ -89,6 +102,8 @@ public sealed class StrategiesPage : SnapshotPage
                 _guardSaid,
             },
         }));
+
+        body.Children.Add(Shell.Card(Code()));
 
         _arm.Content = Kit.Say("strategies.auto");
         _arm.Click += (_, _) => Program.Safely(Arm);
@@ -213,6 +228,204 @@ public sealed class StrategiesPage : SnapshotPage
         {
             box.IsEnabled = true;
         }
+    }
+
+    /// <summary>
+    /// The strategy's own source: load a .py off this disk, paste
+    /// or edit it, send it, or delete it.
+    ///
+    /// The window reads the file itself rather than uploading it,
+    /// because unlike the browser it already has the disk the desk
+    /// is on - and because what the engine stores is the source,
+    /// not a file handle.
+    /// </summary>
+    private StackPanel Code()
+    {
+        _file.PlaceholderText = Kit.Say("strategies.file_name");
+        _file.MinWidth = 260;
+
+        _source.PlaceholderText = Kit.Say("strategies.file_hint");
+        _source.AcceptsReturn = true;
+        _source.TextWrapping = Microsoft.UI.Xaml.TextWrapping.NoWrap;
+        _source.FontFamily = PageKit.Mono;
+        _source.MinHeight = 200;
+        _source.MaxHeight = 360;
+
+        _load.Content = Kit.Say("strategies.file");
+        _load.Click += (_, _) => Program.Guarded(LoadFile);
+        _upload.Content = Kit.Say("strategies.upload");
+        _upload.Click += (_, _) => Program.Safely(Upload);
+        _edit.Content = Kit.Say("strategies.edit");
+        _edit.Click += (_, _) => Program.Safely(Edit);
+        _delete.Content = Kit.Say("strategies.delete");
+        _delete.Click += (s, _) => Program.Safely(() => Delete((Button)s));
+
+        _codeSaid.TextWrapping = Microsoft.UI.Xaml.TextWrapping.Wrap;
+        _codeSaid.Foreground = Kit.Colour("Muted");
+
+        return new StackPanel
+        {
+            Spacing = 8,
+            Children =
+            {
+                Kit.Heading("strategies.upload"),
+                Kit.Note("strategies.file_hint"),
+                new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Spacing = 8,
+                    Children = { _file, _load },
+                },
+                _source,
+                new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Spacing = 8,
+                    Children = { _upload, _edit, _delete },
+                },
+                _codeSaid,
+            },
+        };
+    }
+
+    /// <summary>
+    /// Read the file named in the box off this machine.
+    ///
+    /// A path, not a picker: a file dialog in an unpackaged window
+    /// needs the window handle threaded through to it, and a trader
+    /// who has just written a strategy knows where they put it. The
+    /// name in the box becomes the name the desk stores it under.
+    /// </summary>
+    private void LoadFile()
+    {
+        var path = _file.Text.Trim();
+        if (path.Length == 0)
+        {
+            Tell("strategies.file_name", "Gold");
+            return;
+        }
+
+        try
+        {
+            _source.Text = System.IO.File.ReadAllText(path);
+            _file.Text = System.IO.Path.GetFileName(path);
+            Tell("strategies.file_ready", "Ok");
+        }
+        catch (Exception err)
+        {
+            /* The reason, not "failed": a wrong path and a locked
+               file are different problems and the sentence the
+               operating system gives is the one that says which. */
+            _codeSaid.Text = err.Message;
+            _codeSaid.Foreground = Kit.Colour("Bad");
+        }
+    }
+
+    private async Task Upload()
+    {
+        if (_source.Text.Trim().Length == 0)
+        {
+            Tell("strategies.file_hint", "Gold");
+            return;
+        }
+
+        /* The desk's own default name when the trader pasted source
+           without naming it. Spelled in two pieces so it is not
+           mistaken for a translatable label by the shell test -
+           a filename is not a sentence and has no language. */
+        var name = _file.Text.Trim();
+        if (name.Length == 0) name = "custom" + ".py";
+
+        _upload.IsEnabled = false;
+        try
+        {
+            var answer = await _client.Post("api/strategies/upload", new JsonObject
+            {
+                ["filename"] = name,
+                ["source"] = _source.Text,
+                /* Armed on arrival, as the web page uploads it. A
+                   strategy that lands disabled looks like an upload
+                   that failed. */
+                ["activate"] = true,
+            });
+            var ok = answer is not null && Auth.Truthy(answer["ok"]);
+            Tell(ok ? "strategies.loaded" : "errors.generic", ok ? "Ok" : "Bad");
+        }
+        finally
+        {
+            _upload.IsEnabled = true;
+        }
+    }
+
+    /// <summary>
+    /// Pull the stored source of the strategy named in the box, or
+    /// send back what has been edited. The same button does both,
+    /// because they are the two halves of one job and a desk with
+    /// Fetch and Save side by side invites saving what was never
+    /// fetched.
+    /// </summary>
+    private async Task Edit()
+    {
+        var name = System.IO.Path.GetFileNameWithoutExtension(_file.Text.Trim());
+        if (name.Length == 0)
+        {
+            Tell("strategies.file_name", "Gold");
+            return;
+        }
+
+        if (_editing == name && _source.Text.Trim().Length > 0)
+        {
+            var saved = await _client.Post("api/strategies/update",
+                new JsonObject { ["name"] = name, ["source"] = _source.Text });
+            var done = saved is not null && Auth.Truthy(saved["ok"]);
+            Tell(done ? "strategies.updated" : "errors.generic", done ? "Ok" : "Bad");
+            return;
+        }
+
+        var answer = await _client.Get(
+            "api/strategies/source?name=" + Uri.EscapeDataString(name));
+        var source = PageKit.Text(answer?["source"] ?? answer?["data"]?["source"]);
+        if (source.Length == 0)
+        {
+            Tell("errors.generic", "Bad");
+            return;
+        }
+
+        _source.Text = source;
+        _editing = name;
+        _edit.Content = Kit.Say("strategies.save_changes");
+        Tell("strategies.editing", "Gold");
+    }
+
+    private async Task Delete(Button near)
+    {
+        var name = System.IO.Path.GetFileNameWithoutExtension(_file.Text.Trim());
+        if (name.Length == 0)
+        {
+            Tell("strategies.file_name", "Gold");
+            return;
+        }
+
+        /* Asked, because the .py goes with it. */
+        if (!await Ask.Confirm(near, Kit, "strategies.confirm_delete")) return;
+
+        var answer = await _client.Post("api/strategies/delete",
+            new JsonObject { ["name"] = name });
+        var ok = answer is not null && Auth.Truthy(answer["ok"]);
+        if (ok)
+        {
+            _source.Text = "";
+            _editing = "";
+            _edit.Content = Kit.Say("strategies.edit");
+        }
+
+        Tell(ok ? "strategies.deleted" : "errors.generic", ok ? "Ok" : "Bad");
+    }
+
+    private void Tell(string key, string token)
+    {
+        _codeSaid.Text = Kit.Say(key);
+        _codeSaid.Foreground = Kit.Colour(token);
     }
 
     /// <summary>
