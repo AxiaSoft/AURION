@@ -31,9 +31,15 @@ public sealed class HistoryPage : SnapshotPage
     private readonly Button _reset = new();
     private readonly TextBlock _message = new();
 
+    /* The running total, as a line. See CurveView: the web ledger
+       opens on this and the window opened on a table. */
+    private readonly CurveView _curve;
+    private readonly TextBlock _curveEmpty = new();
+
     public HistoryPage(Shell shell, PageKit kit, DeskClient desk, Session session)
         : base(shell, kit, desk, session)
     {
+        _curve = new CurveView(kit);
     }
 
     public override string TitleKey => "nav.history";
@@ -71,6 +77,20 @@ public sealed class HistoryPage : SnapshotPage
         _message.Foreground = Kit.Colour("Muted");
 
         body.Children.Add(Shell.Card(summary));
+
+        _curveEmpty.Text = Kit.Say("pnl.empty");
+        _curveEmpty.Foreground = Kit.Colour("Muted");
+        body.Children.Add(Shell.Card(new StackPanel
+        {
+            Spacing = 6,
+            Children =
+            {
+                Kit.Heading("pnl.title"),
+                Kit.Note("pnl.hint"),
+                _curve.Element,
+                _curveEmpty,
+            },
+        }));
         body.Children.Add(Shell.Card(new StackPanel
         {
             Spacing = 8,
@@ -141,6 +161,27 @@ public sealed class HistoryPage : SnapshotPage
         _winrate.Text = rate is null ? PageKit.Dash : rate.Value.ToString("0.0") + "%";
         _factor.Text = PageKit.Show(PageKit.Number(stats?["profit_factor"] ?? stats?["pf"]));
         _trades.Text = PageKit.Show(PageKit.Number(stats?["trades"]), 0);
+
+        /* The curve is the same ledger in the order it happened -
+           oldest first, each point the total after that trade. It is
+           summed here rather than asked for because it has to agree
+           with the table underneath it to the last decimal, and two
+           sources for one number is how they stop agreeing. */
+        var ledger = PageKit.Rows(history?["trades"] ?? history);
+        var running = 0.0;
+        var curve = new List<double>();
+        foreach (var row in ledger)
+        {
+            var net = PageKit.Number(row?["net"] ?? row?["profit"]);
+            if (net is null) continue;
+            running += net.Value;
+            curve.Add(running);
+        }
+
+        _curve.Show(curve);
+        _curveEmpty.Visibility = curve.Count == 0
+            ? Microsoft.UI.Xaml.Visibility.Visible
+            : Microsoft.UI.Xaml.Visibility.Collapsed;
 
         /* Newest first: a ledger read top-down should start with what
            just happened, not with the first trade of the month. */
