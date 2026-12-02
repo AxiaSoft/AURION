@@ -29,6 +29,14 @@ public sealed class CurveView
     private readonly Grid _host;
     private IReadOnlyList<double> _points = Array.Empty<double>();
 
+    /* How the same numbers are drawn. The P/L panel has eight
+       modes and they are not eight charts: a running total is a
+       line, a per-trade or per-symbol breakdown is a column of
+       bars, and a win/loss split is one proportion. Three shapes
+       cover all eight, and one shape per mode would have been
+       eight places for the zero line to drift apart. */
+    private string _shape = "line";
+
     private const double Pad = 10;
 
     public CurveView(PageKit kit)
@@ -44,6 +52,34 @@ public sealed class CurveView
     public void Show(IReadOnlyList<double> points)
     {
         _points = points;
+        _shape = "line";
+        Draw();
+    }
+
+    /// <summary>
+    /// The same values as bars, for a series where each entry is
+    /// its own figure rather than a step in a total - one trade,
+    /// one day, one symbol.
+    ///
+    /// Joining those with a line would draw a slope between two
+    /// unrelated trades and invite the trader to read a trend into
+    /// the order the ledger happened to arrive in.
+    /// </summary>
+    public void Bars(IReadOnlyList<double> points)
+    {
+        _points = points;
+        _shape = "bars";
+        Draw();
+    }
+
+    /// <summary>
+    /// A split of a whole - wins against losses - as one bar read
+    /// left to right.
+    /// </summary>
+    public void Split(double first, double second)
+    {
+        _points = new[] { first, second };
+        _shape = "split";
         Draw();
     }
 
@@ -54,6 +90,12 @@ public sealed class CurveView
         var width = _host.ActualWidth;
         var height = _host.ActualHeight;
         if (width <= 0 || height <= 0 || _points.Count == 0) return;
+
+        if (_shape == "split")
+        {
+            DrawSplit(width, height);
+            return;
+        }
 
         var low = _points.Min();
         var high = _points.Max();
@@ -84,6 +126,34 @@ public sealed class CurveView
         };
         _canvas.Children.Add(zero);
 
+        if (_shape == "bars")
+        {
+            /* A gap of a fifth of the slot, so neighbouring bars
+               are told apart without the bars themselves becoming
+               hairlines on a long ledger. */
+            var slot = width / _points.Count;
+            for (var i = 0; i < _points.Count; i++)
+            {
+                var value = _points[i];
+                var top = Y(Math.Max(value, 0));
+                var bottom = Y(Math.Min(value, 0));
+                _canvas.Children.Add(new Microsoft.UI.Xaml.Shapes.Rectangle
+                {
+                    Width = Math.Max(1, slot * 0.8),
+                    /* Never nothing: a trade that netted zero is a
+                       trade that happened, and a bar of no height
+                       is indistinguishable from a gap in the
+                       series. */
+                    Height = Math.Max(1, bottom - top),
+                    Fill = _kit.Colour(value >= 0 ? "Ok" : "Bad"),
+                    Margin = new Microsoft.UI.Xaml.Thickness(
+                        (slot * i) + (slot * 0.1), top, 0, 0),
+                });
+            }
+
+            return;
+        }
+
         var shape = new Polyline
         {
             StrokeThickness = 2,
@@ -99,5 +169,36 @@ public sealed class CurveView
         }
 
         _canvas.Children.Add(shape);
+    }
+
+    /// <summary>
+    /// Two counts as one bar. Drawn by share rather than by count,
+    /// because the question is "what proportion of my trades won",
+    /// and a legend underneath would be a second thing to read.
+    /// </summary>
+    private void DrawSplit(double width, double height)
+    {
+        var first = Math.Max(0, _points[0]);
+        var second = Math.Max(0, _points[1]);
+        var total = first + second;
+        if (total <= 0) return;
+
+        var bar = Math.Min(48, height - (Pad * 2));
+        var won = width * (first / total);
+
+        _canvas.Children.Add(new Microsoft.UI.Xaml.Shapes.Rectangle
+        {
+            Width = Math.Max(0, won),
+            Height = bar,
+            Fill = _kit.Colour("Ok"),
+            Margin = new Microsoft.UI.Xaml.Thickness(0, Pad, 0, 0),
+        });
+        _canvas.Children.Add(new Microsoft.UI.Xaml.Shapes.Rectangle
+        {
+            Width = Math.Max(0, width - won),
+            Height = bar,
+            Fill = _kit.Colour("Bad"),
+            Margin = new Microsoft.UI.Xaml.Thickness(won, Pad, 0, 0),
+        });
     }
 }

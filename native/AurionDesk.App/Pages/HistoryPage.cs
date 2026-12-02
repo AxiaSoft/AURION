@@ -36,6 +36,36 @@ public sealed class HistoryPage : SnapshotPage
     private readonly CurveView _curve;
     private readonly TextBlock _curveEmpty = new();
 
+    /* The eight ways the web ledger draws the same trades, and the
+       four figures the web summary carries that this page did not:
+       best, worst, the largest drawdown and what the broker took.
+       A net of +400 that was a +900 trade and a -500 trade is a
+       different account from one that ground out forty small
+       wins, and only these say which. */
+    private readonly StackPanel _modes = new();
+    private readonly TextBlock _best = new();
+    private readonly TextBlock _worst = new();
+    private readonly TextBlock _maxDd = new();
+    private readonly TextBlock _fees = new();
+    private string _mode = "equity";
+
+    private static readonly (string Id, string Key)[] Modes =
+    {
+        ("equity", "pnl.m_equity"),
+        ("trades", "pnl.m_trades"),
+        ("daily", "pnl.m_daily"),
+        ("drawdown", "pnl.m_drawdown"),
+        ("donut", "pnl.m_donut"),
+        ("hist", "pnl.m_hist"),
+        ("symbol", "pnl.m_symbol"),
+        ("strategy", "pnl.m_strategy"),
+    };
+
+    /* The closed ledger as the panel last read it, so pressing a
+       mode redraws from the trades rather than waiting twelve
+       seconds for the next poll. */
+    private IReadOnlyList<JsonNode?> _closed = Array.Empty<JsonNode?>();
+
     public HistoryPage(Shell shell, PageKit kit, DeskClient desk, Session session)
         : base(shell, kit, desk, session)
     {
@@ -65,6 +95,20 @@ public sealed class HistoryPage : SnapshotPage
         Add(summary, Kit.Metric("history.pf", _factor), 2);
         Add(summary, Kit.Metric("history.trades", _trades), 3);
 
+        var extra = new Grid();
+        for (var i = 0; i < 4; i++)
+        {
+            extra.ColumnDefinitions.Add(new ColumnDefinition
+            {
+                Width = new Microsoft.UI.Xaml.GridLength(1, Microsoft.UI.Xaml.GridUnitType.Star),
+            });
+        }
+
+        Add(extra, Kit.Metric("pnl.best", _best), 0);
+        Add(extra, Kit.Metric("pnl.worst", _worst), 1);
+        Add(extra, Kit.Metric("pnl.maxdd", _maxDd), 2);
+        Add(extra, Kit.Metric("pnl.fees", _fees), 3);
+
         _export.Content = Kit.Say("history.export");
         _export.Click += (_, _) => Program.Safely(Export);
 
@@ -76,7 +120,11 @@ public sealed class HistoryPage : SnapshotPage
         _message.TextWrapping = Microsoft.UI.Xaml.TextWrapping.Wrap;
         _message.Foreground = Kit.Colour("Muted");
 
-        body.Children.Add(Shell.Card(summary));
+        body.Children.Add(Shell.Card(new StackPanel
+        {
+            Spacing = 10,
+            Children = { summary, extra },
+        }));
 
         _curveEmpty.Text = Kit.Say("pnl.empty");
         _curveEmpty.Foreground = Kit.Colour("Muted");
@@ -87,6 +135,7 @@ public sealed class HistoryPage : SnapshotPage
             {
                 Kit.Heading("pnl.title"),
                 Kit.Note("pnl.hint"),
+                Modeset(),
                 _curve.Element,
                 _curveEmpty,
             },
@@ -108,6 +157,176 @@ public sealed class HistoryPage : SnapshotPage
                 _rows,
             },
         }));
+    }
+
+    /// <summary>The eight mode buttons, one of them marked.</summary>
+    private StackPanel Modeset()
+    {
+        _modes.Orientation = Orientation.Horizontal;
+        _modes.Spacing = 6;
+        foreach (var (id, key) in Modes)
+        {
+            var button = new Button { Content = Kit.Say(key), Tag = id };
+            button.Click += (s, _) => Program.Guarded(() =>
+            {
+                _mode = (string)((Button)s).Tag;
+                MarkModes();
+                /* Drawn from the ledger already in hand. Waiting
+                   for the next poll would make pressing a mode
+                   feel like the panel had not noticed. */
+                DrawMode();
+            });
+            _modes.Children.Add(button);
+        }
+
+        MarkModes();
+        return _modes;
+    }
+
+    private void MarkModes()
+    {
+        foreach (var child in _modes.Children)
+        {
+            if (child is not Button button) continue;
+            var on = (string)button.Tag == _mode;
+            button.BorderBrush = Kit.Colour(on ? "Accent" : "Faint");
+            button.BorderThickness = new Microsoft.UI.Xaml.Thickness(on ? 2 : 1);
+        }
+    }
+
+    /// <summary>
+    /// The chosen mode, drawn from the closed trades.
+    ///
+    /// Every series is computed here from the same rows the table
+    /// below shows, for the reason the running total already was:
+    /// two sources for one figure is how a chart and a table start
+    /// disagreeing with nobody able to say which is right.
+    /// </summary>
+    private void DrawMode()
+    {
+        var nets = new List<double>();
+        foreach (var row in _closed)
+        {
+            nets.Add(PageKit.Number(row?["net"] ?? row?["profit"]) ?? 0);
+        }
+
+        switch (_mode)
+        {
+            case "trades":
+                _curve.Bars(nets);
+                break;
+
+            case "daily":
+                _curve.Bars(Grouped(row => PageKit.Text(row?["closed_at"] ?? row?["ts"]) is { Length: >= 10 } ts
+                    ? ts[..10]
+                    : ""));
+                break;
+
+            case "drawdown":
+            {
+                /* How far below the high-water mark the account
+                   has been, trade by trade. Always negative or
+                   nought, which is what makes it readable: the
+                   depth is the whole message. */
+                var running = 0.0;
+                var peak = 0.0;
+                var depth = new List<double>();
+                foreach (var net in nets)
+                {
+                    running += net;
+                    peak = Math.Max(peak, running);
+                    depth.Add(running - peak);
+                }
+
+                _curve.Show(depth);
+                break;
+            }
+
+            case "donut":
+            {
+                var won = 0;
+                var lost = 0;
+                foreach (var net in nets)
+                {
+                    if (net > 0) won++;
+                    else if (net < 0) lost++;
+                }
+
+                _curve.Split(won, lost);
+                break;
+            }
+
+            case "hist":
+            {
+                /* The spread of outcomes in ten buckets between
+                   the worst and the best trade. A trader whose
+                   wins are all tiny and whose losses are all huge
+                   has a shape here that no total shows. */
+                var buckets = new List<double>();
+                if (nets.Count > 0)
+                {
+                    var low = nets.Min();
+                    var high = nets.Max();
+                    var span = high - low;
+                    for (var i = 0; i < 10; i++) buckets.Add(0);
+                    foreach (var net in nets)
+                    {
+                        var slot = span <= 0 ? 0 : (int)Math.Min(9, (net - low) / span * 10);
+                        buckets[slot] += 1;
+                    }
+                }
+
+                _curve.Bars(buckets);
+                break;
+            }
+
+            case "symbol":
+                _curve.Bars(Grouped(row => PageKit.Text(row?["symbol"])));
+                break;
+
+            case "strategy":
+                _curve.Bars(Grouped(row => PageKit.Text(row?["strategy"])));
+                break;
+
+            default:
+            {
+                var running = 0.0;
+                var curve = new List<double>();
+                foreach (var net in nets)
+                {
+                    running += net;
+                    curve.Add(running);
+                }
+
+                _curve.Show(curve);
+                break;
+            }
+        }
+
+        _curveEmpty.Visibility = _closed.Count == 0
+            ? Microsoft.UI.Xaml.Visibility.Visible
+            : Microsoft.UI.Xaml.Visibility.Collapsed;
+    }
+
+    /// <summary>
+    /// The net of each group, biggest first - by day, by symbol or
+    /// by strategy.
+    /// </summary>
+    private List<double> Grouped(Func<JsonNode?, string> keyOf)
+    {
+        var totals = new Dictionary<string, double>(StringComparer.Ordinal);
+        var order = new List<string>();
+        foreach (var row in _closed)
+        {
+            var key = keyOf(row);
+            if (key.Length == 0) key = PageKit.Dash;
+            if (!totals.ContainsKey(key)) order.Add(key);
+            totals[key] = totals.GetValueOrDefault(key)
+                + (PageKit.Number(row?["net"] ?? row?["profit"]) ?? 0);
+        }
+
+        order.Sort((a, b) => totals[b].CompareTo(totals[a]));
+        return order.Select(key => totals[key]).ToList();
     }
 
     private static void Add(Grid grid, Microsoft.UI.Xaml.UIElement cell, int column)
@@ -167,21 +386,36 @@ public sealed class HistoryPage : SnapshotPage
            summed here rather than asked for because it has to agree
            with the table underneath it to the last decimal, and two
            sources for one number is how they stop agreeing. */
-        var ledger = PageKit.Rows(history?["trades"] ?? history);
-        var running = 0.0;
-        var curve = new List<double>();
-        foreach (var row in ledger)
+        _closed = PageKit.Rows(history?["trades"] ?? history);
+        DrawMode();
+
+        /* The four figures the net alone cannot carry, computed
+           from the same rows for the same reason the curve is. */
+        var worst = 0.0;
+        var best = 0.0;
+        var fees = 0.0;
+        var deepest = 0.0;
+        var total = 0.0;
+        var high = 0.0;
+        foreach (var row in _closed)
         {
-            var net = PageKit.Number(row?["net"] ?? row?["profit"]);
-            if (net is null) continue;
-            running += net.Value;
-            curve.Add(running);
+            var net = PageKit.Number(row?["net"] ?? row?["profit"]) ?? 0;
+            best = Math.Max(best, net);
+            worst = Math.Min(worst, net);
+            fees += (PageKit.Number(row?["swap"]) ?? 0) + (PageKit.Number(row?["commission"]) ?? 0);
+            total += net;
+            high = Math.Max(high, total);
+            deepest = Math.Min(deepest, total - high);
         }
 
-        _curve.Show(curve);
-        _curveEmpty.Visibility = curve.Count == 0
-            ? Microsoft.UI.Xaml.Visibility.Visible
-            : Microsoft.UI.Xaml.Visibility.Collapsed;
+        _best.Text = PageKit.Show(best);
+        _best.Foreground = Kit.Colour("Ok");
+        _worst.Text = PageKit.Show(worst);
+        _worst.Foreground = Kit.Colour("Bad");
+        _maxDd.Text = PageKit.Show(deepest);
+        _maxDd.Foreground = Kit.Colour("Bad");
+        _fees.Text = PageKit.Show(fees);
+        _fees.Foreground = Kit.Colour(fees >= 0 ? "Muted" : "Bad");
 
         /* Newest first: a ledger read top-down should start with what
            just happened, not with the first trade of the month. */
