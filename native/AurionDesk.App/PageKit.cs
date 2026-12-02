@@ -34,6 +34,13 @@ public sealed class PageKit
     /// <summary>The desk's word for a thing, in the user's language.</summary>
     public string Say(string dotted) => I18n.T(_lang, dotted);
 
+    /// <summary>The language the desk is being read in right now.</summary>
+    public string Lang => _lang;
+
+    /// <summary>Is that language written in a Latin script.</summary>
+    public bool Latin => !_lang.StartsWith("fa", StringComparison.Ordinal)
+        && !_lang.StartsWith("ar", StringComparison.Ordinal);
+
     /// <summary>
     /// The desk's word for a thing with its blanks filled in.
     ///

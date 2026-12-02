@@ -125,6 +125,8 @@ public sealed class Shell
     /// decided it was. Looking in all three is how the same build
     /// shows a backdrop in both.
     /// </summary>
+    public static string? Asset(string name) => Beside(name);
+
     private static string? Beside(string name)
     {
         var relative = name.Replace('/', System.IO.Path.DirectorySeparatorChar);
@@ -161,7 +163,10 @@ public sealed class Shell
     /// </summary>
     private void Reflow(double width)
     {
+        if (width > 0) _width = width;
         if (_railColumn is null || _rail is null) return;
+        /* A gate has no rail to reflow. */
+        if (_bare) return;
 
         /* Zero means "whatever it already is": the first call runs
            before the window has been measured, and guessing narrow
@@ -190,6 +195,40 @@ public sealed class Shell
         _rail.Visibility = Visibility.Visible;
         _railColumn.Width = new GridLength(wide ? Theme.Metric(_theme, "Nav", 248) : 72);
     }
+
+    /// <summary>
+    /// Strip the desk chrome, for the screens that are not the desk.
+    ///
+    /// The licence gate in the browser is its own section: #auth is
+    /// shown and #desk is hidden outright, so there is no rail, no
+    /// page title and no status chips behind it. The window was
+    /// drawing the gate inside the frame with a dead rail beside it
+    /// and an empty header over it, which is not the same screen.
+    ///
+    /// The title strip itself stays, emptied: it is the window's
+    /// drag handle and the system's caption buttons are drawn into
+    /// it, and a window with nowhere to grab is not a tidier gate,
+    /// it is a broken one.
+    /// </summary>
+    public void Bare(bool on)
+    {
+        _bare = on;
+
+        if (_railColumn is not null) _railColumn.Width = new GridLength(on ? 0 : 248);
+        if (_rail is not null) _rail.Visibility = on ? Visibility.Collapsed : Visibility.Visible;
+
+        var chrome = on ? Visibility.Collapsed : Visibility.Visible;
+        _title.Visibility = chrome;
+        foreach (var chip in _chips) chip.Visibility = chrome;
+        _equity.Visibility = chrome;
+        _actions.Visibility = chrome;
+        _menu.Visibility = Visibility.Collapsed;
+
+        if (!on) Reflow(_width);
+    }
+
+    private bool _bare;
+    private double _width;
 
     /// <summary>Open or close the rail when it is a drawer.</summary>
     private void Drawer()
@@ -662,9 +701,18 @@ public sealed class Shell
            The chips carry the desk's own sentences, not the English
            words Engine, MT5 and EA: three untranslated labels beside
            a translated desk read as a different product. */
-        _drag.Children.Add(Chip(Say("status.engine_down"), "Bad", _engineChip));
-        _drag.Children.Add(Chip(Say("status.mt5_down"), "Bad", _bridgeChip));
-        _drag.Children.Add(Chip(Say("tape.idle"), "Muted", _tapeChip));
+        foreach (var chip in new[]
+                 {
+                     Chip(Say("status.engine_down"), "Bad", _engineChip),
+                     Chip(Say("status.mt5_down"), "Bad", _bridgeChip),
+                     Chip(Say("tape.idle"), "Muted", _tapeChip),
+                 })
+        {
+            /* Held, so the gate can take the whole pill away rather
+               than empty it and leave three blank lozenges. */
+            _chips.Add(chip);
+            _drag.Children.Add(chip);
+        }
 
         _equity.FontFamily = PageKit.Mono;
         _equity.FontSize = 13;
@@ -946,6 +994,7 @@ public sealed class Shell
     private readonly TextBlock _equity = new();
     private readonly Button _language = new();
     private readonly StackPanel _drag = new();
+    private readonly List<Border> _chips = new();
     private readonly StackPanel _actions = new();
     private readonly Button _flatten = new();
     private readonly Button _menu = new();

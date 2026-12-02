@@ -424,6 +424,14 @@ public sealed class AurionApp : Application, IXamlMetadataProvider
            screen. LoginPage still exists for the day an account
            screen is wanted somewhere inside the desk. */
         var login = new GatePage(shell, kit, desk, session);
+        /* The gate's own language pills, which the web gate carries
+           because the first screen is the one a trader reaches
+           before they have found settings. */
+        login.LanguageWanted += picked => Program.Guarded(() =>
+        {
+            Prefs.Set("lang", picked);
+            Compose(picked, theme, session, desk);
+        });
 
         /* The previous interface's handler goes before this one's is
            added. A rebuild that only ever subscribes leaves the old
@@ -511,6 +519,10 @@ public sealed class AurionApp : Application, IXamlMetadataProvider
     private void Land(Shell shell, IReadOnlyDictionary<string, IPage> pages,
         Session session, IPage gate)
     {
+        /* The gate is not a page of the desk, it is instead of the
+           desk - so the frame comes off while it is up. */
+        shell.Bare(!session.SignedIn);
+
         if (!session.SignedIn)
         {
             shell.Show(gate);
@@ -568,6 +580,8 @@ public sealed class AurionApp : Application, IXamlMetadataProvider
     {
         var root = shell.Build(new Grid());
         shell.SetRail(Array.Empty<string>());
+        /* Nothing behind these screens is the desk either. */
+        shell.Bare(true);
         root.Background = Brush(theme, "Bg");
         return root;
     }
