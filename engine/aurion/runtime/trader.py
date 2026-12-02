@@ -63,10 +63,12 @@ from ..util.history import (
 from ..build_id import BUILD_ID
 from ..util.market import block_reason as market_block_reason, session as market_session
 from ..util.log import RING, get
+from . import conviction as approval
 from .bus import Bus
 from .danger import (
     COOLDOWN_SECONDS,
     GRACE_SECONDS,
+    atr as atr_of,
     clamp_sensitivity,
     score_position,
     threshold_for,
@@ -344,6 +346,20 @@ class Trader:
         self.smart_filters = True
         self.min_signal_quality = 0.55
         self.last_quality: dict[str, Any] = {}
+        # The approval stage. A strategy saying "buy" is a nomination,
+        # not an order; this is what turns one into the other. See
+        # runtime/conviction.py for what it checks and why each rule is
+        # there. Held as the normalised dict so every reader - the
+        # dispatcher, the status payload, the settings endpoint - is
+        # looking at the same clamped numbers.
+        self.conviction = approval.normalise(None)
+        self.last_approval: dict[str, Any] = {}
+        # How many consecutive closed bars each setup has been seen on,
+        # keyed by symbol|side. Only read when confirm_bars > 1; kept
+        # always, because a tally that starts counting the moment the
+        # setting changes would make the first trade after it an
+        # accident.
+        self._setup_streak: dict[str, dict[str, Any]] = {}
         # Why the last ticket was sized to nothing, in the words the trader needs.
         self.last_money_block: dict[str, Any] = {}
         self.news_trade = False
@@ -3167,7 +3183,20 @@ class Trader:
                 await self.bus.publish("log", {"level": "error", "message": f"strategy fault: {exc}"})
                 return
             if signal:
-                await self._dispatch_signal(signal, f"strategy_tick:{name}")
+                # Read mid-candle, and said so.
+                #
+                # This is the path the "it trades a signal that is
+                # still forming" report is about: on_candle runs on a
+                # finished bar, but on_tick runs on whatever the bar
+                # happens to be at this instant, and whatever it sent
+                # went straight to the dispatcher with nothing marking
+                # it as provisional. The approval stage refuses a
+                # forming entry unless the trader has explicitly
+                # allowed intrabar entries, so a tick strategy is no
+                # longer able to buy half a candle by accident.
+                marked = signal.to_dict() if hasattr(signal, "to_dict") else dict(signal or {})
+                marked["forming"] = True
+                await self._dispatch_signal(marked, f"strategy_tick:{name}")
                 # Keep scanning only while the book still has room; the old
                 # code stopped dead after the first strategy fired.
                 if self.free_slots(str(tick.get("symbol") or self.active_symbol)) <= 0:
@@ -3196,6 +3225,10 @@ class Trader:
         except (TypeError, ValueError):
             self.min_signal_quality = 0.55
         self.news_trade = bool(runtime.get("news_trade", False))
+        # The approval stage, from disk. normalise() does the clamping,
+        # so a hand-edited config cannot set confirm_bars to 500 and
+        # retire the robot.
+        self.conviction = approval.normalise(runtime.get("conviction"))
         # Auto entry point: rest the robot's trade at a price instead of
         # taking the market. See runtime/auto_entry.py for why.
         auto_cfg = runtime.get("auto_entry") if isinstance(runtime.get("auto_entry"), dict) else {}
@@ -3841,6 +3874,104 @@ class Trader:
         score = max(0.0, min(1.0, score))
         return {"score": score, "reasons": reasons, "bias": bias, "ai": direction, "confidence": conf}
 
+    # ---- what the approval stage needs to know ---------------------------
+
+    def _symbol_atr(self, symbol: str) -> float:
+        """Average true range on the traded timeframe, or 0 when unknown.
+
+        0 is honest rather than convenient: drift_in_atr() treats a
+        missing ATR as "cannot be known" and skips the chase rule,
+        which is the right failure. Inventing a unit here would make
+        the rule fire or not fire on a number nobody measured.
+        """
+        timeframe = str(getattr(self, "active_timeframe", "") or "M15")
+        try:
+            bridge = getattr(self, "bridge", None)
+            if bridge is not None:
+                rows = [c.to_dict() if hasattr(c, "to_dict") else dict(c or {})
+                        for c in (bridge.candles_of(symbol, timeframe) or [])]
+                if len(rows) > 15:
+                    return float(atr_of(rows) or 0.0)
+        except Exception:
+            log.exception("could not read candles for the ATR of %s", symbol)
+        try:
+            rows = list(self.store.candles(symbol, timeframe, 40) or [])
+        except Exception:
+            return 0.0
+        try:
+            return float(atr_of(rows) or 0.0)
+        except Exception:
+            return 0.0
+
+    def _market_price(self, symbol: str, side: str) -> float:
+        """What this entry would actually pay right now.
+
+        The side matters: a buy crosses the ask and a sell the bid, and
+        on a wide instrument the difference between them is a
+        meaningful part of the chase allowance. Falling back to the
+        last close keeps the rule working on a symbol that is not the
+        streamed one.
+        """
+        want_ask = str(side or "").lower() in {"buy", "long"}
+        try:
+            tick = (getattr(self.bridge, "ticks", None) or {}).get(symbol)
+        except Exception:
+            tick = None
+        row = tick.to_dict() if hasattr(tick, "to_dict") else (dict(tick or {}) if tick else {})
+        price = _as_float(row.get("ask" if want_ask else "bid"))
+        if price > 0:
+            return price
+        price = _as_float(row.get("bid" if want_ask else "ask")) or _as_float(row.get("last"))
+        if price > 0:
+            return price
+        timeframe = str(getattr(self, "active_timeframe", "") or "M15")
+        try:
+            rows = list(self.store.candles(symbol, timeframe, 2) or [])
+        except Exception:
+            return 0.0
+        return _as_float((rows[-1] or {}).get("close")) if rows else 0.0
+
+    def _setup_bars(self, symbol: str, side: str, payload: dict[str, Any]) -> int:
+        """How many closed bars in a row this same setup has been seen on.
+
+        "The same setup" is the re-entry module's own fingerprint, so
+        there is one definition of sameness in the engine rather than
+        two that can drift apart. A different fingerprint restarts the
+        count at one, which is the normal case and the reason the
+        default confirm_bars of 1 costs nothing.
+
+        Counted per closed bar, not per call: the dispatcher can be
+        reached twice on one bar - two strategies agreeing, a retry -
+        and a streak that counted calls would approve a two-bar
+        confirmation out of a single candle.
+        """
+        key = f"{self._reentry_key(symbol)}|{str(side or '').lower()}"
+        try:
+            mark = reentry_rules.setup_fingerprint({
+                **payload,
+                "side": side,
+                "symbol": symbol,
+                "price": payload.get("price") or payload.get("entry") or 0,
+            })
+        except Exception:
+            mark = ""
+        bar = ""
+        try:
+            bar = str(self._last_bar_time.get((symbol, str(getattr(self, "active_timeframe", "") or "")), "") or "")
+        except Exception:
+            bar = ""
+        held = self._setup_streak.get(key) or {}
+        if str(held.get("mark") or "") != mark:
+            self._setup_streak[key] = {"mark": mark, "bars": 1, "bar": bar}
+            return 1
+        if bar and str(held.get("bar") or "") == bar:
+            # Same candle, asked again. Not another bar of agreement.
+            return int(held.get("bars") or 1)
+        held["bars"] = int(held.get("bars") or 1) + 1
+        held["bar"] = bar
+        self._setup_streak[key] = held
+        return int(held["bars"])
+
     def _auto_limit_meta(self) -> dict[str, Any]:
         """Freemium auto-trade allowance for the UI; never breaks status paint."""
         try:
@@ -4079,6 +4210,12 @@ class Trader:
             ),
             "min_signal_quality": float(getattr(self, "min_signal_quality", 0.55) or 0.55),
             "last_quality": dict(getattr(self, "last_quality", {}) or {}),
+            # The approval stage, and what it last said. The verdict
+            # travels because the setting is otherwise invisible: a
+            # trader who turns the floor up has no way to see it
+            # working except by noticing trades that did not happen.
+            "conviction": dict(getattr(self, "conviction", None) or approval.normalise(None)),
+            "last_approval": dict(getattr(self, "last_approval", {}) or {}),
             "last_block": dict(getattr(self, "last_block", {}) or {}),
             "news_trade": panel("news", self.news_trading_on, False),
             "news_trade_locked": bool(self.prop.enabled),
@@ -4153,6 +4290,8 @@ class Trader:
                     "smart_filters": bool(getattr(self, "smart_filters", True)),
                     "min_signal_quality": float(getattr(self, "min_signal_quality", 0.55) or 0.55),
                     "news_trade": self.news_trade,
+                    "conviction": dict(getattr(self, "conviction", None)
+                                       or approval.normalise(None)),
                     "auto_entry": {
                         "enabled": bool(getattr(self, "auto_entry", False)),
                         "zone_depth": float(getattr(self, "auto_entry_depth", 0.5)),
@@ -4607,6 +4746,15 @@ class Trader:
             ):
                 if key in cfg:
                     setattr(self, attr, self._clamp_int(cfg.get(key), default, 0, hi))
+        if "conviction" in body:
+            # The approval stage. Accepts the bare switch the desk
+            # sends for the toggle, or the whole object when the
+            # trader moves one of the numbers; merged onto what is
+            # already set, so changing the floor does not silently
+            # reset the chase allowance to its default.
+            raw = body.get("conviction")
+            cfg = raw if isinstance(raw, dict) else {"enabled": bool(raw)}
+            self.conviction = approval.normalise({**dict(getattr(self, "conviction", {}) or {}), **cfg})
         if "prop_enabled" in body:
             if body.get("prop_enabled") and not self.license.feature("prop"):
                 return {"ok": False, "error": "premium_required", "feature": "prop", "upgrade": True}
@@ -4620,7 +4768,11 @@ class Trader:
             loop.create_task(self.bus.publish("prop", self.prop.metrics(self.bridge.account.to_dict())))
         except RuntimeError:
             pass
-        return {"ok": True, "strategy": self.strategy_meta, "auto_trade": self.auto_trade, "prop_enabled": self.prop.enabled}
+        return {"ok": True, "strategy": self.strategy_meta, "auto_trade": self.auto_trade,
+                "prop_enabled": self.prop.enabled,
+                # Echoed back normalised, so the desk shows the clamped
+                # value rather than whatever was typed at it.
+                "conviction": dict(self.conviction)}
 
     async def toggle_strategy(self, name: str, enabled: bool, params: dict[str, Any] | None = None) -> dict[str, Any]:
         name = str(name or "").strip()
@@ -4991,9 +5143,59 @@ class Trader:
         # moving the publish up costs the card nothing and buys it the
         # veto, the money rules and the broker round trip in latency.
         # Whether it became an order is a separate event - the trade.
-        self.last_signal = {**payload, "source": source, "ts": utc_iso(), "armed": True}
+        #
+        # What it may NOT do is announce an unapproved entry as though
+        # it were a trade. Reported in the trader's own words: "it
+        # notifies me what the signal is and takes the trade while the
+        # candle is still forming and nobody knows which way it will
+        # point". Both halves of that are the same bug - the card and
+        # the order were driven by the same flag. The approval stage
+        # now runs BEFORE the announcement, and `armed` carries its
+        # answer, so a setup that will not be traded is announced as a
+        # setup that will not be traded, with the reason on it.
+        approved = True
+        verdict_a: dict[str, Any] = {}
+        if action in {"buy", "sell", "market"}:
+            symbol = self._resolve_symbol(payload)
+            payload["symbol"] = symbol
+            side = str(payload.get("side") or (action if action in {"buy", "sell"} else "buy"))
+            verdict = self.signal_quality(symbol, side, float(payload.get("confidence") or 0))
+            quality = float(verdict.get("score") or 0)
+            payload["quality"] = round(quality, 3)
+            self.last_quality = {
+                "score": round(quality, 3),
+                "passed": quality >= float(getattr(self, "min_signal_quality", 0.55) or 0),
+                "symbol": symbol,
+                "side": side,
+                "reasons": list(verdict.get("reasons") or []),
+                "bias": verdict.get("bias") or "neutral",
+                "at": utc_iso(),
+            }
+            verdict_a = dict(approval.judge(
+                settings=getattr(self, "conviction", None),
+                forming=bool(payload.get("forming")),
+                score=quality,
+                agreed_bars=self._setup_bars(symbol, side, payload),
+                signal_price=_as_float(payload.get("price") or payload.get("entry")),
+                market_price=self._market_price(symbol, side),
+                atr=self._symbol_atr(symbol),
+                side=side,
+            ))
+            payload["approval"] = dict(verdict_a)
+            self.last_approval = {**verdict_a, "symbol": symbol, "side": side, "at": utc_iso()}
+            approved = bool(verdict_a.get("ok"))
+        self.last_signal = {**payload, "source": source, "ts": utc_iso(), "armed": approved}
+        if not approved:
+            self.last_signal["why"] = str(verdict_a.get("why") or "")
         self.store.record_signal(self.last_signal)
         await self.bus.publish("signal", self.last_signal)
+        if not approved:
+            await self._blocked(
+                source, payload, str(verdict_a.get("code") or "not_approved"),
+                str(verdict_a.get("why") or "the entry was not approved"),
+                {"approval": dict(verdict_a)},
+            )
+            return
         # The AI veto lives here and nowhere else.
         #
         # It used to be asked twice: once by the strategy, through its own
@@ -5034,25 +5236,15 @@ class Trader:
             )
             await self.execute(payload)
             return
-        # --- entry path: judge it, size it, then decide how many tickets ----
-        symbol = self._resolve_symbol(payload)
-        payload["symbol"] = symbol
+        # --- entry path: size it, then decide how many tickets --------------
+        #
+        # The judging happened above, before the announcement, so that
+        # the card and the order agree about whether this is a trade.
+        # Everything from here on is arithmetic on an entry that has
+        # already been approved.
+        symbol = str(payload.get("symbol") or self._resolve_symbol(payload))
         side = str(payload.get("side") or (action if action in {"buy", "sell"} else "buy"))
-        verdict = self.signal_quality(symbol, side, float(payload.get("confidence") or 0))
-        quality = float(verdict.get("score") or 0)
-        payload["quality"] = round(quality, 3)
-        # Keep the last judgement where the desk can read it. A score the
-        # trader cannot see is a number they have to take on trust, and the
-        # setting that acts on it stays abstract until they watch it work.
-        self.last_quality = {
-            "score": round(quality, 3),
-            "passed": quality >= float(getattr(self, "min_signal_quality", 0.55) or 0),
-            "symbol": symbol,
-            "side": side,
-            "reasons": list(verdict.get("reasons") or []),
-            "bias": verdict.get("bias") or "neutral",
-            "at": utc_iso(),
-        }
+        quality = float(payload.get("quality") or 0)
         # The quality floor no longer refuses an entry.
         #
         # Asked for directly - the smart filters were to stop blocking
@@ -7689,6 +7881,28 @@ class Trader:
             # the net has to be here or there is none at all.
             log.exception("backtest could not build the strategy")
             return {"ok": False, "error": readable_error(str(exc)), "build_id": BUILD_ID}
+        # Prop mode for this run, independent of the live switch.
+        #
+        # Asked for in those words: "a prop option in the backtest, and
+        # when it is on the run should obey the prop rules in the app
+        # whether or not prop is switched on in settings". The reason
+        # the independence matters is that the question a prop backtest
+        # answers - would this strategy survive a challenge - is one a
+        # trader asks BEFORE arming anything, and making them arm the
+        # live desk to find out would mean changing how the robot
+        # trades real money in order to run a test.
+        #
+        # The profile is the desk's own, so what is tested is what is
+        # configured; the body may override it for an API caller.
+        prop_profile: dict[str, Any] | None = None
+        if bool(body.get("prop")):
+            if not self.license.feature("prop"):
+                return {"ok": False, "code": "premium_required",
+                        "args": {"feature": "prop"},
+                        "feature": "prop", "upgrade": True,
+                        "error": "prop rules are a premium feature"}
+            override = body.get("prop_profile")
+            prop_profile = dict(override) if isinstance(override, dict) else dict(self.prop.profile or {})
         started = utc_iso()
         # A cancel from the previous run must not kill this one before
         # it has replayed a bar.
@@ -7720,6 +7934,11 @@ class Trader:
             "volume_mode": str(getattr(self, "volume_mode", "auto")),
             "manual_volume": float(getattr(self, "manual_volume", 0.0) or 0.0),
             "max_open": int(self._total_cap()),
+            # Stated on the accepted run, so the desk can label the
+            # replay as a prop replay from the first progress tick
+            # rather than only once the result lands.
+            "prop": bool(prop_profile),
+            "prop_profile": str((prop_profile or {}).get("id") or "") if prop_profile else "",
         }
         await self.bus.publish("backtest", dict(self.backtest_run))
         equity = float(body.get("initial_equity") or self.bridge.account.equity or 10_000)
@@ -7730,6 +7949,7 @@ class Trader:
                 # replay skips exactly those and starts trading on the
                 # day the trader picked. See _run_backtest.
                 int(window.get("warmup") or 0),
+                prop_profile,
             ),
             name=f"aurion-backtest-{symbol}",
         )
@@ -7869,6 +8089,7 @@ class Trader:
         equity: float,
         started: str,
         prepended: int = 0,
+        prop_profile: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """The replay itself, off the request path, reporting as it goes.
 
@@ -7930,6 +8151,7 @@ class Trader:
                 # thing that can stop a run already in the worker
                 # thread; see cancel_backtest.
                 self._backtest_cancel.is_set,
+                prop_profile,
             )
         except Exception as exc:
             log.exception("backtest failed")

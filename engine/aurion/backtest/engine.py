@@ -11,6 +11,7 @@ from typing import Any
 from ..ai.engine import AIEngine
 from ..ai.features import FramedWindow, build_feature_frame, candles_to_frame
 from ..ai.models import LiveModels
+from ..prop.replay import PropReplay, parse_bar_time
 from ..runtime.sizing import auto_lot
 from ..runtime.stops import resolve_stop_r
 from ..strategy.base import StrategyContext
@@ -257,8 +258,18 @@ class Backtester:
         max_open: int = 1,
         pip_size: float = 0.0,
         should_stop: Any = None,
+        prop: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """Replay real bars. `progress(done, total)` is optional and never fatal.
+
+        `prop` is a prop profile to hold the replay to - the same dict
+        shape the live PropEngine carries. Passed, the run is a funded
+        account rather than a trading account: it can be stopped for the
+        day, it can be failed outright, and its lots are capped. Omitted
+        (the normal case), nothing changes. See prop/replay.py, and note
+        that this is deliberately independent of whether prop mode is
+        armed on the live desk: the question "would this survive a
+        challenge" is one a trader asks BEFORE arming anything.
 
         `should_stop()` is asked, every bar, whether the trader has
         called the run off. A replay asks the AI for a fresh read on
@@ -334,6 +345,7 @@ class Backtester:
                 warmup, brain, progress, volume_mode, manual_volume, cap, pip_size,
                 mode, lot, equity, peak, curve, trades, positions, learns,
                 should_stop,
+                PropReplay(prop, initial_equity) if prop else None,
             )
         finally:
             if scratch is not None:
@@ -381,8 +393,17 @@ class Backtester:
         positions: list[dict[str, Any]],
         learns: bool = False,
         should_stop: Any = None,
+        book: PropReplay | None = None,
     ) -> dict[str, Any]:
-        """The bar loop itself. Split out only so run() can clean up after it."""
+        """The bar loop itself. Split out only so run() can clean up after it.
+
+        ``book`` is the prop account, when there is one. It is consulted
+        at four points and nowhere else: the top of the bar (roll the
+        day, trip the breaches), before an entry, when sizing it, and
+        when deciding whether an open position is allowed to stay. Kept
+        to those four so a run WITHOUT a prop profile executes exactly
+        the path it executed before this existed.
+        """
         feats = self._precompute_features(bars)
         # The strategies' own frame, hoisted the same way and for the
         # same reason as the AI's above. See FramedWindow: every builtin
@@ -485,6 +506,10 @@ class Backtester:
             price = float(bar.get("close") or bar.get("c") or 0)
             if price <= 0:
                 continue
+            # Read once per bar. Every prop rule is a question about
+            # when, and parsing the stamp four times a bar on a
+            # 250 000-bar run is not free.
+            when = parse_bar_time(bar.get("time")) if book is not None else None
             # Settle every open trade against this bar before asking the
             # strategy anything. Iterated over a copy, because closing
             # removes from the list being walked.
@@ -493,6 +518,8 @@ class Backtester:
                 if hit:
                     pnl = self._pnl(pos, hit["price"], point_value)
                     equity += pnl
+                    if book is not None:
+                        book.note_close(pnl)
                     risk0 = pos.get("initial_sl") or pos.get("sl")
                     trades.append({
                         **pos,
@@ -507,6 +534,31 @@ class Backtester:
                 else:
                     # Manage the stop the way the live robot manages it.
                     self._manage(pos, bar, manage)
+            # The prop account sees this bar before anything else does.
+            #
+            # On equity, including what is still open: a funded
+            # account's daily loss is not a closed-profit figure, and
+            # that difference is precisely what catches a strategy
+            # sitting on a loser. Done after the exits above so the
+            # equity it judges is this bar's, not last bar's.
+            if book is not None:
+                book.on_bar(when, equity)
+                # Positions the rulebook will not let stay: a hold that
+                # has run too long, or anything at all once the account
+                # is locked or the weekend is here.
+                for pos in list(positions):
+                    forced = book.must_close(pos, when)
+                    if not forced:
+                        continue
+                    pnl = self._pnl(pos, price, point_value)
+                    equity += pnl
+                    book.note_close(pnl)
+                    trades.append({**pos, "exit": price, "profit": pnl,
+                                   "exit_time": bar.get("time"),
+                                   "exit_reason": "prop", "prop_reason": forced,
+                                   "pips": self._pips(pos, price, pip_size),
+                                   "risk": self._risk(pos, point_value)})
+                    positions.remove(pos)
             account = {"equity": equity, "balance": equity, "profit": 0, "currency": "USD"}
             if learns and (i - warmup) % _LEARN_EVERY == 0:
                 # Trained on bars already replayed and never on the ones
@@ -527,16 +579,47 @@ class Backtester:
             payload = signal.to_dict() if hasattr(signal, "to_dict") else dict(signal)
             action = payload.get("action")
             if action == "close" and positions:
-                # A close signal flattens the book, the way it does live.
+                # A close signal flattens the book, the way it does live -
+                # except where a minimum-hold rule still holds a
+                # position. Only a close the STRATEGY chose is held
+                # back; stops, targets and forced exits are never
+                # delayed by it, because a minimum hold that could
+                # postpone a stop-loss would turn a risk rule into a
+                # risk. See PropReplay.may_close.
+                kept: list[dict[str, Any]] = []
                 for pos in list(positions):
+                    if book is not None and not book.may_close(pos, when):
+                        kept.append(pos)
+                        continue
                     pnl = self._pnl(pos, price, point_value)
                     equity += pnl
+                    if book is not None:
+                        book.note_close(pnl)
                     trades.append({**pos, "exit": price, "profit": pnl, "exit_time": bar.get("time"),
                                    "exit_reason": payload.get("reason") or "strategy",
                                    "pips": self._pips(pos, price, pip_size),
                                    "risk": self._risk(pos, point_value)})
-                positions = []
+                positions = kept
             elif action in {"buy", "sell"} and len(positions) < cap:
+                # The prop rulebook gets the first word on an entry.
+                #
+                # Before the levels are worked out, because a refused
+                # entry has no levels: the hours window, the allowed
+                # symbols, the lock, the day stop and - where the
+                # profile opts into them - the ticket counts. Each
+                # refusal is tallied rather than merely dropped, since
+                # "what stopped it" is most of what a prop backtest is
+                # for: four hundred refusals from the session window is
+                # a strategy that needs a different session, not a
+                # different strategy.
+                if book is not None:
+                    allowed, _why = book.allow_entry(
+                        when=when, symbol=symbol, side=action, positions=positions,
+                    )
+                    if not allowed:
+                        peak = max(peak, equity)
+                        curve.append(equity)
+                        continue
                 # Checked against the direction of the trade before the
                 # position exists. A target on the wrong side of the
                 # entry is hit on the next bar and books a loss called
@@ -546,10 +629,26 @@ class Backtester:
                 )
                 for which in dropped:
                     refused[which] = refused.get(which, 0) + 1
+                size = self._entry_volume(payload, volume_mode, manual_volume, equity)
+                if book is not None:
+                    # Capped, not refused. A firm with a two-lot
+                    # ceiling does not reject a three-lot order - the
+                    # trader sends two - and a replay that refused it
+                    # would report a strategy taking far fewer trades
+                    # than it really would. Zero room is the one case
+                    # that is a refusal.
+                    per_lot = abs(price - sl_px) * point_value if sl_px else 0.0
+                    size, _note = book.cap_volume(size, symbol, positions, equity, per_lot)
+                    if size <= 0:
+                        book.refusals["lot"] = book.refusals.get("lot", 0) + 1
+                        peak = max(peak, equity)
+                        curve.append(equity)
+                        continue
+                    book.note_entry(when)
                 positions.append({
                     "symbol": symbol,
                     "type": action,
-                    "volume": self._entry_volume(payload, volume_mode, manual_volume, equity),
+                    "volume": size,
                     "entry": price,
                     "sl": sl_px,
                     # The stop as it was placed. Break-even and trailing
@@ -607,6 +706,11 @@ class Backtester:
             "strategy": getattr(strategy, "name", "unknown"),
             "metrics": metrics,
             "management": manage,
+            # The prop account's own verdict, beside the strategy's.
+            # Absent entirely on an ordinary run rather than reported
+            # as applied:false, so nothing downstream has to decide
+            # what an empty prop block means.
+            **({"prop": book.summary()} if book is not None else {}),
             "trades": trades[-200:],
             # The WHOLE run, thinned - not the last 500 points.
             #
