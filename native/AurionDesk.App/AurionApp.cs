@@ -34,6 +34,7 @@ public sealed class AurionApp : Application
 
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
+        Program.Note("the window is being built");
         var theme = Theme.Dark;
 
         _window = new Window
@@ -114,6 +115,7 @@ public sealed class AurionApp : Application
             shell.Show(session.SignedIn ? command : login);
         };
 
+        Program.Note("the pages are built");
         var root = shell.Build(new Grid());
         shell.SetRail(Array.Empty<string>());
         shell.Show(login);
@@ -124,6 +126,7 @@ public sealed class AurionApp : Application
         root.Background = Brush(theme, "Bg");
         _window.Content = root;
         _window.Activate();
+        Program.Note("the window is up");
     }
 
     /// <summary>

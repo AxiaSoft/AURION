@@ -25,10 +25,32 @@ public static class Program
     [STAThread]
     public static void Main()
     {
+        /* A WinExe has nowhere to print. Every step of the start is
+           therefore written next to the executable, so that "nothing
+           happened" can be read as a file rather than guessed at. The
+           cost is a few lines on disk; the alternative cost a whole
+           evening. */
+        Trace("start");
+        AppDomain.CurrentDomain.UnhandledException += (_, e) =>
+            Died("while starting", e.ExceptionObject as Exception);
+        try
+        {
+            Run();
+        }
+        catch (Exception e)
+        {
+            Died("while starting", e);
+        }
+        Trace("main returned");
+    }
+
+    private static void Run()
+    {
         /* Required before anything touches XAML, and it is what turns a
            missing Windows App Runtime into a message the user can act
            on rather than a silent failure to start. */
         XamlCheckProcessRequirements();
+        Trace("the Windows App Runtime is there");
 
         WinRT.ComWrappersSupport.InitializeComWrappers();
 
@@ -47,6 +69,7 @@ public static class Program
         };
 
         var desk = Boot();
+        Trace(desk is null ? "the desk did not take the port" : "the desk is serving");
 
         /* The parameter is named, not discarded: `_` as a lambda
            parameter is a real variable, and assigning the app to it
@@ -57,8 +80,18 @@ public static class Program
             var queue = DispatcherQueue.GetForCurrentThread();
             var context = new DispatcherQueueSynchronizationContext(queue);
             System.Threading.SynchronizationContext.SetSynchronizationContext(context);
-            _ = new AurionApp(desk);
+            Trace("building the window");
+            var app = new AurionApp(desk);
+            /* WinUI swallows what OnLaunched throws: the dispatcher
+               simply stops and the process leaves with code 0, which
+               is exactly the shape of "nothing happened". */
+            app.UnhandledException += (_, e) =>
+            {
+                e.Handled = true;
+                Died("while building the window", e.Exception);
+            };
         });
+        Trace("the window loop ended");
     }
 
     /// <summary>
@@ -84,6 +117,38 @@ public static class Program
             Environment.Exit(1);
             return null;
         }
+    }
+
+    /// <summary>The same record, for the window to write its own steps into.</summary>
+    public static void Note(string step) => Trace(step);
+
+    /// <summary>Write one line of the start sequence next to the exe.</summary>
+    private static void Trace(string step)
+    {
+        try
+        {
+            var where = Path.Combine(AppContext.BaseDirectory, "aurion-start.log");
+            File.AppendAllText(where,
+                $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {step}{Environment.NewLine}");
+        }
+        catch { /* a trace that cannot be written must not be the fault */ }
+    }
+
+    /// <summary>
+    /// The end of a start that did not work: on the record, and on the
+    /// screen, with the type and the stack - because the one thing a
+    /// person cannot act on is a program that simply is not there.
+    /// </summary>
+    private static void Died(string when, Exception? e)
+    {
+        var said = e is null
+            ? $"AURION stopped {when}, and said nothing about why."
+            : $"AURION stopped {when}.{Environment.NewLine}{Environment.NewLine}"
+                + $"{e.GetType().FullName}: {e.Message}{Environment.NewLine}{Environment.NewLine}"
+                + (e.StackTrace ?? "");
+        Trace(said.Replace(Environment.NewLine, " | "));
+        Say("AURION cannot start", said);
+        Environment.Exit(1);
     }
 
     /// <summary>
