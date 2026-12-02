@@ -6,11 +6,21 @@ namespace Aurion.Desk.App;
 /*
  * Execution - the book.
  *
- * Open positions and working orders, as the engine reports them. No
- * buttons yet: a Buy that half-works is worse than a Buy that is not
- * there, and the order ticket needs the symbol picker, the lot
- * stepper and the kill-switch state before it can be trusted with a
- * live account. Reading first, writing after.
+ * Open positions and working orders, as the engine reports them,
+ * and the three controls that change them: a market ticket, a close
+ * per position, and flatten-all.
+ *
+ * Everything that sends goes through the desk's own /api/order and
+ * /api/flatten - the same routes the browser posts to, so the prop
+ * gate, the kill switch and the engine's own refusals apply to this
+ * window exactly as they apply to that one. A native shortcut
+ * straight to the engine would be a second way to trade with none of
+ * those.
+ *
+ * Nothing is sent twice. The ticket refuses while a send is in
+ * flight, and the irreversible controls ask first - the web desk
+ * confirms flatten and a trader who has learned that will not expect
+ * this window to be quieter about it.
  *
  * Floating P/L is coloured, and nothing else on this page is. A
  * profit and a loss are the two facts a trader reads from across the
@@ -21,9 +31,20 @@ public sealed class ExecutionPage : SnapshotPage
     private readonly StackPanel _positions = new();
     private readonly StackPanel _orders = new();
 
+    private readonly ComboBox _symbol = new();
+    private readonly TextBox _volume = new();
+    private readonly Button _buy = new();
+    private readonly Button _sell = new();
+    private readonly Button _flatten = new();
+    private readonly TextBlock _message = new();
+
+    private readonly DeskClient _client;
+    private bool _sending;
+
     public ExecutionPage(Shell shell, PageKit kit, DeskClient desk, Session session)
         : base(shell, kit, desk, session)
     {
+        _client = desk;
     }
 
     public override string TitleKey => "nav.execution";
@@ -35,10 +56,140 @@ public sealed class ExecutionPage : SnapshotPage
 
     protected override void Compose(StackPanel body)
     {
+        body.Children.Add(Shell.Card(Ticket()));
         body.Children.Add(Shell.Card(Section("command.positions", _positions,
             Kit.Head("exec.ticket", "markets.symbol", "exec.type", "exec.volume", "command.profit"))));
         body.Children.Add(Shell.Card(Section("exec.title", _orders,
             Kit.Head("exec.ticket", "markets.symbol", "exec.type", "exec.volume", "exec.price_open"))));
+    }
+
+    /* ---- the ticket ---------------------------------------------------- */
+
+    private StackPanel Ticket()
+    {
+        _symbol.PlaceholderText = Kit.Say("markets.symbol");
+        _symbol.MinWidth = 160;
+
+        /* A text box, not a stepper. The lot step differs per broker
+           and per symbol, and a stepper that moves in a size the
+           broker will refuse is a control that invents rejections. */
+        _volume.PlaceholderText = Kit.Say("exec.volume");
+        _volume.MinWidth = 100;
+
+        _buy.Content = Kit.Say("exec.buy");
+        _sell.Content = Kit.Say("exec.sell");
+        _flatten.Content = Kit.Say("exec.close_all");
+        _buy.Click += async (_, _) => await Send("buy");
+        _sell.Click += async (_, _) => await Send("sell");
+        _flatten.Click += async (s, _) => await Flatten((Button)s);
+
+        _message.Foreground = Kit.Colour("Muted");
+        _message.TextWrapping = Microsoft.UI.Xaml.TextWrapping.Wrap;
+
+        var row = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 8,
+            Children = { _symbol, _volume, _buy, _sell, _flatten },
+        };
+
+        return new StackPanel
+        {
+            Spacing = 10,
+            Children = { Kit.Heading("exec.manual"), row, _message },
+        };
+    }
+
+    private async Task Send(string side)
+    {
+        if (_sending) return;
+
+        var symbol = _symbol.SelectedItem as string ?? "";
+        if (symbol.Length == 0)
+        {
+            Tell("exec.need_symbol", "Gold");
+            return;
+        }
+
+        /* Parsed with the invariant culture, deliberately. A desk
+           running in a locale that writes 0,10 must not send a tenth
+           of a lot as ten. */
+        if (!double.TryParse(_volume.Text.Trim(),
+                System.Globalization.NumberStyles.Float,
+                System.Globalization.CultureInfo.InvariantCulture,
+                out var volume) || !(volume > 0))
+        {
+            Tell("exec.need_volume", "Gold");
+            return;
+        }
+
+        if (!await Ask.Confirm(_message, Kit, "exec.confirm_send")) return;
+
+        _sending = true;
+        Arm(false);
+        Tell("exec.sending", "Muted");
+        try
+        {
+            var answer = await _client.Post("api/order", new JsonObject
+            {
+                ["action"] = side,
+                ["side"] = side,
+                ["source"] = "desk",
+                ["symbol"] = symbol,
+                ["volume"] = volume,
+            });
+
+            /* No answer is not a refusal. The order may well have
+               reached MetaTrader and the reply been lost on the way
+               back, so the window says the request failed - not that
+               the trade did not happen - and the book below will say
+               which within two seconds. */
+            Tell(answer is null ? "errors.generic"
+                : Auth.Truthy(answer["ok"]) ? "logs.order_sent" : "logs.order_fail",
+                answer is not null && Auth.Truthy(answer["ok"]) ? "Ok" : "Bad");
+        }
+        finally
+        {
+            _sending = false;
+            Arm(true);
+        }
+    }
+
+    private async Task Flatten(Button button)
+    {
+        if (!await Ask.Confirm(button, Kit, "exec.confirm_flat")) return;
+
+        button.IsEnabled = false;
+        try
+        {
+            var answer = await _client.Post("api/flatten", new JsonObject
+            {
+                ["reason"] = "desk",
+            });
+            Tell(answer is not null && Auth.Truthy(answer["ok"])
+                ? "exec.close_all" : "errors.generic",
+                answer is not null && Auth.Truthy(answer["ok"]) ? "Ok" : "Bad");
+        }
+        finally
+        {
+            /* Re-enabled even on success. The positions may not all
+               have closed - a refused leg leaves the rest open - and
+               a disabled button would be the window deciding the job
+               is done on the engine's behalf. */
+            button.IsEnabled = true;
+        }
+    }
+
+    private void Arm(bool on)
+    {
+        _buy.IsEnabled = on;
+        _sell.IsEnabled = on;
+    }
+
+    private void Tell(string key, string token)
+    {
+        _message.Text = Kit.Say(key);
+        _message.Foreground = Kit.Colour(token);
     }
 
     private StackPanel Section(string title, Panel rows, Grid head) => new()
@@ -49,6 +200,23 @@ public sealed class ExecutionPage : SnapshotPage
 
     protected override void Paint(JsonNode? data)
     {
+        /* The instruments the engine is actually receiving ticks for,
+           which is the only set an order can route to. A free-text
+           symbol field is a way to send a trade to a chart nobody
+           has attached. */
+        var symbols = (data?["ticks"] as JsonObject)?.Select(t => t.Key).ToList() ?? new List<string>();
+        if (!symbols.SequenceEqual(_symbol.Items.OfType<string>()))
+        {
+            var chosen = _symbol.SelectedItem as string;
+            _symbol.Items.Clear();
+            foreach (var symbol in symbols) _symbol.Items.Add(symbol);
+            /* Keep the trader's choice across the redraw if it is
+               still live; silently moving the selection under a
+               ticket is how the wrong instrument gets bought. */
+            if (chosen is not null && symbols.Contains(chosen)) _symbol.SelectedItem = chosen;
+            else if (symbols.Count == 1) _symbol.SelectedIndex = 0;
+        }
+
         Fill(_positions, PageKit.Rows(data?["positions"]).Select(Position));
         Fill(_orders, PageKit.Rows(data?["orders"]).Select(Order));
 
@@ -63,8 +231,9 @@ public sealed class ExecutionPage : SnapshotPage
         }
     }
 
-    private Grid Position(JsonNode? row)
+    private Microsoft.UI.Xaml.UIElement Position(JsonNode? row)
     {
+        var ticket = Auth.JsText(row?["ticket"]);
         var profit = PageKit.Number(row?["profit"]);
         var grid = Kit.Row(new[]
         {
@@ -83,7 +252,50 @@ public sealed class ExecutionPage : SnapshotPage
             pl.Foreground = Kit.Colour(profit > 0 ? "Ok" : profit < 0 ? "Bad" : "Ink");
         }
 
-        return grid;
+        if (ticket.Length == 0) return grid;
+
+        var close = new Button
+        {
+            Content = Kit.Say("exec.close"),
+            HorizontalAlignment = HorizontalAlignment.Right,
+        };
+        close.Click += async (s, _) => await Close((Button)s, ticket);
+
+        var line = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 10,
+            Children = { grid, close },
+        };
+        /* The row keeps the width; only the button is extra. */
+        grid.Width = double.NaN;
+        return line;
+    }
+
+    private async Task Close(Button button, string ticket)
+    {
+        if (!await Ask.Confirm(button, Kit, "exec.confirm_close")) return;
+
+        button.IsEnabled = false;
+        try
+        {
+            var answer = await _client.Post("api/order", new JsonObject
+            {
+                ["action"] = "close",
+                ["ticket"] = ticket,
+            });
+            Tell(answer is not null && Auth.Truthy(answer["ok"])
+                ? "logs.order_sent" : "logs.order_fail",
+                answer is not null && Auth.Truthy(answer["ok"]) ? "Ok" : "Bad");
+        }
+        finally
+        {
+            /* Usually this button is already gone, repainted away
+               with the position. Re-enabling matters for when it is
+               not: a refused close has to leave a control the trader
+               can press again. */
+            button.IsEnabled = true;
+        }
     }
 
     private Grid Order(JsonNode? row) => Kit.Row(new[]

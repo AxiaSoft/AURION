@@ -157,6 +157,16 @@ const recipes = new Set(
   for (const m of (navBlock ? navBlock[1] : "").matchAll(/"(\w+)"/g)) {
     dotted.push("nav." + m[1]);
   }
+  /* Not every key reaches I18n through Say(): a confirmation passes
+     its question on to the dialog helper, and that argument is
+     exactly the kind of string nobody re-reads. So anything in the
+     native sources shaped like a key is required to be one. The
+     shape is narrow enough - lower-case, one dot, no slash - that a
+     path or a mime type cannot wander in. */
+  for (const m of all.matchAll(/"([a-z][a-z0-9_]*\.[a-z0-9_]+)"/g)) {
+    if (!dotted.includes(m[1])) dotted.push(m[1]);
+  }
+
   const missing = dotted.filter((key) =>
     key.split(".").reduce((node, part) => (node ?? {})[part], en) === undefined);
   ok(dotted.length > 5 && missing.length === 0,
