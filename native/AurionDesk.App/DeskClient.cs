@@ -21,9 +21,11 @@ namespace Aurion.Desk.App;
 public sealed class DeskClient : IDisposable
 {
     private readonly HttpClient _http;
+    private readonly Session _session;
 
-    public DeskClient()
+    public DeskClient(Session session)
     {
+        _session = session;
         var (_, port) = Desk.Address();
         _http = new HttpClient
         {
@@ -57,12 +59,55 @@ public sealed class DeskClient : IDisposable
     /// </summary>
     public Task<JsonNode?> Snapshot() => Get("api/snapshot");
 
+    /// <summary>
+    /// The engine's and the desk's own console output. Both run
+    /// hidden on Windows, so this is the only place their lines are
+    /// visible - which is why the Terminal page exists at all.
+    /// </summary>
+    public Task<JsonNode?> Logs() => Get("api/logs");
+
+    /// <summary>Ask the desk to do something, with a JSON body.</summary>
+    public async Task<JsonNode?> Post(string path, JsonNode body)
+    {
+        try
+        {
+            using var request = Request(HttpMethod.Post, path);
+            request.Content = new StringContent(
+                body.ToJsonString(), System.Text.Encoding.UTF8, "application/json");
+            using var answer = await _http.SendAsync(request);
+            return JsonNode.Parse(await answer.Content.ReadAsStringAsync());
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// The session rides on the Authorization header, never on the
+    /// query string. A token in a URL ends up in every log and proxy
+    /// line that touches the request, and a desk that leaks its own
+    /// session token has not authenticated anything.
+    /// </summary>
+    private HttpRequestMessage Request(HttpMethod method, string path)
+    {
+        var request = new HttpRequestMessage(method, path);
+        if (_session.SignedIn)
+        {
+            request.Headers.Authorization =
+                new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", _session.Token);
+        }
+
+        return request;
+    }
+
     private async Task<JsonNode?> Get(string path)
     {
         try
         {
-            var body = await _http.GetStringAsync(path);
-            return JsonNode.Parse(body);
+            using var request = Request(HttpMethod.Get, path);
+            using var answer = await _http.SendAsync(request);
+            return JsonNode.Parse(await answer.Content.ReadAsStringAsync());
         }
         catch
         {

@@ -153,13 +153,23 @@ public sealed class Shell
     /// sentence is exactly what would have to be invented, in three
     /// languages, for a state the finished product never has.
     /// </summary>
-    public ISet<string> Ready { get; } = new HashSet<string>();
+    private readonly Dictionary<string, Button> _navButtons = new();
+
+    /// <summary>
+    /// Which rail items lead anywhere right now. Called again
+    /// whenever that changes - signing in is the obvious case.
+    /// </summary>
+    public void SetRail(IEnumerable<string> ready)
+    {
+        var live = new HashSet<string>(ready);
+        foreach (var (key, button) in _navButtons) button.IsEnabled = live.Contains(key);
+    }
 
     private Button NavButton(string key)
     {
         var button = NavChrome(key);
-        button.IsEnabled = Ready.Contains(key);
         button.Click += (_, _) => Navigated?.Invoke(key);
+        _navButtons[key] = button;
         return button;
     }
 

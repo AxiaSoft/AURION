@@ -59,15 +59,17 @@ public sealed class AurionApp : Application
 
         var lang = Language();
         var shell = new Shell(theme, lang);
+        var kit = new PageKit(shell, lang);
 
-        /* One client for the whole window.
+        /* One session and one client for the whole window.
            Every view reading the desk through the same HttpClient is
            how they end up agreeing with each other: one connection
-           pool, one timeout, one answer per poll. */
-        var desk = new DeskClient();
+           pool, one timeout, one token, one answer per poll. */
+        var session = new Session();
+        var desk = new DeskClient(session);
 
-        var command = new CommandPage(shell, lang, desk);
-        /* The page drives the light in the bar: there is one poll, and
+        var command = new CommandPage(shell, lang, desk, session);
+        /* Command drives the light in the bar: there is one poll, and
            everything that shows the engine's state reads the same
            answer from it. Two pollers would eventually disagree, and
            the one on screen would be whichever answered last. */
@@ -85,16 +87,36 @@ public sealed class AurionApp : Application
         {
             ["command"] = command,
             ["markets"] = new MarketsPage(shell, lang, desk),
+            ["intelligence"] = new IntelligencePage(shell, kit, desk, session),
+            ["strategies"] = new StrategiesPage(shell, kit, desk, session),
+            ["risk"] = new RiskPage(shell, kit, desk, session),
+            ["execution"] = new ExecutionPage(shell, kit, desk, session),
+            ["charts"] = new ChartsPage(shell, kit, desk, session),
+            ["terminal"] = new TerminalPage(shell, kit, desk, session),
+            ["history"] = new HistoryPage(shell, kit, desk, session),
+            ["settings"] = new SettingsPage(shell, kit, desk, session, lang, theme),
         };
-        foreach (var key in pages.Keys) shell.Ready.Add(key);
 
         shell.Navigated += key =>
         {
             if (pages.TryGetValue(key, out var page)) shell.Show(page);
         };
 
+        /* The rail is dead until somebody is signed in.
+           Not hidden - the shape of the product is not a secret, and
+           a rail that appears all at once after sign-in is a rail
+           that has to be re-learned at the worst moment. Disabled
+           says the same thing without a sentence to translate. */
+        var login = new LoginPage(shell, kit, desk, session);
+        session.Changed += () =>
+        {
+            shell.SetRail(session.SignedIn ? pages.Keys : Array.Empty<string>());
+            shell.Show(session.SignedIn ? command : login);
+        };
+
         var root = shell.Build(new Grid());
-        shell.Show(command);
+        shell.SetRail(Array.Empty<string>());
+        shell.Show(login);
 
         /* Under the acrylic, not instead of it: the backdrop is what
            the glass has to frost, and a fully opaque root would leave

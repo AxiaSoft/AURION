@@ -20,18 +20,17 @@ const ok = (c, m, d) => {
   else console.log("ok   " + m + (d ? "  — " + d : ""));
 };
 
+/* Every file of the native window, found rather than listed.
+   A list is a thing to forget to add a page to - and the page nobody
+   added is the page whose colours and keys were never checked. */
+const walk = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
+  e.isDirectory() ? walk(dir + "/" + e.name)
+    : e.name.endsWith(".cs") ? [dir + "/" + e.name] : []);
+
 const SOURCES = [
-  "native/AurionDesk.App/AurionApp.cs",
-  "native/AurionDesk.App/Shell.cs",
-  "native/AurionDesk.App/CommandPage.cs",
-  "native/AurionDesk.App/DeskClient.cs",
-  "native/AurionDesk.App/LiveSocket.cs",
-  "native/AurionDesk.App/MarketsPage.cs",
-  "native/AurionDesk.App/IPage.cs",
-  "native/AurionDesk.App/Program.cs",
-  "native/AurionDesk.Ui/Glass.cs",
-  "native/AurionDesk.Ui/GlassLayer.cs",
-];
+  ...walk("native/AurionDesk.App"),
+  ...walk("native/AurionDesk.Ui"),
+].filter((f) => !f.includes("/obj/") && !f.includes("/bin/"));
 
 const src = SOURCES.map((f) => ({ file: f, text: fs.readFileSync(f, "utf8") }));
 const all = src.map((s) => s.text).join("\n");

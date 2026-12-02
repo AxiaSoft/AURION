@@ -36,11 +36,18 @@ public sealed class CommandPage : IPage
     private DispatcherQueueTimer? _timer;
     private DispatcherQueue? _queue;
 
-    public CommandPage(Shell shell, string lang, DeskClient desk)
+    public CommandPage(Shell shell, string lang, DeskClient desk, Session session)
     {
         _shell = shell;
         _lang = lang;
         _desk = desk;
+
+        /* The stream carries the session the window is signed in
+           with, read at connect time rather than captured once: the
+           socket outlives a sign-in and would otherwise spend the
+           session reconnecting with the empty token it was built
+           with. */
+        _live.Token = () => session.SignedIn ? session.Token : null;
     }
 
     public string TitleKey => "nav.command";
