@@ -973,7 +973,20 @@ public static class Desk
             var lic = await Engine.Proxy(Where(), "GET", "/v1/license");
             if (lic is null || IsOffline(lic))
             {
-                res.Json(503, Err("engine_offline"));
+                /* Carrying the reason. "Engine is not reachable yet"
+                   is what the trader sees, and when the engine IS
+                   answering health checks that sentence is not only
+                   unhelpful, it is wrong: what failed was this one
+                   call, and only its own detail says why. */
+                var detail = Auth.JsText(lic?["detail"]);
+                EngineSupervisor.LogLine("license gate: /v1/license refused: "
+                    + (detail.Length > 0 ? detail : "no answer") + " at " + Where().Host + ":" + Where().Port);
+                res.Json(503, new JsonObject
+                {
+                    ["ok"] = false,
+                    ["error"] = "engine_offline",
+                    ["detail"] = detail,
+                });
                 return true;
             }
             var licData = (lic as JsonObject)?["data"] as JsonObject ?? new JsonObject();
