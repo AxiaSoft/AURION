@@ -614,7 +614,88 @@ public static class EngineSupervisor
             return false;
         }
         _watching = true;
+        Wire();
+        Beat();
         return true;
+    }
+
+    /// <summary>
+    /// Give the supervisor the real world to watch.
+    ///
+    /// Every seam above defaults to something inert - Healthy always
+    /// false, PortHeld always false, no starter - because the tests
+    /// drive them and a test suite must not be able to spawn
+    /// interpreters or open sockets by accident. Production has to
+    /// supply the real ones, and until now nothing did: the port
+    /// flipped `_watching` to true and watched nothing at all.
+    ///
+    /// A seam someone has already set is left alone, so a host that
+    /// wants to supervise differently - or a test that got here -
+    /// keeps its own.
+    /// </summary>
+    private static void Wire()
+    {
+        Healthy = () =>
+        {
+            try { return Engine.Healthy(Engine.Base(Config.Load())).GetAwaiter().GetResult(); }
+            catch { return false; }
+        };
+
+        /* Asked by connecting, not by trusting a handle we spawned:
+           the engine can be started by this desk, by a repair
+           install, by a previous desk or by the trader from a
+           console, and only the socket knows about all of them.
+           A refusal is the one answer that means free - everything
+           else counts as held, because the question this guards is
+           "may I start a second engine" and the safe answer to any
+           doubt is no. */
+        PortHeld = () =>
+        {
+            try
+            {
+                using var socket = new System.Net.Sockets.TcpClient();
+                var connected = socket.ConnectAsync("127.0.0.1", (int)EnginePort()).Wait(1500);
+                return connected;
+            }
+            catch (AggregateException e) when (e.InnerException is System.Net.Sockets.SocketException)
+            {
+                return false;
+            }
+            catch
+            {
+                return true;
+            }
+        };
+
+        Request = (method, path, body, timeoutMs) =>
+            Engine.Proxy(Engine.Base(Config.Load()), method, path, body, timeoutMs)
+                .GetAwaiter().GetResult();
+
+        Sleep = ms => Thread.Sleep((int)Math.Max(0, ms));
+    }
+
+    /// <summary>
+    /// The heartbeat. Every five seconds, forever, on a thread of its
+    /// own: the desk's request loop must not be the thing that
+    /// notices the engine died, because a desk busy serving a page
+    /// is exactly a desk that is not noticing anything.
+    /// </summary>
+    private static void Beat()
+    {
+        var beat = new Thread(() =>
+        {
+            while (_watching)
+            {
+                try { Tick(); }
+                catch (Exception e) { LogLine($"the watch itself failed: {e.Message}"); }
+                Thread.Sleep(CheckMs);
+            }
+        })
+        {
+            IsBackground = true,
+            Name = "engine-supervisor",
+        };
+        beat.Start();
     }
 
     public static void Stop() => _watching = false;
