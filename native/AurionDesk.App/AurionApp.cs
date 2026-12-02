@@ -261,7 +261,6 @@ public sealed class AurionApp : Application, IXamlMetadataProvider
                 await desk.Post("api/notify/" + Uri.EscapeDataString(id) + "/dismiss", new JsonObject());
                 await command.ReadNow();
             })));
-        command.ReadSupport();
 
         /* The pages exist from the start, and the Shell builds each
            one's element the first time it is shown. Keeping the page

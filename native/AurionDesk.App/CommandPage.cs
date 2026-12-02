@@ -28,9 +28,19 @@ public sealed class CommandPage : IPage
     private readonly string _lang;
     private readonly DeskClient _desk;
 
-    private readonly TextBlock _engine = new();
-    private readonly TextBlock _build = new();
-    private readonly TextBlock _support = new();
+
+    /* The masthead, the risk pair and the connect banner, which
+       the web Command Centre leads with and this page did not
+       have. */
+    private readonly TextBlock _accountType = new();
+    private readonly TextBlock _accountId = new();
+    private readonly TextBlock _profitPct = new();
+    private readonly StackPanel _wizard = new();
+    private readonly StackPanel _risk = new();
+    private readonly TextBlock _dailyPl = new();
+    private readonly TextBlock _drawdown = new();
+    private readonly TextBlock _dailyLimit = new();
+    private readonly TextBlock _ddLimit = new();
 
     /* The account, as the web desk's Command view leads with it:
        equity and floating P/L given the room, the reference figures
@@ -87,7 +97,9 @@ public sealed class CommandPage : IPage
         var kit = new PageKit(_shell, _lang);
 
         var cards = new StackPanel { Spacing = 14 };
+        cards.Children.Add(_shell.Card(Wizard(kit)));
         cards.Children.Add(_shell.Card(Money(kit)));
+        cards.Children.Add(_shell.Card(Risk(kit)));
         cards.Children.Add(_shell.Card(Reference(kit)));
         cards.Children.Add(_shell.Card(new StackPanel
         {
@@ -104,9 +116,14 @@ public sealed class CommandPage : IPage
             Spacing = 8,
             Children = { kit.Heading("strategies.live"), _strategies },
         }));
-        cards.Children.Add(_shell.Card(Section("about.state", _engine)));
-        cards.Children.Add(_shell.Card(Section("upd.current_build", _build)));
-        cards.Children.Add(_shell.Card(Section("about.support", _support)));
+        /* The engine state, the build and the support window used
+           to have a card each at the bottom of this page. None of
+           the three is on the web Command Centre: the engine is the
+           light in the top bar, the build lives in Settings →
+           Update, and the support window is a fact on the About
+           page. Three cards of chrome under the one screen a trader
+           watches their money on was the native desk's own
+           invention, so they are gone. */
 
         var page = new ScrollViewer
         {
@@ -127,6 +144,81 @@ public sealed class CommandPage : IPage
            still stops when it leaves the screen. */
         page.Loaded += (_, _) => Program.Guarded(() => Start(page.DispatcherQueue));
         return page;
+    }
+
+    /// <summary>
+    /// The banner that says the desk has no live terminal, and the
+    /// four steps that fix it.
+    ///
+    /// Hidden the moment an EA is attached and back when the last
+    /// one goes, exactly as the web banner behaves: it is the first
+    /// thing a new install needs and the last thing a working desk
+    /// should carry.
+    /// </summary>
+    private StackPanel Wizard(PageKit kit)
+    {
+        _wizard.Spacing = 8;
+        _wizard.Children.Add(kit.Heading("command.ready"));
+        _wizard.Children.Add(new TextBlock
+        {
+            Text = Say("command.hero"),
+            FontSize = 18,
+            Foreground = _shell.Text("Ink"),
+            TextWrapping = TextWrapping.Wrap,
+        });
+        _wizard.Children.Add(kit.Note("command.connect_hint"));
+        _wizard.Children.Add(kit.Heading("wizard.title"));
+        _wizard.Children.Add(Step(kit, 1, "wizard.step1"));
+        _wizard.Children.Add(Step(kit, 2, "wizard.step2"));
+        _wizard.Children.Add(Step(kit, 3, "wizard.step3"));
+        _wizard.Children.Add(Step(kit, 4, "wizard.step4"));
+        _wizard.Children.Add(kit.Note("status.ea_file_hint"));
+        return _wizard;
+    }
+
+    private StackPanel Step(PageKit kit, int number, string key) => new()
+    {
+        Orientation = Orientation.Horizontal,
+        Spacing = 10,
+        Children =
+        {
+            new TextBlock
+            {
+                Text = number.ToString(),
+                FontFamily = PageKit.Mono,
+                FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+                Foreground = _shell.Text("Accent"),
+                MinWidth = 18,
+            },
+            kit.Note(key),
+        },
+    };
+
+    /// <summary>
+    /// The two figures that can end an account, each against the
+    /// limit it is measured on.
+    ///
+    /// Only drawn while the prop guard is on. With it off the
+    /// engine stops computing them, and two bars at nought would be
+    /// reporting a measurement nobody took.
+    /// </summary>
+    private StackPanel Risk(PageKit kit)
+    {
+        _risk.Spacing = 6;
+        _risk.Children.Add(kit.Heading("risk.sec_limits"));
+        _risk.Children.Add(kit.Line("command.daily_pl", _dailyPl));
+        _risk.Children.Add(_dailyLimit);
+        _risk.Children.Add(kit.Line("command.drawdown", _drawdown));
+        _risk.Children.Add(_ddLimit);
+
+        foreach (var note in new[] { _dailyLimit, _ddLimit })
+        {
+            note.FontSize = 11;
+            note.Foreground = _shell.Text("Faint");
+            note.HorizontalAlignment = HorizontalAlignment.Right;
+        }
+
+        return _risk;
     }
 
     /// <summary>
@@ -160,7 +252,29 @@ public sealed class CommandPage : IPage
         figures.Children.Add(left);
         figures.Children.Add(right);
 
-        return new StackPanel { Spacing = 10, Children = { figures } };
+        /* Who the account is, above the money. The web masthead
+           carries the type on one line and the broker, server,
+           margin mode and leverage on the next - read together,
+           because "is this the funded account or the demo" is the
+           question behind every figure under it. */
+        _accountType.FontSize = 13;
+        _accountType.CharacterSpacing = 40;
+        _accountType.Foreground = _shell.Text("Muted");
+        _accountId.FontSize = 12;
+        _accountId.Foreground = _shell.Text("Faint");
+        _accountId.TextWrapping = TextWrapping.Wrap;
+
+        /* The share of the balance, beside the amount and never
+           under it: "+139.61" alone does not say whether that is a
+           good day or a rounding error. */
+        _profitPct.FontFamily = PageKit.Mono;
+        _profitPct.FontSize = 12;
+
+        return new StackPanel
+        {
+            Spacing = 10,
+            Children = { _accountType, _accountId, figures, _profitPct },
+        };
     }
 
     private StackPanel Reference(PageKit kit) => new()
@@ -173,33 +287,8 @@ public sealed class CommandPage : IPage
             kit.Line("command.margin", _margin),
             kit.Line("command.free_margin", _free),
             kit.Line("command.leverage", _leverage),
-            kit.Line("command.login", _login),
-            kit.Line("command.server", _server),
         },
     };
-
-    private StackPanel Section(string titleKey, TextBlock value)
-    {
-        value.TextWrapping = TextWrapping.Wrap;
-        value.Foreground = _shell.Text("Ink");
-        value.Text = Say("about.checking");
-
-        return new StackPanel
-        {
-            Spacing = 10,
-            Children =
-            {
-                new TextBlock
-                {
-                    Text = Say(titleKey),
-                    FontSize = 13,
-                    CharacterSpacing = 40,
-                    Foreground = _shell.Text("Muted"),
-                },
-                value,
-            },
-        };
-    }
 
     /* ---- the poll ------------------------------------------------------ */
 
@@ -295,8 +384,6 @@ public sealed class CommandPage : IPage
     /// </summary>
     private void ShowEngine(string state)
     {
-        var up = state is "online" or "busy";
-        _engine.Text = Say(up ? "status.engine_live" : "status.engine_down");
         EngineStateChanged?.Invoke(state.Length == 0 ? "offline" : state);
     }
 
@@ -348,31 +435,6 @@ public sealed class CommandPage : IPage
         if (notes is not null) Noted?.Invoke(notes);
         ShowAccount(snapshot);
 
-        var build = health["build"];
-        var version = Text(build?["version"]);
-        _build.Text = Truthy(build?["restart_required"])
-            ? Say("upd.restart_hint")
-            : (version.Length > 0 ? version : Say("about.checking"));
-    }
-
-    /// <summary>
-    /// The support window, read off disk rather than asked for over
-    /// the API: it is the one thing on this page that must be true
-    /// even when nothing is answering.
-    /// </summary>
-    public void ReadSupport()
-    {
-        try
-        {
-            var status = SupportWindow.Status();
-            _support.Text = Truthy(status["expired"])
-                ? Say("sup.eos_title")
-                : Say("license.st_active");
-        }
-        catch
-        {
-            _support.Text = Say("about.checking");
-        }
     }
 
     /// <summary>
@@ -404,6 +466,52 @@ public sealed class CommandPage : IPage
         _login.Text = Nonempty(Text(account?["login"]));
         _server.Text = Nonempty(Text(account?["server"]));
 
+        /* The identity band. Only the parts the broker actually
+           sent: a trailing separator with nothing after it reads as
+           a field that failed to load. */
+        var label = Text(account?["account_label"] ?? account?["account_type"]);
+        _accountType.Text = label.Length > 0 ? label : Say("command.title_account");
+
+        var bits = new List<string>();
+        foreach (var part in new[]
+                 {
+                     Text(account?["company"]),
+                     Text(account?["server"]),
+                     Text(account?["margin_mode"]),
+                     leverage is null ? "" : "1:" + PageKit.Show(leverage, 0),
+                 })
+        {
+            if (part.Length > 0) bits.Add(part);
+        }
+
+        _accountId.Text = string.Join(" \u00b7 ", bits);
+
+        var balance = PageKit.Number(account?["balance"]) ?? 0;
+        var share = balance > 0 && profit is not null ? profit.Value / balance * 100 : (double?)null;
+        _profitPct.Text = share is null ? PageKit.Dash : share.Value.ToString("+0.00;-0.00;0.00") + "%";
+        _profitPct.Foreground = _shell.Text(share is null ? "Muted" : share >= 0 ? "Ok" : "Bad");
+
+        /* The banner goes when a bridge chart is attached, and
+           comes back when the last one is removed. */
+        var agents = PageKit.Rows(mt5?["agents"]);
+        _wizard.Visibility = agents.Count > 0 ? Visibility.Collapsed : Visibility.Visible;
+
+        var prop = snap?["prop"];
+        var propOn = prop is not null && !Truthy(prop["disabled"])
+            && Text(prop["enabled"]) != "false";
+        _risk.Visibility = propOn ? Visibility.Visible : Visibility.Collapsed;
+
+        if (propOn)
+        {
+            var profile = prop?["profile"];
+            Meter(_dailyPl, _dailyLimit,
+                PageKit.Number(prop?["daily_pl_pct"]),
+                PageKit.Number(profile?["max_daily_loss_pct"]));
+            Meter(_drawdown, _ddLimit,
+                PageKit.Number(prop?["drawdown_pct"]),
+                PageKit.Number(profile?["max_drawdown_pct"]));
+        }
+
         var positions = PageKit.Rows(snap?["positions"] ?? mt5?["positions"]);
         _positions.Children.Clear();
         foreach (var row in positions.Take(50))
@@ -431,6 +539,40 @@ public sealed class CommandPage : IPage
             }, "Ink"));
         }
         if (_strategies.Children.Count == 0) _strategies.Children.Add(kit.Note("strategies.none"));
+    }
+
+    /// <summary>
+    /// One risk figure against the limit it is measured on.
+    ///
+    /// The limit is spelled out rather than drawn as a bar: a bar
+    /// in a text row would be the one chart on the page with no
+    /// axis, and "3.10% of 5.00% allowed" is the sentence a trader
+    /// reads out loud anyway.
+    /// </summary>
+    private void Meter(TextBlock figure, TextBlock note, double? used, double? limit)
+    {
+        figure.Text = used is null
+            ? PageKit.Dash
+            : used.Value.ToString("+0.00;-0.00;0.00") + "%";
+
+        if (limit is null or <= 0)
+        {
+            note.Text = Say("risk.no_limit");
+            figure.Foreground = _shell.Text("Ink");
+            return;
+        }
+
+        note.Text = I18n.T(_lang, "risk.of_limit", new[]
+        {
+            new KeyValuePair<string, string>("n",
+                limit.Value.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) + "%"),
+        });
+
+        /* Red once the allowance is spent, amber from three
+           quarters of it. The trader needs the warning before the
+           account is closed, not at the moment it is. */
+        var spent = used is null ? 0 : Math.Abs(used.Value) / limit.Value;
+        figure.Foreground = _shell.Text(spent >= 1 ? "Bad" : spent >= 0.75 ? "Gold" : "Ink");
     }
 
     private static string Figure(JsonNode? node, string currency)
