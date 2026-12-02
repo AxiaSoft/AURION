@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 
 namespace Aurion.Desk.App;
@@ -148,7 +149,6 @@ public sealed class StrategiesPage : SnapshotPage
             Children =
             {
                 Kit.Heading("strategies.desk"),
-                Kit.Head("strategies.title", "strategies.winrate", "strategies.trades", "strategies.net", "about.state"),
                 _list,
             },
         }));
@@ -241,19 +241,23 @@ public sealed class StrategiesPage : SnapshotPage
     /// posts to, so a refusal from the engine - and the access log
     /// entry - are identical from either side.
     /// </summary>
-    private Grid Line(JsonNode? row)
+    /// <summary>
+    /// One strategy, as a card.
+    ///
+    /// A four-column table said how a strategy had done and nothing
+    /// about what it is doing. The browser's card carries both: the
+    /// strategy's own description, what it decided last and why it
+    /// decided it, whether that decision is this second's or a
+    /// minute old, and the full ledger - win rate, net, trades,
+    /// wins against losses, profit factor, average. The reason line
+    /// is the one a trader reads when the robot did nothing all
+    /// morning.
+    /// </summary>
+    private FrameworkElement Line(JsonNode? row)
     {
         var name = PageKit.Text(row?["name"] ?? row?["id"]);
         var on = Auth.Truthy(row?["enabled"]);
-
-        var line = Kit.Row(new[]
-        {
-            name,
-            Pct(PageKit.Number(row?["winrate"])),
-            PageKit.Show(PageKit.Number(row?["trades"]), 0),
-            PageKit.Show(PageKit.Number(row?["net"])),
-            "",
-        }, "Ink");
+        var custom = PageKit.Text(row?["kind"]) is { Length: > 0 } kind && kind != "builtin";
 
         var box = new CheckBox
         {
@@ -262,15 +266,194 @@ public sealed class StrategiesPage : SnapshotPage
             Content = Kit.Say(on ? "about.on" : "about.off"),
         };
         /* Checked/Unchecked rather than Click, and guarded: Paint
-           rebuilds this table every poll, and a box whose state is
+           rebuilds this list every poll, and a box whose state is
            set in code must not fire the handler that posts it back
            to the engine. */
         box.Checked += (_, _) => Program.Safely(() => Toggle(box, name, true));
         box.Unchecked += (_, _) => Program.Safely(() => Toggle(box, name, false));
-        Grid.SetColumn(box, 4);
-        line.Children.Add(box);
-        return line;
+
+        var head = new Grid();
+        head.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var titles = new StackPanel
+        {
+            Spacing = 2,
+            Children =
+            {
+                new TextBlock
+                {
+                    Text = name.Length > 0 ? name : PageKit.Dash,
+                    FontSize = 15,
+                    Foreground = Kit.Colour("Ink"),
+                },
+                new TextBlock
+                {
+                    Text = Kit.Say(custom ? "strategies.custom_about" : About(name)),
+                    TextWrapping = Microsoft.UI.Xaml.TextWrapping.Wrap,
+                    FontSize = 12,
+                    Foreground = Kit.Colour("Muted"),
+                },
+            },
+        };
+        head.Children.Add(titles);
+        Grid.SetColumn(box, 1);
+        head.Children.Add(box);
+
+        /* What it decided, and how recently. A decision taken in
+           the last minute outranks the watch pass's running read,
+           because that is the one the trader is looking for. */
+        var liveAt = When(row?["live_ts"]);
+        var lastAt = When(row?["last_ts"]);
+        var lastAct = PageKit.Text(row?["last_action"]);
+        var now = DateTimeOffset.UtcNow;
+        var fresh = lastAt is not null
+            && now - lastAt.Value < TimeSpan.FromMinutes(1)
+            && (liveAt is null || lastAt.Value + TimeSpan.FromSeconds(1) >= liveAt.Value);
+
+        string act;
+        string why;
+        bool live;
+        if (fresh && lastAct.Length > 0)
+        {
+            act = lastAct;
+            why = PageKit.Text(row?["last_reason"]);
+            live = false;
+        }
+        else if (PageKit.Text(row?["live_action"]) is { Length: > 0 } running)
+        {
+            act = running;
+            why = PageKit.Text(row?["live_reason"]);
+            live = true;
+        }
+        else
+        {
+            act = lastAct.Length > 0 ? lastAct : Idle;
+            why = PageKit.Text(row?["last_reason"]);
+            live = false;
+        }
+
+        var state = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 8,
+            Children =
+            {
+                new TextBlock
+                {
+                    Text = Kit.Say(on ? "strategies.enable" : "strategies.disable"),
+                    FontSize = 12,
+                    Foreground = Kit.Colour(on ? "Ok" : "Muted"),
+                },
+                new TextBlock
+                {
+                    Text = act,
+                    FontFamily = PageKit.Mono,
+                    Foreground = Kit.Colour(Tone(act)),
+                },
+                new TextBlock
+                {
+                    /* The running read, marked as such: the same
+                       word means something different when it is a
+                       second old and when it is a quarter of an
+                       hour old. */
+                    Text = live ? Kit.Say("strategies.live_hint") : "",
+                    FontSize = 11,
+                    Foreground = Kit.Colour("Ok"),
+                },
+                new TextBlock
+                {
+                    Text = Kit.Say(custom ? "strategies.custom" : "strategies.builtin_tag"),
+                    FontSize = 11,
+                    Foreground = Kit.Colour("Muted"),
+                },
+            },
+        };
+
+        var net = PageKit.Number(row?["net"]);
+        var average = PageKit.Number(row?["avg"]);
+        var factor = PageKit.Number(row?["profit_factor"]);
+        var wins = (int)(PageKit.Number(row?["wins"]) ?? 0);
+        var losses = (int)(PageKit.Number(row?["losses"]) ?? 0);
+
+        var ledger = new StackPanel
+        {
+            Spacing = 4,
+            Children =
+            {
+                Kit.Line("strategies.winrate", Figure(Pct(PageKit.Number(row?["win_rate"] ?? row?["winrate"])), "Ink")),
+                Kit.Line("strategies.net", Figure(PageKit.Show(net), Sign(net))),
+                Kit.Line("strategies.trades", Figure(PageKit.Show(PageKit.Number(row?["trades"]), 0), "Ink")),
+                Kit.Line("strategies.record", Figure(wins + "/" + losses, "Ink")),
+                Kit.Line("strategies.pf", Figure(factor is null ? PageKit.Dash : factor.Value.ToString("0.00"), "Ink")),
+                Kit.Line("strategies.avg", Figure(PageKit.Show(average), Sign(average))),
+            },
+        };
+
+        return Shell.Card(new StackPanel
+        {
+            Spacing = 8,
+            /* A disabled strategy still shows its whole record - it
+               is how a trader decides whether to switch it back on -
+               but the card stands back. */
+            Opacity = on ? 1 : 0.65,
+            Children =
+            {
+                head,
+                state,
+                ledger,
+                new TextBlock
+                {
+                    Text = why.Length > 0 ? why : Kit.Say("strategies.waiting"),
+                    TextWrapping = Microsoft.UI.Xaml.TextWrapping.Wrap,
+                    FontSize = 12,
+                    Foreground = Kit.Colour("Muted"),
+                },
+            },
+        });
     }
+
+    /* The last action's own word, left as the engine spelled it -
+       it is a machine state, not a sentence. */
+    private const string Idle = "idle";
+
+    private static TextBlock Figure(string text, string token) => new()
+    {
+        Text = text,
+        FontFamily = PageKit.Mono,
+        Foreground = Kit.Colour(token),
+    };
+
+    private static string Sign(double? value) =>
+        value is null || value.Value == 0 ? "Ink" : value.Value > 0 ? "Ok" : "Bad";
+
+    private static string Tone(string act) => act switch
+    {
+        "buy" or "long" => "Ok",
+        "sell" or "short" => "Bad",
+        _ => "Muted",
+    };
+
+    private static DateTimeOffset? When(JsonNode? stamp)
+    {
+        var text = PageKit.Text(stamp);
+        return DateTimeOffset.TryParse(text, System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.AssumeUniversal
+            | System.Globalization.DateTimeStyles.AdjustToUniversal, out var at)
+            ? at
+            : null;
+    }
+
+    /* What each built-in actually does. The browser keeps the same
+       table; a strategy the desk does not know by name falls back
+       to the generic line rather than printing a missing key. */
+    private static string About(string name) => name switch
+    {
+        "ema_rsi" => "strategies.ema_rsi_about",
+        "price_action" => "strategies.price_action_about",
+        "atr_breakout" => "strategies.atr_breakout_about",
+        "smart_money" => "strategies.smart_money_about",
+        _ => "strategies.active",
+    };
 
     /* Set in code, not by the trader. Putting a refused switch back
        raises Checked again, and without this the desk would answer
