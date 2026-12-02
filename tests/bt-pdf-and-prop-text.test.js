@@ -36,10 +36,20 @@ for (const code of ["en", "fa", "ar"]) PACKS[code] = JSON.parse(read(`lang/${cod
 // ── a canvas that writes down what it was asked to draw ──────────────
 function recorder() {
   const log = { text: [], rects: 0, images: 0, fills: 0 };
+  const draws = [];
+  log.draws = draws;
+  const ctxState = { align: "left" };
   const ctx = new Proxy({
     canvas: { width: 1190, height: 1684 },
     measureText: (s) => ({ width: String(s).length * 5 }),
-    fillText: (s, x, y) => log.text.push(String(s)),
+    /* The x it was drawn at and the width it will take, so the test
+       can prove nothing was painted outside the sheet or outside its
+       column. measureText below is the same metric the module used
+       when it decided whether to truncate. */
+    fillText: (s, x, y) => {
+      log.text.push(String(s));
+      draws.push({ s: String(s), x, w: String(s).length * 5, align: ctxState.align });
+    },
     fillRect: () => { log.rects++; },
     drawImage: () => { log.images++; },
     fill: () => { log.fills++; },
@@ -48,7 +58,7 @@ function recorder() {
     toDataURL: () => "data:image/jpeg;base64,/9j/",
   }, {
     get: (t, k) => (k in t ? t[k] : () => {}),
-    set: () => true,
+    set: (t, k, v) => { if (k === "textAlign") ctxState.align = v; return true; },
   });
   return { ctx, log };
 }
@@ -176,10 +186,11 @@ async function paint(lang) {
 (async () => {
   const fa = await paint("fa");
   const pages = fa.canvases;
-  /* 2 fixed pages + ceil(55/40) = 2 trade pages, times three
-     languages: the whole point is that one file carries all three. */
+  /* Per language: a divider, the summary, the charts, and
+     ceil(55/40) = 2 trade pages. Five, times three, in one file. */
+  const PER = 5;
   check("one export covers all three languages in one file",
-    pages.length === 12, `${pages.length} pages`);
+    pages.length === PER * 3, `${pages.length} pages`);
 
   const all = pages.map((c) => c._log.text.join(" | "));
   const everything = all.join(" || ");
@@ -189,7 +200,7 @@ async function paint(lang) {
   check("the wordmark is on the pages", everything.includes("AURION"));
 
   // The Persian section must be Persian.
-  const faPages = all.slice(0, 4).join(" || ");
+  const faPages = all.slice(0, PER).join(" || ");
   check("the Persian report is in Persian",
     faPages.includes(PACKS.fa.bt.pdf_title), PACKS.fa.bt.pdf_title);
   check("the Persian report states the rulebook verdict in Persian",
@@ -200,8 +211,8 @@ async function paint(lang) {
   check("no English engine sentence leaks into it",
     !faPages.includes("reached the") && !faPages.includes("Hours and dates are read"));
 
-  const enPages = all.slice(4, 8).join(" || ");
-  const arPages = all.slice(8, 12).join(" || ");
+  const enPages = all.slice(PER, PER * 2).join(" || ");
+  const arPages = all.slice(PER * 2, PER * 3).join(" || ");
   check("the English section is English", enPages.includes(PACKS.en.bt.pdf_title));
   check("the Arabic section is Arabic", arPages.includes(PACKS.ar.bt.pdf_title));
   check("the Arabic report says its verdict in Arabic", arPages.includes(PACKS.ar.bt.prop_failed));
@@ -224,6 +235,69 @@ async function paint(lang) {
     alphas.length > 0 && alphas.every((a) => a <= 0.2), alphas.join(" "));
   check("content sits on an opaque panel, not straight on the artwork",
     /panel:\s*"rgba\(16, 22, 34, \.82\)"/.test(src));
+
+  // ── 2b. the sections are separated, one language each ─────────────
+  //
+  // Asked for: one file, with the three languages as separate
+  // sections. A divider sheet is what makes a section a section -
+  // without one the file changes language halfway down a table.
+  const first = all[0], fourth = all[PER], seventh = all[PER * 2];
+  check("each language opens with a divider sheet",
+    [first, fourth, seventh].every((pg) => /\d+ از \d+|Section \d+ of \d+|القسم \d+ من \d+/.test(pg)),
+    first.slice(0, 60));
+  check("the divider names its language in that language",
+    first.includes("فارسی") && fourth.includes("English") && seventh.includes("العربية"));
+  check("the divider says which section of how many",
+    first.includes(PACKS.fa.bt.pdf_section.replace("{n}", "1").replace("{total}", "3")));
+  check("a divider lists what is in its section",
+    first.includes(PACKS.fa.bt.pdf_charts) && first.includes(PACKS.fa.bt.trades_title));
+  check("no section's divider leaks another language's name",
+    !first.includes("English") && !first.includes("العربية"));
+  /* Page numbers restart per section: inside the Persian part "4 / 5"
+     means the Persian part, which is the only one its reader reads. */
+  check("page numbers are counted within the section",
+    all[PER - 1].includes(`${PER} / ${PER}`), "last page of section one");
+
+  // ── 2c. nothing is painted outside its box ─────────────────────────
+  //
+  // Reported directly: text must not run outside its frame, and text
+  // in a table must stay inside the table. Every string the module
+  // drew is checked against the sheet, measured with the same metric
+  // the module used when it decided whether to truncate.
+  (() => {
+    const over = [];
+    for (const cv of pages) {
+      for (const dr of cv._log.draws) {
+        const left = dr.align === "right" ? dr.x - dr.w : (dr.align === "center" ? dr.x - dr.w / 2 : dr.x);
+        if (left < -1 || left + dr.w > 595 + 1) over.push(`${dr.s.slice(0, 18)} @${Math.round(left)}+${Math.round(dr.w)}`);
+      }
+    }
+    check("nothing is painted off the edge of the page", over.length === 0, over.slice(0, 3).join(" | "));
+  })();
+
+  // A cell that cannot fit must be cut, and must SAY it was cut.
+  (() => {
+    canvases.length = 0;
+    win.I18N.lang = "en";
+    win.I18N.pack = PACKS.en;
+    return PDF.export({}, {
+      data: (tr) => {
+        const d = runData(tr);
+        d.rows = [{
+          band: false, when: "2024-03-04 09:00",
+          side: "BUY", buy: true, lots: "0.10",
+          entry: "1.08421", exit: "1.08502", pips: "+8.1", pnl: "8.10", win: true,
+          why: "a reason so long that it could never fit inside the last column of this table and would run off the sheet",
+        }];
+        d.tradeCount = 1;
+        return d;
+      },
+    }).then(() => {
+      const body = canvases.map((c) => c._log.text.join(" | ")).join(" || ");
+      check("an over-long cell is truncated rather than overflowing",
+        !body.includes("run off the sheet") && /…/.test(body));
+    });
+  })();
 
   // ── 3. the engine says why in codes, not only in English ───────────
   const PY = `
@@ -278,6 +352,56 @@ print(json.dumps(b.summary()))
       .filter((k) => typeof PACKS[code].bt[k] !== "string");
     check(`the ${code} pack has the new labels`, missing.length === 0, missing.join(", "));
   }
+
+  // ── 4b. the session window is a window, not an object ─────────────
+  //
+  // trading_hours is {start, end, weekdays, timezone}; it was being
+  // pushed through String(), so the chip read "[object Object]".
+  (() => {
+    const src = read("apps/web/js/app.js");
+    const body = src.slice(src.indexOf("function propHoursText"));
+    const fn = new Function("return " + body.slice(body.indexOf("("), body.indexOf("\n}") + 2).replace(/^\(/, "function ("))();
+    const got = fn({ start: "07:00", end: "20:00", weekdays: [0, 1, 2, 3, 4], timezone: "" });
+    check("the session window reads as a time range", /07:00.*20:00/.test(got), JSON.stringify(got));
+    check("it never prints [object Object]", !/\[object Object\]/.test(got));
+    check("the range is forced left-to-right so RTL cannot reverse it",
+      got.includes("\u202a") && got.includes("\u202c"));
+    check("a profile with no window gets no chip at all",
+      fn({}) === "" && fn(null) === "" && fn({ weekdays: [0, 1] }) === "");
+    check("the basis of the clock is stated", /UTC/.test(got));
+  })();
+
+  // ── 4c. the gauges show which side of flat they are on ─────────────
+  (() => {
+    const src = read("apps/web/js/app.js");
+    const body = src.slice(src.indexOf("function btPropSigned"));
+    const fn = new Function("I18N", "fmt", "return " + body.slice(body.indexOf("("), body.indexOf("\n}") + 2).replace(/^\(/, "function ("))(
+      { t: () => "AT HIGH" }, (v, d) => Number(v).toFixed(d === undefined ? 2 : d));
+
+    const up = fn({ day_move_pct: 1.4 }, "daily_loss");
+    const down = fn({ day_move_pct: -2.37 }, "daily_loss");
+    const flat = fn({ day_move_pct: 0 }, "daily_loss");
+    check("a day in profit reads positive and green",
+      up.text.startsWith("+") && up.cls === "up", up.text);
+    check("a day in loss reads negative and red",
+      down.text.startsWith("−") && down.cls === "down", down.text);
+    check("a flat day is neither", flat.cls === "" && !/[+−]/.test(flat.text), flat.text);
+
+    const dd = fn({ drawdown_pct: 3.2 }, "drawdown");
+    const none = fn({ drawdown_pct: 0 }, "drawdown");
+    check("a drawdown reads as a negative", dd.text.startsWith("−") && dd.cls === "down", dd.text);
+    /* A drawdown cannot be positive - it is distance below the
+       high-water mark - so zero is reported as standing at the high
+       rather than as "+0.00%", which would be a number that can
+       never happen dressed up to look symmetrical. */
+    check("no drawdown is said plainly, not as a fake positive",
+      none.cls === "up" && !/[+−]/.test(none.text), none.text);
+  })();
+
+  check("the signed figure comes from the engine, not guessed on the desk",
+    read("engine/aurion/prop/replay.py").includes('"day_move_pct"'));
+  check("the colour follows the sign in CSS",
+    /\.bt-gauge \.bt-gauge-top b\.up\{color:var\(--ok\)\}/.test(read("apps/web/css/app.css")));
 
   // ── 5. the desk only offers it on a finished run ───────────────────
   check("the export button is in the finished result",

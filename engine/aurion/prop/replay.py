@@ -143,6 +143,8 @@ class PropReplay:
         self.locked = False
         self.lock_reason = ""
         self.lock_args: dict[str, Any] = {}
+        self.day_move_pct = 0.0
+        self.total_move_pct = 0.0
         self.day_closed_args: dict[str, Any] = {}
         self.lock_code = ""
         self.locked_at = ""
@@ -232,12 +234,30 @@ class PropReplay:
         # catches a strategy sitting on a loser.
         if self.day_start_equity > 0:
             moved_now = (value - self.day_start_equity) / self.day_start_equity * 100.0
+            # The day's move WITH its sign, beside the loss-only figure.
+            #
+            # daily_loss_pct is clamped at zero because it is measured
+            # against a limit, and "how far into the daily loss am I"
+            # has no meaning on a day that is up. But that clamp throws
+            # away the fact that the day is up at all, and a gauge
+            # reading a flat 0.00% on a day that made 1.4% tells the
+            # trader nothing about which side of the line they are on.
+            # So the signed figure is reported too, and the desk colours
+            # from it.
+            self.day_move_pct = moved_now
             self.daily_loss_pct = max(0.0, -moved_now)
             if self.daily_loss_pct > self.worst_daily_loss_pct:
                 self.worst_daily_loss_pct = self.daily_loss_pct
                 self.worst_daily_loss_at = when.isoformat() if when else ""
         if self.high_water > 0:
             self.drawdown_pct = max(0.0, (self.high_water - value) / self.high_water * 100.0)
+            # Where the account stands against where it STARTED, which
+            # is the figure that can be positive. A drawdown cannot:
+            # it is distance below the high-water mark, so its best
+            # possible reading is zero, and showing it with a sign
+            # would be showing a minus sign that never goes away.
+            if self.start_equity > 0:
+                self.total_move_pct = (value - self.start_equity) / self.start_equity * 100.0
             if self.drawdown_pct > self.worst_drawdown_pct:
                 self.worst_drawdown_pct = self.drawdown_pct
                 self.worst_drawdown_at = when.isoformat() if when else ""
@@ -296,6 +316,7 @@ class PropReplay:
         # run, and resetting it every midnight would make it mean the
         # same thing as the live one.
         self.daily_loss_pct = 0.0
+        self.day_move_pct = 0.0
         self.days += 1
 
     def _lock(self, code: str, why: str, when: datetime | None,
@@ -554,6 +575,11 @@ class PropReplay:
             "start_equity": round(self.start_equity, 2),
             "high_water": round(self.high_water, 2),
             "daily_loss_pct": round(self.daily_loss_pct, 2),
+            # Signed: negative is a day in loss, positive a day in
+            # profit. The desk reads the DIRECTION from this one and
+            # the limit proportion from the pair above.
+            "day_move_pct": round(self.day_move_pct, 2),
+            "total_move_pct": round(self.total_move_pct, 2),
             "daily_loss_limit": round(abs(self._f("max_daily_loss_pct")), 2),
             "drawdown_pct": round(self.drawdown_pct, 2),
             "drawdown_limit": round(abs(self._f("max_drawdown_pct")), 2),
