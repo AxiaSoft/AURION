@@ -993,16 +993,16 @@ public static class Desk
                already has one - under any name - signs that one in
                rather than trying to create a second and failing. */
             var holder = Auth.Owner() ?? Auth.FindByUsername("owner");
+            var why = "";
             if (!Auth.Truthy(holder))
             {
                 /* No owner to sign in, so make one. The name must be
                    free: a disabled or non-owner row already called
                    "owner" is exactly the state that made this throw
                    "username taken", leave the gate with nobody to
-                   sign, and answer owner_unavailable - which is a
-                   locked door with no key, reported to the trader as
-                   "Request failed". */
-                var name = Auth.Truthy(Auth.FindByUsername("owner"))
+                   sign, and answer owner_unavailable. */
+                var taken = Auth.Truthy(Auth.FindByUsername("owner"));
+                var name = taken
                     ? "owner-" + Convert.ToHexString(Auth.RandomBytes(4)).ToLowerInvariant()
                     : "owner";
                 try
@@ -1016,20 +1016,42 @@ public static class Desk
                         ["is_owner"] = true,
                         ["req"] = ReqNode(req),
                     });
+                    if (!Auth.Truthy(holder))
+                    {
+                        /* CreateUser can also come back empty-handed
+                           without throwing: it returns the row it
+                           just wrote, read back through the cache.
+                           An insert that does not survive the reload
+                           lands here, and it used to land silently. */
+                        why = "created '" + name + "' but it did not come back; users="
+                            + Auth.AllUsers().Count;
+                    }
                 }
                 catch (Exception err)
                 {
-                    /* Say why in the log. The answer below cannot
-                       carry it - the gate is unauthenticated and the
-                       reason may name rows - but a silent catch here
-                       is how this cost an evening. */
-                    EngineSupervisor.LogLine("license gate could not create an owner: " + err.Message);
+                    why = "create '" + name + "' failed: " + err.Message;
+                }
+                if (why.Length > 0)
+                {
+                    why += "; db=" + Db.CurrentSnapshot().Driver;
+                    var dbErr = Db.CurrentSnapshot().Error;
+                    if (!string.IsNullOrEmpty(dbErr)) why += "; db_error=" + dbErr;
+                    EngineSupervisor.LogLine("license gate: " + why);
                     holder = Auth.Owner() ?? Auth.FindByUsername("owner");
                 }
             }
             if (!Auth.Truthy(holder))
             {
-                res.Json(500, Err("owner_unavailable"));
+                /* The reason travels with the refusal. This route is
+                   loopback-only and reaches a trader who is locked
+                   out of their own desk with no other way to ask
+                   what went wrong. */
+                res.Json(500, new JsonObject
+                {
+                    ["ok"] = false,
+                    ["error"] = "owner_unavailable",
+                    ["detail"] = why.Length > 0 ? why : "no owner, and no attempt was made",
+                });
                 return true;
             }
             var sessionToken = Auth.Sign(holder, ReqNode(req));

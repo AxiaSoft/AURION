@@ -224,6 +224,8 @@ public sealed class GatePage : IPage
         }
         if (!Auth.Truthy(answer["ok"]))
         {
+            var detail = Auth.JsText(answer["detail"]);
+            if (detail.Length > 0) Program.Note("the gate explained: " + detail);
             Fail(Reason(Auth.JsText(answer["error"])));
             return;
         }
