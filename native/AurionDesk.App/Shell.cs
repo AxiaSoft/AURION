@@ -523,6 +523,13 @@ public sealed class Shell
         text.Text = label;
         text.FontSize = 11;
         text.Foreground = Colour(token);
+        /* Centred in the pill, both ways. A TextBlock in a Border
+           sits at the top of it by default, which on a 26px chip
+           leaves the word riding high against the rim instead of
+           sitting in the middle of it. */
+        text.VerticalAlignment = VerticalAlignment.Center;
+        text.HorizontalAlignment = HorizontalAlignment.Center;
+        text.TextAlignment = TextAlignment.Center;
         return text;
     }
 

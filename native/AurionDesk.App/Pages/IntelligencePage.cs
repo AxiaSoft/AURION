@@ -23,6 +23,9 @@ public sealed class IntelligencePage : SnapshotPage
     private readonly TextBlock _pattern = new();
     private readonly TextBlock _samples = new();
     private readonly StackPanel _activity = new() { Spacing = 2 };
+    private readonly StackPanel _features = new() { Spacing = 2 };
+    private readonly Button _train = new();
+    private readonly TextBlock _message = new();
 
     public IntelligencePage(Shell shell, PageKit kit, DeskClient desk, Session session)
         : base(shell, kit, desk, session)
@@ -50,8 +53,48 @@ public sealed class IntelligencePage : SnapshotPage
         body.Children.Add(Shell.Card(new StackPanel
         {
             Spacing = 8,
+            Children = { Kit.Heading("ai.features"), _features },
+        }));
+
+        body.Children.Add(Shell.Card(new StackPanel
+        {
+            Spacing = 8,
             Children = { Kit.Heading("ai.activity"), _activity },
         }));
+
+        _train.Content = Kit.Say("ai.retrain");
+        _train.Click += (_, _) => Program.Safely(Train);
+        _message.TextWrapping = Microsoft.UI.Xaml.TextWrapping.Wrap;
+        _message.Foreground = Kit.Colour("Muted");
+
+        body.Children.Add(Shell.Card(new StackPanel
+        {
+            Spacing = 8,
+            Children = { Kit.Note("ai.auto_learn"), _train, _message },
+        }));
+    }
+
+    /// <summary>
+    /// Retrain now, rather than waiting for the model's own
+    /// schedule. It learns on its own - this is for the trader who
+    /// has just added a week of history and does not want to wait
+    /// for the next cycle to see it used.
+    /// </summary>
+    private async Task Train()
+    {
+        _train.IsEnabled = false;
+        _message.Text = Kit.Say("about.checking");
+        try
+        {
+            var answer = await Desk.Post("api/ai/train", new JsonObject());
+            var ok = answer is not null && Auth.Truthy(answer["ok"]);
+            _message.Text = Kit.Say(ok ? "ai.activity" : "errors.generic");
+            _message.Foreground = Kit.Colour(ok ? "Ok" : "Bad");
+        }
+        finally
+        {
+            _train.IsEnabled = true;
+        }
     }
 
     protected override void Paint(JsonNode? data)
@@ -80,5 +123,25 @@ public sealed class IntelligencePage : SnapshotPage
         }));
 
         if (_activity.Children.Count == 0) _activity.Children.Add(Kit.Note("ai.idle_reason"));
+
+        /* The features the verdict was computed from, printed as the
+           engine named them. Renaming them here would make the page
+           disagree with the model's own logs, which is where anyone
+           investigating a bad entry ends up. */
+        _features.Children.Clear();
+        if (ai?["features"] is JsonObject features)
+        {
+            foreach (var (name, value) in features)
+            {
+                _features.Children.Add(new TextBlock
+                {
+                    Text = name + "  " + PageKit.Show(PageKit.Number(value), 4),
+                    FontSize = 12,
+                    FontFamily = PageKit.Mono,
+                    Foreground = Kit.Colour("Muted"),
+                });
+            }
+        }
+        if (_features.Children.Count == 0) _features.Children.Add(Kit.Note("status.ai_idle"));
     }
 }

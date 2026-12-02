@@ -25,6 +25,12 @@ public sealed class HistoryPage : SnapshotPage
     private readonly TextBlock _trades = new();
     private readonly StackPanel _rows = new();
 
+    /* The two controls the web ledger carries over its table: the
+       workbook, and the reset. */
+    private readonly Button _export = new();
+    private readonly Button _reset = new();
+    private readonly TextBlock _message = new();
+
     public HistoryPage(Shell shell, PageKit kit, DeskClient desk, Session session)
         : base(shell, kit, desk, session)
     {
@@ -53,12 +59,30 @@ public sealed class HistoryPage : SnapshotPage
         Add(summary, Kit.Metric("history.pf", _factor), 2);
         Add(summary, Kit.Metric("history.trades", _trades), 3);
 
+        _export.Content = Kit.Say("history.export");
+        _export.Click += (_, _) => Program.Safely(Export);
+
+        _reset.Content = Kit.Say("history.reset");
+        /* Irreversible, so it asks - the same dialog, the same
+           wording as the browser desk. */
+        _reset.Click += (s, _) => Program.Safely(() => Reset((Button)s));
+
+        _message.TextWrapping = Microsoft.UI.Xaml.TextWrapping.Wrap;
+        _message.Foreground = Kit.Colour("Muted");
+
         body.Children.Add(Shell.Card(summary));
         body.Children.Add(Shell.Card(new StackPanel
         {
             Spacing = 8,
             Children =
             {
+                new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Spacing = 8,
+                    Children = { _export, _reset },
+                },
+                _message,
                 Kit.Heading("history.live_ledger"),
                 Kit.Head("markets.symbol", "exec.type", "exec.volume", "exec.net", "exec.ts"),
                 _rows,
@@ -70,6 +94,41 @@ public sealed class HistoryPage : SnapshotPage
     {
         Grid.SetColumn((Microsoft.UI.Xaml.FrameworkElement)cell, column);
         grid.Children.Add(cell);
+    }
+
+    /// <summary>
+    /// The workbook the engine writes, named back to the trader.
+    ///
+    /// The desk writes the file and answers with its name; the
+    /// window says where it went rather than downloading it again -
+    /// this process and the engine share a disk, which the browser
+    /// could not assume and this window can.
+    /// </summary>
+    private async Task Export()
+    {
+        _export.IsEnabled = false;
+        try
+        {
+            var answer = await Desk.Post("api/export/excel", new JsonObject());
+            var name = PageKit.Text(answer?["data"]?["filename"]);
+            _message.Text = name.Length > 0
+                ? Kit.Say("history.export_done").Replace("{name}", name)
+                : Kit.Say("errors.generic");
+            _message.Foreground = Kit.Colour(name.Length > 0 ? "Ok" : "Bad");
+        }
+        finally
+        {
+            _export.IsEnabled = true;
+        }
+    }
+
+    private async Task Reset(Button near)
+    {
+        if (!await Ask.Confirm(near, Kit, "history.reset_confirm")) return;
+        var answer = await Desk.Post("api/history/reset", new JsonObject { ["days"] = 0 });
+        var ok = answer is not null && Auth.Truthy(answer["ok"]);
+        _message.Text = Kit.Say(ok ? "logs.archived" : "errors.generic");
+        _message.Foreground = Kit.Colour(ok ? "Ok" : "Bad");
     }
 
     protected override void Paint(JsonNode? data)

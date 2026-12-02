@@ -29,6 +29,13 @@ public sealed class ChartsPage : SnapshotPage
     /* Which series is on screen, so a late answer for an instrument
        the trader has already moved away from is dropped rather than
        drawn over the one they are looking at. */
+    /* The filter over the attached charts. A trader with one EA
+       never touches it; a trader running twenty across four
+       terminals cannot read the list without it, which is exactly
+       the case the web desk added its search for. */
+    private readonly TextBox _search = new();
+    private JsonArray _agents = new();
+
     private string _symbol = "";
     private string _timeframe = "";
     private bool _fetching;
@@ -50,6 +57,7 @@ public sealed class ChartsPage : SnapshotPage
             Children =
             {
                 Kit.Heading("charts.title"),
+                _search,
                 Kit.Head("charts.chart", "charts.tf", "charts.state", "charts.signal"),
                 _rows,
                 Kit.Note("charts.empty_hint"),
@@ -69,9 +77,15 @@ public sealed class ChartsPage : SnapshotPage
 
     protected override void Paint(JsonNode? data)
     {
-        var agents = PageKit.Rows(data?["mt5"]?["agents"] ?? data?["agents"]);
-        Fill(_rows, agents.Select(Agent));
-        if (_rows.Children.Count == 0) _rows.Children.Add(Kit.Note("status.no_eas"));
+        if (_search.PlaceholderText.Length == 0)
+        {
+            _search.PlaceholderText = Kit.Say("charts.search");
+            _search.TextChanged += (_, _) => Program.Guarded(ShowAgents);
+        }
+
+        _agents = PageKit.Rows(data?["mt5"]?["agents"] ?? data?["agents"]);
+        var agents = _agents;
+        ShowAgents();
 
         var first = agents.FirstOrDefault();
         var symbol = Auth.JsText(first?["symbol"]);
@@ -88,6 +102,27 @@ public sealed class ChartsPage : SnapshotPage
         _symbol = symbol;
         _timeframe = timeframe.Length > 0 ? timeframe : "M5";
         _ = Tape();
+    }
+
+    /// <summary>
+    /// The attached charts, filtered by what was typed. The list is
+    /// redrawn from the last answer rather than re-asked: filtering
+    /// is a question about what is already on screen, and making it
+    /// a round trip would leave the box feeling broken between
+    /// polls.
+    /// </summary>
+    private void ShowAgents()
+    {
+        var needle = _search.Text.Trim();
+        var shown = _agents.Where(agent => needle.Length == 0
+            || Auth.JsText(agent?["symbol"]).Contains(needle, StringComparison.OrdinalIgnoreCase));
+
+        Fill(_rows, shown.Select(Agent));
+        if (_rows.Children.Count == 0)
+        {
+            _rows.Children.Add(Kit.Note(
+                _agents.Count == 0 ? "status.no_eas" : "markets.no_sym_match"));
+        }
     }
 
     private async Task Tape()

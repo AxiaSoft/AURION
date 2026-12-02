@@ -31,6 +31,12 @@ public sealed class MarketsPage : IPage
     private readonly StackPanel _rows = new() { Spacing = 2 };
     private readonly TextBlock _note = new();
 
+    /* The web watchlist carries the open book under the prices, and
+       for a reason worth keeping: a spread is only interesting
+       against what you are holding in that symbol. */
+    private readonly StackPanel _positions = new() { Spacing = 2 };
+    private readonly TextBlock _empty = new();
+
     private DispatcherQueueTimer? _timer;
 
     public MarketsPage(Shell shell, string lang, DeskClient desk)
@@ -60,9 +66,27 @@ public sealed class MarketsPage : IPage
         body.Children.Add(_rows);
         body.Children.Add(_note);
 
+        _empty.Foreground = _shell.Text("Muted");
+        _empty.Text = Say("status.no_positions");
+
+        var book = new StackPanel { Spacing = 10 };
+        book.Children.Add(new TextBlock
+        {
+            Text = Say("command.positions"),
+            FontSize = 13,
+            CharacterSpacing = 40,
+            Foreground = _shell.Text("Muted"),
+        });
+        book.Children.Add(_positions);
+        book.Children.Add(_empty);
+
         var page = new ScrollViewer
         {
-            Content = _shell.Card(body),
+            Content = new StackPanel
+            {
+                Spacing = 14,
+                Children = { _shell.Card(body), _shell.Card(book) },
+            },
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
         };
@@ -156,6 +180,27 @@ public sealed class MarketsPage : IPage
         {
             _rows.Children.Add(Tick(symbol, tick));
         }
+
+        ShowBook(snap?["data"]);
+    }
+
+    private void ShowBook(JsonNode? data)
+    {
+        var positions = PageKit.Rows(data?["positions"] ?? data?["mt5"]?["positions"]);
+        _positions.Children.Clear();
+        foreach (var row in positions)
+        {
+            var line = Row();
+            line.Children.Add(Cell(Auth.JsText(row?["symbol"]), 0, "Ink"));
+            line.Children.Add(Cell(Auth.JsText(row?["type"]), 1, "Muted"));
+            line.Children.Add(Cell(Show(Number(row?["volume"])), 2, "Ink"));
+            line.Children.Add(Cell(Show(Number(row?["profit"])), 3, "Ink"));
+            _positions.Children.Add(line);
+        }
+
+        _empty.Visibility = _positions.Children.Count == 0
+            ? Visibility.Visible
+            : Visibility.Collapsed;
     }
 
     private Grid Tick(string symbol, JsonNode? tick)
