@@ -126,7 +126,7 @@ public sealed class AurionApp : Application
         root.Background = Brush(theme, "Bg");
         _window.Content = root;
         _window.Activate();
-        Program.Note("the window is up");
+        Program.Note(Program.Up);
     }
 
     /// <summary>

@@ -120,7 +120,16 @@ public static class Program
     }
 
     /// <summary>The same record, for the window to write its own steps into.</summary>
-    public static void Note(string step) => Trace(step);
+    public static void Note(string step)
+    {
+        if (step == Up) _up = true;
+        Trace(step);
+    }
+
+    /// <summary>The step after which a fault is no longer fatal.</summary>
+    public const string Up = "the window is up";
+
+    private static bool _up;
 
     /// <summary>Write one line of the start sequence next to the exe.</summary>
     private static void Trace(string step)
@@ -141,12 +150,22 @@ public static class Program
     /// </summary>
     private static void Died(string when, Exception? e)
     {
+        /* Everything about it, not a summary: ToString() carries the
+           inner exceptions and the HResult, and a COMException without
+           its HResult is a sentence that says "error". */
         var said = e is null
             ? $"AURION stopped {when}, and said nothing about why."
             : $"AURION stopped {when}.{Environment.NewLine}{Environment.NewLine}"
-                + $"{e.GetType().FullName}: {e.Message}{Environment.NewLine}{Environment.NewLine}"
-                + (e.StackTrace ?? "");
+                + $"HRESULT 0x{e.HResult:X8}{Environment.NewLine}{e}";
         Trace(said.Replace(Environment.NewLine, " | "));
+
+        /* Once the window is on screen it stays on screen. A poll that
+           throws, a frame that arrives late, a socket that dies - none
+           of those is a reason to take away a desk somebody is looking
+           at, and the record has the fault either way. Before the
+           window exists there is nothing to keep, so it is said out
+           loud and the process ends. */
+        if (_up) return;
         Say("AURION cannot start", said);
         Environment.Exit(1);
     }
