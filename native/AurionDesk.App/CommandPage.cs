@@ -37,10 +37,6 @@ public sealed class CommandPage : IPage
     private readonly TextBlock _profitPct = new();
     private readonly StackPanel _wizard = new();
     private readonly StackPanel _risk = new();
-    private readonly TextBlock _dailyPl = new();
-    private readonly TextBlock _drawdown = new();
-    private readonly TextBlock _dailyLimit = new();
-    private readonly TextBlock _ddLimit = new();
 
     /* The account, as the web desk's Command view leads with it:
        equity and floating P/L given the room, the reference figures
@@ -58,6 +54,28 @@ public sealed class CommandPage : IPage
     private readonly TextBlock _server = new();
     private readonly StackPanel _positions = new();
     private readonly StackPanel _strategies = new();
+
+    /* The masthead's units and the chip the share of the balance is
+       drawn in: the web puts the currency one step down from the
+       amount and the percentage in a pill beside it, not on a line
+       of its own. */
+    private readonly TextBlock _equityUnit = new();
+    private readonly TextBlock _profitUnit = new();
+    private readonly Border _pctChip = new();
+
+    /* The two gauges, and the pair they sit in. */
+    private Gauge? _daily;
+    private Gauge? _down;
+    private Grid? _pair;
+    private Border? _riskCard;
+
+    /* The hero: the three lights and the way to the settings page. */
+    private readonly StackPanel _heroChips = new();
+    private readonly TextBlock _engineChip = new();
+    private readonly TextBlock _mt5Chip = new();
+    private readonly TextBlock _eaChip = new();
+    private readonly TextBlock _ingest = new();
+    private readonly Button _verify = new();
 
     private readonly LiveSocket _live = new();
     private DispatcherQueueTimer? _timer;
@@ -97,10 +115,26 @@ public sealed class CommandPage : IPage
         var kit = new PageKit(_shell, _lang);
 
         var cards = new StackPanel { Spacing = 14 };
-        cards.Children.Add(_shell.Card(Wizard(kit)));
-        cards.Children.Add(_shell.Card(Money(kit)));
-        cards.Children.Add(_shell.Card(Risk(kit)));
-        cards.Children.Add(_shell.Card(Reference(kit)));
+
+        /* The order the web Command Centre is written in: the
+           connect hero, the masthead, risk beside reference, the
+           open book at full width, then the live strategies. */
+        cards.Children.Add(Hero(kit));
+        cards.Children.Add(_shell.Card(Masthead(kit)));
+
+        _riskCard = _shell.Card(RiskPanel(kit));
+        var refCard = _shell.Card(ReferencePanel(kit));
+        _pair = new Grid { ColumnSpacing = 14, RowSpacing = 14 };
+        _pair.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.35, GridUnitType.Star) });
+        _pair.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        _pair.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        _pair.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        Grid.SetColumn(_riskCard, 0);
+        Grid.SetColumn(refCard, 1);
+        _pair.Children.Add(_riskCard);
+        _pair.Children.Add(refCard);
+        cards.Children.Add(_pair);
+
         cards.Children.Add(_shell.Card(new StackPanel
         {
             Spacing = 8,
@@ -132,6 +166,12 @@ public sealed class CommandPage : IPage
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
         };
 
+        /* The stylesheet's breakpoints for this page, read off
+           app.css: the risk pair becomes one column under 1001,
+           the two gauges inside it stack under 761, and the hero
+           stacks with the rest at 900. */
+        page.SizeChanged += (_, e) => Program.Guarded(() => Fit(e.NewSize.Width));
+
         /* Start listening only once the page is on screen, and stop
            when it leaves: a timer or a socket that outlives its view
            is a view that gets updated after it is gone. */
@@ -146,6 +186,148 @@ public sealed class CommandPage : IPage
         return page;
     }
 
+    /// <summary>Lay the page out for the width it has got.</summary>
+    private void Fit(double width)
+    {
+        if (width > 0) _width = width;
+        width = _width > 0 ? _width : 1280;
+
+        if (_pair is not null && _riskCard is not null)
+        {
+            /* One column under 1001, and the risk card is only in
+               the grid at all while the prop guard is on - with it
+               off the account panel must not stretch to fill half
+               a two-column row on its own (.ccx-pair.is-solo). */
+            var solo = _riskCard.Visibility == Visibility.Collapsed;
+            var side = width >= 1001 && !solo;
+
+            _pair.ColumnDefinitions[1].Width = side
+                ? new GridLength(1, GridUnitType.Star)
+                : new GridLength(0);
+
+            foreach (var child in _pair.Children)
+            {
+                if (child is not FrameworkElement card) continue;
+                var second = !ReferenceEquals(card, _riskCard);
+                Grid.SetColumn(card, side && second ? 1 : 0);
+                Grid.SetRow(card, !side && second && !solo ? 1 : 0);
+            }
+        }
+
+        _daily?.Side(width >= 761);
+        _down?.Side(width >= 761);
+        _hero?.Side(width >= 900);
+    }
+
+    private Spread? _hero;
+
+    /// <summary>The width the page was last laid out for.</summary>
+    private double _width;
+
+    /// <summary>
+    /// The connect banner: what the desk is waiting for, and the
+    /// four steps that fix it.
+    ///
+    /// Hidden the moment an EA is attached and back when the last
+    /// one goes, exactly as the web banner behaves: it is the first
+    /// thing a new install needs and the last thing a working desk
+    /// should carry.
+    /// </summary>
+    private FrameworkElement Hero(PageKit kit)
+    {
+        var copy = new StackPanel { Spacing = 0, Padding = new Thickness(4, 8, 4, 8) };
+        copy.Children.Add(new TextBlock
+        {
+            Text = Say("command.ready"),
+            FontSize = 12,
+            CharacterSpacing = kit.Latin ? 140 : 0,
+            Foreground = _shell.Text("Gold"),
+            TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(0, 0, 0, 10),
+        });
+        copy.Children.Add(new TextBlock
+        {
+            Text = Say("command.hero"),
+            FontSize = 32,
+            LineHeight = 40,
+            Foreground = _shell.Text("Ink"),
+            TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(0, 0, 0, 12),
+        });
+        copy.Children.Add(new TextBlock
+        {
+            Text = Say("command.connect_hint"),
+            FontSize = 15,
+            MaxWidth = 560,
+            HorizontalAlignment = HorizontalAlignment.Left,
+            Foreground = _shell.Text("Muted"),
+            TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(0, 0, 0, 10),
+        });
+        copy.Children.Add(kit.Note("status.ea_waiting"));
+
+        _ingest.Text = Say("status.ea_file_hint");
+        _ingest.FontSize = 12;
+        _ingest.TextWrapping = TextWrapping.Wrap;
+        _ingest.Foreground = _shell.Text("Faint");
+        _ingest.Margin = new Thickness(0, 4, 0, 14);
+        copy.Children.Add(_ingest);
+
+        _heroChips.Orientation = Orientation.Horizontal;
+        _heroChips.Spacing = 8;
+        _heroChips.Children.Add(Pill(_engineChip, Say("status.engine_down")));
+        _heroChips.Children.Add(Pill(_mt5Chip, Say("status.mt5_down")));
+        _heroChips.Children.Add(Pill(_eaChip, Say("status.ea_attached")));
+        copy.Children.Add(_heroChips);
+
+        var steps = new StackPanel { Spacing = 10 };
+        steps.Children.Add(kit.Heading("wizard.title"));
+        /* Spelled out, not built from a counter: the keys have to
+           be findable by reading the file, which is how the desk
+           keeps the window and the language packs in step. */
+        var written = new[] { "wizard.step1", "wizard.step2", "wizard.step3", "wizard.step4" };
+        for (var n = 0; n < written.Length; n++) steps.Children.Add(Step(kit, n + 1, written[n]));
+
+        _verify.Content = Say("wizard.verify");
+        _verify.HorizontalAlignment = HorizontalAlignment.Stretch;
+        _verify.HorizontalContentAlignment = HorizontalAlignment.Center;
+        _verify.Padding = new Thickness(14, 10, 14, 10);
+        _verify.CornerRadius = new CornerRadius(14);
+        _verify.BorderThickness = new Thickness(1);
+        _verify.BorderBrush = _shell.Text("Accent");
+        _verify.Background = _shell.Text("Accent");
+        _verify.Foreground = _shell.Text("OnAccent");
+        _verify.Margin = new Thickness(0, 6, 0, 0);
+        _verify.Click += (_, _) => Program.Guarded(() => SettingsAsked?.Invoke());
+        steps.Children.Add(_verify);
+
+        _hero = new Spread(copy, _shell.Card(steps), 1.15, 0.85, 18);
+        _wizard.Spacing = 0;
+        _wizard.Children.Add(_hero.Root);
+        return _wizard;
+    }
+
+    /// <summary>The trader pressed "verify", which is the way to Settings.</summary>
+    public event Action? SettingsAsked;
+
+    /// <summary>One of the hero's status lights.</summary>
+    private Border Pill(TextBlock text, string label)
+    {
+        text.Text = label;
+        text.FontSize = 11;
+        text.Foreground = _shell.Text("Muted");
+        text.VerticalAlignment = VerticalAlignment.Center;
+        return new Border
+        {
+            Height = 26,
+            CornerRadius = new CornerRadius(13),
+            BorderThickness = new Thickness(1),
+            BorderBrush = _shell.Text("Line"),
+            Padding = new Thickness(10, 0, 10, 0),
+            Child = text,
+        };
+    }
+
     /// <summary>
     /// The banner that says the desk has no live terminal, and the
     /// four steps that fix it.
@@ -155,27 +337,6 @@ public sealed class CommandPage : IPage
     /// thing a new install needs and the last thing a working desk
     /// should carry.
     /// </summary>
-    private StackPanel Wizard(PageKit kit)
-    {
-        _wizard.Spacing = 8;
-        _wizard.Children.Add(kit.Heading("command.ready"));
-        _wizard.Children.Add(new TextBlock
-        {
-            Text = Say("command.hero"),
-            FontSize = 18,
-            Foreground = _shell.Text("Ink"),
-            TextWrapping = TextWrapping.Wrap,
-        });
-        _wizard.Children.Add(kit.Note("command.connect_hint"));
-        _wizard.Children.Add(kit.Heading("wizard.title"));
-        _wizard.Children.Add(Step(kit, 1, "wizard.step1"));
-        _wizard.Children.Add(Step(kit, 2, "wizard.step2"));
-        _wizard.Children.Add(Step(kit, 3, "wizard.step3"));
-        _wizard.Children.Add(Step(kit, 4, "wizard.step4"));
-        _wizard.Children.Add(kit.Note("status.ea_file_hint"));
-        return _wizard;
-    }
-
     private StackPanel Step(PageKit kit, int number, string key) => new()
     {
         Orientation = Orientation.Horizontal,
@@ -202,93 +363,206 @@ public sealed class CommandPage : IPage
     /// engine stops computing them, and two bars at nought would be
     /// reporting a measurement nobody took.
     /// </summary>
-    private StackPanel Risk(PageKit kit)
+    private StackPanel RiskPanel(PageKit kit)
     {
-        _risk.Spacing = 6;
-        _risk.Children.Add(kit.Heading("risk.sec_limits"));
-        _risk.Children.Add(kit.Line("command.daily_pl", _dailyPl));
-        _risk.Children.Add(_dailyLimit);
-        _risk.Children.Add(kit.Line("command.drawdown", _drawdown));
-        _risk.Children.Add(_ddLimit);
+        _daily = new Gauge(_shell, Say("command.daily_pl"), signed: true);
+        _down = new Gauge(_shell, Say("command.drawdown"), signed: false);
 
-        foreach (var note in new[] { _dailyLimit, _ddLimit })
-        {
-            note.FontSize = 11;
-            note.Foreground = _shell.Text("Faint");
-            note.HorizontalAlignment = HorizontalAlignment.Right;
-        }
-
+        _risk.Spacing = 14;
+        _risk.Children.Add(Section(kit, "risk.sec_limits"));
+        _risk.Children.Add(new Spread(_daily.Root, _down.Root, 1, 1, 22).Root);
         return _risk;
     }
 
-    /// <summary>
-    /// The two figures a trader opens the desk for. They are bigger
-    /// than everything else on the page on purpose: equity and the
-    /// day's floating P/L are read from across the room, and the
-    /// leverage is looked up once a month.
-    /// </summary>
-    private StackPanel Money(PageKit kit)
+    /// <summary>A panel's heading, as .ccx-risk h3 is set.</summary>
+    private TextBlock Section(PageKit kit, string key) => new()
     {
-        _equity.FontSize = 30;
-        _equity.FontFamily = PageKit.Mono;
-        _equity.Foreground = _shell.Text("Ink");
-        _profit.FontSize = 20;
-        _profit.FontFamily = PageKit.Mono;
+        Text = Say(key),
+        FontSize = 13,
+        FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+        CharacterSpacing = kit.Latin ? 60 : 0,
+        Foreground = _shell.Text("Muted"),
+        TextWrapping = TextWrapping.Wrap,
+    };
 
-        var figures = new Grid();
-        figures.ColumnDefinitions.Add(new ColumnDefinition
+    /// <summary>
+    /// The masthead: who the account is, what it is worth, and what
+    /// it is doing today - one band of three zones on one baseline,
+    /// which is how .ccx-head is written.
+    /// </summary>
+    private Grid Masthead(PageKit kit)
+    {
+        var band = new Grid { ColumnSpacing = 30, RowSpacing = 14 };
+        foreach (var share in new[] { 1.1, 1.0, 1.0 })
         {
-            Width = new GridLength(1, GridUnitType.Star),
-        });
-        figures.ColumnDefinitions.Add(new ColumnDefinition
-        {
-            Width = new GridLength(1, GridUnitType.Star),
-        });
+            band.ColumnDefinitions.Add(new ColumnDefinition
+            {
+                Width = new GridLength(share, GridUnitType.Star),
+            });
+        }
 
-        var left = kit.Metric("command.equity", _equity);
-        var right = kit.Metric("command.profit", _profit);
-        Grid.SetColumn(left, 0);
-        Grid.SetColumn(right, 1);
-        figures.Children.Add(left);
-        figures.Children.Add(right);
-
-        /* Who the account is, above the money. The web masthead
-           carries the type on one line and the broker, server,
-           margin mode and leverage on the next - read together,
-           because "is this the funded account or the demo" is the
-           question behind every figure under it. */
-        _accountType.FontSize = 13;
-        _accountType.CharacterSpacing = 40;
-        _accountType.Foreground = _shell.Text("Muted");
+        /* Who you are trading as. */
+        _accountType.FontSize = 17;
+        _accountType.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;
+        _accountType.TextWrapping = TextWrapping.Wrap;
+        _accountType.Foreground = _shell.Text("Ink");
         _accountId.FontSize = 12;
+        _accountId.LineHeight = 19;
         _accountId.Foreground = _shell.Text("Faint");
         _accountId.TextWrapping = TextWrapping.Wrap;
+        /* The broker, the server and the margin mode come from the
+           terminal in its own language and are never translated, so
+           each line takes its direction from its own first letter
+           rather than from the page it is sitting on. */
+        _accountId.FlowDirection = FlowDirection.LeftToRight;
+        _accountId.Margin = new Thickness(0, 5, 0, 0);
 
-        /* The share of the balance, beside the amount and never
-           under it: "+139.61" alone does not say whether that is a
-           good day or a rounding error. */
+        var who = new StackPanel
+        {
+            VerticalAlignment = VerticalAlignment.Bottom,
+            Children = { _accountType, _accountId },
+        };
+
+        /* Equity: the figure everything else on the page is a
+           fraction of, with the accent rule under it. */
+        _equity.FontSize = 40;
+        _equity.LineHeight = 42;
+        _equity.FontFamily = PageKit.Mono;
+        _equity.Foreground = _shell.Text("Ink");
+        var money = Zone(kit, "command.equity", _equity, _equityUnit, null);
+        money.Children.Add(new Border
+        {
+            Height = 2,
+            Width = 52,
+            CornerRadius = new CornerRadius(2),
+            Background = _shell.Text("Accent"),
+            HorizontalAlignment = HorizontalAlignment.Left,
+            Margin = new Thickness(0, 10, 0, 0),
+        });
+
+        /* Floating P/L, with the share of the balance in a chip
+           beside the amount - never on a line of its own, which
+           pushed this zone a row taller than the two next to it. */
+        _profit.FontSize = 26;
+        _profit.LineHeight = 30;
+        _profit.FontFamily = PageKit.Mono;
         _profitPct.FontFamily = PageKit.Mono;
         _profitPct.FontSize = 12;
+        _profitPct.VerticalAlignment = VerticalAlignment.Center;
+        _pctChip.CornerRadius = new CornerRadius(999);
+        _pctChip.BorderThickness = new Thickness(1);
+        _pctChip.BorderBrush = _shell.Text("Line");
+        _pctChip.Padding = new Thickness(8, 1, 8, 1);
+        _pctChip.VerticalAlignment = VerticalAlignment.Center;
+        _pctChip.Child = _profitPct;
+        var pl = Zone(kit, "command.profit", _profit, _profitUnit, _pctChip);
+
+        Grid.SetColumn(who, 0);
+        Grid.SetColumn(money, 1);
+        Grid.SetColumn(pl, 2);
+        band.Children.Add(who);
+        band.Children.Add(money);
+        band.Children.Add(pl);
+        return band;
+    }
+
+    /// <summary>One zone of the masthead: a label, an amount, a unit.</summary>
+    private StackPanel Zone(PageKit kit, string key, TextBlock amount, TextBlock unit, UIElement? extra)
+    {
+        unit.FontSize = 13;
+        unit.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;
+        unit.Foreground = _shell.Text("Muted");
+        unit.VerticalAlignment = VerticalAlignment.Bottom;
+        unit.Margin = new Thickness(0, 0, 0, 3);
+
+        var line = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 8,
+            Margin = new Thickness(0, 6, 0, 0),
+        };
+        line.Children.Add(amount);
+        line.Children.Add(unit);
+        if (extra is not null) line.Children.Add(extra);
 
         return new StackPanel
         {
-            Spacing = 10,
-            Children = { _accountType, _accountId, figures, _profitPct },
+            VerticalAlignment = VerticalAlignment.Bottom,
+            Children =
+            {
+                new TextBlock
+                {
+                    Text = Say(key),
+                    FontSize = 11,
+                    CharacterSpacing = kit.Latin ? 70 : 0,
+                    Foreground = _shell.Text("Muted"),
+                },
+                line,
+            },
         };
     }
 
-    private StackPanel Reference(PageKit kit) => new()
+    /// <summary>
+    /// The reference figures: balance, margin, free margin and
+    /// leverage, each as a label over its value.
+    ///
+    /// Not label-on-one-edge-value-on-the-other, which is what this
+    /// page used to draw and what the stylesheet gave up for the
+    /// same reason: on a wide card the pair that has to be read
+    /// together ends up furthest apart exactly where there is most
+    /// room.
+    /// </summary>
+    private StackPanel ReferencePanel(PageKit kit)
     {
-        Spacing = 6,
-        Children =
+        var rows = new Grid { ColumnSpacing = 22, RowSpacing = 14 };
+        rows.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        rows.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        rows.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        rows.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+
+        var cells = new[]
         {
-            kit.Heading("command.title_account"),
-            kit.Line("command.balance", _balance),
-            kit.Line("command.margin", _margin),
-            kit.Line("command.free_margin", _free),
-            kit.Line("command.leverage", _leverage),
-        },
-    };
+            Stat(kit, "command.balance", _balance),
+            Stat(kit, "command.margin", _margin),
+            Stat(kit, "command.free_margin", _free),
+            Stat(kit, "command.leverage", _leverage),
+        };
+        for (var i = 0; i < cells.Length; i++)
+        {
+            Grid.SetColumn(cells[i], i % 2);
+            Grid.SetRow(cells[i], i / 2);
+            rows.Children.Add(cells[i]);
+        }
+
+        return new StackPanel
+        {
+            Spacing = 14,
+            Children = { Section(kit, "command.title_account"), rows },
+        };
+    }
+
+    private StackPanel Stat(PageKit kit, string key, TextBlock value)
+    {
+        value.FontFamily = PageKit.Mono;
+        value.FontSize = 14;
+        value.Foreground = _shell.Text("Ink");
+        value.TextWrapping = TextWrapping.Wrap;
+        return new StackPanel
+        {
+            Spacing = 3,
+            Children =
+            {
+                new TextBlock
+                {
+                    Text = Say(key),
+                    FontSize = 12,
+                    Foreground = _shell.Text("Muted"),
+                    TextWrapping = TextWrapping.Wrap,
+                },
+                value,
+            },
+        };
+    }
 
     /* ---- the poll ------------------------------------------------------ */
 
@@ -451,9 +725,13 @@ public sealed class CommandPage : IPage
         var account = mt5?["account"];
         var currency = Text(account?["currency"]);
 
-        _equity.Text = Figure(account?["equity"], currency);
+        /* The amount and its unit, separately: the currency is not
+           the measurement and does not get the measurement's size. */
+        _equity.Text = Amount(account?["equity"]);
+        _equityUnit.Text = currency;
         var profit = PageKit.Number(account?["profit"]);
-        _profit.Text = Figure(account?["profit"], currency);
+        _profit.Text = profit is null ? PageKit.Dash : profit.Value.ToString("+0.00;-0.00;0.00");
+        _profitUnit.Text = currency;
         /* The only colour on the page, and only on this one figure.
            Green and red everywhere means nothing anywhere. */
         _profit.Foreground = _shell.Text(profit is null ? "Muted" : (profit >= 0 ? "Ok" : "Bad"));
@@ -496,21 +774,45 @@ public sealed class CommandPage : IPage
         var agents = PageKit.Rows(mt5?["agents"]);
         _wizard.Visibility = agents.Count > 0 ? Visibility.Collapsed : Visibility.Visible;
 
+        /* The three lights the hero carries, which say the same
+           three things the top bar's chips do - but in words, for
+           somebody who has just installed the product and does not
+           yet know what the pills at the top mean. */
+        var engineUp = snap is not null;
+        Light(_engineChip, engineUp, "status.engine_live", "status.engine_down");
+        Light(_mt5Chip, Truthy(mt5?["connected"]) || Truthy(mt5?["live"]),
+            "status.mt5_live", "status.mt5_down");
+        _eaChip.Text = I18n.T(_lang, "status.ea_attached", new[]
+        {
+            new KeyValuePair<string, string>("n", agents.Count.ToString()),
+        });
+        _eaChip.Foreground = _shell.Text(agents.Count > 0 ? "Ok" : "Muted");
+
         var prop = snap?["prop"];
         var propOn = prop is not null && !Truthy(prop["disabled"])
             && Text(prop["enabled"]) != "false";
-        _risk.Visibility = propOn ? Visibility.Visible : Visibility.Collapsed;
+        /* The whole card goes, not just its contents: an empty
+           bordered panel beside the account strip is the layout
+           saying something was supposed to be here. */
+        if (_riskCard is not null)
+        {
+            _riskCard.Visibility = propOn ? Visibility.Visible : Visibility.Collapsed;
+        }
 
         if (propOn)
         {
             var profile = prop?["profile"];
-            Meter(_dailyPl, _dailyLimit,
+            Meter(_daily,
                 PageKit.Number(prop?["daily_pl_pct"]),
                 PageKit.Number(profile?["max_daily_loss_pct"]));
-            Meter(_drawdown, _ddLimit,
+            Meter(_down,
                 PageKit.Number(prop?["drawdown_pct"]),
                 PageKit.Number(profile?["max_drawdown_pct"]));
         }
+
+        /* The pair's shape depends on whether the risk card is in
+           it, which is only known now. */
+        Fit(_width);
 
         var positions = PageKit.Rows(snap?["positions"] ?? mt5?["positions"]);
         _positions.Children.Clear();
@@ -541,38 +843,31 @@ public sealed class CommandPage : IPage
         if (_strategies.Children.Count == 0) _strategies.Children.Add(kit.Note("strategies.none"));
     }
 
-    /// <summary>
-    /// One risk figure against the limit it is measured on.
-    ///
-    /// The limit is spelled out rather than drawn as a bar: a bar
-    /// in a text row would be the one chart on the page with no
-    /// axis, and "3.10% of 5.00% allowed" is the sentence a trader
-    /// reads out loud anyway.
-    /// </summary>
-    private void Meter(TextBlock figure, TextBlock note, double? used, double? limit)
+    /// <summary>One risk figure against the limit it is measured on.</summary>
+    private void Meter(Gauge? gauge, double? used, double? limit)
     {
-        figure.Text = used is null
-            ? PageKit.Dash
-            : used.Value.ToString("+0.00;-0.00;0.00") + "%";
+        gauge?.Show(used, limit,
+            I18n.T(_lang, "risk.of_limit", new[]
+            {
+                new KeyValuePair<string, string>("n", limit is null
+                    ? PageKit.Dash
+                    : limit.Value.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) + "%"),
+            }),
+            Say("risk.no_limit"));
+    }
 
-        if (limit is null or <= 0)
-        {
-            note.Text = Say("risk.no_limit");
-            figure.Foreground = _shell.Text("Ink");
-            return;
-        }
+    /// <summary>One of the hero's lights, on or off.</summary>
+    private void Light(TextBlock chip, bool on, string up, string down)
+    {
+        chip.Text = Say(on ? up : down);
+        chip.Foreground = _shell.Text(on ? "Ok" : "Bad");
+    }
 
-        note.Text = I18n.T(_lang, "risk.of_limit", new[]
-        {
-            new KeyValuePair<string, string>("n",
-                limit.Value.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) + "%"),
-        });
-
-        /* Red once the allowance is spent, amber from three
-           quarters of it. The trader needs the warning before the
-           account is closed, not at the moment it is. */
-        var spent = used is null ? 0 : Math.Abs(used.Value) / limit.Value;
-        figure.Foreground = _shell.Text(spent >= 1 ? "Bad" : spent >= 0.75 ? "Gold" : "Ink");
+    /// <summary>A figure with no unit attached: the unit has its own place.</summary>
+    private static string Amount(JsonNode? node)
+    {
+        var value = PageKit.Number(node);
+        return value is null ? PageKit.Dash : PageKit.Show(value);
     }
 
     private static string Figure(JsonNode? node, string currency)

@@ -272,6 +272,7 @@ public sealed class AurionApp : Application, IXamlMetadataProvider
            the one on screen would be whichever answered last. */
         command.EngineStateChanged += shell.SetEngineState;
 
+
         /* The header reads the same answer the Command page does.
            See CommandPage.Snapshotted: a second poller for the bar
            would eventually disagree with the page, and the one on
@@ -302,6 +303,14 @@ public sealed class AurionApp : Application, IXamlMetadataProvider
            the whole window, and an object inside a collection
            initialiser cannot be subscribed to. */
         var settings = new SettingsPage(shell, kit, desk, session, lang, theme);
+
+        /* The Command hero's "verify" button, which the web wires
+           to show("settings") and nothing else. */
+        command.SettingsAsked += () => Program.Guarded(() =>
+        {
+            _where = "settings";
+            shell.Show(settings);
+        });
 
         var pages = new Dictionary<string, IPage>
         {
