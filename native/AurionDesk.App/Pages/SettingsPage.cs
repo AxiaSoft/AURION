@@ -88,6 +88,16 @@ public sealed class SettingsPage : SnapshotPage
        and the window ended on the update card - a trader who needed
        to restart the stack or change the zone the desk reports
        trades in had to leave the native desk to do it. */
+    /* Personal: the name this desk calls the trader, and the
+       account facts beside it. The web settings page has carried
+       them since there were accounts at all. */
+    private readonly TextBox _name = new();
+    private readonly Button _saveName = new();
+    private readonly TextBlock _who = new();
+    private readonly TextBlock _member = new();
+    private readonly TextBlock _nameSaid = new();
+    private bool _nameRead;
+
     private readonly ComboBox _zone = new();
     private readonly TextBlock _zoneNow = new();
     private readonly Button _restart = new();
@@ -124,12 +134,14 @@ public sealed class SettingsPage : SnapshotPage
         body.Children.Add(Shell.Card(Updates()));
         body.Children.Add(Shell.Card(Host()));
 
+        body.Children.Add(Shell.Card(Personal()));
+
         body.Children.Add(Shell.Card(new StackPanel
         {
             Spacing = 6,
             Children =
             {
-                Kit.Heading("settings.personal"),
+                Kit.Heading("settings.theme"),
                 Kit.Line("settings.language", Value(_lang)),
                 Kit.Line("settings.theme", Value(Kit.Say(
                     _theme == Theme.Light ? "settings.theme_light" : "settings.theme_dark"))),
@@ -416,6 +428,55 @@ public sealed class SettingsPage : SnapshotPage
     /* Named Host, not System: a member called System would hide the
        namespace of the same name for the whole class, and this file
        qualifies System.Globalization a few lines further down. */
+    /// <summary>
+    /// Who this desk belongs to, and the one thing about it the
+    /// trader can change from here.
+    /// </summary>
+    private StackPanel Personal()
+    {
+        _name.PlaceholderText = Kit.Say("profile.name");
+        _name.MinWidth = 240;
+        _saveName.Content = Kit.Say("settings.save");
+        _saveName.Click += (_, _) => Program.Safely(SaveName);
+        _nameSaid.Foreground = Kit.Colour("Muted");
+        _nameSaid.TextWrapping = Microsoft.UI.Xaml.TextWrapping.Wrap;
+
+        return new StackPanel
+        {
+            Spacing = 8,
+            Children =
+            {
+                Kit.Heading("settings.personal"),
+                Kit.Note("settings.why_personal"),
+                Kit.Line("profile.identity", _who),
+                Kit.Line("profile.member", _member),
+                new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Spacing = 8,
+                    Children = { _name, _saveName },
+                },
+                _nameSaid,
+            },
+        };
+    }
+
+    private async Task SaveName()
+    {
+        _saveName.IsEnabled = false;
+        try
+        {
+            var answer = await Desk.Post("api/profile",
+                new JsonObject { ["display_name"] = _name.Text.Trim() });
+            var ok = answer is not null && Auth.Truthy(answer["ok"]);
+            Said(_nameSaid, ok ? "telegram.saved" : "errors.generic", ok ? "Ok" : "Bad");
+        }
+        finally
+        {
+            _saveName.IsEnabled = true;
+        }
+    }
+
     private StackPanel Host()
     {
         _zone.MinWidth = 240;
@@ -571,6 +632,40 @@ public sealed class SettingsPage : SnapshotPage
         _propUnlock.IsEnabled = locked;
     }
 
+    private void PaintPersonal(JsonNode? who)
+    {
+        var username = PageKit.Text(who?["username"]);
+        var display = PageKit.Text(who?["display_name"]);
+        _who.Text = username.Length > 0 ? username : PageKit.Dash;
+        _member.Text = PageKit.Text(who?["created"]);
+
+        /* Filled once, like every other box on this page: a poll
+           that rewrites a field mid-sentence is a page that cannot
+           be typed into. */
+        if (_nameRead) return;
+
+        if (who is null)
+        {
+            /* The snapshot does not always carry the account, and an
+               empty name box on a desk that knows the name is the
+               page inviting the trader to retype it. Asked for
+               directly, once. */
+            _nameRead = true;
+            Program.Safely(async () =>
+            {
+                var me = (await Desk.Get("api/profile"))?["data"];
+                if (me is null) { _nameRead = false; return; }
+                _who.Text = PageKit.Text(me["username"]);
+                _member.Text = PageKit.Text(me["created"]);
+                _name.Text = PageKit.Text(me["display_name"]);
+            });
+            return;
+        }
+
+        _nameRead = true;
+        _name.Text = display;
+    }
+
     private void PaintHost(JsonNode? system)
     {
         var current = PageKit.Text(system?["timezone"]);
@@ -668,6 +763,7 @@ public sealed class SettingsPage : SnapshotPage
 
         PaintRisk(data?["prop"]);
         PaintHost(data?["strategy"]?["system"]);
+        PaintPersonal(data?["user"] ?? data?["account"]?["user"]);
 
         var build = data?["build"];
         _build.Text = PageKit.Text(build?["version"]);
