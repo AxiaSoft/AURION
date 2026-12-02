@@ -491,6 +491,13 @@ public static class Desk
                     ? build["liveness"]!.DeepClone()
                     : (JsonNode)(online ? "online" : "offline"),
                 ["build"] = build.DeepClone(),
+                /* Which engine was asked. A desk reporting "offline"
+                   while an engine is plainly running is nearly always
+                   two different engines - one on the port the config
+                   names, one on the port something else chose - and
+                   without this line that takes an afternoon to find. */
+                ["engine_at"] = at.Host + ":" + at.Port,
+                ["engine_home"] = EngineSupervisor.Home() ?? "",
                 ["supervisor"] = EngineSupervisor.State(),
             });
             return true;

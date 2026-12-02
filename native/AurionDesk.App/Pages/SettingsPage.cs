@@ -56,6 +56,19 @@ public sealed class SettingsPage : SnapshotPage
     private readonly Button _disconnect = new();
     private readonly TextBlock _linkSaid = new();
 
+    /* Telegram: the status bot, which the web settings page carries
+       and this window did not. It cannot trade - it reports, and it
+       takes the three switches the dashboard exposes. */
+    private readonly TextBox _token = new();
+    private readonly CheckBox _botOn = new();
+    private readonly CheckBox _onOpen = new();
+    private readonly CheckBox _onClose = new();
+    private readonly Button _saveBot = new();
+    private readonly Button _pair = new();
+    private readonly Button _testBot = new();
+    private readonly TextBlock _botSaid = new();
+    private readonly TextBlock _botState = new();
+
     private readonly TextBlock _build = new();
     private readonly TextBlock _lastCheck = new();
     private readonly TextBlock _updateSaid = new();
@@ -79,6 +92,7 @@ public sealed class SettingsPage : SnapshotPage
         }));
 
         body.Children.Add(Shell.Card(Terminal()));
+        body.Children.Add(Shell.Card(Telegram()));
         body.Children.Add(Shell.Card(Updates()));
 
         body.Children.Add(Shell.Card(new StackPanel
@@ -191,6 +205,96 @@ public sealed class SettingsPage : SnapshotPage
         Said(_linkSaid, ok ? "status.mt5_down" : "errors.generic", ok ? "Muted" : "Bad");
     }
 
+    private StackPanel Telegram()
+    {
+        _token.PlaceholderText = Kit.Say("telegram.token_ph");
+        _token.MinWidth = 280;
+        _botOn.Content = Kit.Say("telegram.enable");
+        _onOpen.Content = Kit.Say("telegram.notify_open");
+        _onClose.Content = Kit.Say("telegram.notify_close");
+
+        _saveBot.Content = Kit.Say("telegram.save");
+        _saveBot.Click += (_, _) => Program.Safely(SaveBot);
+        _pair.Content = Kit.Say("telegram.pair_go");
+        _pair.Click += (_, _) => Program.Safely(Pair);
+        _testBot.Content = Kit.Say("telegram.test");
+        _testBot.Click += (_, _) => Program.Safely(TestBot);
+
+        _botSaid.TextWrapping = Microsoft.UI.Xaml.TextWrapping.Wrap;
+        _botSaid.Foreground = Kit.Colour("Muted");
+
+        return new StackPanel
+        {
+            Spacing = 8,
+            Children =
+            {
+                Kit.Heading("telegram.title"),
+                Kit.Note("telegram.hint"),
+                Kit.Line("about.state", _botState),
+                _token,
+                _botOn,
+                _onOpen,
+                _onClose,
+                new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Spacing = 8,
+                    Children = { _saveBot, _pair, _testBot },
+                },
+                Kit.Note("telegram.pair_hint"),
+                _botSaid,
+            },
+        };
+    }
+
+    private async Task SaveBot()
+    {
+        var token = _token.Text.Trim();
+        if (token.Length == 0 && _botOn.IsChecked == true)
+        {
+            Said(_botSaid, "telegram.need_token", "Gold");
+            return;
+        }
+
+        var body = new JsonObject
+        {
+            ["enabled"] = _botOn.IsChecked == true,
+            ["notify_open"] = _onOpen.IsChecked == true,
+            ["notify_close"] = _onClose.IsChecked == true,
+        };
+        /* An empty box does not erase a token that is already set.
+           The desk returns the token masked, so sending back what
+           was displayed would overwrite a working bot with a row of
+           asterisks. */
+        if (token.Length > 0 && !token.Contains('\u2022')) body["token"] = token;
+
+        var answer = await Desk.Post("api/telegram", body);
+        var ok = answer is not null && Auth.Truthy(answer["ok"]);
+        Said(_botSaid, ok ? "telegram.saved" : "errors.generic", ok ? "Ok" : "Bad");
+    }
+
+    private async Task Pair()
+    {
+        var answer = await Desk.Post("api/telegram/pair", new JsonObject());
+        var code = PageKit.Text(answer?["data"]?["code"]);
+        if (code.Length == 0)
+        {
+            Said(_botSaid, "errors.generic", "Bad");
+            return;
+        }
+        /* The code itself, not a sentence about it: it is six digits
+           the trader has to type into a chat within minutes. */
+        _botSaid.Text = code;
+        _botSaid.Foreground = Kit.Colour("Gold");
+    }
+
+    private async Task TestBot()
+    {
+        var answer = await Desk.Post("api/telegram/test", new JsonObject());
+        var ok = answer is not null && Auth.Truthy(answer["ok"]);
+        Said(_botSaid, ok ? "telegram.saved" : "telegram.need_chat", ok ? "Ok" : "Gold");
+    }
+
     private StackPanel Updates()
     {
         _check.Content = Kit.Say("upd.check");
@@ -238,6 +342,8 @@ public sealed class SettingsPage : SnapshotPage
         where.Foreground = Kit.Colour(token);
     }
 
+    private bool _botRead;
+
     private static TextBlock Value(string text) => new() { Text = text };
 
     protected override void Paint(JsonNode? data)
@@ -269,6 +375,22 @@ public sealed class SettingsPage : SnapshotPage
         _trading.Foreground = Kit.Colour(connected && allowed ? "Ok" : "Gold");
 
         _disconnect.IsEnabled = connected;
+
+        var bot = data?["telegram"];
+        var botOn = Auth.Truthy(bot?["enabled"]);
+        _botState.Text = Kit.Say(Auth.Truthy(bot?["running"]) ? "telegram.running" : "telegram.stopped");
+        _botState.Foreground = Kit.Colour(Auth.Truthy(bot?["running"]) ? "Ok" : "Muted");
+        /* Painted once from the desk, then left alone: a poll that
+           keeps rewriting the boxes would undo whatever the trader
+           is in the middle of typing. */
+        if (!_botRead)
+        {
+            _botRead = true;
+            _botOn.IsChecked = botOn;
+            _onOpen.IsChecked = Auth.Truthy(bot?["notify_open"]);
+            _onClose.IsChecked = Auth.Truthy(bot?["notify_close"]);
+            _token.Text = PageKit.Text(bot?["token"]);
+        }
 
         var build = data?["build"];
         _build.Text = PageKit.Text(build?["version"]);
