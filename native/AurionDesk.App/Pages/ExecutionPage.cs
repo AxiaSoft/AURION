@@ -48,8 +48,21 @@ public sealed class ExecutionPage : SnapshotPage
     private readonly TextBox _price = new();
     private readonly TextBlock _message = new();
 
+    /* The robot's own arming switch, the state of the terminal
+       behind it, and what the strategy last decided. The web page
+       leads with these: a ticket is the wrong thing to read first
+       when MetaTrader is not connected, because then nothing on
+       the page can trade at all. */
+    private readonly TextBlock _offline = new();
+    private readonly Button _arm = new();
+    private readonly TextBlock _auto = new();
+    private readonly TextBlock _signal = new();
+    private readonly TextBlock _strategy = new();
+    private readonly TextBlock _reach = new();
+
     private readonly DeskClient _client;
     private bool _sending;
+    private bool _armed;
 
     public ExecutionPage(Shell shell, PageKit kit, DeskClient desk, Session session)
         : base(shell, kit, desk, session)
@@ -66,11 +79,96 @@ public sealed class ExecutionPage : SnapshotPage
 
     protected override void Compose(StackPanel body)
     {
+        _offline.Text = Kit.Say("errors.no_mt5");
+        _offline.Foreground = Kit.Colour("Bad");
+        _offline.TextWrapping = Microsoft.UI.Xaml.TextWrapping.Wrap;
+        /* Shown only when it is true. A standing warning that the
+           terminal might be off is a warning nobody reads. */
+        _offline.Visibility = Microsoft.UI.Xaml.Visibility.Collapsed;
+        body.Children.Add(_offline);
+
+        body.Children.Add(Shell.Card(Robot()));
         body.Children.Add(Shell.Card(Ticket()));
         body.Children.Add(Shell.Card(Section("command.positions", _positions,
             Kit.Head("exec.ticket", "markets.symbol", "exec.type", "exec.volume", "command.profit"))));
-        body.Children.Add(Shell.Card(Section("exec.title", _orders,
+        body.Children.Add(Shell.Card(Section("exec.orders", _orders,
             Kit.Head("exec.ticket", "markets.symbol", "exec.type", "exec.volume", "exec.price_open"))));
+
+        /* Last on the page, alone, and fenced. Closing every live
+           position at market cannot be undone, and it used to sit
+           in the middle of the ticket, one slip from the controls
+           a trader uses all day. */
+        body.Children.Add(Shell.Card(new StackPanel
+        {
+            Spacing = 8,
+            Children =
+            {
+                Kit.Heading("exec.danger"),
+                Kit.Note("exec.danger_why"),
+                _flatten,
+            },
+        }));
+    }
+
+    /// <summary>
+    /// Whether the robot is allowed to send orders by itself, and
+    /// what it last decided.
+    ///
+    /// The switch posts to the desk's own /api/auto - the same
+    /// route the browser uses - so the engine's refusals and its
+    /// access log cover this window too. Arming asks first: it is
+    /// the press that turns a passive desk into one that trades
+    /// on its own.
+    /// </summary>
+    private StackPanel Robot()
+    {
+        _arm.Content = Kit.Say("exec.auto");
+        _arm.Click += (_, _) => Program.Safely(Arm);
+
+        _auto.Foreground = Kit.Colour("Muted");
+        _signal.Foreground = Kit.Colour("Ink");
+        _strategy.Foreground = Kit.Colour("Ink");
+
+        return new StackPanel
+        {
+            Spacing = 8,
+            Children =
+            {
+                Kit.Heading("exec.auto"),
+                _auto,
+                Kit.Note("exec.auto_hint"),
+                _arm,
+                Kit.Line("exec.last_signal", _signal),
+                Kit.Line("strategies.active", _strategy),
+            },
+        };
+    }
+
+    private async Task Arm()
+    {
+        var arming = !_armed;
+        if (arming && !await Ask.Confirm(_arm, Kit, "exec.confirm_arm")) return;
+
+        _arm.IsEnabled = false;
+        try
+        {
+            var answer = await _client.Post("api/auto", new JsonObject { ["enabled"] = arming });
+            if (answer is not null && Auth.Truthy(answer["ok"])) Armed(arming);
+        }
+        finally
+        {
+            /* Left pressable whatever happened: a refusal is a
+               thing the trader fixes and tries again. */
+            _arm.IsEnabled = true;
+        }
+    }
+
+    private void Armed(bool on)
+    {
+        _armed = on;
+        _auto.Text = Kit.Say(on ? "exec.auto_on" : "exec.auto_off");
+        _auto.Foreground = Kit.Colour(on ? "Ok" : "Muted");
+        _arm.Content = Kit.Say(on ? "strategies.disable" : "strategies.enable");
     }
 
     /* ---- the ticket ---------------------------------------------------- */
@@ -117,7 +215,7 @@ public sealed class ExecutionPage : SnapshotPage
         {
             Orientation = Orientation.Horizontal,
             Spacing = 8,
-            Children = { _symbol, _volume, _buy, _sell, _flatten },
+            Children = { _symbol, _volume, _buy, _sell },
         };
 
         var rest = new StackPanel
@@ -127,10 +225,23 @@ public sealed class ExecutionPage : SnapshotPage
             Children = { _kind, _price, _stop, _target },
         };
 
+        _reach.TextWrapping = Microsoft.UI.Xaml.TextWrapping.Wrap;
+        _reach.Foreground = Kit.Colour("Muted");
+        _reach.FontSize = 12;
+
         return new StackPanel
         {
             Spacing = 10,
-            Children = { Kit.Heading("exec.manual"), row, rest, _message },
+            Children =
+            {
+                Kit.Heading("exec.manual"),
+                Kit.Note("exec.manual_why"),
+                Kit.Note("exec.manual_hint"),
+                row,
+                rest,
+                _reach,
+                _message,
+            },
         };
     }
 
@@ -299,6 +410,34 @@ public sealed class ExecutionPage : SnapshotPage
             if (chosen is not null && symbols.Contains(chosen)) _symbol.SelectedItem = chosen;
             else if (symbols.Count == 1) _symbol.SelectedIndex = 0;
         }
+
+        /* Nothing here can trade with the terminal down, so that is
+           said at the top rather than guessed at from an empty
+           ticket. */
+        var live = Auth.Truthy(data?["mt5"]?["connected"] ?? data?["mt5_connected"] ?? data?["connected"]);
+        _offline.Visibility = live
+            ? Microsoft.UI.Xaml.Visibility.Collapsed
+            : Microsoft.UI.Xaml.Visibility.Visible;
+
+        var strategy = data?["strategy"];
+        Armed(Auth.Truthy(strategy?["auto_trade"]));
+
+        var signal = data?["last_signal"];
+        var side = PageKit.Text(signal?["action"] ?? signal?["direction"]);
+        var on = PageKit.Text(signal?["symbol"]);
+        _signal.Text = side.Length > 0 ? (side + " " + on).Trim() : PageKit.Dash;
+
+        var named = PageKit.Text(strategy?["name"] ?? strategy?["active"]);
+        _strategy.Text = named.Length > 0 ? named : Kit.Say("strategies.none");
+
+        /* Which of the two hints applies is a fact about the
+           terminal, not about the form: with no chart attached
+           there is no instrument to route an order to, and the
+           buttons say so by being unpressable. */
+        var reachable = symbols.Count > 0;
+        _reach.Text = Kit.Say(reachable ? "exec.pick_symbol" : "exec.no_ea_symbol");
+        _buy.IsEnabled = reachable;
+        _sell.IsEnabled = reachable;
 
         Fill(_positions, PageKit.Rows(data?["positions"]).Select(Position));
         Fill(_orders, PageKit.Rows(data?["orders"]).Select(Order));
