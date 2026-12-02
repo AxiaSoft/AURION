@@ -36,6 +36,16 @@ public sealed class ExecutionPage : SnapshotPage
     private readonly Button _buy = new();
     private readonly Button _sell = new();
     private readonly Button _flatten = new();
+
+    /* The rest of the web ticket: a stop, a target, and the choice
+       between a market order and one that rests at a price. A
+       window that can only send naked market orders is a window a
+       trader cannot actually work from - the stop is the part of
+       the ticket that decides what the trade can cost. */
+    private readonly TextBox _stop = new();
+    private readonly TextBox _target = new();
+    private readonly ComboBox _kind = new();
+    private readonly TextBox _price = new();
     private readonly TextBlock _message = new();
 
     private readonly DeskClient _client;
@@ -86,6 +96,23 @@ public sealed class ExecutionPage : SnapshotPage
         _message.Foreground = Kit.Colour("Muted");
         _message.TextWrapping = Microsoft.UI.Xaml.TextWrapping.Wrap;
 
+        _stop.PlaceholderText = Kit.Say("exec.sl");
+        _target.PlaceholderText = Kit.Say("exec.tp");
+        _price.PlaceholderText = Kit.Say("exec.price_open");
+        foreach (var box in new[] { _stop, _target, _price }) box.MinWidth = 110;
+
+        /* Market first, because most tickets are. The four resting
+           kinds are named as MetaTrader names them - a trader who
+           has typed "buy limit" into a terminal should not have to
+           work out which of two synonyms this desk chose. */
+        _kind.Items.Add(new ComboBoxItem { Content = Kit.Say("exec.manual"), Tag = "" });
+        _kind.Items.Add(new ComboBoxItem { Content = Kit.Say("exec.buy_limit"), Tag = "buy_limit" });
+        _kind.Items.Add(new ComboBoxItem { Content = Kit.Say("exec.sell_limit"), Tag = "sell_limit" });
+        _kind.Items.Add(new ComboBoxItem { Content = Kit.Say("exec.buy_stop"), Tag = "buy_stop" });
+        _kind.Items.Add(new ComboBoxItem { Content = Kit.Say("exec.sell_stop"), Tag = "sell_stop" });
+        _kind.SelectedIndex = 0;
+        _kind.MinWidth = 140;
+
         var row = new StackPanel
         {
             Orientation = Orientation.Horizontal,
@@ -93,11 +120,33 @@ public sealed class ExecutionPage : SnapshotPage
             Children = { _symbol, _volume, _buy, _sell, _flatten },
         };
 
+        var rest = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 8,
+            Children = { _kind, _price, _stop, _target },
+        };
+
         return new StackPanel
         {
             Spacing = 10,
-            Children = { Kit.Heading("exec.manual"), row, _message },
+            Children = { Kit.Heading("exec.manual"), row, rest, _message },
         };
+    }
+
+    /// <summary>
+    /// A price from a box, or nothing. Invariant, for the same
+    /// reason the volume is: a desk in a comma-decimal locale must
+    /// not read 1,2345 as twelve thousand.
+    /// </summary>
+    private static double? Price(string text)
+    {
+        var raw = text.Trim();
+        if (raw.Length == 0) return null;
+        return double.TryParse(raw, System.Globalization.NumberStyles.Float,
+            System.Globalization.CultureInfo.InvariantCulture, out var value) && value > 0
+            ? value
+            : null;
     }
 
     private async Task Send(string side)
@@ -123,6 +172,47 @@ public sealed class ExecutionPage : SnapshotPage
             return;
         }
 
+        /* A resting order with nowhere to rest is refused here,
+           where the trader is still looking at the field, rather
+           than after a round trip to a terminal that will reject
+           it anyway. */
+        var kind = (_kind.SelectedItem as ComboBoxItem)?.Tag as string ?? "";
+        var price = Price(_price.Text);
+        if (kind.Length > 0 && price is null)
+        {
+            Tell("exec.need_price", "Gold");
+            return;
+        }
+
+        var ticket = kind.Length > 0
+            ? new JsonObject
+            {
+                ["action"] = "pending",
+                ["order_type"] = kind,
+                ["side"] = side,
+                ["source"] = "desk",
+                ["symbol"] = symbol,
+                ["volume"] = volume,
+                ["price"] = price,
+            }
+            : new JsonObject
+            {
+                ["action"] = side,
+                ["side"] = side,
+                ["source"] = "desk",
+                ["symbol"] = symbol,
+                ["volume"] = volume,
+            };
+
+        /* Only when given. An empty stop box means "no stop", and
+           sending a zero would be read by MetaTrader as a stop at
+           price nought - which is the same thing with a worse way
+           of finding out. */
+        var stop = Price(_stop.Text);
+        if (stop is not null) ticket["sl"] = stop;
+        var target = Price(_target.Text);
+        if (target is not null) ticket["tp"] = target;
+
         if (!await Ask.Confirm(_message, Kit, "exec.confirm_send")) return;
 
         _sending = true;
@@ -130,14 +220,7 @@ public sealed class ExecutionPage : SnapshotPage
         Tell("exec.sending", "Muted");
         try
         {
-            var answer = await _client.Post("api/order", new JsonObject
-            {
-                ["action"] = side,
-                ["side"] = side,
-                ["source"] = "desk",
-                ["symbol"] = symbol,
-                ["volume"] = volume,
-            });
+            var answer = await _client.Post("api/order", ticket);
 
             /* No answer is not a refusal. The order may well have
                reached MetaTrader and the reply been lost on the way
