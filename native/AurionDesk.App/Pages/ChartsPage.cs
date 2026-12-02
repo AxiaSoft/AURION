@@ -65,7 +65,6 @@ public sealed class ChartsPage : SnapshotPage
             {
                 Kit.Heading("charts.title"),
                 _search,
-                Kit.Head("charts.chart", "charts.tf", "charts.state", "charts.signal"),
                 _rows,
                 Kit.Note("charts.empty_hint"),
             },
@@ -240,22 +239,119 @@ public sealed class ChartsPage : SnapshotPage
         }
     }
 
-    private Grid Agent(JsonNode? agent)
+    /// <summary>
+    /// One attached chart, as a card.
+    ///
+    /// The web page draws a card per EA rather than a table row,
+    /// and the difference is not decoration: the card carries the
+    /// expert's own name and the terminal's chart id, which are
+    /// what a trader running four bridges across two terminals
+    /// uses to tell them apart. A row of four columns had nowhere
+    /// to put either.
+    ///
+    /// The whole card is the control, as on the browser: pressing
+    /// it puts that chart on the tape below.
+    /// </summary>
+    private Button Agent(JsonNode? agent)
     {
         var live = Auth.Truthy(agent?["online"]) || Auth.JsText(agent?["state"]) == "online";
-        var row = Kit.Row(new[]
-        {
-            PageKit.Text(agent?["symbol"]),
-            PageKit.Text(agent?["timeframe"] ?? agent?["tf"]),
-            Kit.Say(live ? "charts.st_online" : "charts.st_offline"),
-            PageKit.Text(agent?["last_signal"]),
-        }, "Ink");
+        var tester = Auth.Truthy(agent?["tester"]) || Auth.Truthy(agent?["backtest"]);
+        var symbol = PageKit.Text(agent?["symbol"]);
+        var frame = PageKit.Text(agent?["timeframe"] ?? agent?["tf"]);
 
-        if (row.Children.Count > 2 && row.Children[2] is TextBlock state)
+        var head = new TextBlock
         {
-            state.Foreground = Kit.Colour(live ? "Ok" : "Bad");
-        }
+            Text = (symbol.Length > 0 ? symbol : PageKit.Dash)
+                + (frame.Length > 0 ? " \u00b7 " + frame : ""),
+            FontFamily = PageKit.Mono,
+            FontSize = 15,
+            Foreground = Kit.Colour("Ink"),
+        };
 
-        return row;
+        var pill = new TextBlock
+        {
+            /* Live or replayed. A tester chart carries the same
+               symbol and the same timeframe as a live one, and
+               reading a backtest's bars as the market is the one
+               mistake this page can cause. */
+            Text = Kit.Say(tester ? "tape.backtest" : "tape.live"),
+            FontSize = 11,
+            Foreground = Kit.Colour(tester ? "Gold" : "Ok"),
+            VerticalAlignment = Microsoft.UI.Xaml.VerticalAlignment.Center,
+        };
+
+        var expert = PageKit.Text(agent?["ea_name"]);
+        var card = new StackPanel
+        {
+            Spacing = 4,
+            Children =
+            {
+                new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Spacing = 8,
+                    Children = { head, pill },
+                },
+                new TextBlock
+                {
+                    Text = expert.Length > 0 ? expert : Bridge,
+                    FontSize = 12,
+                    Foreground = Kit.Colour("Muted"),
+                },
+                Kit.Line("charts.chart", new TextBlock
+                {
+                    Text = PageKit.Text(agent?["chart_id"]) is { Length: > 0 } id ? id : PageKit.Dash,
+                    FontFamily = PageKit.Mono,
+                    Foreground = Kit.Colour("Ink"),
+                }),
+                Kit.Line("charts.signal", new TextBlock
+                {
+                    Text = PageKit.Text(agent?["last_signal"]?["direction"]
+                        ?? agent?["last_signal"]?["action"] ?? agent?["last_signal"]) is { Length: > 0 } sig
+                        ? sig
+                        : PageKit.Dash,
+                    Foreground = Kit.Colour("Ink"),
+                }),
+                Kit.Line("charts.state", new TextBlock
+                {
+                    Text = Kit.Say(live ? "charts.st_online" : "charts.st_offline"),
+                    Foreground = Kit.Colour(live ? "Ok" : "Bad"),
+                }),
+            },
+        };
+
+        var press = new Button
+        {
+            Content = card,
+            HorizontalAlignment = Microsoft.UI.Xaml.HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = Microsoft.UI.Xaml.HorizontalAlignment.Stretch,
+            Padding = new Microsoft.UI.Xaml.Thickness(10),
+        };
+        press.Click += (_, _) => Program.Guarded(() =>
+        {
+            if (symbol.Length == 0) return;
+            /* The card's own timeframe too, not just its symbol:
+               pressing a chart means "show me THAT chart", and
+               keeping the previous timeframe would show a
+               different one with the right name. */
+            _wanted = symbol;
+            _symbol = symbol;
+            if (frame.Length > 0)
+            {
+                _timeframe = frame;
+                _frameWanted = true;
+                MarkFrames();
+            }
+
+            _tapeLabel.Text = frame.Length > 0 ? symbol + " \u00b7 " + frame : symbol;
+            Program.Safely(Tape);
+        });
+
+        return press;
     }
+
+    /* The expert's default name, for an agent that did not send
+       one. A product name, not a label - it is spelled the same in
+       every language because it is what the .mq5 file is called. */
+    private const string Bridge = "AurionBridge";
 }
