@@ -596,6 +596,10 @@ class Backtester:
                     prop_stop = {
                         "code": book.lock_code,
                         "why": book.lock_reason,
+                        # Numbers as well as the sentence: the desk
+                        # rebuilds this line in the trader's own
+                        # language from the code and these.
+                        "args": dict(book.lock_args),
                         "at": _bar_time(bar),
                     }
                     stopped_at = i

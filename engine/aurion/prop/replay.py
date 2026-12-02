@@ -142,6 +142,8 @@ class PropReplay:
         self.day_start_equity = self.start_equity
         self.locked = False
         self.lock_reason = ""
+        self.lock_args: dict[str, Any] = {}
+        self.day_closed_args: dict[str, Any] = {}
         self.lock_code = ""
         self.locked_at = ""
         # Per-day counters. Reset by _roll_day, never by anything else.
@@ -251,7 +253,8 @@ class PropReplay:
                 # -6.19%" reads as a loss of a negative amount. The
                 # word already carries the direction.
                 self._lock("max_daily_loss",
-                           f"daily loss {abs(moved):.2f}% reached the {daily:g}% limit", when)
+                           f"daily loss {abs(moved):.2f}% reached the {daily:g}% limit", when,
+                           {"pct": round(abs(moved), 2), "limit": round(abs(daily), 2)})
                 return
             stop = self._f("max_daily_profit_pct")
             if stop > 0 and moved >= stop and not self.day_closed:
@@ -263,13 +266,15 @@ class PropReplay:
                     f"daily profit {moved:.2f}% reached the {stop:g}% stop — no more "
                     f"entries today"
                 )
+                self.day_closed_args = {"pct": round(moved, 2), "limit": round(stop, 2)}
 
         dd = self._f("max_drawdown_pct")
         if dd > 0 and self.high_water > 0:
             fallen = (self.high_water - value) / self.high_water * 100.0
             if fallen >= abs(dd):
                 self._lock("max_drawdown",
-                           f"drawdown {fallen:.2f}% reached the {dd:g}% limit", when)
+                           f"drawdown {fallen:.2f}% reached the {dd:g}% limit", when,
+                           {"pct": round(abs(fallen), 2), "limit": round(abs(dd), 2)})
                 return
 
         target = self._f("profit_target_pct")
@@ -293,10 +298,22 @@ class PropReplay:
         self.daily_loss_pct = 0.0
         self.days += 1
 
-    def _lock(self, code: str, why: str, when: datetime | None) -> None:
+    def _lock(self, code: str, why: str, when: datetime | None,
+              args: dict[str, Any] | None = None) -> None:
+        """Lock the account, and say why TWICE.
+
+        ``lock_reason`` is the English sentence - it is what goes in a
+        log, and a log that changes language with the desk's setting is
+        a log nobody can search. ``lock_args`` is the same fact as
+        numbers, so the desk can build that sentence again in Persian
+        or Arabic instead of showing a trader an English one at the end
+        of their own backtest. Asked for directly: the English text
+        that gives the reason has to be set up for all three languages.
+        """
         self.locked = True
         self.lock_code = code
         self.lock_reason = why
+        self.lock_args = dict(args or {})
         self.locked_at = when.isoformat() if when else ""
 
     # ------------------------------------------------------------ entries
@@ -489,24 +506,31 @@ class PropReplay:
         return (when - opened).total_seconds() / 60.0 >= floor
 
     # ------------------------------------------------------------ result
+    #: The caveats this replay can raise, as code -> English sentence.
+    #: The code is what travels; the sentence is the fallback for a
+    #: reader with no language pack and the text that goes in a log.
+    NOTE_TEXT = {
+        "utc": ("Hours and dates are read from the bars' own (broker) timestamps "
+                "and treated as UTC."),
+        "no_news": ("The news blackout is NOT applied: a replay would need the economic "
+                    "calendar as it stood on each historical bar, and only the current "
+                    "one is kept."),
+        "no_throttles": ("Ticket-count limits are off on this profile, so only the money "
+                         "rules are enforced."),
+    }
+
+    def note_codes(self) -> list[str]:
+        """Which caveats apply, as codes the desk can translate."""
+        out = ["utc"]
+        if self.profile.get("news_filter"):
+            out.append("no_news")
+        if not self.throttles:
+            out.append("no_throttles")
+        return out
+
     def notes(self) -> list[str]:
         """What this simulation does not model, stated rather than hidden."""
-        out = [
-            "Hours and dates are read from the bars' own (broker) timestamps "
-            "and treated as UTC.",
-        ]
-        if self.profile.get("news_filter"):
-            out.append(
-                "The news blackout is NOT applied: a replay would need the economic "
-                "calendar as it stood on each historical bar, and only the current "
-                "one is kept."
-            )
-        if not self.throttles:
-            out.append(
-                "Ticket-count limits are off on this profile, so only the money "
-                "rules are enforced."
-            )
-        return out
+        return [self.NOTE_TEXT[c] for c in self.note_codes()]
 
     def live(self) -> dict[str, Any]:
         """The two gauges, as the replay stands on this bar.
@@ -539,7 +563,11 @@ class PropReplay:
             "locked": self.locked,
             "lock_code": self.lock_code,
             "lock_reason": self.lock_reason,
+            # The same reason as numbers, for a desk that has to say it
+            # in a language this file does not speak.
+            "lock_args": dict(self.lock_args),
             "day_closed": self.day_closed,
+            "day_closed_args": dict(self.day_closed_args),
         }
 
     def summary(self) -> dict[str, Any]:
@@ -567,4 +595,5 @@ class PropReplay:
             "refusals": dict(self.refusals),
             "refused_total": sum(self.refusals.values()),
             "notes": self.notes(),
+            "note_codes": self.note_codes(),
         }
