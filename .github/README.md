@@ -1,20 +1,18 @@
-# CI
+# Enabling CI
 
-Both pipelines are live:
+`ci-workflow.yml` is the continuous-integration pipeline for this repository.
+It is parked here rather than at `.github/workflows/ci.yml` because the token
+that pushed it is not allowed to create workflow files — GitHub rejects the
+push outright unless the app holds the `workflows` permission.
 
-| File | What it covers |
-|---|---|
-| `workflows/ci.yml` | desk, engine, keyserver and translations, on every push |
-| `workflows/build-msi.yml` | the repository suites, then **compiles the C#** on a Windows runner and builds the MSI |
+Move it into place yourself and it starts running on the next push:
 
-They were parked outside `workflows/` for a long time, because the token that
-pushes here was not allowed to create workflow files. That permission has been
-granted and they are in place.
-
-`build-msi.yml` matters more than usual now: the native migration
-(`docs/NATIVE-MIGRATION.md`) is being written with no .NET SDK and no Windows
-in reach, so its `Installer` job is the only proof that the C# being added
-actually builds.
+```bash
+mkdir -p .github/workflows
+git mv .github/ci-workflow.yml .github/workflows/ci.yml
+git commit -m "ci: enable the pipeline"
+git push
+```
 
 ## What it runs
 

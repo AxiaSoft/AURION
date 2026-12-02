@@ -215,18 +215,6 @@ function putUserSettings(userId, payload) {
 module.exports = {
   init,
   reload,
-  /* Exported additively so the C# parity harness can drive the parts
-     that have no public wrapper - the raw protocol, the config URL
-     rule, the interpreter probe - without re-implementing them in the
-     test, which would be testing the test. Nothing in the desk calls
-     these; they behave exactly as they did when they were private. */
-  run,
-  databaseUrlFromConfig,
-  pythonLabel,
-  _resetForTests() {
-    _launcher = null;
-    cache = { users: [], sessions: [], settings: {}, access_log: [], driver: "sqlite", error: "" };
-  },
   exec,
   query,
   setting,

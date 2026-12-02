@@ -29,47 +29,6 @@ const buildId = require("./build-id");
 const buildSeq_ = require("./build-seq");
 const buildStamp = require("./build-stamp");
 
-/* Embedded, for a test that needs the real desk rather than a copy of it.
- *
- * Everything in this file that reaches outside the process - binding the
- * port, starting the engine supervisor, watching the owner pid, the
- * support timers and the update checker - is held back under
- * AURION_DESK_EMBED=1, and the app itself is exported instead. The
- * routing table, every handler and every decision are untouched: a
- * harness drives the same Express app the trader does, over a real
- * socket on a port it chose.
- *
- * Nothing else reads this variable, and unset is the product. */
-const EMBED = process.env.AURION_DESK_EMBED === "1";
-
-/* What never reaches the log file.
- *
- * Two passes, because they are applied at two different moments and
- * catch different shapes: an argument on its way through console.log is
- * still whatever the caller passed - often an object - and a line on its
- * way to the file is text. Named and exported so the port is compared
- * against these rules rather than against a copy of them. */
-function redactArg(a) {
-  if (typeof a === "string") {
-    let s = a;
-    s = s.replace(/code=\d{6}/gi, "code=***");
-    s = s.replace(/"password"\s*:\s*"[^"]+"/gi, '"password":"***"');
-    return s;
-  }
-  try {
-    const j = JSON.stringify(a);
-    return String(j).replace(/code=\d{6}/gi, "code=***");
-  } catch { return String(a); }
-}
-
-function redactLine(line) {
-  let out = String(line);
-  out = out.replace(/code=\d{6}/gi, "code=***");
-  out = out.replace(/password[=:]\s*\S+/gi, "password=***");
-  out = out.replace(/Bearer\s+[A-Za-z0-9\-_\.]+/gi, "Bearer ***");
-  return out.endsWith("\n") ? out : out + "\n";
-}
-
 ensureDirs();
 auth.boot();
 const cfg = load();
@@ -80,13 +39,32 @@ try {
   const deskLog = path.join(logsDir, "desk.log");
   const appendDesk = (line) => {
     try {
-      fs.appendFileSync(deskLog, redactLine(line));
+      // redact sensitive patterns
+      let out = String(line);
+      out = out.replace(/code=\d{6}/gi, "code=***");
+      out = out.replace(/password[=:]\s*\S+/gi, "password=***");
+      out = out.replace(/Bearer\s+[A-Za-z0-9\-_\.]+/gi, "Bearer ***");
+      fs.appendFileSync(deskLog, out.endsWith("\n") ? out : out + "\n");
       try { fs.chmodSync(deskLog, 0o600); } catch {}
     } catch { /* */ }
   };
   const wrap = (fn) => (...args) => {
     fn(...args);
-    try { appendDesk(args.map(redactArg).join(" ")); } catch {}
+    try {
+      const safeArgs = args.map((a) => {
+        if (typeof a === "string") {
+          let s = a;
+          s = s.replace(/code=\d{6}/gi, "code=***");
+          s = s.replace(/\"password\"\s*:\s*\"[^\"]+\"/gi, '"password":"***"');
+          return s;
+        }
+        try {
+          const j = JSON.stringify(a);
+          return j.replace(/code=\d{6}/gi, "code=***");
+        } catch { return String(a); }
+      });
+      appendDesk(safeArgs.join(" "));
+    } catch {}
   };
   console.log = wrap(console.log.bind(console));
   console.error = wrap(console.error.bind(console));
@@ -372,11 +350,7 @@ function shutdownAurion(reason, opts) {
     }));
     /* The desk last, so the caller could be told what happened. */
     try { server.close(); } catch { /* */ }
-    /* Embedded - under the parity harness - the desk is a library in
-       somebody else's process, and ending that process is the one
-       outward effect it must not have. Everything above it, including
-       what is reported, is unchanged. */
-    if (!EMBED) setTimeout(() => process.exit(0), hard ? 150 : 400).unref?.();
+    setTimeout(() => process.exit(0), hard ? 150 : 400).unref?.();
     return { ok: true, reason: why, steps };
   })();
   return shuttingDown;
@@ -471,10 +445,8 @@ function watchOwner(pid, everyMs) {
 
 /* The desk's own terminate. A console AURION is stopped with Ctrl-C or
  * by a service manager, and that must take the engine with it too. */
-if (!EMBED) {
-  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) {
-    try { process.on(signal, () => { shutdownAurion(signal.toLowerCase(), { hard: signal === "SIGHUP" }); }); } catch { /* */ }
-  }
+for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) {
+  try { process.on(signal, () => { shutdownAurion(signal.toLowerCase(), { hard: signal === "SIGHUP" }); }); } catch { /* */ }
 }
 
 app.get("/api/meta", async (req, res) => {
@@ -670,17 +642,9 @@ app.post("/api/auth/register/confirm", (req, res) => {
   }
 });
 
-/* The name the first version shipped with. A body carrying a ticket is
-   act two, anything else is act one - and in both cases the url has to
-   be rewritten before the router is asked again. Without the rewrite the
-   ticket case matched THIS route a second time and then a third: the
-   desk answered a signup confirmation with "Maximum call stack size
-   exceeded" until the stack ran out. Found by the parity harness while
-   the route was being ported. */
 app.post("/api/auth/register", async (req, res) => {
-  req.url = (req.body && req.body.ticket)
-    ? "/api/auth/register/confirm"
-    : "/api/auth/register/start";
+  if (req.body && req.body.ticket) return app._router.handle(req, res, () => {});
+  req.url = "/api/auth/register/start";
   return app._router.handle(req, res, () => {});
 });
 
@@ -1569,7 +1533,7 @@ app.use((err, req, res, _next) => {
  * one request's, while the state certainly lost by exiting is the
  * trader's whole session.
  */
-for (const signal of EMBED ? [] : ["unhandledRejection", "uncaughtException"]) {
+for (const signal of ["unhandledRejection", "uncaughtException"]) {
   process.on(signal, (err) => {
     try {
       console.error(JSON.stringify({
@@ -1705,10 +1669,7 @@ wss.on("connection", (socket, req) => {
         if (gone || socket.readyState !== 1) return;
         if (tries >= RETRIES) {
           tell("offline");
-          /* 1000, said out loud: a close with no status at all reaches
-             the browser as 1005 and reads like a dropped connection,
-             which is exactly what this is not. */
-          try { socket.close(1000); } catch { /* */ }
+          try { socket.close(); } catch { /* */ }
           return;
         }
         tries += 1;
@@ -1748,7 +1709,7 @@ const port = Number(process.env.AURION_PORT || cfg.backend.port || 8080);
  *
  * An engine that cannot be reached is a refusal, not a green light.
  * "I could not tell" must never be read as "nothing is open". */
-async function autoInstallGuard() {
+updater.setAutoInstallGuard(async () => {
   let data = null;
   try {
     data = await engine.proxy("GET", "/v1/positions");
@@ -1763,13 +1724,12 @@ async function autoInstallGuard() {
   if (rows === null) return { ok: false, why: "positions_unknown" };
   if (rows.length) return { ok: false, why: "positions_open" };
   return { ok: true };
-}
-updater.setAutoInstallGuard(autoInstallGuard);
+});
 
 // Start update auto-checker. It runs whatever the switch says: the
 // switch decides whether what it finds is installed, not whether the
 // desk is allowed to know about it.
-if (!EMBED) { try { updater.startAutoChecker(); } catch {} }
+try { updater.startAutoChecker(); } catch {}
 
 /* The support clock has to be wound by something.
  *
@@ -1801,32 +1761,19 @@ const SUPPORT_WATCH_MS = 6 * 60 * 60 * 1000;
  * next tick re-reads them and this timer finds an unexpired desk and
  * does nothing. */
 let supportDeadlineTimer = null;
-
-/* When the one shot should fire, or -1 for not at all.
- *
- * Separated from the timer so the rule itself can be read and
- * compared: no known time left, a deadline already past, or one
- * further out than this process can see to the end of, are all "not
- * this timer's business". Everything else fires a second after the
- * moment, because a timer that fires exactly on it can run while the
- * clock still reads one millisecond short of expired. */
-function supportDeadlineDelay(st) {
-  const left = Number(st && st.ms_left);
-  if (!Number.isFinite(left) || left <= 0) return -1;
-  if (left > SUPPORT_WATCH_MS) return -1;
-  return left + 1000;
-}
-
 function armSupportDeadline(st) {
   if (supportDeadlineTimer) { clearTimeout(supportDeadlineTimer); supportDeadlineTimer = null; }
-  const delay = supportDeadlineDelay(st);
-  if (delay < 0) return;
+  const left = Number(st && st.ms_left);
+  if (!Number.isFinite(left) || left <= 0) return;
+  /* Only the window this process can see to the end of. A deadline
+     four days out is the next tick's business, not a four day timer. */
+  if (left > SUPPORT_WATCH_MS) return;
   supportDeadlineTimer = setTimeout(() => {
     supportDeadlineTimer = null;
     try {
       if (support.status().expired) haltTradingForSupport();
     } catch { /* never let the policy crash the desk */ }
-  }, delay);
+  }, left + 1000);
   if (typeof supportDeadlineTimer.unref === "function") supportDeadlineTimer.unref();
 }
 
@@ -1838,7 +1785,7 @@ async function supportWatchTick() {
     else armSupportDeadline(st);
   } catch { /* never let the policy crash the desk */ }
 }
-function supportBoot() {
+try {
   /* Before any network call, from what is already on disk.
    *
    * A build that has been sitting on a shelf comes back up knowing
@@ -1848,19 +1795,14 @@ function supportBoot() {
    * already knew. The stored answer is also the only one available to
    * a machine that is offline, and a grace period does not pause
    * because GitHub is unreachable. */
-  try {
-    const startup = support.status();
-    if (startup.expired) haltTradingForSupport();
-    else armSupportDeadline(startup);
-  } catch { /* never let the policy stop the desk starting */ }
-}
-if (!EMBED) {
-  supportBoot();
-  try {
-    setTimeout(() => { supportWatchTick(); }, 45000);
-    setInterval(() => { supportWatchTick(); }, SUPPORT_WATCH_MS);
-  } catch {}
-}
+  const startup = support.status();
+  if (startup.expired) haltTradingForSupport();
+  else armSupportDeadline(startup);
+} catch { /* never let the policy stop the desk starting */ }
+try {
+  setTimeout(() => { supportWatchTick(); }, 45000);
+  setInterval(() => { supportWatchTick(); }, SUPPORT_WATCH_MS);
+} catch {}
 /* Keep the engine running.
  *
  * Reported from the field: after an update the engine did not come up
@@ -1869,11 +1811,11 @@ if (!EMBED) {
  * a process that lost the race for its port - which is exactly what an
  * update restart risks - left a healthy desk talking to nothing, with
  * no way to fix it from inside the product. */
-if (!EMBED) { try { supervisor.start(); } catch { /* never let it stop the desk starting */ } }
+try { supervisor.start(); } catch { /* never let it stop the desk starting */ }
 
 /* ...and stop everything when whoever started us is killed. See
    watchOwner: the window passes its own pid in AURION_OWNER_PID. */
-if (!EMBED) { try { watchOwner(process.env.AURION_OWNER_PID); } catch { /* */ } }
+try { watchOwner(process.env.AURION_OWNER_PID); } catch { /* */ }
 
 /* Somebody already has the port.
  *
@@ -1899,7 +1841,7 @@ function whoHasPort(cb) {
       res.on("end", () => {
         try {
           const j = JSON.parse(body);
-          cb(holderIsAurion(j));
+          cb(j && j.product === "AURION" && j.role === "desk" ? j : null);
         } catch { cb(null); }
       });
     },
@@ -1908,74 +1850,24 @@ function whoHasPort(cb) {
   req.on("error", () => cb(null));
 }
 
-/* Whether the thing on the port is one of ours. */
-function holderIsAurion(j) {
-  return j && j.product === "AURION" && j.role === "desk" ? j : null;
-}
-
-function busyPortVerdict(answered, atHost, atPort) {
-  const mine = holderIsAurion(answered);
-  if (mine) {
-    return {
-      exit: 0,
-      stream: "out",
-      msg: `an AURION desk is already running on ${atHost}:${atPort} (pid ${mine.pid || "?"}) - `
-        + "this one is not needed, leaving it to serve",
-    };
-  }
-  return {
-    exit: 1,
-    stream: "err",
-    msg: `port ${atPort} is held by something that is not an AURION desk. `
-      + "AURION cannot start while another program has it - close that program, "
-      + "or set AURION_PORT to a free port.",
-  };
-}
-
-if (!EMBED) server.on("error", (err) => {
+server.on("error", (err) => {
   if (!err || err.code !== "EADDRINUSE") throw err;
   whoHasPort((mine) => {
-    const verdict = busyPortVerdict(mine, host, port);
-    const line = JSON.stringify({ ts: new Date().toISOString(), msg: verdict.msg });
-    if (verdict.stream === "err") console.error(line); else console.log(line);
-    process.exit(verdict.exit);
+    const ts = new Date().toISOString();
+    if (mine) {
+      console.log(JSON.stringify({ ts, msg:
+        `an AURION desk is already running on ${host}:${port} (pid ${mine.pid || "?"}) - `
+        + "this one is not needed, leaving it to serve" }));
+      process.exit(0);
+    }
+    console.error(JSON.stringify({ ts, msg:
+      `port ${port} is held by something that is not an AURION desk. `
+      + "AURION cannot start while another program has it - close that program, "
+      + "or set AURION_PORT to a free port." }));
+    process.exit(1);
   });
 });
 
-if (!EMBED) {
-  server.listen(port, host, () => {
-    console.log(JSON.stringify({ ts: new Date().toISOString(), msg: `AURION desk on ${host}:${port}` }));
-  });
-}
-
-/* Only for the embedded case. The product does not read these. */
-module.exports = {
-  app,
-  server,
-  shutdownAurion,
-  supportBoot,
-  supportWatchTick,
-  armSupportDeadline,
-  haltTradingForSupport,
-  rateLimited,
-  gateThrottle,
-  passthrough,
-  watchOwner,
-  pidAlive,
-  whoHasPort,
-  tokenFromRequest,
-  _redactArg: redactArg,
-  _autoInstallGuard: autoInstallGuard,
-  _busyPortVerdict: busyPortVerdict,
-  _supportDeadlineDelay: supportDeadlineDelay,
-  _redactLine: redactLine,
-  /* Both throttles keep their counts in this process; a harness that
-     wants a fresh desk without starting one says so. */
-  _resetThrottles() {
-    rateHits.clear();
-    gateHits.clear();
-    pendingSignup.clear();
-    tradingHaltedForSupport = false;
-  },
-  _pendingSignup: pendingSignup,
-};
+server.listen(port, host, () => {
+  console.log(JSON.stringify({ ts: new Date().toISOString(), msg: `AURION desk on ${host}:${port}` }));
+});

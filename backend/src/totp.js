@@ -121,6 +121,4 @@ function unwrapSecret(blob, material) {
   }
 }
 
-module.exports = { generateSecret, verify, otpauth, wrapSecret, unwrapSecret, b32encode, b32decode,
-  /* additive: the parity harness needs to make a code, not only check one */
-  _totpAt: totpAt };
+module.exports = { generateSecret, verify, otpauth, wrapSecret, unwrapSecret, b32encode, b32decode };

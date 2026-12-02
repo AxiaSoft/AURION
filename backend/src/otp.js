@@ -66,21 +66,13 @@ function recordAttempt(identity) {
   writeDb(db);
 }
 
-/* The six digits themselves are a seam, as they are in the port: a
-   harness that cannot know the code cannot drive the half of signing up
-   that comes after it. Nothing in the desk sets this. */
-let nextCode = () => crypto.randomInt(100000, 999999);
-function _setNextCode(fn) {
-  nextCode = typeof fn === "function" ? fn : () => crypto.randomInt(100000, 999999);
-}
-
 function issue(identity, purpose = "verify") {
   const idStr = String(identity || "").trim();
   if (!idStr) return { ok: false, error: "identity" };
   if (!canIssue(idStr)) {
     return { ok: false, error: "rate", channel: "blocked" };
   }
-  const code = String(nextCode());
+  const code = String(crypto.randomInt(100000, 999999));
   const db = readDb();
   const key = `${purpose}:${idStr}`;
   db.items[key] = {
@@ -108,12 +100,12 @@ function issue(identity, purpose = "verify") {
     mailer.smtpSend({
       to: idStr,
       subject: "AURION verification code",
-      text: messageFor(idStr, code),
+      text: `Your AURION code is ${code}. It expires in 10 minutes. Do not share.`,
     }).catch(() => {});
   } else if (idStr.startsWith("09")) {
     mailer.smsSend({
       to: idStr,
-      text: messageFor(idStr, code),
+      text: `AURION code: ${code} (10 min)`,
     }).catch(() => {});
   }
   return {
@@ -124,26 +116,11 @@ function issue(identity, purpose = "verify") {
   };
 }
 
-// The single six-digit test, named so that the parity harness drives
-// the very regex verify() uses rather than a copy of it.
-function sixDigits(s) {
-  return /^\d{6}$/.test(String(s));
-}
-
-// The text of the message, pulled out of issue() so that the parity
-// harness can compare it without opening a socket. The delivery itself
-// is not ported; this decision is.
-function messageFor(idStr, code) {
-  if (idStr.includes("@")) return `Your AURION code is ${code}. It expires in 10 minutes. Do not share.`;
-  if (idStr.startsWith("09")) return `AURION code: ${code} (10 min)`;
-  return "";
-}
-
 function verify(identity, code, purpose = "verify") {
   const idStr = String(identity || "").trim();
   const codeStr = String(code || "").trim();
   if (!idStr || !codeStr) return false;
-  if (!sixDigits(codeStr)) return false;
+  if (!/^\d{6}$/.test(codeStr)) return false;
   const db = readDb();
   const key = `${purpose}:${idStr}`;
   const row = db.items[key] || db.items[idStr];
@@ -163,17 +140,4 @@ function verify(identity, code, purpose = "verify") {
   return ok;
 }
 
-/* Exported additively for the C# parity harness, which drives the real
-   functions rather than re-implementing them. Nothing in the desk calls
-   the underscored names. */
-module.exports = {
-  issue,
-  verify,
-  _readDb: readDb,
-  _writeDb: writeDb,
-  _canIssue: canIssue,
-  _recordAttempt: recordAttempt,
-  _messageFor: messageFor,
-  _sixDigits: sixDigits,
-  _setNextCode,
-};
+module.exports = { issue, verify };

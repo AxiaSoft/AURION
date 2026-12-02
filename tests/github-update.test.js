@@ -342,8 +342,7 @@ console.log("\n=== the rate limit ===");
   {
     const at = ghSrc.indexOf("function rateExhausted");
     const blk = ghSrc.slice(at, ghSrc.indexOf("\n}", at));
-    /* nowMs() is Date.now() with the parity seam in front of it. */
-    say(/reset > Math\.floor\((?:Date\.now|nowMs)\(\) \/ 1000\)/.test(blk),
+    say(/reset > Math\.floor\(Date\.now\(\) \/ 1000\)/.test(blk),
       "a stale zero from a previous hour does not keep blocking - the window must still be open");
   }
   say(/x-ratelimit-remaining/.test(ghSrc), "the remaining budget is read from the response");

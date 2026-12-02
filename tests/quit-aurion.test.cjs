@@ -186,11 +186,7 @@ ok(/GIVE_UP_REST_MS/.test(SUP),
   ok(/misses = 0/.test(b) && /attempts = 0/.test(b) && /gaveUpAt = 0/.test(b),
     "resume clears every counter that was holding the engine down");
 }
-/* Membership, not order. The parity seams the port added (_setSeams
-   and friends) sit at the front of this list now, and a check that
-   reads the first three names would fail on a reshuffle that changed
-   nothing a caller can see. */
-ok(/module\.exports = \{[^}]*\bstart\b[^}]*\bstop\b[^}]*\bresume\b/.test(SUP),
+ok(/module\.exports = \{ start, stop, resume,/.test(SUP),
   "...and it is exported, so the desk can reach it");
 {
   const b = body(SUP, "async function tick()");

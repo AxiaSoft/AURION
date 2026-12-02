@@ -48,13 +48,9 @@ function request(method, path, body, timeoutMs = 25000) {
   });
 }
 
-/* timeoutMs is additive and defaults to request()'s own 25 seconds, so
-   every existing caller is unchanged. It exists so the parity harness
-   can exercise the timeout path without taking 25 seconds to do it -
-   a check nobody will wait for is a check that gets skipped. */
-async function proxy(method, path, body, timeoutMs) {
+async function proxy(method, path, body) {
   try {
-    const result = await request(method, path, body, timeoutMs === undefined ? 25000 : timeoutMs);
+    const result = await request(method, path, body);
     return result.data;
   } catch (err) {
     // "Offline" is a diagnosis, not a symptom, and it was being handed out
@@ -156,19 +152,21 @@ async function healthy() {
  * Never throws, and never guesses. An engine that is down, or older than
  * this check, reports nothing - and nothing is not a mismatch.
  */
-/* The part of buildState that is a decision rather than a request.
- *
- * Extracted so the native port can be compared against it directly
- * (tests/parity/engine.parity.mjs) instead of against a mock of an
- * HTTP client. buildState below is unchanged in behaviour: it fetches,
- * then calls this.
- */
-function deriveBuildState(data, online) {
-  const d = data || {};
-  const running = String(d.build_id || "");
-  const engineDir = String(d.source_dir || "");
-  const pid = Number(d.pid || 0) || 0;
-  const startedAt = String(d.started_at || "");
+async function buildState() {
+  let running = "";
+  let online = false;
+  let engineDir = "";
+  let pid = 0;
+  let startedAt = "";
+  try {
+    const result = await request("GET", "/health", undefined, HEALTH_TIMEOUT_MS);
+    const data = (result && result.data) || {};
+    online = Boolean(data.ok);
+    running = String(data.build_id || "");
+    engineDir = String(data.source_dir || "");
+    pid = Number(data.pid || 0) || 0;
+    startedAt = String(data.started_at || "");
+  } catch { online = false; }
   noteHealthy(online);
   const cmp = buildId.compare(running);
 
@@ -218,31 +216,8 @@ function deriveBuildState(data, online) {
   };
 }
 
-/**
- * Which code the engine is actually running, against which is on disk.
- *
- * An update replaces files under a live process, and Python keeps the
- * modules it imported: the installation was new and the behaviour was
- * old, with nothing anywhere saying so. The engine reports a fingerprint
- * of the source it imported; buildState() compares it with the same
- * fingerprint of those files now.
- *
- * Never throws, and never guesses. An engine that is down, or older than
- * this check, reports nothing - and nothing is not a mismatch.
- */
-async function buildState() {
-  let data = {};
-  let online = false;
-  try {
-    const result = await request("GET", "/health", undefined, HEALTH_TIMEOUT_MS);
-    data = (result && result.data) || {};
-    online = Boolean(data.ok);
-  } catch { online = false; data = {}; }
-  return deriveBuildState(data, online);
-}
-
 module.exports = {
-  proxy, request, healthy, base, buildState, deriveBuildState,
+  proxy, request, healthy, base, buildState,
   liveness, noteHealthy, forgetHealth,
   HEALTH_TIMEOUT_MS, ENGINE_BUSY_GRACE_MS,
 };

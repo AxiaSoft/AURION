@@ -293,10 +293,7 @@ ok(/for \(const signal of \["SIGINT", "SIGTERM", "SIGHUP"\]\)/.test(INDEX),
   "a desk stopped from a console stops the engine too");
 
 ok(/async function stopEngine\(opts\)/.test(SUP), "stopping the engine is one routine");
-/* The parity harness exports a few underscored seams ahead of the real
-   list, so the check is that these names are exported together, not
-   that they are the first thing on the line. */
-ok(/module\.exports = \{[^}]*\bstart, stop, resume, state, startEngine, stopEngine, replaceEngine,/.test(SUP),
+ok(/module\.exports = \{ start, stop, resume, state, startEngine, stopEngine, replaceEngine,/.test(SUP),
   "...shared by the restart path and the shutdown path");
 {
   const at = SUP.indexOf("async function replaceEngine(opts)");

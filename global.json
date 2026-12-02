@@ -1,7 +1,0 @@
-{
-  "//": "The product is built on .NET 8, and now has to say so out loud. GitHub's runners ship a newer SDK alongside the one CI installs, and MSBuild picks the newest unless told otherwise - which is how the Windows App SDK's resource compiler ended up being asked to load its task out of an SDK 11 directory that has no such task in it. Pinning here fixes the whole tree, so a developer's machine and the runners build with the same compiler.",
-  "sdk": {
-    "version": "8.0.100",
-    "rollForward": "latestFeature"
-  }
-}

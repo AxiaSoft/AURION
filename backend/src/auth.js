@@ -9,31 +9,6 @@ const { SECRET_FILE, DATA } = require("./paths");
 const { load } = require("./config");
 const db = require("./db");
 
-/* bcryptjs cannot be handed a lone surrogate.
- *
- * Its stringToBytes goes through utfx's UTF-16 to UTF-8 encoder, which
- * does not terminate on an unpaired surrogate - it allocates until the
- * process dies. Measured: about five seconds and then "Invalid array
- * length" on Node 22, and on Node 24 a hard V8 abort,
- *
- *     Fatal JavaScript invalid size error 169220804
- *
- * which takes the whole desk down. A lone surrogate is trivial to send:
- * JSON.parse accepts "\ud83d" quite happily, so an unauthenticated POST
- * to the login route with that as the password was enough to kill the
- * process. It was found by the C# parity harness, which fed the login
- * path half of an emoji.
- *
- * Replacing them with U+FFFD is what encoding the string to UTF-8 would
- * do anyway, and it is what the C# port does, so the two agree. No
- * existing password can be affected: a password containing a lone
- * surrogate could never have been hashed in the first place, because
- * hashing it is the thing that crashes.
- */
-function bcryptSafe(text) {
-  return String(text).replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, "\uFFFD");
-}
-
 const ROLES = ["owner", "admin", "trader", "viewer"];
 const WRITE_ROLES = ["owner", "admin", "trader"];
 const ADMIN_ROLES = ["owner", "admin"];
@@ -46,7 +21,7 @@ function secret() {
     try { fs.chmodSync(SECRET_FILE, 0o600); } catch {}
     return fs.readFileSync(SECRET_FILE, "utf8").trim();
   }
-  const value = _randomBytes(48).toString("hex");
+  const value = crypto.randomBytes(48).toString("hex");
   try {
     fs.writeFileSync(SECRET_FILE, value, { encoding: "utf8", mode: 0o600 });
     fs.chmodSync(SECRET_FILE, 0o600);
@@ -56,30 +31,8 @@ function secret() {
   return value;
 }
 
-/* Additive test seams. Production behaviour is unchanged: every one
-   of these defaults to exactly what the module did before. They exist
-   so the C# parity harness can drive both implementations from the
-   same clock, the same uuids and the same random bytes - a token
-   signed a millisecond apart is a different token. */
-let _now = () => Date.now();
-let _uuid4 = () => uuid();
-let _randomBytes = (n) => crypto.randomBytes(n);
-
-function _setSeams(seams = {}) {
-  if (seams.now) _now = seams.now;
-  if (seams.uuid) _uuid4 = seams.uuid;
-  if (seams.randomBytes) _randomBytes = seams.randomBytes;
-}
-
-function _resetSeams() {
-  _now = () => Date.now();
-  _uuid4 = () => uuid();
-  _randomBytes = (n) => crypto.randomBytes(n);
-  pendingTotp.clear();
-}
-
 function nowIso() {
-  return new Date(_now()).toISOString();
+  return new Date().toISOString();
 }
 
 function clientIp(req) {
@@ -178,7 +131,7 @@ function logAccess({ user, action, detail, req }) {
 }
 
 function rotateBoot() {
-  const id = _randomBytes(16).toString("hex");
+  const id = crypto.randomBytes(16).toString("hex");
   db.setSetting("boot_id", id);
   try {
     db.exec("UPDATE sessions SET revoked = 1, revoked_at = ? WHERE revoked = 0", [nowIso()]);
@@ -228,10 +181,10 @@ function createUser({
   const mail = String(gmail || (identity_type === "gmail" ? name : "")).toLowerCase();
   const mob = String(phone || (identity_type === "phone" ? name : ""));
   const user = {
-    id: _uuid4(),
+    id: uuid(),
     username: name,
     identity_type: identity_type || "",
-    password_hash: bcrypt.hashSync(bcryptSafe(password), 12),
+    password_hash: bcrypt.hashSync(String(password), 12),
     language: language || "en",
     role,
     is_owner: is_owner ? 1 : 0,
@@ -276,7 +229,7 @@ function authenticate(login, password) {
   if (!user) user = findByUsername(String(login || "").trim());
   if (!user || Number(user.disabled) === 1) return null;
   if (!user.password_hash) return null;
-  if (!bcrypt.compareSync(bcryptSafe(password || ""), user.password_hash)) return null;
+  if (!bcrypt.compareSync(String(password || ""), user.password_hash)) return null;
   return user;
 }
 
@@ -287,9 +240,9 @@ function sessionHours() {
 
 function sign(user, req) {
   const hours = sessionHours();
-  const jti = _uuid4();
+  const jti = uuid();
   const issued = nowIso();
-  const expDate = new Date(_now() + hours * 3600 * 1000).toISOString();
+  const expDate = new Date(Date.now() + hours * 3600 * 1000).toISOString();
   const bid = bootId();
   db.exec(
     `INSERT INTO sessions(id, user_id, boot_id, issued, expires, revoked, revoked_at, ip, user_agent)
@@ -297,10 +250,6 @@ function sign(user, req) {
     [jti, user.id, bid, issued, expDate, clientIp(req), clientUa(req)]
   );
   db.exec("UPDATE users SET last_login = ?, updated = ? WHERE id = ?", [issued, issued, user.id]);
-  /* iat is passed explicitly rather than left to jsonwebtoken's own
-     Date.now(), so the token follows the same clock as everything
-     else in this module. The value is identical to the one the
-     library would have computed; exp is still derived from it. */
   return jwt.sign(
     {
       sub: user.id,
@@ -310,7 +259,6 @@ function sign(user, req) {
       owner: Boolean(Number(user.is_owner)),
       jti,
       boot: bid,
-      iat: Math.floor(_now() / 1000),
     },
     secret(),
     { expiresIn: `${hours}h` }
@@ -318,7 +266,7 @@ function sign(user, req) {
 }
 
 function verify(token) {
-  return jwt.verify(token, secret(), { clockTimestamp: Math.floor(_now() / 1000) });
+  return jwt.verify(token, secret());
 }
 
 function sessionOf(jti) {
@@ -331,7 +279,7 @@ function tokenValid(payload) {
   if (payload.boot !== bootId()) return null;
   const sess = sessionOf(payload.jti);
   if (!sess || Number(sess.revoked) === 1) return null;
-  if (sess.expires && Date.parse(sess.expires) < _now()) return null;
+  if (sess.expires && Date.parse(sess.expires) < Date.now()) return null;
   const user = findById(payload.sub);
   if (!user || Number(user.disabled) === 1) return null;
   return user;
@@ -484,15 +432,15 @@ const totp = require("./totp");
 const pendingTotp = new Map();
 
 function issueTotpTicket(user) {
-  const ticket = _uuid4();
-  pendingTotp.set(ticket, { userId: user.id, exp: _now() + 5 * 60 * 1000 });
+  const ticket = uuid();
+  pendingTotp.set(ticket, { userId: user.id, exp: Date.now() + 5 * 60 * 1000 });
   return ticket;
 }
 
 function peekTotpTicket(ticket) {
   const row = pendingTotp.get(ticket);
   if (!row) return null;
-  if (row.exp < _now()) {
+  if (row.exp < Date.now()) {
     pendingTotp.delete(ticket);
     return null;
   }
@@ -534,9 +482,9 @@ function markVerified(userId, type) {
 function setPassword(userId, current, next) {
   const user = findById(userId);
   if (!user) return { ok: false, error: "missing" };
-  if (!bcrypt.compareSync(bcryptSafe(current || ""), user.password_hash)) return { ok: false, error: "invalid" };
+  if (!bcrypt.compareSync(String(current || ""), user.password_hash)) return { ok: false, error: "invalid" };
   if (String(next || "").length < 8) return { ok: false, error: "weak_password" };
-  db.exec("UPDATE users SET password_hash = ?, updated = ? WHERE id = ?", [bcrypt.hashSync(bcryptSafe(next), 12), nowIso(), userId]);
+  db.exec("UPDATE users SET password_hash = ?, updated = ? WHERE id = ?", [bcrypt.hashSync(String(next), 12), nowIso(), userId]);
   return { ok: true, user: publicUser(findById(userId)) };
 }
 
@@ -625,17 +573,6 @@ function boot() {
 }
 
 module.exports = {
-  _setSeams,
-  _resetSeams,
-  _nowIso: nowIso,
-  _clientIp: clientIp,
-  _clientUa: clientUa,
-  _sessionHours: sessionHours,
-  _sessionOf: sessionOf,
-  _allUsers: allUsers,
-  _hasOwner: hasOwner,
-  _rotateBoot: rotateBoot,
-  bcryptSafe,
   ROLES,
   WRITE_ROLES,
   ADMIN_ROLES,

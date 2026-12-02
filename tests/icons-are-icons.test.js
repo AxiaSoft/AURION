@@ -131,16 +131,9 @@ check("the build does not regenerate the icon unless asked",
 // than hand back CS7065.
 const buildMsi = fs.readFileSync(
   path.join(ROOT, "installer", "tools", "build-msi.ps1"), "utf8");
-/* Whichever window is being published - the native desk or the
-   WebView2 host behind -WebViewDesk - the icon is read by the compiler
-   after this point, so the check has to come before the first of them. */
 check("the build checks the icon itself, immediately before the compile",
   /Test-ProductIcon/.test(buildMsi) &&
-  buildMsi.indexOf("Test-ProductIcon -Path") < buildMsi.indexOf("publish (Join-Path"));
-
-check("and the native window carries it too",
-  /<ApplicationIcon>.*aurion\.ico<\/ApplicationIcon>/.test(fs.readFileSync(
-    path.join(ROOT, "native", "AurionDesk.App", "AurionDesk.App.csproj"), "utf8")));
+  buildMsi.indexOf("Test-ProductIcon -Path") < buildMsi.indexOf("publish $windowProject"));
 
 const bad = results.filter((r) => !r.ok);
 console.log(`\n${results.length - bad.length}/${results.length} checks passed`);

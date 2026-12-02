@@ -16,36 +16,6 @@ const UPDATE_SETTINGS_FILE = path.join(DATA, "update-settings.json");
 const UPDATE_STATE_FILE = path.join(DATA, "update-state.json");
 const MANIFEST_FILE = path.join(DATA, "local-manifest.json");
 
-/* ---- seams, for the parity harness ---------------------------------
- *
- * Added for the native port, and only where the C# cannot be compared
- * honestly against the real thing: the clock, the platform, the two
- * sockets of the OLD private update server, the PowerShell that copies
- * the experts into MetaTrader, and the timer the automatic check arms.
- *
- * The GitHub channel is NOT seamed here. It runs the real
- * github-update.js against that module's own transport seam, so the
- * apply loop below is driven by the same bytes and the same failures a
- * real install would see.
- *
- * Nothing in the product calls this, and default behaviour is
- * unchanged. */
-let SEAMS = null;
-
-function _setSeams(s) {
-  SEAMS = s || null;
-  tokenPurged = false;
-  cancelRequested = false;
-  autoInstallGuard = null;
-  applyProgress = {
-    active: false, phase: "idle", done: 0, total: 0, file: "", bytes: 0, change_bytes: 0, started: 0,
-  };
-}
-
-function nowMs() { return SEAMS && SEAMS.now ? SEAMS.now() : Date.now(); }
-function nowIso() { return new Date(nowMs()).toISOString(); }
-function platform() { return SEAMS && SEAMS.platform ? SEAMS.platform() : process.platform; }
-
 function ensureDirSecure(dir) {
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   try { fs.chmodSync(dir, 0o700); } catch {}
@@ -304,11 +274,11 @@ function collectLocalManifest() {
   try {
     const cfg = loadConfig();
     const version = cfg.version || "1.0.0";
-    writeSecure(MANIFEST_FILE, { version, files, generated_at: nowIso() });
+    writeSecure(MANIFEST_FILE, { version, files, generated_at: new Date().toISOString() });
     return { version, files };
   } catch {
     const version = "1.0.0";
-    writeSecure(MANIFEST_FILE, { version, files, generated_at: nowIso() });
+    writeSecure(MANIFEST_FILE, { version, files, generated_at: new Date().toISOString() });
     return { version, files };
   }
 }
@@ -338,7 +308,7 @@ function httpsJson(url, body, timeoutMs = 15000) {
       }
       if (payload) opts.headers["Content-Length"] = Buffer.byteLength(payload);
 
-      const req = (SEAMS && SEAMS.serverSocket ? SEAMS.serverSocket : lib).request(opts, (res) => {
+      const req = lib.request(opts, (res) => {
         let data = "";
         let total = 0;
         res.on("data", chunk => {
@@ -393,7 +363,7 @@ async function checkGithub() {
          latest           - the target, carried whenever there is one. */
     const behind = !!res.behind || !!res.update_available;
     const state = {
-      last_check: nowIso(),
+      last_check: new Date().toISOString(),
       update_available: !!res.update_available,
       version_changed: !!res.version_changed,
       local_version: res.local_version || "",
@@ -460,7 +430,7 @@ async function checkForUpdates() {
     }
     // save state
     const state = {
-      last_check: nowIso(),
+      last_check: new Date().toISOString(),
       update_available: !!data.update_available,
       latest: data.update || null,
     };
@@ -492,7 +462,7 @@ async function downloadUpdateFile(updateId, fileId, serverUrl) {
         opts.rejectUnauthorized = true;
         opts.minVersion = "TLSv1.2";
       }
-      const req = (SEAMS && SEAMS.serverSocket ? SEAMS.serverSocket : lib).request(opts, (res) => {
+      const req = lib.request(opts, (res) => {
         if (res.statusCode !== 200) {
           reject(new Error(`http_${res.statusCode}`));
           return;
@@ -678,7 +648,7 @@ async function repairInstall(opts = {}) {
      back on every path out of here. */
   const previous = readJsonSecure(UPDATE_STATE_FILE, {});
   writeSecure(UPDATE_STATE_FILE, {
-    last_check: nowIso(),
+    last_check: new Date().toISOString(),
     update_available: true,
     latest: target.update,
     repair: true,
@@ -791,7 +761,7 @@ function purgeBytecode(root) {
  * only moment the browser cache can be deleted on Windows.
  */
 function webviewProfileDir() {
-  if (platform() !== "win32") return "";
+  if (process.platform !== "win32") return "";
   const local = process.env.LOCALAPPDATA || "";
   if (!local) return "";
   // Mirrors AppWindow.ShowDeskAsync, which hands this exact path to
@@ -886,7 +856,7 @@ async function applyUpdate(updateId, serverUrl, opts = {}) {
     return { ok: true, already_current: true, applied: [], version: state.latest?.version || "" };
   }
 
-  const backupDir = path.join(DATA, "update_backups", updateId + "_" + nowMs());
+  const backupDir = path.join(DATA, "update_backups", updateId + "_" + Date.now());
   ensureDirSecure(backupDir);
 
   /* One download for the whole tree, instead of one request per file.
@@ -906,7 +876,7 @@ async function applyUpdate(updateId, serverUrl, opts = {}) {
        size of the transfer: the archive's length is not declared in
        advance by the host that serves it. */
     change_bytes: Number(state.latest?.download_bytes) || 0,
-    started: nowMs(),
+    started: Date.now(),
   });
 
   let snapshot = null;
@@ -963,7 +933,7 @@ async function applyUpdate(updateId, serverUrl, opts = {}) {
       }
       ensureDirSecure(path.dirname(safeTarget));
       // atomic write
-      const tmp = safeTarget + ".tmp." + nowMs();
+      const tmp = safeTarget + ".tmp." + Date.now();
       fs.writeFileSync(tmp, dl.buffer, { mode: 0o600 });
       try { fs.chmodSync(tmp, 0o600); } catch {}
       fs.renameSync(tmp, safeTarget);
@@ -993,7 +963,7 @@ async function applyUpdate(updateId, serverUrl, opts = {}) {
     writeSecure(path.join(DATA, "last-update.json"), {
       update_id: updateId,
       version: state.latest.version,
-      applied_at: nowIso(),
+      applied_at: new Date().toISOString(),
       files: applied,
       backup_dir: backupDir,
       ea_files: eaFiles,
@@ -1006,11 +976,11 @@ async function applyUpdate(updateId, serverUrl, opts = {}) {
        update that has just been installed, until the next check happened
        to run. Cleared here, at the moment it stopped being true. */
     writeSecure(UPDATE_STATE_FILE, {
-      last_check: nowIso(),
+      last_check: new Date().toISOString(),
       update_available: false,
       latest: null,
       installed_version: state.latest.version || "",
-      installed_at: nowIso(),
+      installed_at: new Date().toISOString(),
     });
 
     /* Before anything restarts, and whether or not this update touched
@@ -1064,11 +1034,7 @@ async function applyUpdate(updateId, serverUrl, opts = {}) {
     const restart = opts.restart !== false;
     let restartScheduled = false;
     if (restart) {
-      try {
-        if (SEAMS && SEAMS.relaunch) SEAMS.relaunch();
-        else hostctl.scheduleRelaunch();
-        restartScheduled = true;
-      } catch { restartScheduled = false; }
+      try { hostctl.scheduleRelaunch(); restartScheduled = true; } catch { restartScheduled = false; }
     }
 
     setProgress({ active: false, phase: restartScheduled ? "restart" : "done", done: applied.length, file: "" });
@@ -1117,14 +1083,10 @@ async function applyUpdate(updateId, serverUrl, opts = {}) {
  * anything but Windows there is no terminal to copy into.
  */
 function copyExpertsToTerminals() {
-  if (platform() !== "win32") return false;
+  if (process.platform !== "win32") return false;
   try {
     const script = path.join(ROOT, "scripts", "copy-ea.ps1");
     if (!fs.existsSync(script)) return false;
-    if (SEAMS && SEAMS.copyEaScript) {
-      SEAMS.copyEaScript(script);
-      return true;
-    }
     const { spawnSync } = require("child_process");
     spawnSync("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script], {
       timeout: 20000,
@@ -1289,13 +1251,8 @@ function startAutoChecker() {
   if (getSourceKind() !== "github" && !settings.update_server_url) return;
 
   const last = Date.parse(String(settings.last_check || "")); // NaN when never
-  const delay = nextCheckDelayMs(last, nowMs());
+  const delay = nextCheckDelayMs(last, Date.now());
 
-  if (SEAMS && SEAMS.scheduleTimer) {
-    autoCheckTimer = { armed: true };
-    SEAMS.scheduleTimer(delay);
-    return;
-  }
   autoCheckTimer = setTimeout(async () => {
     autoCheckTimer = null;
     let res = null;
@@ -1310,7 +1267,6 @@ function startAutoChecker() {
 }
 
 function stopAutoChecker() {
-  if (autoCheckTimer && autoCheckTimer.armed) { autoCheckTimer = null; return; }
   if (autoCheckTimer) { clearTimeout(autoCheckTimer); autoCheckTimer = null; }
 }
 
@@ -1323,17 +1279,7 @@ function stopAutoChecker() {
  * flag inside means it costs one file read per process. */
 try { purgeStoredToken(); } catch { /* never block startup over this */ }
 
-function autoCheckerArmed() { return Boolean(autoCheckTimer); }
-
 module.exports = {
-  _setSeams,
-  autoCheckerArmed,
-  getSourceUrl,
-  liveConfig,
-  computeFileHash,
-  takeFromSnapshot,
-  restoreFromBackup,
-  downloadUpdateFile,
   copyExpertsToTerminals,
   purgeStoredToken,
   getSourceKind,

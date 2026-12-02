@@ -348,12 +348,7 @@ check(
     "and the deadline itself is kept, not merely polled for",
     /function armSupportDeadline\(/.test(INDEX)
       && /setTimeout\(\(\) => \{[\s\S]{0,200}support\.status\(\)\.expired\) haltTradingForSupport/.test(INDEX)
-      /* The rule moved into supportDeadlineDelay() when the desk was
-         ported, so that the same decision could be compared against
-         the C# side step by step rather than inferred from whether a
-         timer went off. It answers -1 for "not this timer's
-         business"; the guard is the same guard. */
-      && /if \(left > SUPPORT_WATCH_MS\) return(?: -1)?;/.test(INDEX),
+      && /if \(left > SUPPORT_WATCH_MS\) return;/.test(INDEX),
     "a grace period that ends at 14:05 and is enforced at 18:00 is not a five day policy"
   );
   check(

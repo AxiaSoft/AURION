@@ -511,10 +511,6 @@
     "kill": "Kill switch",
     "unkill": "Resume execution",
     "confirm_flat": "Close every live position on this account?",
-    "confirm_send": "Send this order to the live account?",
-    "confirm_close": "Close this position at market, right now?",
-    "confirm_kill": "Arm the kill switch? Automatic trading stops at once. Open positions are untouched.",
-    "confirm_arm": "Arm auto-trade? The robot will send live orders by itself.",
     "auto": "Auto-trade",
     "auto_on": "Robot is armed — it will send live orders",
     "auto_off": "Robot is idle — enable a strategy and arm auto-trade",
@@ -1221,10 +1217,7 @@
     "see_chart_none": "No chart to open — attach AurionBridge to a chart first.",
     "see_chart_short": "Your terminal does not hold candles that far back, so the chart stopped at its oldest one.",
     "chart_not_yet": "This day has not traded yet, so there is no chart for it.",
-    "chart_up_to_now": "Opens at the latest candle — the rest of today has not traded yet.",
-    "upcoming": "Upcoming releases",
-    "col_impact": "Impact",
-    "col_event": "Event"
+    "chart_up_to_now": "Opens at the latest candle — the rest of today has not traded yet."
   },
   "news": {
     "nfp": "Non-Farm Payrolls",
