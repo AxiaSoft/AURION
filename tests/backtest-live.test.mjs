@@ -13,7 +13,7 @@
  * a small DOM rather than grepped for. A grep would pass the entire time
  * the bug exists.
  *
- *     node tests/backtest-live.test.js
+ *     node tests/backtest-live.test.mjs
  */
 import fs from 'node:fs';
 

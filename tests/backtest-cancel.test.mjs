@@ -22,7 +22,7 @@
  * The functions are executed, not grepped: a grep passes for the whole
  * life of the bug.
  *
- *     node tests/backtest-cancel.test.js
+ *     node tests/backtest-cancel.test.mjs
  */
 import fs from 'node:fs';
 

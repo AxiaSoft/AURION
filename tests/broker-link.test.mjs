@@ -14,7 +14,7 @@
  * terminal with AutoTrading switched off, and a desk that guesses sends
  * the trader to change the wrong thing.
  *
- *     node tests/broker-link.test.js
+ *     node tests/broker-link.test.mjs
  */
 import fs from "node:fs";
 import path from "node:path";

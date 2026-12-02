@@ -32,6 +32,20 @@ public static class Program
 
         WinRT.ComWrappersSupport.InitializeComWrappers();
 
+        /* Standing down is not vanishing. If an AURION desk already
+           holds the port this window attaches to it - the views speak
+           to the desk over loopback anyway - and if something else
+           holds it, the person is told which port and by what, in a
+           box they cannot miss, rather than watching the program exit
+           silently with nothing on screen. */
+        Desk.StandDown = verdict =>
+        {
+            var msg = Auth.JsText(verdict["msg"]);
+            if ((int)Auth.ToNumber(verdict["exit"]) == 0) return;
+            Say("AURION cannot start", msg);
+            Environment.Exit(1);
+        };
+
         var desk = Boot();
 
         /* The parameter is named, not discarded: `_` as a lambda
@@ -64,10 +78,27 @@ public static class Program
         }
         catch (Exception e)
         {
-            Desk.LogLine($"the desk could not start: {e.GetType().Name}: {e.Message}");
+            var said = $"the desk could not start: {e.GetType().Name}: {e.Message}";
+            Desk.LogLine(said);
+            Say("AURION cannot start", said);
+            Environment.Exit(1);
             return null;
         }
     }
+
+    /// <summary>
+    /// Say it on the screen. Before Application.Start there is no
+    /// window to put a message in, and this is a WinExe - so console
+    /// output goes nowhere a person will ever look.
+    /// </summary>
+    private static void Say(string title, string text)
+    {
+        try { MessageBoxW(IntPtr.Zero, text, title, 0x00000010 /* MB_ICONERROR */); }
+        catch { /* a machine that cannot show a box is past helping */ }
+    }
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int MessageBoxW(IntPtr owner, string text, string caption, uint type);
 
     [DllImport("Microsoft.ui.xaml.dll")]
     private static extern void XamlCheckProcessRequirements();

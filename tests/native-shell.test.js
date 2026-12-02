@@ -162,9 +162,12 @@ const recipes = new Set(
      exactly the kind of string nobody re-reads. So anything in the
      native sources shaped like a key is required to be one. The
      shape is narrow enough - lower-case, one dot, no slash - that a
-     path or a mime type cannot wander in. */
+     path or a mime type cannot wander in. A library named to
+     DllImport is the one thing that does fit the shape - "user32.dll"
+     is lower-case with one dot - so file extensions are named out. */
+  const notKeys = /\.(dll|exe|json|js|mjs|cjs|xaml|log|txt|ico|png)$/;
   for (const m of all.matchAll(/"([a-z][a-z0-9_]*\.[a-z0-9_]+)"/g)) {
-    if (!dotted.includes(m[1])) dotted.push(m[1]);
+    if (!dotted.includes(m[1]) && !notKeys.test(m[1])) dotted.push(m[1]);
   }
 
   const missing = dotted.filter((key) =>

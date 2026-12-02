@@ -11,7 +11,7 @@
  *   5. opening the intelligence page while the kill switch is armed
  *      said nothing about it.
  *
- *     node tests/calendar-backtest-and-kill.test.js
+ *     node tests/calendar-backtest-and-kill.test.mjs
  */
 import fs from "node:fs";
 import path from "node:path";

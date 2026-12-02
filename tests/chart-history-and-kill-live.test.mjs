@@ -10,7 +10,7 @@
  *   D. the calendar's own backtest offer was withdrawn (its removal is
  *      pinned in tests/calendar-backtest-and-kill.test.js).
  *
- *     node tests/chart-history-and-kill-live.test.js
+ *     node tests/chart-history-and-kill-live.test.mjs
  */
 import fs from "node:fs";
 import path from "node:path";

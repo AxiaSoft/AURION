@@ -23,7 +23,7 @@
  *     desk that ever had one, and the control is one rediscovery away
  *     from coming back.
  *
- *     node tests/personalisation.test.js
+ *     node tests/personalisation.test.mjs
  */
 import fs from "node:fs";
 import path from "node:path";

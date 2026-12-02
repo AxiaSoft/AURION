@@ -15,7 +15,7 @@
  * These run the real chartTheme() from apps/web/js/charts.js against a
  * jsdom document, so they fail if the cache stops being invalidated.
  *
- *     node tests/candle-colours.test.js
+ *     node tests/candle-colours.test.mjs
  */
 import fs from "node:fs";
 import path from "node:path";

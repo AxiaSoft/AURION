@@ -23,7 +23,7 @@
  * exactly, or the spreadsheet and the screen will contain different
  * trades.
  *
- *     node tests/finished-trades.test.js
+ *     node tests/finished-trades.test.mjs
  */
 import fs from "node:fs";
 import path from "node:path";

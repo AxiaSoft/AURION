@@ -2300,14 +2300,49 @@ public static class Desk
         catch (HttpListenerException) { /* fall through: ask who it is */ }
         catch (SocketException) { }
 
+        /* "0.0.0.0" is spelled "+" to HttpListener, and Windows refuses
+           that prefix to a process that is not elevated unless an
+           urlacl has been reserved for it. The Node desk had no such
+           rule, so a config that worked for years would otherwise stop
+           the native window dead - on a machine where nothing holds the
+           port at all. Loopback needs no permission, and a desk only
+           its own window talks to loses nothing by being there. */
+        if (host is "0.0.0.0" or "::" or "*")
+        {
+            try
+            {
+                var local = Listen(port, "127.0.0.1");
+                LogLine(new JsonObject
+                {
+                    ["ts"] = NowIso(),
+                    ["msg"] = $"{host}:{port} was refused by Windows (no urlacl, not elevated) - "
+                        + "serving on 127.0.0.1 instead",
+                }.ToJsonString(Compact));
+                return local;
+            }
+            catch (HttpListenerException) { }
+            catch (SocketException) { }
+        }
+
         var verdict = BusyPortVerdict(AskWhoHasPort(port), host, port);
         var line = new JsonObject { ["ts"] = NowIso(), ["msg"] = verdict["msg"]!.DeepClone() }
             .ToJsonString(Compact);
         if (Auth.JsText(verdict["stream"]) == "err") Console.Error.WriteLine(line);
         else LogLine(line);
+        /* A host that has said what it does about standing down gets to
+           do it: the native window attaches to the desk that is already
+           there rather than vanishing, which is the one thing a user
+           cannot tell apart from the program being broken. */
+        if (StandDown is not null) { StandDown(verdict); return null; }
         if (!Embedded) Environment.Exit((int)Auth.ToNumber(verdict["exit"]));
         return null;
     }
+
+    /// <summary>
+    /// What to do instead of exiting when the port is already taken.
+    /// Null - the command line - means exit with the verdict's code.
+    /// </summary>
+    public static Action<JsonObject>? StandDown;
 
     /// <summary>Two seconds for the holder to say what it is. Silence is "not AURION".</summary>
     private static JsonNode? AskWhoHasPort(int port)

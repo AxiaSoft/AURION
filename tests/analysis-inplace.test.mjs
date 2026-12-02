@@ -23,7 +23,7 @@
  * morphElement produce identical markup, and that is precisely the
  * point - the difference is node identity, which only execution shows.
  *
- *     node tests/analysis-inplace.test.js
+ *     node tests/analysis-inplace.test.mjs
  */
 import fs from 'node:fs';
 import path from 'node:path';

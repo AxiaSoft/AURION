@@ -21,7 +21,7 @@
  * the same from the desk. That is the half of the report that a
  * silent pass cannot answer.
  *
- *     node tests/prop-trade-count.test.js
+ *     node tests/prop-trade-count.test.mjs
  */
 import fs from "node:fs";
 import path from "node:path";

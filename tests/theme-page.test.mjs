@@ -29,7 +29,7 @@
  *  4. Everything on this page has to land in the moment, with no internal
  *     refresh.
  *
- *     node tests/theme-page.test.js
+ *     node tests/theme-page.test.mjs
  */
 import fs from "node:fs";
 import path from "node:path";

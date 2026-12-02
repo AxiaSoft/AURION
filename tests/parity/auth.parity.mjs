@@ -28,6 +28,18 @@ import os from "node:os";
 import path from "node:path";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
+
+/* These harnesses spawn `dotnet run` rather than a published exe, so
+   on a machine without .NET the spawn fails and the only thing said
+   is "the C# side exited null" - which reads like a disagreement and
+   is not one. The other parity scripts skip; so does this one. CI has
+   .NET and runs it for real. */
+if (!process.env.AURION_PARITY_EXE
+    && spawnSync("dotnet", ["--version"], { encoding: "utf8" }).status !== 0) {
+  console.log("SKIP auth parity \u2014 no dotnet on this machine.");
+  console.log("     The C# half is checked by the 'C# compiles' CI job, which has one.");
+  process.exit(0);
+}
 const REPO = path.resolve(HERE, "..", "..");
 const EXE = process.env.AURION_PARITY_EXE
   || path.join(REPO, "native", "AurionDesk.Parity", "bin", "Release", "net8.0", "AurionDesk.Parity");

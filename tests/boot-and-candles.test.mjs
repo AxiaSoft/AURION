@@ -23,7 +23,7 @@
  *     now, drawn the way the chart draws, and the checks below run
  *     the painter and read back what it put on the context.
  *
- *     node tests/boot-and-candles.test.js
+ *     node tests/boot-and-candles.test.mjs
  */
 import fs from "node:fs";
 import path from "node:path";

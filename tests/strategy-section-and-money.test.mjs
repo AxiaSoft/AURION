@@ -20,7 +20,7 @@
  * loss cap is a percentage of live equity instead of a fixed amount
  * that goes stale.
  *
- *     node tests/strategy-section-and-money.test.js
+ *     node tests/strategy-section-and-money.test.mjs
  */
 import fs from "node:fs";
 import path from "node:path";

@@ -25,7 +25,7 @@
  *     dark desk reverts to its shipped light values while the desk is
  *     light - and comes back untouched afterwards.
  *
- *     node tests/appearance-fixes.test.js
+ *     node tests/appearance-fixes.test.mjs
  */
 import fs from "node:fs";
 import path from "node:path";
