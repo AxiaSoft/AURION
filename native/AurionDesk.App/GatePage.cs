@@ -256,7 +256,17 @@ public sealed class GatePage : IPage
     /// with the Upgrade page: one route answers both, so one mapping
     /// answers for both.
     /// </summary>
-    internal static string Reason(string error) => error switch
+    internal static string Reason(string error)
+    {
+        /* Whatever the route said, in the log, before it is turned
+           into a sentence. "Request failed" on screen with nothing
+           behind it is the one failure mode that cannot be
+           diagnosed from a trader's description of it. */
+        Program.Note($"the licence route refused: '{error}'");
+        return Mapped(error);
+    }
+
+    private static string Mapped(string error) => error switch
     {
         "invalid_key" => "lic.err_invalid",
         "key_used" => "lic.err_used",

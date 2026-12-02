@@ -213,6 +213,24 @@ public static class Auth
     public static bool HasOwner() =>
         AllUsers().Any(u => ToNumber(u?["is_owner"]) == 1 && !(ToNumber(u?["disabled"]) == 1));
 
+    /// <summary>
+    /// The owner account, whatever it happens to be called.
+    ///
+    /// The licence gate needs an account to sign a session for, and
+    /// it used to insist on one literally named "owner". A desk
+    /// whose owner was created some other way - by the old sign-up,
+    /// with a Gmail address as the username - therefore had an
+    /// owner, could not create a second one, and could not find the
+    /// first: the gate answered owner_unavailable and the trader
+    /// read "Request failed" with no way in at all.
+    /// </summary>
+    /* Public shape, because the caller hands this straight back to
+       the window as the signed-in user - and the raw row carries the
+       password hash. */
+    public static JsonNode? Owner() =>
+        PublicUser(AllUsers().FirstOrDefault(u =>
+            ToNumber(u?["is_owner"]) == 1 && !(ToNumber(u?["disabled"]) == 1)));
+
     public static bool FirstRun() => AllUsers().Count == 0;
 
     public static bool NeedsOwner() => !HasOwner();

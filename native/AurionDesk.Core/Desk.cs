@@ -989,7 +989,10 @@ public static class Desk
                 });
                 return true;
             }
-            var holder = Auth.FindByUsername("owner");
+            /* Whoever the owner is. See Auth.Owner: a desk that
+               already has one - under any name - signs that one in
+               rather than trying to create a second and failing. */
+            var holder = Auth.Owner() ?? Auth.FindByUsername("owner");
             if (!Auth.Truthy(holder))
             {
                 try
@@ -1004,7 +1007,7 @@ public static class Desk
                         ["req"] = ReqNode(req),
                     });
                 }
-                catch { holder = Auth.FindByUsername("owner"); }
+                catch { holder = Auth.Owner() ?? Auth.FindByUsername("owner"); }
             }
             if (!Auth.Truthy(holder))
             {
