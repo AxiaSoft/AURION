@@ -295,8 +295,6 @@ public sealed class AurionApp : Application, IXamlMetadataProvider
             }
         });
 
-        shell.SignOut += () => Program.Guarded(session.Close);
-
         shell.SetLanguageLabel(lang);
 
         shell.Navigated += key => Program.Guarded(() =>
@@ -339,6 +337,33 @@ public sealed class AurionApp : Application, IXamlMetadataProvider
            every recipe in this window blurring a flat colour. */
         root.Background = Brush(theme, "Bg");
         _window!.Content = root;
+
+        /* The system draws minimise, maximise and close over the top
+           right of our own content, because the content is extended
+           into the title bar. Two things follow, and both have to be
+           done or the bar is broken in a different way each time:
+           name the left strip as the drag handle, so the buttons in
+           the bar stay clickable, and keep the caption's width free
+           at the right end, so the desk's own last two controls are
+           not underneath the close box. */
+        _window.SetTitleBar(shell.DragRegion);
+        root.Loaded += (_, _) => Program.Guarded(() => Caption(shell, root));
+        root.SizeChanged += (_, _) => Program.Guarded(() => Caption(shell, root));
+    }
+
+    /// <summary>
+    /// How much room the window buttons need, in the units the
+    /// interface is laid out in. The inset the system reports is in
+    /// physical pixels; a 150% display would otherwise get two thirds
+    /// of the gap it needs.
+    /// </summary>
+    private void Caption(Shell shell, FrameworkElement root)
+    {
+        var window = _window;
+        if (window is null) return;
+        var scale = root.XamlRoot?.RasterizationScale ?? 1.0;
+        if (scale <= 0) scale = 1.0;
+        shell.ReserveCaption(window.AppWindow.TitleBar.RightInset / scale);
     }
 
     /* The kill switch, as the header last saw it. Held here because
