@@ -30,6 +30,22 @@ public sealed class AurionApp : Application
     public AurionApp(object? desk)
     {
         _desk = desk;
+
+        /* The control styles.
+         *
+         * In every other WinUI app this line is the XamlControlsResources
+         * element inside App.xaml, and nobody ever thinks about it. There
+         * is no App.xaml here - no .xaml at all, because the markup
+         * compiler only runs inside a Visual Studio installation and CI
+         * is the only compiler this migration has - so nothing was
+         * loading the default styles, and a templated control had no
+         * template.
+         *
+         * That is why a TextBlock on a glass card drew perfectly and the
+         * first TextBox closed the window with a bare E_FAIL: the one is
+         * drawn directly, the other needs a style it could not find.
+         */
+        Resources.MergedDictionaries.Add(new XamlControlsResources());
     }
 
     protected override void OnLaunched(LaunchActivatedEventArgs args)

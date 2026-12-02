@@ -191,5 +191,16 @@ const recipes = new Set(
     absent.length ? "nothing copies " + absent.join(", ") : wants.join(", ") + ", PreserveNewest");
 }
 
+/* There is no App.xaml in this window, so the line that every other
+   WinUI app gets from its markup has to be written out. Without it a
+   templated control has no template and the window dies on the first
+   one. */
+{
+  const app = fs.readFileSync("native/AurionDesk.App/AurionApp.cs", "utf8");
+  const loaded = /MergedDictionaries\.Add\(new XamlControlsResources\(\)\)/.test(app);
+  ok(loaded, "the window loads the default control styles, which no App.xaml is doing for it",
+    loaded ? "XamlControlsResources" : "nothing merges XamlControlsResources");
+}
+
 console.log(fails ? `\nnative shell: ${fails} FAILED` : "\nnative shell: all checks passed");
 process.exit(fails ? 1 : 0);
