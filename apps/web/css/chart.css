@@ -39,7 +39,8 @@
   min-height: min(460px, calc(100dvh - 128px));
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);
-  background: var(--surface-1);
+  /* Painted by the glass block below. It used to be --surface-1 with
+     no blur under it, which is what "far too see-through" was. */
   /* clip, not hidden - and this is the whole of a bug that was reported
      three times.
 
@@ -68,6 +69,80 @@
 }
 .tv * { min-width: 0 }
 
+/* ------------------------------------------------------------- glass --
+ *
+ * Reported: "with liquid glass on, the EA chart is far too
+ * see-through - give it real liquid glass, the side panel too."
+ *
+ * Both halves of that were true, and they were the same fault. The
+ * workspace chrome was painted in --surface-1 and --surface-2, which
+ * are rgb(… / var(--surface-alpha)) with the alpha at .62, and
+ * nothing in this file ever applied a backdrop-filter. A translucent
+ * panel with no blur behind it is not frosted glass; it is a window.
+ * So the wallpaper, the page behind it and the desk's own cards read
+ * straight through the top bar, the rail, the status strip and the
+ * side panel at full contrast - which on a busy wallpaper is why the
+ * chart looked washed out rather than layered.
+ *
+ * The fix is the blur that was always missing, plus a tint carried
+ * far enough to sit ON something. --tv-veil is one flat colour at
+ * one alpha, deliberately: a gradient laid over a frosted surface is
+ * what produced the card that was solid at the top and transparent
+ * at the bottom the last time this was attempted. One even tint, and
+ * the saturation lift that makes a blurred backdrop read as glass
+ * rather than as fog.
+ *
+ * It is scoped to the chart workspace. Nothing else on the desk
+ * changes, and with liquid glass switched off every one of these
+ * surfaces is grounded opaque below.
+ */
+.tv {
+  /* Noticeably more solid than --surface-alpha's .62. The chrome
+     around a chart is read against a moving candle field, and
+     there is no amount of taste that makes a price legible through
+     a wallpaper. */
+  --tv-veil: rgb(var(--s6) / .80);
+  --tv-veil-deep: rgb(var(--s4) / .84);
+  --tv-blur: blur(calc(var(--blur, 16px) * 1.1)) saturate(135%);
+  background: var(--tv-veil-deep);
+  backdrop-filter: var(--tv-blur);
+  -webkit-backdrop-filter: var(--tv-blur);
+}
+.tv-top,
+.tv-rail,
+.tv-status,
+.tv-posdock,
+.tv-dock {
+  background: var(--tv-veil);
+  backdrop-filter: var(--tv-blur);
+  -webkit-backdrop-filter: var(--tv-blur);
+}
+/* The chart itself is the one surface that must NOT be frosted: the
+   canvas is the content, and blurring whatever is behind a canvas
+   costs a full-size composite on every single frame of a pan. It is
+   stated on .tv-stage's own placement rule further down. */
+
+/* Switched off, everything grounds. --s6 and --s4 written with no
+   alpha at all, so this holds in a hand-built theme whose
+   --surface-alpha is anywhere between 0 and 1. */
+html[data-glass="off"] .tv {
+  background: rgb(var(--s4));
+  backdrop-filter: none; -webkit-backdrop-filter: none;
+}
+html[data-glass="off"] .tv-top,
+html[data-glass="off"] .tv-rail,
+html[data-glass="off"] .tv-status,
+html[data-glass="off"] .tv-posdock,
+html[data-glass="off"] .tv-dock {
+  background: rgb(var(--s6));
+  backdrop-filter: none; -webkit-backdrop-filter: none;
+}
+/* The frosting is dropped under prefers-reduced-motion as well. That
+   is stated in the single reduced-motion block near the foot of this
+   file rather than in a second one here, so the sheet has exactly one
+   place that answers "what does this workspace do when motion is
+   turned down". */
+
 /* ---------------------------------------------------------------- top -- */
 
 .tv-top {
@@ -76,7 +151,7 @@
   gap: 4px;
   padding: 0 6px;
   border-bottom: 1px solid var(--line);
-  background: var(--surface-2);
+  /* Painted by the glass block at the top of this file. */
   overflow-x: auto;
   scrollbar-width: none;
 }
@@ -199,7 +274,12 @@
    ambiguous: the rail and the side panel are full-height columns and
    the dock is a row under the chart only. */
 .tv-rail  { grid-column: 1; grid-row: 1 / -1 }
-.tv-stage { grid-column: 2; grid-row: 1 }
+/* Transparent on purpose, and stated here rather than in a rule of
+   its own so the placement and the paint cannot drift apart. The
+   canvas is the content: blurring whatever sits behind a canvas costs
+   a full-size composite on every frame of a pan, and the chrome
+   around it is already doing the frosting. */
+.tv-stage { grid-column: 2; grid-row: 1; background: transparent }
 .tv-posdock { grid-column: 2; grid-row: 2 }
 .tv-dock  { grid-column: 3; grid-row: 1 / -1 }
 /* Closing the dock collapses its column.
@@ -236,7 +316,7 @@
   min-height: 0;
   overflow: hidden;
   border-top: 1px solid var(--line);
-  background: var(--surface-2);
+  /* Painted by the glass block at the top of this file. */
 }
 /* Closed: the row is 0px, so the contents must not be reachable by tab
    or by a screen reader either. */
@@ -358,7 +438,7 @@
   gap: 2px;
   padding: 5px 0;
   border-inline-end: 1px solid var(--line);
-  background: var(--surface-2);
+  /* Painted by the glass block at the top of this file. */
   overflow-y: auto;
   scrollbar-width: thin;
 }
@@ -533,15 +613,17 @@ html[dir="rtl"] .tv-flyout { transform: translateX(6px) }
  * fault report. The nav buttons live in the opposite corner, so the
  * two never meet, and the width is capped so a long sentence wraps
  * into the corner instead of running across the chart. */
+/* It is a block in the side panel now, not a box over the candles.
+   Nothing floats, nothing is pinned to a corner, and nothing has to
+   be capped against running across the chart - it has a column of
+   its own and simply wraps in it. */
 .tv-hint {
-  position: absolute; inset-block-end: 12px; inset-inline-start: 12px;
-  max-width: min(42ch, calc(100% - 150px));
-  padding: 5px 11px;
-  border: 1px solid var(--line); border-radius: var(--radius-m, 10px);
-  background: var(--surface-floating);
-  font-size: 11px; line-height: 1.5; color: var(--muted);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: 11.5px; line-height: 1.6; color: var(--muted);
   text-align: start;
-  pointer-events: none;
 }
 .tv-hint[hidden] { display: none }
 
@@ -722,24 +804,22 @@ html[dir="rtl"] .tv-flyout { transform: translateX(6px) }
   display: flex; flex-direction: column;
   min-width: 0;
   border-inline-start: 1px solid var(--line);
-  background: var(--surface-2);
+  /* Painted by the glass block at the top of this file. */
   transition: opacity var(--dur-2, .18s) var(--ease-1);
 }
-/* The panel says what it is and carries its own close, instead of
-   hanging the close off the end of the tab row where four labels were
-   already competing for 250px. */
-.tvd-head {
-  display: flex; align-items: center; gap: 8px;
-  padding: 6px 6px 6px 11px;
+/* One row, not two.
+   The panel used to carry a titled header above the tab strip, and
+   the title was removed on request - it said "Side panel", which is
+   the one thing the trader could already see. The close button comes
+   down into the strip's row, where it keeps its own fixed cell: the
+   tabs scroll and this does not, so no number of tabs can push it
+   past the edge - which is the fault the header was introduced for. */
+.tvd-bar {
+  display: flex; align-items: stretch; gap: 4px;
   border-bottom: 1px solid var(--line);
 }
-.tvd-title {
-  margin: 0; flex: 1 1 auto; min-width: 0;
-  font-size: 11px; font-weight: 600; letter-spacing: .06em;
-  text-transform: uppercase; color: var(--faint);
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
-html[dir="rtl"] .tvd-title { letter-spacing: 0; text-transform: none; font-size: 12px }
+.tvd-bar .tvd-tabs { flex: 1 1 auto; border-bottom: 0 }
+.tvd-bar .tvd-close { align-self: center; margin-inline-end: 4px }
 .tvd-close {
   flex: none; inline-size: 30px; block-size: 30px;
   display: grid; place-items: center;
@@ -807,7 +887,6 @@ html[dir="rtl"] .tvd-title { letter-spacing: 0; text-transform: none; font-size:
 @media (pointer: coarse) {
   .tvd-tab { min-block-size: 44px; padding: 0 14px }
   .tvd-close { inline-size: 44px; block-size: 44px }
-  .tvd-head { padding: 4px 4px 4px 11px }
 }
 
 .tvd-body { flex: 1; overflow-y: auto; padding: 9px; scrollbar-width: thin }
@@ -816,6 +895,115 @@ html[dir="rtl"] .tvd-title { letter-spacing: 0; text-transform: none; font-size:
    ring for a click in the middle of a list. */
 .tvd-body:focus { outline: none }
 .tvd-body:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px }
+
+/* A tab with something happening behind it.
+   A dot, not a count: the panel is 290px wide and "2 jobs running" is
+   not a number anybody acts on. It only has to say "look in here". */
+.tvd-tab.is-busy::before {
+  content: ""; position: absolute;
+  inset-block-start: 7px; inset-inline-end: 4px;
+  inline-size: 6px; block-size: 6px; border-radius: 50%;
+  background: var(--accent);
+}
+
+/* --------------------------------------------------- objects list -- */
+
+/* Headings over a grouped list, with the count beside them. Thirty
+   drawings in one flat stack is thirty rows distinguished by a 10px
+   colour swatch; grouped and counted, "which of my eleven trend
+   lines" at least begins from eleven being visible. */
+.tvd-sec {
+  display: flex; align-items: center; gap: 6px;
+  padding: 11px 3px 5px;
+  font-size: 10px; letter-spacing: .09em; text-transform: uppercase;
+  color: var(--faint);
+}
+html[dir="rtl"] .tvd-sec { letter-spacing: 0; text-transform: none; font-size: 11px }
+.tvd-sec-n {
+  min-inline-size: 18px; padding: 0 5px;
+  border-radius: 999px; background: var(--surface-hover);
+  font-size: 10px; letter-spacing: 0; text-align: center; color: var(--muted);
+}
+.tvd-find { margin-block-end: 8px }
+.tvd-note { margin: 0 0 10px; font-size: 11.5px; line-height: 1.6; color: var(--muted) }
+
+/* ---------------------------------------------------------- replay -- */
+
+.tvr-date { margin-block-end: 8px }
+.tvr-date .dt-field, .tvr-date .dt-btn { inline-size: 100% }
+
+/* Start. The one control on the pane before a replay is running, so
+   it is a full-width primary rather than a chip among chips. */
+.tvr-go {
+  display: flex; align-items: center; justify-content: center; gap: 7px;
+  inline-size: 100%; min-block-size: 38px; margin-block-start: 4px;
+  border: 1px solid var(--border-accent, var(--line));
+  border-radius: var(--radius-m, 10px);
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  color: var(--ink); font: inherit; font-size: 12.5px; font-weight: 600;
+  cursor: pointer;
+}
+.tvr-go:hover { background: color-mix(in srgb, var(--accent) 28%, transparent) }
+.tvr-go svg { inline-size: 15px; block-size: 15px }
+
+.tvr-at { display: flex; align-items: baseline; justify-content: space-between; gap: 8px }
+.tvr-at b { font-size: 13px }
+.tvr-at .sub { font-size: 11px; color: var(--faint) }
+
+/* The bar is the glanceable version and the slider is the usable one.
+   They are not redundant: the bar is readable at the edge of vision
+   while the trader is looking at the candles, which is where their
+   eyes are during a replay. */
+.tvr-track {
+  block-size: 3px; margin-block: 8px 2px;
+  border-radius: 999px; overflow: hidden;
+  background: color-mix(in srgb, var(--muted) 25%, transparent);
+}
+.tvr-track > i { display: block; block-size: 100%; background: var(--accent); transition: width .15s linear }
+.tvr-seek { inline-size: 100%; margin: 0 0 8px }
+
+.tvr-keys { display: flex; align-items: center; justify-content: center; gap: 6px }
+.tvr-btn {
+  display: grid; place-items: center;
+  inline-size: 36px; block-size: 34px;
+  border: 1px solid var(--line); border-radius: var(--radius-sm, 8px);
+  background: transparent; color: var(--muted); cursor: pointer;
+}
+.tvr-btn:hover { color: var(--ink); background: var(--surface-hover) }
+.tvr-btn svg { inline-size: 15px; block-size: 15px }
+.tvr-btn.is-main {
+  inline-size: 46px; block-size: 38px;
+  border-color: var(--border-accent, var(--line));
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  color: var(--ink);
+}
+/* The transport is used while watching the chart rather than the
+   panel, so on a finger it gets the full target. */
+@media (pointer: coarse) {
+  .tvr-btn { inline-size: 44px; block-size: 44px }
+  .tvr-btn.is-main { inline-size: 56px; block-size: 48px }
+}
+
+.tvr-speed { display: flex; gap: 4px; justify-content: center; margin-block-start: 10px }
+.tvr-speed button {
+  flex: 1 1 0; min-block-size: 28px;
+  border: 1px solid var(--line); border-radius: var(--radius-sm, 8px);
+  background: transparent; color: var(--muted);
+  font: inherit; font-size: 11px; cursor: pointer;
+}
+.tvr-speed button.on { color: var(--ink); border-color: var(--border-accent, var(--line));
+  background: color-mix(in srgb, var(--accent) 14%, transparent) }
+
+/* Exit. Plain and full width, apart from the transport: it is not one
+   more way to move the replay, it is the way out of it. */
+.tvr-exit {
+  display: block; inline-size: 100%; min-block-size: 36px;
+  margin-block-start: 14px;
+  border: 1px solid var(--line); border-radius: var(--radius-m, 10px);
+  background: transparent; color: var(--muted);
+  font: inherit; font-size: 12px; cursor: pointer;
+}
+.tvr-exit:hover { color: var(--ink); border-color: var(--border-2, var(--line)); background: var(--surface-hover) }
 
 /* The open trades, in the side panel. The rows are the chart panel's own,
    so the two never drift apart; only the chrome around them differs. */
@@ -1078,7 +1266,7 @@ html[dir="rtl"] .tvo-row input[type="checkbox"]:checked::after { translate: -16p
   display: flex; align-items: center; gap: 8px;
   padding: 0 10px;
   border-top: 1px solid var(--line);
-  background: var(--surface-2);
+  /* Painted by the glass block at the top of this file. */
   font-size: 11px; color: var(--muted);
   overflow: hidden; white-space: nowrap;
 }
@@ -1651,6 +1839,17 @@ html:fullscreen body { background: var(--bg) }
 @media (prefers-reduced-motion: reduce) {
   .tv-menu, .tv-flyout, .tv-body, .tv-nav, .tv-switch i { transition: none !important }
   .tv, .tv-rail, .tv-toolscrim { transition: none !important }
+  /* And the glass. The chrome is frosted with a backdrop-filter - see
+     the glass block at the top of this file - which is a composite of
+     everything behind it on every frame the chart repaints, and a
+     chart repaints on every pointer move. Grounded in the same
+     colours the glass-off switch uses, so nothing becomes
+     unreadable, only flat. */
+  .tv, .tv-top, .tv-rail, .tv-status, .tv-posdock, .tv-dock {
+    backdrop-filter: none; -webkit-backdrop-filter: none;
+  }
+  .tv { background: rgb(var(--s4)) }
+  .tv-top, .tv-rail, .tv-status, .tv-posdock, .tv-dock { background: rgb(var(--s6)) }
   /* The waiting veil keeps its text and its progress bar; only the
      turning stops. A spinner is the one part of it nobody needs. */
   .chart-veil-spin { animation: none }

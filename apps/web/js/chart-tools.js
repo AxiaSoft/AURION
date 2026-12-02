@@ -130,6 +130,13 @@
     /* Candles, then empty room, then the price column. */
     headgap: "M3 10v5M6 7v11M9 11v4M12 8v9M20 4v16",
     tick: "M5 12.5l4.5 4.5L19 7",
+    /* Replay. A play triangle, a pause, a single step either way, and
+       a rewind to the start of the window. */
+    play: "M8 5l11 7-11 7z",
+    pause: "M9 5v14M15 5v14",
+    stepFwd: "M5 5l9 7-9 7zM18 5v14",
+    stepBack: "M19 5l-9 7 9 7zM6 5v14",
+    rewind: "M6 5v14M20 5l-9 7 9 7z",
   };
 
   function svg(path, cls) {
@@ -599,7 +606,14 @@
        And they were 28px tall with a 26px close - this is the panel
        you use while holding a phone. Everything here is at least 44px
        where the pointer is coarse. */
+    /* Replay first, because it is the one tab that changes what the
+       whole workspace IS - everything else edits a chart of now, and
+       this one moves the chart to then. Activity next to it, because
+       the two are the panel's "state of the world" half; Objects and
+       Properties are the editing half. */
     const tabs = [
+      ["replay", tt("chart.replay", "Replay"), "tvd-replay"],
+      ["activity", tt("chart.activity", "Activity"), "tvd-activity"],
       ["objects", tt("chart.objects", "Objects"), "tvd-objects"],
       ["props", tt("chart.properties", "Properties"), "tvd-props"],
     ];
@@ -619,18 +633,54 @@
       role="tabpanel" aria-labelledby="tvd-tab-${name}" tabindex="0"
       data-pane="${name}"${first === name ? "" : " hidden"}>${body || ""}</div>`;
 
-    /* The region is named by its own visible heading rather than by a
-       duplicate aria-label, and the tab strip gets a name of its own -
-       otherwise a screen reader reads "Side panel" three times over on
-       the way in, for the region, its heading and its tablist. */
-    return `<aside class="tv-dock" id="tv-dock" aria-labelledby="tvd-title">
-      <div class="tvd-head">
-        <h2 class="tvd-title" id="tvd-title">${esc(tt("chart.panel", "Side panel"))}</h2>
+    /* The heading is gone.
+     *
+     * "Side panel" named the furniture, not the contents: it is the
+     * one string in this workspace that a trader could read a hundred
+     * times and learn nothing from, and it cost a whole 30px row at
+     * the top of a 290px column - above a tab strip that already says
+     * which of five things is on screen. Asked for directly: take the
+     * side panel's name off.
+     *
+     * The region keeps a name for assistive technology, as an
+     * aria-label rather than a visible heading, because a landmark
+     * with no name is announced as an anonymous "complementary" and
+     * is then impossible to pick out of a list of regions.
+     *
+     * The close button moves into the tab strip's own row. It is the
+     * reason the strip can no longer crowd it out: the strip scrolls
+     * and the button does not, so there is no width at which it is
+     * pushed past the edge - which is the fault the removed header
+     * was introduced to fix in the first place.
+     */
+    return `<aside class="tv-dock" id="tv-dock" aria-label="${esc(tt("chart.panel", "Side panel"))}">
+      <div class="tvd-bar">
+        <div class="tvd-tabs" role="tablist" aria-label="${esc(tt("chart.panel_tabs", "Panel sections"))}">
+          ${tabs.map(tab).join("")}
+        </div>
         <button type="button" class="tvd-close" id="tv-dock-close" aria-label="${esc(tt("common.close", "Close"))}">${svg(I.close)}</button>
       </div>
-      <div class="tvd-tabs" role="tablist" aria-label="${esc(tt("chart.panel_tabs", "Panel sections"))}">
-        ${tabs.map(tab).join("")}
-      </div>
+      ${pane("replay", "tvd-replay")}
+      <!-- Activity: what the desk is doing to this chart, and where
+           it got to.
+
+           It used to be #tv-hint, a floating box pinned to the
+           bottom-start corner of the canvas - two rows of sentence
+           and a progress bar, laid over the candles. Reported
+           directly: the analysis and download notices in the corner
+           of the chart are in the way, put them in the side panel.
+           They were in the way in the literal sense - the corner of
+           a chart is where the oldest visible candles and the
+           volume histogram are - and in a second sense too: a line
+           that appears unbidden over price, pushes nothing aside
+           and vanishes on a timer is read as an alert, when all it
+           is reporting is a background job going normally.
+
+           Here it has somewhere to be. The id is unchanged, so
+           paintHistoryEdge in app.js keeps filling the same element;
+           only where that element lives has moved. -->
+      ${pane("activity", "tvd-activity", "", `<div class="tv-hint" id="tv-hint" hidden></div>
+        <p class="tvd-empty" id="tvd-activity-idle">${esc(tt("chart.activity_idle", "Nothing running. Downloads and strategy analysis are reported here."))}</p>`)}
       ${pane("objects", "tvd-objects")}
       ${pane("props", "tvd-props")}
       <!-- The order ticket, and nothing else. It used to be preceded
@@ -675,7 +725,6 @@
         <div class="tv-stage">
           <div class="chart-box" id="tv-chartbox">
             <canvas id="cv-desk"></canvas>
-            <div class="tv-hint" id="tv-hint" hidden></div>
             <div class="tv-style" id="tv-style" hidden></div>
             <div class="tv-nav">
               <button type="button" class="tv-round" id="tv-zin" title="${esc(tt("draw.zoom_in", "Zoom in"))} (+)">${svg(I.zoomIn)}</button>
@@ -1176,22 +1225,48 @@
     return tool ? nameOf("tool", tool) : d.kind;
   }
 
+  /** The tool group a drawing belongs to - "Lines", "Fibonacci", … */
+  function groupOf(kind) {
+    for (const g of GROUPS) {
+      if (g.tools.some((t) => t.id === kind)) return g;
+    }
+    return null;
+  }
+
   function renderObjects() {
     const host = $("tvd-objects");
     if (!host) return;
     const c = ui.chart;
-    const items = c.drawings.slice().reverse();
+    const all = c.drawings.slice().reverse();
     const anyHidden = c.drawings.some((d) => d.visible === false);
     const anyLocked = c.drawings.some((d) => d.locked);
-    host.innerHTML = `
-      <div class="tvd-bulk">
-        <button type="button" class="tv-chip" data-bulk="${anyHidden ? "show" : "hide"}">
-          ${svg(anyHidden ? I.eye : I.eyeOff)}<span>${esc(anyHidden ? tt("chart.show_all", "Show all") : tt("chart.hide_all", "Hide all"))}</span></button>
-        <button type="button" class="tv-chip" data-bulk="${anyLocked ? "unlock" : "lock"}">
-          ${svg(anyLocked ? I.unlock : I.lock)}<span>${esc(anyLocked ? tt("chart.unlock_all", "Unlock all") : tt("chart.lock_all", "Lock all"))}</span></button>
-        <button type="button" class="tv-chip danger" data-bulk="delete">${svg(I.trash)}<span>${esc(tt("chart.delete_all", "Delete all"))}</span></button>
-      </div>
-      ${items.length ? `<ul class="tvd-list">${items.map((d) => `
+
+    /* Searchable, and grouped by what the thing IS.
+     *
+     * The list was a flat stack of every drawing on the chart in the
+     * order they were made, each labelled with its tool's name. A
+     * worked-up chart carries thirty of them, so it read as eleven
+     * rows called "Trend line" followed by six called "Horizontal
+     * line" - thirty rows in which the only distinguishing mark was
+     * a 10px colour swatch, in a 290px column that shows eight rows
+     * at a time. Finding one meant scrolling and guessing.
+     *
+     * Two changes, and neither invents any information. The filter
+     * matches the name a trader may have typed onto an object as
+     * well as its kind, which is what makes naming an object worth
+     * doing at all. And the headings say how many of each there are,
+     * so "which of my eleven trend lines" at least starts from
+     * eleven being a visible fact. */
+    const q = String(ui.objQuery || "").trim().toLowerCase();
+    const items = q
+      ? all.filter((d) => {
+          const g = groupOf(d.kind);
+          return (objectName(d) + " " + d.kind + " " + (g ? nameOf("grp", g) : ""))
+            .toLowerCase().includes(q);
+        })
+      : all;
+
+    const row = (d) => `
         <li class="tvd-item${c.selected === d ? " on" : ""}${d.visible === false ? " off" : ""}" data-obj="${d.id}">
           <button type="button" class="tvd-pick" data-obj-pick="${d.id}">
             <span class="tvd-swatch" style="background:${esc(d.color || "#e8c07a")}"></span>
@@ -1203,8 +1278,38 @@
             title="${esc(tt("chart.lock", "Lock"))}">${svg(d.locked ? I.lock : I.unlock)}</button>
           <button type="button" class="tv-icon tiny danger" data-obj-del="${d.id}"
             title="${esc(tt("common.delete", "Delete"))}">${svg(I.trash)}</button>
-        </li>`).join("")}</ul>`
-      : `<p class="tvd-empty">${esc(tt("chart.no_objects", "Nothing drawn yet. Pick a tool from the toolbar."))}</p>`}`;
+        </li>`;
+
+    /* Grouped in the order the toolbar lists the groups, so the panel
+       and the rail agree about what sort of thing a thing is. */
+    const seen = new Map();
+    for (const d of items) {
+      const g = groupOf(d.kind);
+      const key = g ? g.id : "other";
+      if (!seen.has(key)) seen.set(key, { label: g ? nameOf("grp", g) : tt("chart.other", "Other"), rows: [] });
+      seen.get(key).rows.push(d);
+    }
+    const body = items.length
+      ? [...seen.values()].map((sec) => `<div class="tvd-sec">${esc(sec.label)}
+          <span class="tvd-sec-n">${sec.rows.length}</span></div>
+        <ul class="tvd-list">${sec.rows.map(row).join("")}</ul>`).join("")
+      : `<p class="tvd-empty">${esc(all.length
+          ? tt("chart.no_match", "Nothing matches that.")
+          : tt("chart.no_objects", "Nothing drawn yet. Pick a tool from the toolbar."))}</p>`;
+
+    host.innerHTML = `
+      ${all.length > 5 ? `<div class="tvm-search dsk-search sm tvd-find">${svg(I.search)}
+        <input class="dsk-search-i" type="search" id="tvd-obj-q" value="${esc(ui.objQuery || "")}"
+               placeholder="${esc(tt("chart.search_objects", "Search objects"))}" />
+      </div>` : ""}
+      <div class="tvd-bulk">
+        <button type="button" class="tv-chip" data-bulk="${anyHidden ? "show" : "hide"}">
+          ${svg(anyHidden ? I.eye : I.eyeOff)}<span>${esc(anyHidden ? tt("chart.show_all", "Show all") : tt("chart.hide_all", "Hide all"))}</span></button>
+        <button type="button" class="tv-chip" data-bulk="${anyLocked ? "unlock" : "lock"}">
+          ${svg(anyLocked ? I.unlock : I.lock)}<span>${esc(anyLocked ? tt("chart.unlock_all", "Unlock all") : tt("chart.lock_all", "Lock all"))}</span></button>
+        <button type="button" class="tv-chip danger" data-bulk="delete">${svg(I.trash)}<span>${esc(tt("chart.delete_all", "Delete all"))}</span></button>
+      </div>
+      ${body}`;
   }
 
   /**
@@ -1485,12 +1590,188 @@
     return `<p class="tvo-kind">${esc(kind)}</p>`;
   }
 
+  /* ============================================================ replay ==
+   *
+   * Manual backtesting, asked for in these words: pick from when to
+   * when, go into replay mode, replay the chart, and practise a
+   * manual backtest in your own style - with a way out of it.
+   *
+   * The panel is a mode switch and not a page: before a replay it is
+   * two dates and a button; during one it is a transport. Showing
+   * both at once would mean the date fields sit there through the
+   * whole session looking editable while changing nothing, which is
+   * how a control teaches somebody that it is broken.
+   *
+   * The clip itself belongs to the chart engine (see startReplay),
+   * so what is here is only the driving.
+   */
+  const replayUI = { timer: 0, speed: 1 };
+
+  /** The bar stamps the loaded history actually spans, as ISO dates. */
+  function replayBounds() {
+    const c = ui.chart;
+    const all = (c && (c._all || c.bars)) || [];
+    if (!all.length) return { min: "", max: "" };
+    const day = (b) => String((b.time || b.ts || "")).slice(0, 10);
+    return { min: day(all[0]), max: day(all[all.length - 1]) };
+  }
+
+  function replayBtn(id, label, path, cls) {
+    return `<button type="button" class="tvr-btn${cls ? " " + cls : ""}" data-replay="${id}"
+      title="${esc(label)}" aria-label="${esc(label)}">${svg(path)}</button>`;
+  }
+
+  function renderReplay() {
+    const host = $("tvd-replay");
+    if (!host) return;
+    const c = ui.chart;
+    const st = c && typeof c.replayState === "function" ? c.replayState() : null;
+
+    if (!st) {
+      const b = replayBounds();
+      if (!b.min) {
+        host.innerHTML = `<p class="tvd-empty">${esc(tt("chart.replay_nohist",
+          "No history loaded yet. Scroll back on the chart to download some, then come here."))}</p>`;
+        return;
+      }
+      /* Defaulted to the whole of what is loaded rather than left
+         blank. A blank pair of date fields is a form; a filled pair
+         is a suggestion the trader can accept with one press, and
+         the overwhelmingly common case - "replay what I am looking
+         at" - then costs nothing. */
+      const from = replayUI.from || b.min;
+      const to = replayUI.to || b.max;
+      host.innerHTML = `
+        <p class="tvd-note">${esc(tt("chart.replay_hint",
+          "Pick a window of history and step through it candle by candle, trading it as if it were live."))}</p>
+        <label class="tvo-row tvr-date"><span>${esc(tt("bt.from", "From"))}</span>
+          ${AurionWhen.dateField({ id: "tvr-from", value: from, min: b.min, max: to || b.max, label: tt("bt.from", "From") })}
+        </label>
+        <label class="tvo-row tvr-date"><span>${esc(tt("bt.to", "To"))}</span>
+          ${AurionWhen.dateField({ id: "tvr-to", value: to, min: from || b.min, max: b.max, label: tt("bt.to", "To") })}
+        </label>
+        <p class="tvd-note sub" id="tvr-span">${esc(tt("chart.replay_loaded", "Loaded history: {from} to {to}")
+          .replace("{from}", b.min).replace("{to}", b.max))}</p>
+        <button type="button" class="tvr-go" id="tvr-start">${svg(I.play)}<span>${esc(tt("chart.replay_start", "Start replay"))}</span></button>
+        <p class="tvd-note sub" id="tvr-msg" hidden></p>`;
+      return;
+    }
+
+    const pct = st.total > 1 ? Math.round((st.at / (st.total - 1)) * 100) : 100;
+    const playing = Boolean(replayUI.timer);
+    host.innerHTML = `
+      <div class="tvr-live">
+        <div class="tvr-at">
+          <b class="mono" id="tvr-at">${esc(String(st.time || "").replace("T", " "))}</b>
+          <span class="sub mono">${st.at + 1} / ${st.total}</span>
+        </div>
+        <div class="tvr-track"><i style="width:${pct}%"></i></div>
+        <input type="range" class="tvr-seek" id="tvr-seek" min="0" max="${Math.max(0, st.total - 1)}"
+               value="${st.at}" aria-label="${esc(tt("chart.replay_seek", "Replay position"))}" />
+        <div class="tvr-keys">
+          ${replayBtn("rewind", tt("chart.replay_rewind", "Back to the start"), I.rewind)}
+          ${replayBtn("back", tt("chart.replay_back", "Previous candle"), I.stepBack)}
+          ${replayBtn(playing ? "pause" : "play",
+            playing ? tt("chart.replay_pause", "Pause") : tt("chart.replay_play", "Play"),
+            playing ? I.pause : I.play, "is-main")}
+          ${replayBtn("fwd", tt("chart.replay_fwd", "Next candle"), I.stepFwd)}
+        </div>
+        <div class="tvr-speed" role="group" aria-label="${esc(tt("chart.replay_speed", "Speed"))}">
+          ${[0.5, 1, 2, 4, 8].map((x) => `<button type="button" data-replay-speed="${x}"
+            class="${replayUI.speed === x ? "on" : ""}" aria-pressed="${replayUI.speed === x}">${x}x</button>`).join("")}
+        </div>
+        ${st.done ? `<p class="tvd-note sub">${esc(tt("chart.replay_end", "The end of the window. Rewind, or leave replay."))}</p>` : ""}
+        <!-- The way out, and it is deliberately the plainest control
+             in the panel rather than an icon among the transport
+             keys. Asked for as its own item: "and put an exit-replay
+             button". Leaving restores the whole series, including
+             every candle that closed while the replay was running. -->
+        <button type="button" class="tvr-exit" id="tvr-stop">${esc(tt("chart.replay_exit", "Exit replay"))}</button>
+      </div>`;
+  }
+
+  /** Stop the clock. Called on pause, on leaving, and on unmount. */
+  function replayHalt() {
+    if (replayUI.timer) { clearInterval(replayUI.timer); replayUI.timer = 0; }
+  }
+
+  function replayPlay() {
+    replayHalt();
+    const c = ui.chart;
+    if (!c || !c.replay) return;
+    /* One candle every 900ms at 1x. Slow enough to read a bar and
+       decide something about it, which is the only speed a manual
+       backtest has any value at. */
+    replayUI.timer = setInterval(() => {
+      const cur = ui.chart;
+      if (!cur || !cur.replay) { replayHalt(); renderReplay(); return; }
+      const before = cur.replay.at;
+      cur.stepReplay(1);
+      if (cur.replay.at === before) { replayHalt(); renderReplay(); return; }
+      replayTouch();
+    }, Math.max(90, Math.round(900 / (replayUI.speed || 1))));
+    renderReplay();
+  }
+
+  /* The readout only, on every tick of the clock. Re-rendering the
+     whole panel eight times a second would destroy the slider under
+     the pointer and make the transport buttons un-pressable. */
+  function replayTouch() {
+    const c = ui.chart;
+    const st = c && typeof c.replayState === "function" ? c.replayState() : null;
+    if (!st) return;
+    const at = $("tvr-at");
+    if (at) at.textContent = String(st.time || "").replace("T", " ");
+    const seek = $("tvr-seek");
+    if (seek && document.activeElement !== seek) seek.value = String(st.at);
+    const n = seek && seek.parentNode ? seek.parentNode.querySelector(".tvr-at .sub") : null;
+    if (n) n.textContent = `${st.at + 1} / ${st.total}`;
+    const bar = document.querySelector(".tvr-track > i");
+    if (bar) bar.style.width = (st.total > 1 ? Math.round((st.at / (st.total - 1)) * 100) : 100) + "%";
+  }
+
   function renderProps() {
     const host = $("tvd-props");
     if (!host) return;
     const d = ui.chart.selected;
     if (!d) {
-      host.innerHTML = `<p class="tvo-empty">${esc(tt("chart.no_selection", "Select an object on the chart, or in the Objects list, to edit it."))}</p>`;
+      /* An empty pane, nine times out of ten.
+       *
+       * "Properties" only ever had anything in it while a drawing
+       * was selected, and a drawing is selected for a few seconds at
+       * a time - so a whole tab of the side panel was, in normal
+       * use, a sentence apologising for itself. A tab that is
+       * usually blank also teaches the trader not to open it, which
+       * is how the one time it IS useful gets missed.
+       *
+       * So it answers for the chart when nothing is selected. These
+       * are the same settings as the top bar's gear menu, bound by
+       * the same data-toggle / data-cross / data-magnet handlers -
+       * not a second implementation, just a second way in, and the
+       * one that does not involve a popover closing the moment you
+       * change something. The selected-object editor is unchanged
+       * and still takes over the moment there is a selection. */
+      const c = ui.chart;
+      host.innerHTML = `
+        <p class="tvd-note sub">${esc(tt("chart.no_selection",
+          "Select an object on the chart, or in the Objects list, to edit it."))}</p>
+        <div class="tvm-sec">${esc(tt("chart.appearance", "Appearance"))}</div>
+        ${toggleRow("grid", tt("chart.grid", "Grid"), c.grid)}
+        <div class="tvm-sec">${esc(tt("chart.crosshair", "Crosshair"))}</div>
+        <div class="tvm-choice">
+          ${["cross", "dot", "none"].map((m) => `<button type="button" data-cross="${m}"
+            class="${c.crosshair === m ? "on" : ""}">${esc(tt("chart.cross_" + m, m))}</button>`).join("")}
+        </div>
+        <div class="tvm-sec">${esc(tt("chart.scales", "Price scale"))}</div>
+        ${toggleRow("auto", tt("chart.auto_scale", "Auto scale"), c.scale.auto)}
+        ${toggleRow("log", tt("chart.log_scale", "Logarithmic"), c.scale.log)}
+        ${toggleRow("percent", tt("chart.percent_scale", "Percent"), c.scale.percent)}
+        <div class="tvm-sec">${esc(tt("chart.drawing", "Drawing"))}</div>
+        <div class="tvm-choice">
+          ${["off", "weak", "strong"].map((m) => `<button type="button" data-magnet="${m}"
+            class="${c.magnet === m ? "on" : ""}">${esc(tt("chart.magnet_" + m, m))}</button>`).join("")}
+        </div>
+        ${toggleRow("snaptime", tt("chart.snap_time", "Snap to bar"), c.snapTime)}`;
       return;
     }
     const fields = fieldsFor(d.kind).map((f) => (FIELD[f] ? FIELD[f](d) : "")).join("");
@@ -1511,6 +1792,7 @@
     if (typeof ui.syncNav === "function") ui.syncNav();
     renderObjects();
     renderProps();
+    renderReplay();
     paintStyleBar();
     markRailState();
     const u = $("tv-undo"), r = $("tv-redo");
@@ -1825,6 +2107,10 @@
   /* ============================================================== bind == */
 
   function bind(chart, ctx) {
+    /* A replay clock belongs to the chart that was mounted, and
+       mounting another one - a different symbol, a different
+       timeframe - leaves it stepping a chart nobody is looking at. */
+    replayHalt();
     ui.chart = chart;
     ui.ctx = ctx || {};
     ui.root = $("tv");
@@ -2079,6 +2365,98 @@
         if (mag) { c.setMagnet(mag.dataset.magnet); markTool(); menu.innerHTML = menuSettings(); }
       });
 
+      /* ---- the replay transport ------------------------------------ */
+      document.addEventListener("click", (e) => {
+        const c = ui.chart;
+        if (!c) return;
+
+        const start = e.target.closest && e.target.closest("#tvr-start");
+        if (start) {
+          const from = ($("tvr-from") || {}).value || "";
+          const to = ($("tvr-to") || {}).value || "";
+          /* The whole day, both ends. A date field gives "2024-03-04",
+             and a window read literally from that stops at midnight -
+             so picking a single day replayed one candle, and picking
+             the last day of the history stopped a day short of it. */
+          const n = c.startReplay(from, to ? to + "T23:59:59" : "");
+          replayUI.from = from;
+          replayUI.to = to;
+          if (!n) {
+            const msg = $("tvr-msg");
+            if (msg) {
+              msg.textContent = tt("chart.replay_empty",
+                "No candles in that window. The terminal has not sent them yet.");
+              msg.hidden = false;
+            }
+            return;
+          }
+          renderReplay();
+          return;
+        }
+
+        const stop = e.target.closest && e.target.closest("#tvr-stop");
+        if (stop) {
+          replayHalt();
+          c.stopReplay();
+          renderReplay();
+          /* The live price was suppressed throughout; put it back the
+             moment the trader is looking at now again. */
+          if (ui.ctx && typeof ui.ctx.onReplayEnd === "function") ui.ctx.onReplayEnd();
+          return;
+        }
+
+        const key = e.target.closest && e.target.closest("[data-replay]");
+        if (key) {
+          const what = key.dataset.replay;
+          if (what === "play") { replayPlay(); return; }
+          if (what === "pause") { replayHalt(); renderReplay(); return; }
+          /* A manual step pauses. Pressing "next candle" while the
+             clock is running fights it, and the bar you stepped to is
+             gone before you have read it. */
+          replayHalt();
+          if (what === "fwd") c.stepReplay(1);
+          if (what === "back") c.stepReplay(-1);
+          if (what === "rewind") c.seekReplay(0);
+          renderReplay();
+          return;
+        }
+
+        const sp = e.target.closest && e.target.closest("[data-replay-speed]");
+        if (sp) {
+          replayUI.speed = Number(sp.dataset.replaySpeed) || 1;
+          if (replayUI.timer) replayPlay();
+          else renderReplay();
+          return;
+        }
+
+        /* ---- the chart settings, from the Properties pane ----------
+         *
+         * The gear menu's own handler cannot serve these: it opens
+         * with `if (!menu.contains(e.target)) { closeMenu(); return; }`,
+         * so a click anywhere else on the document - including in the
+         * side panel - is treated as a click OUTSIDE the menu and
+         * dismisses it. The controls are the same markup and the same
+         * chart methods; only the delegation root differs. */
+        const pane = e.target.closest && e.target.closest("#tvd-props");
+        if (!pane) return;
+        const tg = e.target.closest("[data-toggle]");
+        if (tg) {
+          const on = tg.getAttribute("aria-pressed") === "true";
+          const what = tg.dataset.toggle;
+          if (what === "grid") c.setGrid(!on);
+          if (what === "auto") c.setAutoScale(!on);
+          if (what === "log") c.setLogScale(!on);
+          if (what === "percent") c.setPercentScale(!on);
+          if (what === "snaptime") c.setSnapTime(!on);
+          renderProps();
+          return;
+        }
+        const cross = e.target.closest("[data-cross]");
+        if (cross) { c.setCrosshair(cross.dataset.cross); markTool(); renderProps(); return; }
+        const mag = e.target.closest("[data-magnet]");
+        if (mag) { c.setMagnet(mag.dataset.magnet); markTool(); renderProps(); }
+      });
+
       document.addEventListener("input", (e) => {
         const c = ui.chart;
         if (!c) return;
@@ -2086,6 +2464,26 @@
         if (p) {
           const ind = c.indicators.find((i) => i.id === p.dataset.indParam);
           if (ind) c.updateIndicator(ind.id, { params: { [p.dataset.key]: Number(p.value) || 1 } });
+        }
+        /* Scrubbing. Dragging the slider pauses, because a clock
+           running under the thumb puts the chart somewhere other
+           than where the thumb was let go. */
+        const oq = e.target.closest("#tvd-obj-q");
+        if (oq) {
+          ui.objQuery = oq.value;
+          renderObjects();
+          /* The list was just rebuilt, so the box being typed into is
+             gone. Put the caret back where it was, or the filter
+             accepts exactly one character at a time. */
+          const again = $("tvd-obj-q");
+          if (again) { again.focus(); try { again.setSelectionRange(again.value.length, again.value.length); } catch (err) { /* */ } }
+          return;
+        }
+        const seek = e.target.closest("#tvr-seek");
+        if (seek && c.replay) {
+          replayHalt();
+          c.seekReplay(Number(seek.value) || 0);
+          replayTouch();
         }
       });
       /* Before onKey: the tab strip owns the arrow keys while focus is
@@ -2355,6 +2753,10 @@
 
   Object.assign(UI, {
     bind, refresh, pickTool, setFullscreen, showDock, closeMenu, markTool, markRailState,
+    /* The desk unmounts this workspace on every view change, and a
+       setInterval that outlives its chart is a chart being stepped
+       in the background for the rest of the session. */
+    replayHalt, renderReplay,
     /* Exported so the tab strip's keyboard map can be exercised against
        a rendered panel without standing up a whole chart engine. */
     dockKey,
