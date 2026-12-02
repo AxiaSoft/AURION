@@ -2324,43 +2324,6 @@ if (job["updScript"] is JsonArray updScript)
                     break;
                 }
 
-                /* ---- where a candle lands on the canvas ---- */
-                case "chartUpd":
-                {
-                    var plot = ChartGeometry.Lay(
-                        ChartGeometry.Read(o["candles"]),
-                        o["width"]!.GetValue<double>(),
-                        o["height"]!.GetValue<double>(),
-                        o["pad"]!.GetValue<double>());
-
-                    var bars = new JsonArray();
-                    foreach (var bar in plot.Bars)
-                    {
-                        bars.Add(new JsonObject
-                        {
-                            ["x"] = Round(bar.X),
-                            ["w"] = Round(bar.Width),
-                            ["bodyTop"] = Round(bar.BodyTop),
-                            ["bodyH"] = Round(bar.BodyHeight),
-                            ["wickTop"] = Round(bar.WickTop),
-                            ["wickH"] = Round(bar.WickHeight),
-                            ["up"] = bar.Up,
-                        });
-                    }
-
-                    var ticks = new JsonArray();
-                    foreach (var tick in plot.Ticks) ticks.Add(Round(tick));
-
-                    v = new JsonObject
-                    {
-                        ["low"] = Round(plot.Low),
-                        ["high"] = Round(plot.High),
-                        ["bars"] = bars,
-                        ["ticks"] = ticks,
-                    };
-                    break;
-                }
-
                 case "coloursUpd":
                 {
                     var table = new JsonObject();
@@ -2860,6 +2823,43 @@ if (job["deskScript"] is JsonArray deskScript)
                         });
                     }
                     v = new JsonObject { ["base"] = Theme.BaseBlur, ["recipes"] = recipes };
+                    break;
+                }
+
+                /* ---- where a candle lands on the canvas ---- */
+                case "chartUpd":
+                {
+                    var plot = ChartGeometry.Lay(
+                        ChartGeometry.Read(o["candles"]),
+                        o["width"]!.GetValue<double>(),
+                        o["height"]!.GetValue<double>(),
+                        o["pad"]!.GetValue<double>());
+
+                    var bars = new JsonArray();
+                    foreach (var bar in plot.Bars)
+                    {
+                        bars.Add(new JsonObject
+                        {
+                            ["x"] = Round(bar.X),
+                            ["w"] = Round(bar.Width),
+                            ["bodyTop"] = Round(bar.BodyTop),
+                            ["bodyH"] = Round(bar.BodyHeight),
+                            ["wickTop"] = Round(bar.WickTop),
+                            ["wickH"] = Round(bar.WickHeight),
+                            ["up"] = bar.Up,
+                        });
+                    }
+
+                    var ticks = new JsonArray();
+                    foreach (var tick in plot.Ticks) ticks.Add(Round(tick));
+
+                    v = new JsonObject
+                    {
+                        ["low"] = Round(plot.Low),
+                        ["high"] = Round(plot.High),
+                        ["bars"] = bars,
+                        ["ticks"] = ticks,
+                    };
                     break;
                 }
 
