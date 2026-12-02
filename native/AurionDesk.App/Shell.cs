@@ -69,7 +69,7 @@ public sealed class Shell
     /// rather than on spoiling the picture, exactly as the
     /// stylesheet says.
     /// </summary>
-    private UIElement? Wallpaper()
+    private FrameworkElement? Wallpaper()
     {
         var name = _skin.Wallpaper(Mode);
         if (name.Length == 0) return null;
@@ -190,7 +190,7 @@ public sealed class Shell
     /// typed into the window would be a second version of the
     /// brand to keep in step.
     /// </summary>
-    private UIElement? Mark()
+    private FrameworkElement? Mark()
     {
         var file = System.IO.Path.Combine(Paths.Root, "assets", "mark.png");
         if (!System.IO.File.Exists(file)) return null;
