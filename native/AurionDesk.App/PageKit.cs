@@ -101,6 +101,37 @@ public sealed class PageKit
         return row;
     }
 
+    /// <summary>
+    /// The same line, but with a control on the right instead of a
+    /// figure - a picker, a switch, a box.
+    ///
+    /// Shares the label's shape with the reading version on
+    /// purpose: a settings page where the editable rows are laid
+    /// out differently from the read-only ones looks like two
+    /// pages that were merged.
+    /// </summary>
+    public Grid Line(string key, FrameworkElement value)
+    {
+        value.HorizontalAlignment = HorizontalAlignment.Right;
+
+        var row = new Grid { Padding = new Thickness(0, 5, 0, 5) };
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+        var label = new TextBlock
+        {
+            Text = Say(key),
+            FontSize = 12,
+            Foreground = Colour("Muted"),
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        Grid.SetColumn(label, 0);
+        Grid.SetColumn(value, 1);
+        row.Children.Add(label);
+        row.Children.Add(value);
+        return row;
+    }
+
     /// <summary>A table row of equal columns.</summary>
     public Grid Row(IReadOnlyList<string> cells, string token)
     {

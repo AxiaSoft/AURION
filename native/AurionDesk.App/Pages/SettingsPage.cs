@@ -134,6 +134,21 @@ public sealed class SettingsPage : SnapshotPage
      * section on screen at a time, and the trader who knows where
      * "Telegram" is on the browser should find it in the same place
      * here. */
+    /* Appearance and sound, both written to the desk's own
+       preferences rather than to the engine: they describe this
+       machine, not the account. */
+    private readonly ComboBox _langPick = new();
+    private readonly ComboBox _themePick = new();
+    private readonly TextBlock _lookSaid = new();
+    private readonly Slider _volume = new();
+    private readonly TextBlock _volumeNow = new();
+    private readonly CheckBox _windows = new();
+
+    /// <summary>Raised when a theme or language is picked here rather than from the header.</summary>
+    public event Action<string>? ThemeWanted;
+
+    public event Action<string>? LanguageWanted;
+
     private readonly StackPanel _sectionRail = new();
     private readonly Grid _sections = new();
     private readonly Dictionary<string, Button> _tabs = new(StringComparer.Ordinal);
@@ -171,6 +186,7 @@ public sealed class SettingsPage : SnapshotPage
         Section("update", Kit.Say("upd.title"), "\uE895", Updates());
         Section("system", Kit.Say("host.system"), "\uE713", Host());
         Section("look", Kit.Say("settings.theme"), "\uE790", Look());
+        Section("sound", Kit.Say("notify.title"), "\uE767", Sound());
 
         Open(_tab);
         body.Children.Add(split);
@@ -263,23 +279,192 @@ public sealed class SettingsPage : SnapshotPage
     };
 
     /// <summary>Language, theme, and the glass.</summary>
-    private StackPanel Look() => new()
+    private StackPanel Look()
     {
-        Spacing = 6,
-        Children =
+        /* Changed here, not only from the header. The header's two
+           buttons cycle; a trader who wants Persian and a light
+           desk should be able to say so once, in the place the
+           browser says it. Both write through the same Prefs file
+           the window reads at startup, so the choice survives a
+           restart - which the header toggles alone never did. */
+        _langPick.MinWidth = 180;
+        foreach (var (code, label) in new[] { ("en", "English"), ("fa", "فارسی"), ("ar", "العربية") })
         {
-            Kit.Heading("settings.theme"),
-            Kit.Line("settings.language", Value(_lang)),
-            Kit.Line("settings.theme", Value(Kit.Say(
-                _theme == Theme.Light ? "settings.theme_light" : "settings.theme_dark"))),
+            _langPick.Items.Add(new ComboBoxItem { Content = label, Tag = code });
+            if (code == _lang) _langPick.SelectedIndex = _langPick.Items.Count - 1;
+        }
+
+        _langPick.SelectionChanged += (_, _) =>
+        {
+            var code = (_langPick.SelectedItem as ComboBoxItem)?.Tag as string ?? "en";
+            if (code == _lang) return;
+            Prefs.Set("lang", code);
+            /* Applied now, not at the next start. Every label on
+               the desk is resolved when a page is composed, so the
+               only honest way to change the language is to compose
+               the window again - which is what the header's own
+               button has always done. */
+            LanguageWanted?.Invoke(code);
+        };
+
+        _themePick.MinWidth = 180;
+        _themePick.Items.Add(new ComboBoxItem { Content = Kit.Say("settings.theme_dark"), Tag = Theme.Dark });
+        _themePick.Items.Add(new ComboBoxItem { Content = Kit.Say("settings.theme_light"), Tag = Theme.Light });
+        _themePick.SelectedIndex = _theme == Theme.Light ? 1 : 0;
+        _themePick.SelectionChanged += (_, _) =>
+        {
+            var pick = (_themePick.SelectedItem as ComboBoxItem)?.Tag as string ?? Theme.Dark;
+            if (pick == _theme) return;
+            Prefs.Set("theme", pick);
+            /* The window is rebuilt from the top for a theme, the
+               same way the header's button does it - every brush on
+               every page is resolved once, at compose time. */
+            ThemeWanted?.Invoke(pick);
+        };
+
+        _lookSaid.TextWrapping = Microsoft.UI.Xaml.TextWrapping.Wrap;
+        _lookSaid.Foreground = Kit.Colour("Muted");
+
+        return new StackPanel
+        {
+            Spacing = 6,
+            Children =
+            {
+                Kit.Heading("settings.theme"),
+                Kit.Line("settings.language", _langPick),
+                Kit.Line("settings.theme", _themePick),
+                Kit.Note("settings.language_hint"),
+                _lookSaid,
             /* The glass is on, and on this window it is not a
                preference: the whole surface is composed against the
                system backdrop. The line is here so the page does not
                silently omit a setting the web desk has. */
-            Kit.Line("settings.liquid_glass", Value(Kit.Say("about.on"))),
-            Kit.Note("settings.liquid_glass_hint"),
-        },
-    };
+                Kit.Line("settings.liquid_glass", Value(Kit.Say("about.on"))),
+                Kit.Note("settings.liquid_glass_hint"),
+            },
+        };
+    }
+
+    /// <summary>
+    /// Sound and notifications: how loud, what each event plays,
+    /// and whether Windows is told as well.
+    ///
+    /// These belong to the person at this machine, not to the
+    /// account, so they are kept in the desk's own preferences file
+    /// exactly as the browser keeps them in localStorage. Two
+    /// traders sharing a licence must not be able to mute each
+    /// other.
+    /// </summary>
+    private StackPanel Sound()
+    {
+        _volume.Minimum = 0;
+        _volume.Maximum = 100;
+        _volume.StepFrequency = 1;
+        _volume.MinWidth = 240;
+        _volume.Value = Prefs.Figure("volume", 0.6) * 100;
+        _volume.ValueChanged += (_, _) =>
+        {
+            var share = Math.Round(_volume.Value / 100.0, 2);
+            _volumeNow.Text = share <= 0 ? Kit.Say("notify.muted") : ((int)_volume.Value) + "%";
+            Prefs.Set("volume", share);
+        };
+        _volumeNow.Text = _volume.Value <= 0 ? Kit.Say("notify.muted") : ((int)_volume.Value) + "%";
+        _volumeNow.FontFamily = PageKit.Mono;
+        _volumeNow.MinWidth = 64;
+        _volumeNow.VerticalAlignment = Microsoft.UI.Xaml.VerticalAlignment.Center;
+
+        _windows.Content = Kit.Say("notify.windows");
+        _windows.IsChecked = Prefs.Flag("windows", true);
+        _windows.Checked += (_, _) => Prefs.Set("windows", true);
+        _windows.Unchecked += (_, _) => Prefs.Set("windows", false);
+
+        var events = new StackPanel { Spacing = 6 };
+        events.Children.Add(Kit.Heading("notify.events_title"));
+        events.Children.Add(Kit.Note("notify.events_hint"));
+        events.Children.Add(Slot("entry", "notify.entry", "chime"));
+        events.Children.Add(Slot("profit", "notify.exit_profit", "rise"));
+        events.Children.Add(Slot("loss", "notify.exit_loss", "fall"));
+        events.Children.Add(Slot("notice", "notify.notice", "soft"));
+        events.Children.Add(Kit.Note("notify.custom_note"));
+
+        return new StackPanel
+        {
+            Spacing = 10,
+            Children =
+            {
+                Kit.Heading("notify.title"),
+                Kit.Note("notify.lead"),
+                Kit.Heading("notify.master_title"),
+                Kit.Note("notify.master_hint"),
+                new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Spacing = 8,
+                    Children = { _volume, _volumeNow },
+                },
+                events,
+                Kit.Heading("notify.delivery_title"),
+                _windows,
+                Kit.Note("notify.windows_hint"),
+                Kit.Note("notify.status_note"),
+            },
+        };
+    }
+
+    /// <summary>
+    /// One event, its sound, and a button that plays it.
+    ///
+    /// The preview is the point: a list of names - chime, rise,
+    /// fall - tells a trader nothing about which one they will
+    /// recognise across a room while looking at a chart.
+    /// </summary>
+    private StackPanel Slot(string slot, string labelKey, string fallback)
+    {
+        var pick = new ComboBox { MinWidth = 160 };
+        var names = new (string Name, string Key)[]
+        {
+            ("none", "notify.snd_none"),
+            ("chime", "notify.snd_chime"),
+            ("ding", "notify.snd_ding"),
+            ("rise", "notify.snd_rise"),
+            ("fall", "notify.snd_fall"),
+            ("alert", "notify.snd_alert"),
+            ("soft", "notify.snd_soft"),
+        };
+
+        var chosen = Prefs.Sound(slot, fallback);
+        foreach (var (name, key) in names)
+        {
+            pick.Items.Add(new ComboBoxItem { Content = Kit.Say(key), Tag = name });
+            if (name == chosen) pick.SelectedIndex = pick.Items.Count - 1;
+        }
+
+        pick.SelectionChanged += (_, _) =>
+            Prefs.Set("snd_" + slot, (pick.SelectedItem as ComboBoxItem)?.Tag as string ?? "none");
+
+        var play = new Button { Content = Kit.Say("notify.preview") };
+        play.Click += (_, _) => Program.Guarded(() =>
+            Chime.Play((pick.SelectedItem as ComboBoxItem)?.Tag as string ?? "none",
+                _volume.Value / 100.0));
+
+        return new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 8,
+            Children =
+            {
+                new TextBlock
+                {
+                    Text = Kit.Say(labelKey),
+                    MinWidth = 200,
+                    Foreground = Kit.Colour("Muted"),
+                    VerticalAlignment = Microsoft.UI.Xaml.VerticalAlignment.Center,
+                },
+                pick,
+                play,
+            },
+        };
+    }
 
     /// <summary>
     /// Prop rules: armed or not, how much of today's allowance and

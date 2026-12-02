@@ -87,7 +87,10 @@ public sealed class AurionApp : Application, IXamlMetadataProvider
             Program.Note($"the control styles would not load: 0x{e.HResult:X8} {e}");
         }
 
-        var theme = Theme.Dark;
+        /* The theme the trader last chose, for the same reason the
+           language is remembered. Dark is only the default for a
+           desk that has never been told otherwise. */
+        var theme = Prefs.Text("theme", Theme.Dark) == Theme.Light ? Theme.Light : Theme.Dark;
 
         _window = new Window { Title = "AURION" };
 
@@ -253,6 +256,11 @@ public sealed class AurionApp : Application, IXamlMetadataProvider
            page nobody is looking at costs nothing. */
         var markets = new MarketsPage(shell, lang, desk);
         var charts = new ChartsPage(shell, kit, desk, session);
+        /* Built before the dictionary because the window has to
+           listen to it: the appearance pickers on this page rebuild
+           the whole window, and an object inside a collection
+           initialiser cannot be subscribed to. */
+        var settings = new SettingsPage(shell, kit, desk, session, lang, theme);
 
         var pages = new Dictionary<string, IPage>
         {
@@ -272,7 +280,7 @@ public sealed class AurionApp : Application, IXamlMetadataProvider
             ["backtest"] = new BacktestPage(shell, kit, desk, session),
             ["history"] = new HistoryPage(shell, kit, desk, session),
             ["upgrade"] = new UpgradePage(shell, kit, desk, session),
-            ["settings"] = new SettingsPage(shell, kit, desk, session, lang, theme),
+            ["settings"] = settings,
             ["about"] = new AboutPage(shell, kit, desk, session),
             /* Reached from the header, like the web desk's avatar -
                not from the rail, which lists twelve items on the
@@ -293,12 +301,30 @@ public sealed class AurionApp : Application, IXamlMetadataProvider
         /* Dark and light are the two the generator compiles, so the
            button is a switch rather than a menu of one. */
         shell.ThemeAsked += () => Program.Guarded(() =>
-            Compose(lang, theme == Theme.Light ? Theme.Dark : Theme.Light, session, desk));
+        {
+            var next = theme == Theme.Light ? Theme.Dark : Theme.Light;
+            /* Kept, so the header's switch and the settings page's
+               picker leave the desk in the same state after a
+               restart. One of them remembering and the other not is
+               worse than neither. */
+            Prefs.Set("theme", next);
+            Compose(lang, next, session, desk);
+        });
+
+        /* The same two changes, made from the settings page. */
+        settings.ThemeWanted += picked => Program.Guarded(() =>
+            Compose(lang, picked, session, desk));
+        settings.LanguageWanted += picked => Program.Guarded(() =>
+            Compose(picked, theme, session, desk));
 
         /* The three the desk speaks, in the order the web desk's own
            pills are in. */
         shell.LanguageAsked += () => Program.Guarded(() =>
-            Compose(Next(lang), theme, session, desk));
+        {
+            var next = Next(lang);
+            Prefs.Set("lang", next);
+            Compose(next, theme, session, desk);
+        });
 
         shell.FlattenAsked += button => Program.Safely(async () =>
         {
@@ -468,8 +494,21 @@ public sealed class AurionApp : Application, IXamlMetadataProvider
     /// runs, so a trader does not get one language in the window and
     /// another in the desk.
     /// </summary>
-    private static string Language() =>
-        I18n.Detect(null, null, System.Globalization.CultureInfo.CurrentUICulture.Name);
+    /// <summary>
+    /// The language the window opens in.
+    ///
+    /// The trader's own choice first - a desk that asks Windows
+    /// every start would put an English-speaking machine back into
+    /// English every morning however many times its owner picked
+    /// Persian. The system culture is only the opening guess for a
+    /// desk that has never been told.
+    /// </summary>
+    private static string Language()
+    {
+        var kept = Prefs.Text("lang", "");
+        if (kept.Length > 0) return I18n.Detect(null, null, kept);
+        return I18n.Detect(null, null, System.Globalization.CultureInfo.CurrentUICulture.Name);
+    }
 
     private static SolidColorBrush Brush(string theme, string token) =>
         new(Glass.ToColor(Theme.Colour(theme, token)));
