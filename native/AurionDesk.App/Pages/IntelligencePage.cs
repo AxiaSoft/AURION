@@ -27,6 +27,23 @@ public sealed class IntelligencePage : SnapshotPage
     private readonly Button _train = new();
     private readonly TextBlock _message = new();
 
+    /* The live-analysis card, which is the one card on the web page
+       a trader actually reads when the robot is not trading: the
+       verdict, the confidence against the gate it has to clear,
+       what is in the way, when it will look again, and the
+       engine's console for this symbol. */
+    private readonly TextBlock _verdict = new();
+    private readonly TextBlock _watching = new();
+    private readonly TextBlock _withStrategy = new();
+    private readonly TextBlock _confNow = new();
+    private readonly TextBlock _confNeed = new();
+    private readonly StackPanel _blockers = new() { Spacing = 2 };
+    private readonly TextBlock _refusals = new();
+    private readonly TextBlock _when = new();
+    private readonly StackPanel _resting = new() { Spacing = 2 };
+    private readonly TextBlock _nextLook = new();
+    private readonly StackPanel _console = new() { Spacing = 2 };
+
     public IntelligencePage(Shell shell, PageKit kit, DeskClient desk, Session session)
         : base(shell, kit, desk, session)
     {
@@ -36,6 +53,38 @@ public sealed class IntelligencePage : SnapshotPage
 
     protected override void Compose(StackPanel body)
     {
+        body.Children.Add(Shell.Card(new StackPanel
+        {
+            Spacing = 6,
+            Children =
+            {
+                Kit.Heading("ai.an.title"),
+                _verdict,
+                Kit.Note("ai.an.sub"),
+                Kit.Line("ai.an.watching", _watching),
+                Kit.Line("ai.an.with_strategy", _withStrategy),
+                Kit.Line("ai.an.ai_conf", _confNow),
+                Kit.Line("ai.an.needs", _confNeed),
+                Kit.Heading("ai.an.why"),
+                _blockers,
+                _refusals,
+                Kit.Heading("ai.an.when"),
+                _when,
+                _resting,
+                Kit.Line("ai.an.next_eval", _nextLook),
+                Kit.Heading("ai.an.console"),
+                _console,
+            },
+        }));
+
+        _verdict.TextWrapping = Microsoft.UI.Xaml.TextWrapping.Wrap;
+        _verdict.FontSize = 15;
+        _refusals.TextWrapping = Microsoft.UI.Xaml.TextWrapping.Wrap;
+        _refusals.Foreground = Kit.Colour("Muted");
+        _refusals.FontSize = 12;
+        _when.TextWrapping = Microsoft.UI.Xaml.TextWrapping.Wrap;
+        _when.Foreground = Kit.Colour("Muted");
+
         body.Children.Add(Shell.Card(new StackPanel
         {
             Spacing = 6,
@@ -80,6 +129,144 @@ public sealed class IntelligencePage : SnapshotPage
     /// has just added a week of history and does not want to wait
     /// for the next cycle to see it used.
     /// </summary>
+    /// <summary>
+    /// The live analysis: whether a trade is on the table, and if
+    /// not, what is standing in front of it.
+    /// </summary>
+    private void Verdict(JsonNode? analysis)
+    {
+        var blockers = PageKit.Rows(analysis?["blockers"]);
+        var ready = blockers.Count == 0;
+        _verdict.Text = Kit.Say(ready ? "ai.an.verdict_ready" : "ai.an.verdict_blocked");
+        _verdict.Foreground = Kit.Colour(ready ? "Ok" : "Gold");
+
+        if (analysis is null)
+        {
+            _verdict.Text = Kit.Say("ai.an.waiting");
+            _verdict.Foreground = Kit.Colour("Muted");
+        }
+
+        var symbol = PageKit.Text(analysis?["symbol"]);
+        var frame = PageKit.Text(analysis?["timeframe"]);
+        _watching.Text = (symbol + " " + frame).Trim() is { Length: > 0 } seen
+            ? seen
+            : PageKit.Dash;
+
+        var strategy = PageKit.Text(analysis?["strategy"]);
+        _withStrategy.Text = strategy.Length > 0 ? strategy : PageKit.Dash;
+        _withStrategy.Foreground = Kit.Colour(
+            Auth.Truthy(analysis?["strategy_enabled"]) ? "Ok" : "Muted");
+
+        /* The gate, not just the reading. "62%" means nothing until
+           it sits next to the number it has to beat, and the colour
+           is the comparison - the web page draws a mark on the bar
+           for exactly this reason. */
+        var gate = Auth.Truthy(analysis?["ai_gate"]);
+        var now = PageKit.Number(analysis?["confidence"]) ?? 0;
+        var need = PageKit.Number(analysis?["needs"] ?? analysis?["min_confidence"]) ?? 0;
+        _confNow.Text = gate ? now.ToString("0") + "%" : Kit.Say("ai.an.ai_gate_off");
+        _confNow.Foreground = Kit.Colour(!gate ? "Muted" : now >= need ? "Ok" : "Bad");
+        _confNeed.Text = gate ? need.ToString("0") + "%" : PageKit.Dash;
+
+        _blockers.Children.Clear();
+        foreach (var blocker in blockers)
+        {
+            var code = PageKit.Text(blocker?["code"]);
+            var own = PageKit.Text(blocker?["text"]).Trim();
+            /* no_setup carries the STRATEGY's own refusal, which
+               nobody but its author can translate; the engine's
+               generic sentence is ours. Anything else with a
+               translation is translated, and anything without is
+               printed exactly as it arrived. */
+            var generic = own.Length == 0
+                || string.Equals(own, "no setup on this bar", StringComparison.OrdinalIgnoreCase);
+            var known = code.Length > 0 && Kit.Known("blocker." + code);
+            var text = known && (code != "no_setup" || generic)
+                ? Kit.Say("blocker." + code)
+                : own.Length > 0 ? own : code;
+            if (text.Length == 0) continue;
+
+            var fixKey = "blocker." + code + "_fix";
+            var fix = known && Kit.Known(fixKey) ? Kit.Say(fixKey) : PageKit.Text(blocker?["fix"]);
+
+            _blockers.Children.Add(new TextBlock
+            {
+                Text = fix.Length > 0 ? text + " — " + fix : text,
+                TextWrapping = Microsoft.UI.Xaml.TextWrapping.Wrap,
+                Foreground = Kit.Colour("Ink"),
+                FontSize = 12,
+            });
+        }
+
+        if (_blockers.Children.Count == 0 && analysis is not null)
+        {
+            _blockers.Children.Add(Kit.Note("ai.an.no_blockers"));
+        }
+
+        var refusals = new List<string>();
+        foreach (var row in PageKit.Rows(analysis?["refusals"]))
+        {
+            var reason = PageKit.Text(row?["reason"]);
+            var count = PageKit.Number(row?["count"]) ?? 0;
+            if (reason.Length > 0) refusals.Add(reason + " \u00d7" + (int)count);
+        }
+
+        _refusals.Text = refusals.Count > 0
+            ? Kit.Say("ai.an.refusals") + ": " + string.Join(" \u00b7 ", refusals)
+            : "";
+
+        _when.Text = PageKit.Text(analysis?["when"]);
+
+        _resting.Children.Clear();
+        foreach (var order in PageKit.Rows(analysis?["resting"]))
+        {
+            var type = PageKit.Text(order?["type"]).Replace('_', ' ').ToUpperInvariant();
+            var volume = PageKit.Show(PageKit.Number(order?["volume"]), 2);
+            var at = PageKit.Show(PageKit.Number(order?["price"]));
+            var sl = PageKit.Show(PageKit.Number(order?["sl"]));
+            var tp = PageKit.Show(PageKit.Number(order?["tp"]));
+            _resting.Children.Add(new TextBlock
+            {
+                Text = $"{type} {volume} @ {at} — SL {sl} / TP {tp}",
+                FontFamily = PageKit.Mono,
+                FontSize = 12,
+                Foreground = Kit.Colour("Muted"),
+            });
+        }
+
+        _nextLook.Text = PageKit.Text(analysis?["next_eval"]?["text"]) is { Length: > 0 } next
+            ? next
+            : PageKit.Dash;
+
+        /* Newest first and capped, as the feed on the page is: the
+           console is for the last few minutes, not an archive. */
+        _console.Children.Clear();
+        var lines = PageKit.Rows(analysis?["console"]);
+        for (var i = lines.Count - 1; i >= 0 && _console.Children.Count < 40; i--)
+        {
+            var row = lines[i];
+            var stamp = PageKit.Text(row?["ts"]);
+            var clock = stamp.Length >= 19 ? stamp.Substring(11, 8) : "";
+            var level = PageKit.Text(row?["level"]);
+            _console.Children.Add(new TextBlock
+            {
+                Text = (clock + " " + PageKit.Text(row?["code"]) + " "
+                    + PageKit.Text(row?["message"])).Trim(),
+                FontFamily = PageKit.Mono,
+                FontSize = 12,
+                TextWrapping = Microsoft.UI.Xaml.TextWrapping.Wrap,
+                Foreground = Kit.Colour(level switch
+                {
+                    "error" => "Bad",
+                    "warn" or "warning" => "Gold",
+                    _ => "Muted",
+                }),
+            });
+        }
+
+        if (_console.Children.Count == 0) _console.Children.Add(Kit.Note("ai.an.console_empty"));
+    }
+
     private async Task Train()
     {
         _train.IsEnabled = false;
@@ -123,6 +310,8 @@ public sealed class IntelligencePage : SnapshotPage
         }));
 
         if (_activity.Children.Count == 0) _activity.Children.Add(Kit.Note("ai.idle_reason"));
+
+        Verdict(data?["analysis"]);
 
         /* The features the verdict was computed from, printed as the
            engine named them. Renaming them here would make the page

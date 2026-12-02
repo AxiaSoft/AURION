@@ -46,6 +46,19 @@ public sealed class PageKit
         I18n.T(_lang, dotted,
             Array.ConvertAll(vars, v => new KeyValuePair<string, string>(v.Name, v.Value)));
 
+    /// <summary>
+    /// Whether the packs actually define a key.
+    ///
+    /// I18n.T answers a missing key with the key itself, which is
+    /// the right thing for a label - a dotted name on screen is a
+    /// visible bug - but the wrong thing where the desk has to
+    /// choose between its own wording and the engine's. The
+    /// blocker list is exactly that: translated where a translation
+    /// exists, and the engine's own English where it does not,
+    /// because a wrong explanation is worse than a foreign one.
+    /// </summary>
+    public bool Known(string dotted) => I18n.T(_lang, dotted) != dotted;
+
     public SolidColorBrush Colour(string token) => _shell.Text(token);
 
     /// <summary>A card's heading: small, spaced, quiet.</summary>
