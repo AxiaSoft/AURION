@@ -90,7 +90,7 @@ public sealed class AurionApp : Application, IXamlMetadataProvider
         /* The theme the trader last chose, for the same reason the
            language is remembered. Dark is only the default for a
            desk that has never been told otherwise. */
-        var theme = Prefs.Text("theme", Theme.Dark) == Theme.Light ? Theme.Light : Theme.Dark;
+        var theme = Resolve(Prefs.Text("theme", Theme.Dark));
 
         _window = new Window { Title = "AURION" };
 
@@ -329,7 +329,9 @@ public sealed class AurionApp : Application, IXamlMetadataProvider
 
         /* The same two changes, made from the settings page. */
         settings.ThemeWanted += picked => Program.Guarded(() =>
-            Compose(lang, picked, session, desk));
+            /* Resolved on the way in: "follow Windows" is a stored
+               choice, not a palette the window can paint. */
+            Compose(lang, Resolve(picked), session, desk));
         settings.LanguageWanted += picked => Program.Guarded(() =>
             Compose(picked, theme, session, desk));
         /* And from the profile page's own pills, which the web desk
@@ -502,6 +504,43 @@ public sealed class AurionApp : Application, IXamlMetadataProvider
     }
 
     /// <summary>The next of the three the desk speaks.</summary>
+    /// <summary>
+    /// The theme to paint in, which is not always the theme that
+    /// was chosen: "auto" means whatever Windows is wearing.
+    ///
+    /// Read from the system background colour rather than from a
+    /// registry key - the colour is what the shell actually hands
+    /// an unpackaged app, and it is right on the editions where
+    /// the key is not.
+    /// </summary>
+    private static string Resolve(string wanted)
+    {
+        if (wanted == Theme.Light) return Theme.Light;
+        if (wanted != Auto) return Theme.Dark;
+
+        try
+        {
+            var colour = new Windows.UI.ViewManagement.UISettings()
+                .GetColorValue(Windows.UI.ViewManagement.UIColorType.Background);
+            /* A light background means a light desk. The three
+               channels are weighted the way the eye weights them,
+               so a mid grey does not flip on a rounding error. */
+            var brightness = (colour.R * 299 + colour.G * 587 + colour.B * 114) / 1000;
+            return brightness > 127 ? Theme.Light : Theme.Dark;
+        }
+        catch (Exception e)
+        {
+            /* A desk that cannot ask Windows still opens, in the
+               theme it has always defaulted to. */
+            Desk.LogLine("Windows would not say which theme it is wearing: " + e.Message);
+            return Theme.Dark;
+        }
+    }
+
+    /* The stored value meaning "follow Windows". Not a theme the
+       window can paint - it is resolved into one. */
+    public const string Auto = "auto";
+
     private static string Next(string lang) => lang switch
     {
         "en" => "fa",

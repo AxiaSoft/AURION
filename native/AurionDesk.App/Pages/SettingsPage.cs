@@ -350,7 +350,13 @@ public sealed class SettingsPage : SnapshotPage
         _themePick.MinWidth = 180;
         _themePick.Items.Add(new ComboBoxItem { Content = Kit.Say("settings.theme_dark"), Tag = Theme.Dark });
         _themePick.Items.Add(new ComboBoxItem { Content = Kit.Say("settings.theme_light"), Tag = Theme.Light });
-        _themePick.SelectedIndex = _theme == Theme.Light ? 1 : 0;
+        /* And the third choice the web desk offers: follow
+           Windows. It is stored as its own value rather than
+           resolved here, or a desk set to follow would stop
+           following the moment the machine changed. */
+        _themePick.Items.Add(new ComboBoxItem { Content = Kit.Say("settings.theme_auto"), Tag = AurionApp.Auto });
+        var kept = Prefs.Text("theme", Theme.Dark);
+        _themePick.SelectedIndex = kept == AurionApp.Auto ? 2 : kept == Theme.Light ? 1 : 0;
         _themePick.SelectionChanged += (_, _) =>
         {
             var pick = (_themePick.SelectedItem as ComboBoxItem)?.Tag as string ?? Theme.Dark;
@@ -530,6 +536,7 @@ public sealed class SettingsPage : SnapshotPage
             Children =
             {
                 Kit.Heading("notify.title"),
+                Kit.Note("settings.why_notify"),
                 Kit.Note("notify.lead"),
                 Kit.Heading("notify.master_title"),
                 Kit.Note("notify.master_hint"),
@@ -623,6 +630,7 @@ public sealed class SettingsPage : SnapshotPage
             Children =
             {
                 Kit.Heading("risk.title"),
+                Kit.Note("settings.why_robot"),
                 Kit.Note("settings.why_prop"),
                 Kit.Line("about.state", _propState),
                 Kit.Line("risk.profile", _propProfile),
@@ -1011,6 +1019,7 @@ public sealed class SettingsPage : SnapshotPage
             Children =
             {
                 Kit.Heading("telegram.title"),
+                Kit.Note("settings.why_telegram"),
                 Kit.Note("telegram.hint"),
                 Kit.Line("about.state", _botState),
                 _token,
