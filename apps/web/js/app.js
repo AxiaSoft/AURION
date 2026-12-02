@@ -683,10 +683,44 @@ function toggleNotifPanel(force) {
     for (const n of S.notifLog || []) n.read = true;
     paintBell();
   }
-  host.hidden = !open;
-  host.classList.toggle("open", open);
-  if (scrim) scrim.hidden = !open;
   if (btn) btn.setAttribute("aria-expanded", open ? "true" : "false");
+
+  /* A pending close is cancelled by a re-open, otherwise its timer
+     fires later and hides a panel the trader has just asked for. */
+  if (S._notifHideT) { clearTimeout(S._notifHideT); S._notifHideT = null; }
+
+  if (open) {
+    host.classList.remove("is-closing");
+    if (scrim) scrim.classList.remove("is-closing");
+    host.hidden = false;
+    if (scrim) scrim.hidden = false;
+    host.classList.add("open");
+    return;
+  }
+
+  /* Closing is not instant any more: the panel plays its way out -
+     scaled back towards the bell on a desktop, slid down off the
+     bottom edge on a phone - and only then goes to hidden, because
+     display:none cannot be animated out of.
+
+     Hidden on BOTH animationend and a timer. The event is the
+     accurate one, but it never arrives when the animation was
+     suppressed (reduced motion, a background tab, a browser that
+     disagrees), and a notification panel stuck open over the desk
+     is a far worse failure than one that closes a frame early. */
+  host.classList.remove("open");
+  host.classList.add("is-closing");
+  if (scrim) scrim.classList.add("is-closing");
+
+  const finish = () => {
+    if (S._notifOpen) return;           // re-opened while we waited
+    if (S._notifHideT) { clearTimeout(S._notifHideT); S._notifHideT = null; }
+    host.classList.remove("is-closing");
+    host.hidden = true;
+    if (scrim) { scrim.classList.remove("is-closing"); scrim.hidden = true; }
+  };
+  host.addEventListener("animationend", finish, { once: true });
+  S._notifHideT = setTimeout(finish, 260);
 }
 
 function bindNotifPanel() {

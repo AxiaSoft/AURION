@@ -581,8 +581,47 @@ html[dir="rtl"] .switch.on i{transform:translate(calc(var(--sw-travel) * -1),-50
   border:1px solid var(--line); border-radius:18px;
   box-shadow:var(--shadow);
   overflow:hidden;
+  /* Grown from the bell rather than appearing on top of it. Without
+     a transform-origin the scale would come out of the middle of
+     the panel, which reads as a card that was always there and has
+     just been un-hidden - the thing being complained about. */
+  transform-origin:100% 0;
+  animation:notifIn .2s var(--ease, cubic-bezier(.22,.9,.3,1)) both;
 }
+html[dir="rtl"] .notif-panel{transform-origin:0 0}
 .notif-panel[hidden]{display:none}
+
+/* ---- the panel opening and closing ----------------------------------
+   Asked for: animate it, on the desktop and on the phone.
+
+   It used to be hidden=true/false and nothing else, so it blinked in
+   and blinked out - and on a phone, where the same markup is a sheet
+   anchored to the bottom edge, a sheet that appears without sliding
+   is the one interaction people read as a glitch rather than as a
+   drawer.
+
+   Closing needs its own class because [hidden] is display:none and
+   nothing transitions out of display:none. So the close is: add
+   .is-closing, let the animation run, then hide - see
+   toggleNotifPanel, which hides on animationend and on a timer, so a
+   browser that never fires the event cannot leave the panel stuck
+   open over the desk. */
+.notif-panel.is-closing{
+  animation:notifOut .16s var(--ease, ease-in) both;
+  pointer-events:none;
+}
+.notif-scrim{animation:notifScrimIn .2s var(--ease, ease) both}
+.notif-scrim.is-closing{animation:notifScrimOut .16s var(--ease, ease) both}
+@keyframes notifIn{
+  from{opacity:0;transform:translateY(-8px) scale(.96)}
+  to{opacity:1;transform:none}
+}
+@keyframes notifOut{
+  from{opacity:1;transform:none}
+  to{opacity:0;transform:translateY(-6px) scale(.97)}
+}
+@keyframes notifScrimIn{ from{opacity:0} to{opacity:1} }
+@keyframes notifScrimOut{ from{opacity:1} to{opacity:0} }
 .notif-head{
   display:flex; align-items:center; justify-content:space-between; gap:10px;
   padding:12px 14px; border-block-end:1px solid var(--line);
@@ -668,6 +707,34 @@ html[dir="rtl"] .notif-row.is-going{transform:translateX(-12%)}
   .notif-head{padding:14px 16px}
   .notif-row{padding:11px 12px}
   .notif-row .notif-go{min-block-size:40px}
+
+  /* A sheet slides from the edge it is anchored to. Scaling it from
+     a corner, the way the floating card does, would be the wrong
+     gesture entirely for something pinned to the bottom of the
+     screen. */
+  .notif-panel{
+    transform-origin:50% 100%;
+    animation:notifSheetIn .24s var(--ease, cubic-bezier(.22,.9,.3,1)) both;
+  }
+  html[dir="rtl"] .notif-panel{transform-origin:50% 100%}
+  .notif-panel.is-closing{
+    animation:notifSheetOut .18s var(--ease, ease-in) both;
+  }
+}
+@keyframes notifSheetIn{
+  from{opacity:0;transform:translateY(100%)}
+  to{opacity:1;transform:none}
+}
+@keyframes notifSheetOut{
+  from{opacity:1;transform:none}
+  to{opacity:0;transform:translateY(100%)}
+}
+
+/* Someone who has asked for less movement still gets the panel -
+   instantly, which for them is the correct animation. */
+@media (prefers-reduced-motion:reduce){
+  .notif-panel,.notif-panel.is-closing,
+  .notif-scrim,.notif-scrim.is-closing{animation:none}
 }
 .notify-card{
   position:relative;
@@ -1052,94 +1119,117 @@ html[dir="rtl"] .nav button:hover{transform:translateX(-2px)}
    modals, because by the time it is up nothing underneath it is true
    any more. Not dismissible: it is not a question.
 
-   Drawn as Windows XP's shutdown screen, asked for by name. The
-   reason it works is not nostalgia: that screen is the most widely
-   understood "the machine is stopping, do not touch it" image there
-   is, and this is a moment where a trader must not be left guessing
-   whether the product has hung. Everything AURION normally is -
-   glass, blur, the theme - is deliberately dropped here, because a
-   stopping product that still looks live is the complaint this
-   screen exists to answer.
+   This was drawn as Windows XP's shutdown screen - the navy field,
+   Tahoma, the green marquee of blocks - and that was wrong. The
+   argument for it was that XP's screen is the most widely understood
+   "the machine is stopping" image there is, but the thing stopping
+   here is not a machine, it is AURION, and the last frame a trader
+   sees of the product should still be the product. A desk that is
+   glass and accent for its whole life and then signs off as a
+   twenty-year-old operating system reads as a different program
+   having taken over - which is exactly the "has it crashed?" worry
+   the screen exists to answer.
 
-   The parts are XP's: the deep blue field, the brand plate above a
-   hairline, the quiet instruction below it, and a marquee of
-   discrete blocks rather than a filling bar - XP never claimed to
-   know how far through it was, and neither does this.
-
-   Not themed. XP's blue does not take a dark and a light variant,
-   and a shutdown screen that changes colour with a setting nobody
-   can reach at that moment is a worse idea than a fixed one. */
+   So it is AURION now: the desk's own surface tokens, its own type,
+   its mark on the glass plate it uses everywhere else, and the
+   accent sweeping under the words. Themed, because every other
+   surface is - the one thing XP's version could not do was follow
+   the trader's own choice of dark or light, and there is no reason
+   a stopping desk should be the single screen that ignores it. */
 .shutdown-veil{
   position:fixed;inset:0;z-index:900;display:grid;place-items:center;
-  /* XP's shutdown field: near-black at the edges lifting to its
-     navy in the middle. */
+  /* The desk's own backdrop, not a borrowed one: the deepest surface
+     token lifted towards the accent in the middle, so the plate in
+     the centre has something to sit on. */
   background:
-    radial-gradient(130% 90% at 50% 42%, #10387a 0%, #0a2259 42%, #050f33 100%),
-    #050f33;
-  color:#eaf1ff;
-  /* Tahoma was XP's UI face; the fallbacks matter more than the
-     first name, since that font is not on most machines today. */
-  font-family:Tahoma,Verdana,"Segoe UI",system-ui,sans-serif;
+    radial-gradient(120% 86% at 50% 38%, rgb(var(--accent-rgb) / .16) 0%, transparent 62%),
+    radial-gradient(130% 100% at 50% 100%, rgb(var(--s4) / .55) 0%, transparent 70%),
+    var(--deep);
+  color:var(--ink);
+  /* The product's face. Whatever the desk is set in, this is set in
+     too - including the Persian and Arabic faces, which Tahoma was
+     never going to serve. */
+  font-family:inherit;
+  animation:sdFade .22s var(--ease, ease) both;
 }
 .shutdown-veil[hidden]{display:none !important}
+
+/* The plate. This is .card, deliberately: the same glass, the same
+   hairline, the same radius as every container in the desk, so the
+   last thing on screen is recognisably part of the same product. */
 .shutdown-veil .sd-card{
-  display:flex;flex-direction:column;align-items:center;gap:14px;
-  padding:34px 40px;text-align:center;max-width:min(92vw,460px);
+  display:flex;flex-direction:column;align-items:center;gap:16px;
+  padding:34px 40px 30px;text-align:center;
+  inline-size:min(92vw,420px);
+  background:var(--glass2, rgb(var(--s7) / .96));
+  backdrop-filter:blur(calc(var(--blur, 18px) * 1.6)) saturate(140%);
+  -webkit-backdrop-filter:blur(calc(var(--blur, 18px) * 1.6)) saturate(140%);
+  border:1px solid var(--line);
+  border-radius:var(--r, 18px);
+  box-shadow:var(--shadow);
+  animation:sdRise .3s var(--ease, ease) both;
 }
-/* The brand plate. XP set its logo large and centred with the
-   wordmark beside it; the mark alone is the closest honest
-   equivalent, since AURION's logotype is not a lockup. */
+/* The mark, breathing. Not a spinner - a spinner is a claim that
+   something is being counted - but not frozen either, because a
+   still image is what a hung program looks like. */
 .shutdown-veil .sd-mark{
-  width:92px;height:92px;object-fit:contain;opacity:1;
-  filter:drop-shadow(0 2px 10px rgb(0 0 0 / .55));
+  width:72px;height:72px;object-fit:contain;
+  filter:drop-shadow(0 6px 18px rgb(var(--accent-rgb) / .28));
+  animation:sdBreathe 2.4s ease-in-out infinite;
 }
-/* "Windows is shutting down..." - set the way XP set it: large,
-   light, and immediately under the mark. */
 .shutdown-veil .sd-title{
-  font-size:26px;font-weight:400;letter-spacing:.01em;color:#ffffff;
-  text-shadow:0 1px 4px rgb(0 0 0 / .5);
-  /* The hairline XP ruled under its heading. */
-  padding-block-end:12px;
-  border-block-end:1px solid rgb(255 255 255 / .22);
-  /* Wide enough that the rule reads as a rule rather than as an
-     underline on the words. */
-  min-inline-size:min(78vw,340px);
+  font-size:20px;font-weight:600;letter-spacing:.01em;color:var(--ink);
+  line-height:1.3;
 }
 .shutdown-veil .sd-sub{
-  font-size:12.5px;line-height:1.65;color:rgb(234 241 255 / .72);
+  font-size:12.5px;line-height:1.7;color:var(--muted);
+  max-inline-size:34ch;
 }
-/* The marquee.
-   XP's shutdown progress was a sunken trough with a short train of
-   separate blocks travelling across it, and it never corresponded to
-   anything measurable - which is the honest thing to show here too,
-   because the desk cannot know how long its engine will take to let
-   go. Built from a repeating-gradient so the blocks are real gaps
-   rather than a texture, and the whole train is what moves. */
+/* The sweep.
+   Indeterminate on purpose, and honest about it: nothing here can
+   know how long the engine will take to let go of MetaTrader, so
+   rather than a bar that fills - which would be inventing the
+   number - a single accent comet crosses a hairline trough. Same
+   accent gradient the buttons carry. */
 .shutdown-veil .sd-bar{
-  inline-size:210px;block-size:16px;margin-block-start:10px;
-  border:1px solid rgb(255 255 255 / .35);
-  border-radius:2px;
-  background:rgb(0 0 0 / .32);
-  box-shadow:inset 0 1px 3px rgb(0 0 0 / .55);
-  overflow:hidden;padding:2px;
+  inline-size:min(260px,70vw);block-size:3px;margin-block-start:2px;
+  border-radius:999px;
+  background:rgb(var(--wash) / .10);
+  overflow:hidden;position:relative;
 }
 .shutdown-veil .sd-bar i{
-  display:block;block-size:100%;inline-size:46px;border-radius:1px;
-  /* Three blocks with gaps, in XP's progress green. */
-  background:repeating-linear-gradient(90deg,
-    #8fe06a 0, #8fe06a 10px,
-    transparent 10px, transparent 14px);
-  animation:sdSlide 1.6s linear infinite;
+  display:block;block-size:100%;inline-size:40%;border-radius:999px;
+  background:linear-gradient(90deg,
+    transparent, var(--accent), var(--accent-2, var(--accent)), transparent);
+  animation:sdSweep 1.5s var(--ease, ease-in-out) infinite;
 }
-/* Finished: the bar has nothing left to report, so it goes rather
-   than spinning for ever over a product that has stopped. */
+/* Finished: the sweep has nothing left to report, so it goes rather
+   than running for ever over a product that has stopped, and the
+   mark settles. */
 .shutdown-veil.done .sd-bar{display:none}
-.shutdown-veil.done .sd-mark{opacity:.55}
-@keyframes sdSlide{
-  0%{transform:translateX(-46px)}
-  100%{transform:translateX(206px)}
+.shutdown-veil.done .sd-mark{opacity:.6;animation:none}
+@keyframes sdFade{ from{opacity:0} to{opacity:1} }
+@keyframes sdRise{
+  from{opacity:0;transform:translateY(10px) scale(.985)}
+  to{opacity:1;transform:none}
+}
+@keyframes sdBreathe{
+  0%,100%{transform:scale(1);opacity:1}
+  50%{transform:scale(1.045);opacity:.86}
+}
+@keyframes sdSweep{
+  0%{transform:translateX(-110%)}
+  100%{transform:translateX(360%)}
+}
+/* RTL: the sweep travels with the reading direction. */
+html[dir="rtl"] .shutdown-veil .sd-bar i{animation-name:sdSweepRtl}
+@keyframes sdSweepRtl{
+  0%{transform:translateX(110%)}
+  100%{transform:translateX(-360%)}
 }
 @media (prefers-reduced-motion:reduce){
+  .shutdown-veil,.shutdown-veil .sd-card{animation:none}
+  .shutdown-veil .sd-mark{animation:none}
   .shutdown-veil .sd-bar i{animation:none;inline-size:100%}
 }
 .nav-acc{display:inline-block;font-size:11px;padding:4px 12px;border-radius:999px;border:1px solid var(--line);color:var(--muted);letter-spacing:.3px}
@@ -2671,6 +2761,15 @@ body.st-page-open{overflow:hidden}
    follow, because --ink is what flips between them - the same token
    the icons it sits beside use. */
 .top-actions #btn-flat .hdr-flat-ic{color:var(--ink);stroke:var(--ink)}
+/* ...and the label beside it, for the same reason and with the same
+   answer. The cross was pinned to --ink above; the word next to it
+   was left on inheritance and so kept resolving to .btn's #061014 -
+   reported as "Close all is written in black in dark mode", which
+   is the same fault as the icon's, one element over. Pinned at the
+   same id strength, so the word follows the theme the way the glyph
+   does: near-white on dark, near-black on light, both from --ink. */
+.top-actions #btn-flat,
+.top-actions #btn-flat .hdr-flat-tx{color:var(--ink)}
 @media (max-width:900px){
   .hdr-flat-ic{display:block}
 }

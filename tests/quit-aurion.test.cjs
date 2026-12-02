@@ -78,10 +78,14 @@ ok(/msg\.type === "shutdown"/.test(APP) && /showShutdownScreen\(msg\.reason/.tes
   ok(b.indexOf("shutdown") > 0, "...handled where every other host message is handled");
 }
 
-ok(/private void TellDeskWeAreStopping\(string reason\)/.test(WINDOW),
+/* Returns bool now, not void: ShowStoppingScreen needs to know
+   whether a live page really took the message, because that is what
+   decides whether the host covers the desk with its own screen or
+   lets the desk paint its own stop. */
+ok(/private bool TellDeskWeAreStopping\(string reason\)/.test(WINDOW),
   "the window has one way to tell the desk, and uses it");
 {
-  const b = body(WINDOW, "private void TellDeskWeAreStopping", "\n    }\n");
+  const b = body(WINDOW, "private bool TellDeskWeAreStopping", "\n    }\n");
   ok(/PostWebMessageAsString/.test(b) && !/await|\.Wait\(/.test(b),
     "posted and never waited on - a wedged page cannot delay a shutdown");
   ok(/catch/.test(b), "and a view that never started is not an error here");
