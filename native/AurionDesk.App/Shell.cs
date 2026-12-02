@@ -312,20 +312,41 @@ public sealed class Shell
     /// Glass goes on once the element has a size: a sprite visual
     /// sized zero is invisible however good the brush behind it is.
     /// </summary>
-    private void Frost(FrameworkElement element, string recipe) =>
-        element.Loaded += (_, _) =>
+    private void Frost(Border element, string recipe)
+    {
+        /* The glass goes behind the content, not over it.
+         *
+         * A composition child visual is drawn above its own element's
+         * content, so frosting the card directly put an opaque-ish
+         * sheet of glass on top of everything the card contained: the
+         * window worked, responded to the mouse, and showed nothing.
+         *
+         * So the card's content is moved into a two-layer grid - an
+         * empty element to carry the glass, and the content after it,
+         * which makes the content a later sibling and therefore on
+         * top. The frosted element has no content of its own, so
+         * nothing of it can be hidden by its own brush.
+         */
+        var backing = new Grid();
+        var layers = new Grid();
+        layers.Children.Add(backing);
+        if (element.Child is UIElement content) layers.Children.Add(content);
+        element.Child = layers;
+
+        backing.Loaded += (_, _) =>
         {
             /* Loaded is raised by XAML itself, so what is thrown here
                goes straight out of the framework and takes the window
                with it. A surface that cannot be frosted is a plainer
                surface, not a reason to close a desk. */
-            try { GlassLayer.Attach(element, recipe, _theme); }
+            try { GlassLayer.Attach(backing, recipe, _theme); }
             catch (Exception e)
             {
                 Program.Note($"the {recipe} surface stayed plain: "
                     + $"0x{e.HResult:X8} {e.GetType().Name}: {e.Message}");
             }
         };
+    }
 
     private SolidColorBrush Colour(string token) =>
         new(Glass.ToColor(Theme.Colour(_theme, token)));
