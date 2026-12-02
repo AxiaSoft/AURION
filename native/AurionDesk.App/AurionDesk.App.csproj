@@ -70,6 +70,20 @@
     <ProjectReference Include="..\AurionDesk.Ui\AurionDesk.Ui.csproj" />
   </ItemGroup>
 
+  <!-- The language packs are data the desk reads at run time, from
+       Paths.Lang, which is `lang` beside the executable. They are not
+       compiled in: the same three files are read by the Node desk and
+       by the installer, and a second copy baked into the assembly is a
+       second copy to forget to update.
+
+       A publish without them is not a window with English labels - it
+       is a window that throws on its first label and leaves nothing on
+       screen, which is exactly what the first run of this one did. -->
+  <ItemGroup>
+    <Content Include="..\..\lang\*.json" Link="lang\%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
   <ItemGroup>
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="1.6.241114003" />
   </ItemGroup>

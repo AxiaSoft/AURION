@@ -177,5 +177,17 @@ const recipes = new Set(
     missing.length ? "missing: " + missing.join(", ") : `${dotted.length} keys`);
 }
 
+/* The window reads its labels off disk, from `lang` beside the
+   executable. A publish that does not carry them throws on the first
+   label and shows nothing at all - which is how this was found. */
+{
+  const proj = fs.readFileSync("native/AurionDesk.App/AurionDesk.App.csproj", "utf8");
+  const ships = /<Content\s+Include="\.\.\\\.\.\\lang\\\*\.json"/.test(proj)
+    && /Link="lang\\/.test(proj)
+    && /CopyToOutputDirectory="PreserveNewest"/.test(proj);
+  ok(ships, "the published window carries the language packs it reads at run time",
+    ships ? "lang\\*.json, PreserveNewest" : "nothing copies lang/ into the output");
+}
+
 console.log(fails ? `\nnative shell: ${fails} FAILED` : "\nnative shell: all checks passed");
 process.exit(fails ? 1 : 0);
