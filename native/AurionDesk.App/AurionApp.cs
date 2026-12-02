@@ -271,6 +271,10 @@ public sealed class AurionApp : Application, IXamlMetadataProvider
             ["upgrade"] = new UpgradePage(shell, kit, desk, session),
             ["settings"] = new SettingsPage(shell, kit, desk, session, lang, theme),
             ["about"] = new AboutPage(shell, kit, desk, session),
+            /* Reached from the header, like the web desk's avatar -
+               not from the rail, which lists twelve items on the
+               browser and must list twelve here. */
+            ["profile"] = new ProfilePage(shell, kit, desk, session),
         };
 
         /* What the header's own controls do. They are the web

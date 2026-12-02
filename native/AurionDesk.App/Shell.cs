@@ -338,6 +338,10 @@ public sealed class Shell
         _actions.Orientation = Orientation.Horizontal;
         _actions.Spacing = 6;
         _actions.VerticalAlignment = VerticalAlignment.Center;
+        /* The account, where the web header puts its avatar. It is
+           not a logout - this desk has none - it is the way to the
+           profile: the plan, the password, the second factor. */
+        _actions.Children.Add(Round("\uE77B", "profile.title", () => Navigated?.Invoke("profile")));
         _actions.Children.Add(Bell());
         _actions.Children.Add(Round("\uE72C", "common.refresh", () => Refresh?.Invoke()));
         _actions.Children.Add(Round("\uE793", "settings.theme", () => ThemeAsked?.Invoke()));
