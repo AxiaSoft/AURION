@@ -77,6 +77,22 @@ public static class Typeface
     /// product - text, the templated controls, and the content
     /// inside them.
     /// </summary>
+    /// <summary>
+    /// Which way the desk is read.
+    ///
+    /// The web sets html[dir="rtl"] for Persian and Arabic and the
+    /// whole stylesheet is written against it - every inset-inline,
+    /// every margin-inline, the rail's edge, the accent bar on a nav
+    /// item, the direction a risk bar grows in. The window set none
+    /// of it, so a Persian desk was a left-to-right desk with
+    /// Persian words in it: the rail on the wrong side, every label
+    /// pinned to the wrong edge, every figure at the wrong end of
+    /// its row. That is most of what "it is nothing like the web
+    /// desk" has meant.
+    /// </summary>
+    public static FlowDirection Reading(string lang) =>
+        lang is "fa" or "ar" ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
+
     public static void Apply(ResourceDictionary into, string lang)
     {
         var face = For(lang);

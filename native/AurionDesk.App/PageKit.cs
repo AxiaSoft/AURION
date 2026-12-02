@@ -34,6 +34,9 @@ public sealed class PageKit
     /// <summary>The desk's word for a thing, in the user's language.</summary>
     public string Say(string dotted) => I18n.T(_lang, dotted);
 
+    /// <summary>The window's frame, for the things that need its brushes.</summary>
+    public Shell Shell => _shell;
+
     /// <summary>The language the desk is being read in right now.</summary>
     public string Lang => _lang;
 

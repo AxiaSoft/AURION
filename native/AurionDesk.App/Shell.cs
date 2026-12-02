@@ -1138,10 +1138,92 @@ public sealed class Shell
                a 22px corner, and the window's 16 against the same
                corner read as cramped. */
             Padding = new Thickness(18, 16, 18, 16),
+            /* The card's own body, which the window did not have.
+               .card is a vertical gradient AND a backdrop-filter,
+               not just a backdrop-filter: the blur alone is a
+               window onto the wallpaper, and what makes it read as
+               a pane of glass rather than as a hole is the wash of
+               surface colour laid over it. Frosting with nothing on
+               top is most of "the glass is not complete". */
+            Background = Wash(),
             Child = content,
         };
         Frost(card, "Glass18Sat130");
+        Lip(card);
         return card;
+    }
+
+    /// <summary>
+    /// The surface wash every panel carries: lighter at the top,
+    /// thinner at the bottom, exactly as .card is written.
+    /// </summary>
+    private LinearGradientBrush Wash() => new()
+    {
+        StartPoint = new Windows.Foundation.Point(0, 0),
+        EndPoint = new Windows.Foundation.Point(0, 1),
+        GradientStops =
+        {
+            new GradientStop { Offset = 0, Color = Shade("Glass", 0.62) },
+            new GradientStop { Offset = 1, Color = Shade("Glass2", 0.50) },
+        },
+    };
+
+    /// <summary>
+    /// The hairline across a card's top edge (.card::before): a thread
+    /// of accent fading out at both ends. It is the one thing that
+    /// makes a flat rectangle read as a lit pane, and it costs a
+    /// single pixel of height.
+    /// </summary>
+    private void Lip(Border card)
+    {
+        if (card.Child is not FrameworkElement inner) return;
+
+        var thread = new Border
+        {
+            Height = 1,
+            VerticalAlignment = VerticalAlignment.Top,
+            Background = new LinearGradientBrush
+            {
+                StartPoint = new Windows.Foundation.Point(0, 0),
+                EndPoint = new Windows.Foundation.Point(1, 0),
+                GradientStops =
+                {
+                    new GradientStop { Offset = 0, Color = Clear("Accent") },
+                    new GradientStop { Offset = 0.35, Color = Shade("Accent", 0.45) },
+                    new GradientStop { Offset = 0.7, Color = Shade("Accent3", 0.35) },
+                    new GradientStop { Offset = 1, Color = Clear("Accent3") },
+                },
+            },
+            IsHitTestVisible = false,
+        };
+
+        /* Inside the padding, over the content's own layer. The card's
+           child is already a Grid by the time Frost has been through
+           it, so the thread is one more child of that Grid rather
+           than a second wrapper. */
+        if (inner is Grid layers)
+        {
+            Grid.SetRowSpan(thread, Math.Max(1, layers.RowDefinitions.Count));
+            Grid.SetColumnSpan(thread, Math.Max(1, layers.ColumnDefinitions.Count));
+            thread.Margin = new Thickness(
+                -card.Padding.Left, -card.Padding.Top, -card.Padding.Right, 0);
+            layers.Children.Add(thread);
+        }
+    }
+
+    /// <summary>A theme colour at a chosen strength.</summary>
+    private Windows.UI.Color Shade(string token, double alpha)
+    {
+        var colour = Colour(token).Color;
+        return Windows.UI.Color.FromArgb((byte)Math.Clamp(alpha * 255, 0, 255),
+            colour.R, colour.G, colour.B);
+    }
+
+    /// <summary>The same colour, invisible - for the end of a fade.</summary>
+    private Windows.UI.Color Clear(string token)
+    {
+        var colour = Colour(token).Color;
+        return Windows.UI.Color.FromArgb(0, colour.R, colour.G, colour.B);
     }
 
     /* ---- helpers -------------------------------------------------------- */

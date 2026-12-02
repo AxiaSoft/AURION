@@ -199,7 +199,7 @@ public sealed class AurionApp : Application, IXamlMetadataProvider
            "text" adds a TextBox, "password" adds a PasswordBox. */
         if (stage is "card" or "text" or "password")
         {
-            var only = Framed(shell, Painted(theme));
+            var only = Framed(shell, Painted(theme), lang);
             var stack = new StackPanel
             {
                 Spacing = 12,
@@ -219,7 +219,7 @@ public sealed class AurionApp : Application, IXamlMetadataProvider
 
         if (stage == "shell")
         {
-            _window.Content = Framed(shell, Painted(theme));
+            _window.Content = Framed(shell, Painted(theme), lang);
             _window.Activate();
             Program.Note(Program.Up);
             return;
@@ -467,6 +467,11 @@ public sealed class AurionApp : Application, IXamlMetadataProvider
            either: the picture is drawn over this and the panels are
            drawn over the picture. */
         root.Background = Brush(painted, "Bg");
+        /* Set on the root, so it is inherited by everything: a desk
+           read right to left is read right to left all the way
+           down, and a page that has to remember is a page that will
+           not. See Typeface.Reading. */
+        root.FlowDirection = Typeface.Reading(lang);
         _window!.Content = root;
 
         /* The desk's heartbeat starts with the window, not with the
@@ -585,13 +590,14 @@ public sealed class AurionApp : Application, IXamlMetadataProvider
     }
 
     /// <summary>The frame, painted and ready to be given content.</summary>
-    private static Grid Framed(Shell shell, string theme)
+    private static Grid Framed(Shell shell, string theme, string lang = "en")
     {
         var root = shell.Build(new Grid());
         shell.SetRail(Array.Empty<string>());
         /* Nothing behind these screens is the desk either. */
         shell.Bare(true);
         root.Background = Brush(theme, "Bg");
+        root.FlowDirection = Typeface.Reading(lang);
         return root;
     }
 
