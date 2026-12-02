@@ -202,11 +202,14 @@ public sealed class TerminalPage : IPage
 
         if (_tab is "engine" or "desk")
         {
-            ShowHostLog(Auth.JsText(answer["data"]?[_tab]));
+            ShowHostLog(Auth.JsText(PageKit.Field(answer["data"], _tab)));
             return;
         }
 
-        var lines = PageKit.Rows(answer["data"]?["lines"] ?? answer["lines"] ?? answer["data"]);
+        var lines = PageKit.Rows(
+            PageKit.Field(answer["data"], "lines")
+            ?? PageKit.Field(answer, "lines")
+            ?? answer["data"]);
         _seen = lines.Count;
 
         /* The robot channel is the engine's own reasoning - every

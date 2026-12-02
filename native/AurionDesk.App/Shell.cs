@@ -84,6 +84,12 @@ public sealed class Shell
             return null;
         }
 
+        /* Said out loud on the way in as well. "No picture" and
+           "a picture nobody can see because a panel is over it"
+           look identical from the outside, and the log is the only
+           place the difference is cheap to find. */
+        Desk.LogLine("the theme's backdrop: " + file);
+
         try
         {
             return new Border

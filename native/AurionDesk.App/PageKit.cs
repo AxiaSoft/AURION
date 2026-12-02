@@ -212,6 +212,17 @@ public sealed class PageKit
 
     public const string Dash = "\u2014";
 
+    /// <summary>
+    /// One field of a node that may not be an object at all.
+    ///
+    /// The engine answers some routes with an object under "data"
+    /// and others with a bare list, and asking a list for a named
+    /// field is not a missing value in System.Text.Json - it throws.
+    /// A desk reading a log should show an empty log, not stop.
+    /// </summary>
+    public static JsonNode? Field(JsonNode? node, string name) =>
+        node is JsonObject row && row.TryGetPropertyValue(name, out var found) ? found : null;
+
     /// <summary>The rows of an array the engine may not have sent at all.</summary>
     public static JsonArray Rows(JsonNode? node) => node as JsonArray ?? new JsonArray();
 }
