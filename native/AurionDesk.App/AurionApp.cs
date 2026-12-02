@@ -109,7 +109,16 @@ public sealed class AurionApp : Application, IXamlMetadataProvider
            the renderer where no try/catch of ours can stand - and the
            only way to tell that apart from the rest of the window is
            to be able to leave it out for one run. */
-        if (Environment.GetEnvironmentVariable("AURION_NO_BACKDROP") is null or "")
+        /* The trader's own rendering tier, which is what "Rendering:
+           Performance" has to actually do. Blur is the expensive
+           part of glass - on a machine where it is costing frames,
+           dropping the backdrop removes the lag without moving a
+           single control, which is exactly what the setting
+           promises. "auto" and "rich" both keep it. */
+        var thrifty = Prefs.Text("perf", "auto") == "fast";
+        if (thrifty) Program.Note("the backdrop was left out: this desk is set to performance rendering");
+
+        if (!thrifty && Environment.GetEnvironmentVariable("AURION_NO_BACKDROP") is null or "")
         {
             try { _window.SystemBackdrop = new DesktopAcrylicBackdrop(); }
             catch (Exception e)
