@@ -445,6 +445,9 @@ class Backtester:
         # which is what every line below already assumed.
         stopped_at = len(bars) - 1
         cancelled = False
+        # Set when the prop rulebook ends the run; see the breach check
+        # in the bar loop. None on every other kind of ending.
+        prop_stop: dict[str, Any] | None = None
         for i in range(warmup, len(bars)):
             # Asked every bar, not every progress tick: a tick is up to
             # two per cent of the run, which on a long replay is the
@@ -491,6 +494,17 @@ class Backtester:
                         # Where the trades sit on those bars, so they can
                         # be marked rather than merely counted.
                         "marks": self._marks(trades, positions, seen),
+                        # The prop account's two gauges, live.
+                        #
+                        # Sent with the progress rather than only with
+                        # the result because the daily loss and the
+                        # drawdown are the figures a prop trader
+                        # watches WHILE a run goes, and a final reading
+                        # cannot show the hour the account nearly died.
+                        # Absent entirely on an ordinary run, so the
+                        # desk has nothing to decide about an empty
+                        # prop block.
+                        **({"prop": book.live()} if book is not None else {}),
                     })
                 except TypeError:
                     # An older two-argument reporter. Keep it working.
@@ -559,6 +573,35 @@ class Backtester:
                                    "pips": self._pips(pos, price, pip_size),
                                    "risk": self._risk(pos, point_value)})
                     positions.remove(pos)
+                # A failed challenge ends the run here.
+                #
+                # Asked for: "when prop is violated the backtest should
+                # stop and the reason should be written." Continuing
+                # past a breach is not a conservative choice, it is a
+                # misleading one - the account did not exist after that
+                # bar, so every trade the replay would go on to take is
+                # a trade on an account the firm has closed, and the
+                # equity curve drawn from them is a curve nobody could
+                # have had. Stopping is what makes "it failed on day
+                # four" a result rather than a footnote under six
+                # months of fiction.
+                #
+                # must_close above has already flattened the book at
+                # this bar's price, so the figures are settled before
+                # the break; prop_stop carries the reason out to the
+                # caller. A cancel sets `cancelled` and this does not:
+                # they are different endings and the desk labels them
+                # differently.
+                if book.locked:
+                    prop_stop = {
+                        "code": book.lock_code,
+                        "why": book.lock_reason,
+                        "at": _bar_time(bar),
+                    }
+                    stopped_at = i
+                    curve.append(equity)
+                    peak = max(peak, equity)
+                    break
             account = {"equity": equity, "balance": equity, "profit": 0, "currency": "USD"}
             if learns and (i - warmup) % _LEARN_EVERY == 0:
                 # Trained on bars already replayed and never on the ones
@@ -700,6 +743,12 @@ class Backtester:
             # is never read as a whole one. Absent from a run that
             # finished, rather than reported as False.
             **({"cancelled": True} if cancelled else {}),
+            # Ended by the rulebook, not by the trader and not by the
+            # end of the data. Carries the rule that was broken and the
+            # bar it broke on, so the desk can say which one in the
+            # trader's own language rather than printing the engine's
+            # sentence. Absent unless it happened.
+            **({"prop_stopped": prop_stop} if prop_stop else {}),
             "symbol": symbol,
             "timeframe": timeframe,
             "bars": len(bars),

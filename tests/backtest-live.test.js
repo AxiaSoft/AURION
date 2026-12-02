@@ -159,6 +159,10 @@ const api = new Function(
              this pulls in, and a stub would hide it. */
           'historyProgressOf', 'historyDepthOf', 'historyRunning',
           'paintReplay', 'renderBacktestLive', 'paintBacktestLive', 'barsForDays',
+          /* The prop gauges the live panel now draws, real rather than
+             stubbed: they are part of what the panel renders, and a
+             stub would let a broken gauge through this file. */
+          'btPropGauges', 'paintPropGauges',
           /* The live panel titles itself with the strategy, and a run can
              now name the robot rather than a strategy - which has a label
              of its own rather than an id to print. Taken from the real

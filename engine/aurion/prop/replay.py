@@ -154,6 +154,33 @@ class PropReplay:
         self.refusals: dict[str, int] = {}
         self.target_hit_at = ""
 
+        # ---- the two figures a prop trader actually watches ------------
+        #
+        # Every one of these starts here, in __init__, and that is the
+        # answer to "they have to reset for each new backtest": a
+        # PropReplay is built fresh inside Backtester.run for every
+        # single run, so there is no state to reset and nowhere for the
+        # previous run's drawdown to survive. Nothing about the account
+        # is held at module level, on the trader, or on disk - which is
+        # also why a prop backtest cannot touch the live prop engine's
+        # day baseline.
+        #
+        # Four numbers, not two, because "how bad is it now" and "how
+        # bad did it get" are different questions and a trader needs
+        # both. The live pair say whether the account is in trouble on
+        # this bar; the worst pair say whether it ever was, which is
+        # what a result has to be judged on - a run that dipped to
+        # 4.9% against a 5% limit and recovered has a flattering final
+        # equity and was one bad hour from being over.
+        self.equity = self.start_equity
+        self.daily_loss_pct = 0.0      # now, positive = down on the day
+        self.drawdown_pct = 0.0        # now, positive = below the high water
+        self.worst_daily_loss_pct = 0.0
+        self.worst_drawdown_pct = 0.0
+        self.worst_daily_loss_at = ""
+        self.worst_drawdown_at = ""
+        self.days = 0
+
     # ------------------------------------------------------------ profile
     def _f(self, key: str, default: float = 0.0) -> float:
         return _num(self.profile.get(key), default)
@@ -189,6 +216,30 @@ class PropReplay:
             if key != self.day:
                 self._roll_day(key, value)
         self.high_water = max(self.high_water, value)
+        self.equity = value
+
+        # The two gauges, measured on every bar whether or not the
+        # profile sets a limit for them.
+        #
+        # Deliberately not conditional on `max_daily_loss_pct` being
+        # set: the figure is a fact about the account, and a profile
+        # that happens not to cap the daily loss is not a profile where
+        # the trader stops wanting to know what it was. Measured on
+        # equity including open positions, for the same reason the
+        # breach below is - that difference is the whole of what
+        # catches a strategy sitting on a loser.
+        if self.day_start_equity > 0:
+            moved_now = (value - self.day_start_equity) / self.day_start_equity * 100.0
+            self.daily_loss_pct = max(0.0, -moved_now)
+            if self.daily_loss_pct > self.worst_daily_loss_pct:
+                self.worst_daily_loss_pct = self.daily_loss_pct
+                self.worst_daily_loss_at = when.isoformat() if when else ""
+        if self.high_water > 0:
+            self.drawdown_pct = max(0.0, (self.high_water - value) / self.high_water * 100.0)
+            if self.drawdown_pct > self.worst_drawdown_pct:
+                self.worst_drawdown_pct = self.drawdown_pct
+                self.worst_drawdown_at = when.isoformat() if when else ""
+
         if self.locked:
             return
 
@@ -196,8 +247,11 @@ class PropReplay:
         if daily > 0 and self.day_start_equity > 0:
             moved = (value - self.day_start_equity) / self.day_start_equity * 100.0
             if moved <= -abs(daily):
+                # abs(), because `moved` is signed and "daily loss
+                # -6.19%" reads as a loss of a negative amount. The
+                # word already carries the direction.
                 self._lock("max_daily_loss",
-                           f"daily loss {moved:.2f}% reached the {daily:g}% limit", when)
+                           f"daily loss {abs(moved):.2f}% reached the {daily:g}% limit", when)
                 return
             stop = self._f("max_daily_profit_pct")
             if stop > 0 and moved >= stop and not self.day_closed:
@@ -230,6 +284,14 @@ class PropReplay:
         self.entries_today = 0
         self.day_closed = False
         self.day_closed_why = ""
+        # The live daily figure belongs to the day it is measured in.
+        # Carrying yesterday's -3.8% into the first bar of today would
+        # show a trader a loss they have not taken. The WORST figure is
+        # deliberately not reset: it is the high-water mark of the whole
+        # run, and resetting it every midnight would make it mean the
+        # same thing as the live one.
+        self.daily_loss_pct = 0.0
+        self.days += 1
 
     def _lock(self, code: str, why: str, when: datetime | None) -> None:
         self.locked = True
@@ -389,11 +451,15 @@ class PropReplay:
         a swing strategy under a no-weekend-hold profile is a different
         strategy, not the same one with a footnote.
         """
+        # Before the `when` guard, deliberately. A locked account is
+        # not a question about time: the firm has closed it, and a bar
+        # whose stamp could not be parsed must not be the reason a
+        # position outlives the account it was opened on.
+        if self.locked:
+            return self.lock_reason or "prop lock"
         if when is None:
             return ""
         opened = parse_bar_time(position.get("time"))
-        if self.locked:
-            return self.lock_reason or "prop lock"
         hours = self._f("max_hold_hours")
         if hours > 0 and opened is not None:
             if when - opened >= timedelta(hours=hours):
@@ -442,10 +508,53 @@ class PropReplay:
             )
         return out
 
+    def live(self) -> dict[str, Any]:
+        """The two gauges, as the replay stands on this bar.
+
+        Published with every progress tick so the desk can watch the
+        daily loss and the drawdown move while the run is going, which
+        is the whole point of showing them: a final figure says whether
+        the account survived, and a moving one says where it nearly
+        did not. Each is paired with the limit it is measured against,
+        because "3.8%" means nothing until you know whether the cap is
+        4% or 10% - the desk should never have to look the profile up
+        to draw the bar.
+
+        A limit of 0 means the profile does not cap that figure. The
+        measurement is still reported; it is the bar that has nothing
+        to fill.
+        """
+        return {
+            "applied": True,
+            "equity": round(self.equity, 2),
+            "start_equity": round(self.start_equity, 2),
+            "high_water": round(self.high_water, 2),
+            "daily_loss_pct": round(self.daily_loss_pct, 2),
+            "daily_loss_limit": round(abs(self._f("max_daily_loss_pct")), 2),
+            "drawdown_pct": round(self.drawdown_pct, 2),
+            "drawdown_limit": round(abs(self._f("max_drawdown_pct")), 2),
+            "worst_daily_loss_pct": round(self.worst_daily_loss_pct, 2),
+            "worst_drawdown_pct": round(self.worst_drawdown_pct, 2),
+            "day": self.day,
+            "locked": self.locked,
+            "lock_code": self.lock_code,
+            "lock_reason": self.lock_reason,
+            "day_closed": self.day_closed,
+        }
+
     def summary(self) -> dict[str, Any]:
         """What the prop account did, beside what the strategy did."""
         return {
             "applied": True,
+            # The gauges again, at their final reading and at their
+            # worst. The worst pair is what a result has to be read
+            # on: an account that touched 4.9% of a 5% daily cap and
+            # recovered ends the run looking healthy, and was an hour
+            # from being over.
+            **self.live(),
+            "worst_daily_loss_at": self.worst_daily_loss_at,
+            "worst_drawdown_at": self.worst_drawdown_at,
+            "days": self.days,
             "profile": str(self.profile.get("id") or "custom"),
             "passed": bool(self.target_hit_at) and not self.locked,
             "locked": self.locked,
