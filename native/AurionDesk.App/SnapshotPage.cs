@@ -73,9 +73,23 @@ public abstract class SnapshotPage : IPage
         Compose(_body);
         _body.Children.Add(_note);
 
+        /* The page is written as one column and then laid out in as
+           many as the window can hold. Writing it this way keeps
+           every page's Compose simple and keeps the reading order
+           the author's; re-parenting the children is what turns it
+           into the browser's grid.
+
+           Detached before being re-parented: an element has one
+           parent, and handing a still-attached child to a second
+           collection is an HRESULT, not a move. */
+        var cards = new CardFlow();
+        var written = _body.Children.ToList();
+        _body.Children.Clear();
+        foreach (var card in written) cards.Children.Add(card);
+
         var page = new ScrollViewer
         {
-            Content = _body,
+            Content = cards,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
         };

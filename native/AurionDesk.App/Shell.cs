@@ -74,8 +74,15 @@ public sealed class Shell
         var name = _skin.Wallpaper(Mode);
         if (name.Length == 0) return null;
 
-        var file = System.IO.Path.Combine(Paths.Root, name.Replace('/', System.IO.Path.DirectorySeparatorChar));
-        if (!System.IO.File.Exists(file)) return null;
+        var file = Beside(name);
+        if (file is null)
+        {
+            /* Said out loud. A missing picture is the difference
+               between the product and a grey window, and the first
+               build shipped it silently. */
+            Desk.LogLine("the theme's backdrop is not beside the window: " + name);
+            return null;
+        }
 
         try
         {
@@ -99,6 +106,112 @@ public sealed class Shell
             Desk.LogLine("the theme's backdrop would not load: " + e.Message);
             return null;
         }
+    }
+
+    /// <summary>
+    /// A shipped file, wherever this build keeps it.
+    ///
+    /// Three places, because the window runs from two different
+    /// roots and the artwork lives in a third. A published desk has
+    /// assets beside the executable; a desk run from the repository
+    /// has them under apps/web, which is where the browser reads
+    /// them from; and Paths.Root is whichever of those the engine
+    /// decided it was. Looking in all three is how the same build
+    /// shows a backdrop in both.
+    /// </summary>
+    private static string? Beside(string name)
+    {
+        var relative = name.Replace('/', System.IO.Path.DirectorySeparatorChar);
+        foreach (var root in new[]
+                 {
+                     Paths.Root,
+                     AppContext.BaseDirectory,
+                     System.IO.Path.Combine(Paths.Root, "apps", "web"),
+                     System.IO.Path.Combine(AppContext.BaseDirectory, "apps", "web"),
+                 })
+        {
+            if (root is not { Length: > 0 }) continue;
+            var full = System.IO.Path.Combine(root, relative);
+            if (System.IO.File.Exists(full)) return full;
+        }
+
+        return null;
+    }
+
+    private Border? _rail;
+    private ColumnDefinition? _railColumn;
+    private bool _drawer;
+    private bool _open;
+
+    /// <summary>
+    /// Fit the frame to the window.
+    ///
+    /// Three sizes, the same three the stylesheet has. A wide desk
+    /// gets the full rail with its labels. A laptop gets the icons
+    /// only, which keeps every destination one press away while
+    /// giving the page back two hundred pixels. Anything narrower
+    /// gets a drawer behind a menu button, because at that width a
+    /// rail and a readable table cannot both exist.
+    /// </summary>
+    private void Reflow(double width)
+    {
+        if (_railColumn is null || _rail is null) return;
+
+        /* Zero means "whatever it already is": the first call runs
+           before the window has been measured, and guessing narrow
+           would flash a drawer open on every start. */
+        var wide = width <= 0 || width >= 1180;
+        var drawer = width > 0 && width < 900;
+
+        _drawer = drawer;
+        _menu.Visibility = drawer ? Visibility.Visible : Visibility.Collapsed;
+
+        foreach (var (_, button) in _navButtons) Labelled(button, wide);
+        Labelled(_plan, wide);
+
+        if (drawer)
+        {
+            /* Closed by default, and closing again whenever the
+               window is resized: a drawer left open across a resize
+               is a panel sitting over a page nobody asked it to
+               cover. */
+            _open = false;
+            _railColumn.Width = new GridLength(0);
+            _rail.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        _rail.Visibility = Visibility.Visible;
+        _railColumn.Width = new GridLength(wide ? Theme.Metric(_theme, "Nav", 248) : 72);
+    }
+
+    /// <summary>Open or close the rail when it is a drawer.</summary>
+    private void Drawer()
+    {
+        if (!_drawer || _rail is null || _railColumn is null) return;
+
+        _open = !_open;
+        _rail.Visibility = _open ? Visibility.Visible : Visibility.Collapsed;
+        _railColumn.Width = new GridLength(_open ? Theme.Metric(_theme, "Nav", 248) : 0);
+        foreach (var (_, button) in _navButtons) Labelled(button, true);
+        Labelled(_plan, true);
+    }
+
+    /// <summary>Show or hide a rail entry's words, keeping its glyph.</summary>
+    private static void Labelled(Button button, bool words)
+    {
+        if (button.Content is not StackPanel row) return;
+        foreach (var child in row.Children)
+        {
+            if (child is TextBlock label)
+            {
+                label.Visibility = words ? Visibility.Visible : Visibility.Collapsed;
+            }
+        }
+
+        button.HorizontalContentAlignment = words
+            ? HorizontalAlignment.Left
+            : HorizontalAlignment.Center;
     }
 
     /// <summary>Which half of the theme name is the mode.</summary>
@@ -133,7 +246,13 @@ public sealed class Shell
             root.Children.Add(picture);
         }
 
-        var rail = Nav();
+        _rail = Nav();
+        var rail = _rail;
+        _railColumn = root.ColumnDefinitions[0];
+        /* Over the stage, not beside it, once the window is narrow
+           enough for the rail to be a drawer: a drawer that pushes
+           the page sideways is a layout change, and the page under
+           it would reflow every time the menu was opened. */
         Grid.SetColumn(rail, 0);
         Grid.SetRow(rail, 0);
         Grid.SetRowSpan(rail, 2);
@@ -145,11 +264,19 @@ public sealed class Shell
         root.Children.Add(bar);
 
         var stageHost = _stage;
-        stageHost.Padding = new Thickness(16);
+        stageHost.Padding = new Thickness(18, 14, 18, 18);
         stageHost.Child = stage;
         Grid.SetColumn(stageHost, 1);
         Grid.SetRow(stageHost, 1);
         root.Children.Add(stageHost);
+
+        /* The rail is the last child in the narrow case, so it is
+           drawn over the page rather than under it. Adding it again
+           is not an option - an element has one parent - so it is
+           moved to the end of the collection when the drawer opens
+           and back when it closes. */
+        root.SizeChanged += (_, e) => Program.Guarded(() => Reflow(e.NewSize.Width));
+        Reflow(0);
 
         return root;
     }
@@ -192,8 +319,8 @@ public sealed class Shell
     /// </summary>
     private FrameworkElement? Mark()
     {
-        var file = System.IO.Path.Combine(Paths.Root, "assets", "mark.png");
-        if (!System.IO.File.Exists(file)) return null;
+        var file = Beside("assets/mark.png") ?? Beside("icons/mark.png");
+        if (file is null) return null;
 
         try
         {
@@ -495,6 +622,30 @@ public sealed class Shell
         _title.Foreground = Colour("Ink");
         _title.VerticalAlignment = VerticalAlignment.Center;
         _title.Margin = new Thickness(0, 0, 6, 0);
+
+        /* The menu button, for the width at which the rail becomes
+           a drawer. Hidden at every other width rather than left
+           in place: a control that does nothing is worse than one
+           that is not there. */
+        _menu.Width = 32;
+        _menu.Height = 32;
+        _menu.Padding = new Thickness(0);
+        _menu.CornerRadius = new CornerRadius(10);
+        _menu.Background = Transparent;
+        _menu.BorderBrush = Colour("Line");
+        _menu.BorderThickness = new Thickness(1);
+        _menu.Content = new FontIcon
+        {
+            Glyph = "\uE700",
+            FontSize = 14,
+            FontFamily = Symbols,
+            Foreground = Colour("Muted"),
+        };
+        _menu.Visibility = Visibility.Collapsed;
+        _menu.Click += (_, _) => Program.Guarded(Drawer);
+        ToolTipService.SetToolTip(_menu, Say("nav.command"));
+        _drag.Children.Add(_menu);
+
         _drag.Children.Add(_title);
 
         /* The same three lights and the same equity readout the web
@@ -787,6 +938,7 @@ public sealed class Shell
     private readonly StackPanel _drag = new();
     private readonly StackPanel _actions = new();
     private readonly Button _flatten = new();
+    private readonly Button _menu = new();
     private readonly Button _kill = new();
 
     /// <summary>The refresh arrow: read everything again, now.</summary>
@@ -914,10 +1066,19 @@ public sealed class Shell
     {
         var card = new Border
         {
-            CornerRadius = new CornerRadius(Theme.Metric(_theme, "R", 18)),
+            /* The theme's own corner, not one number for all of
+               them: Monochrome is square, Velvet is very round, and
+               a window that drew both at eighteen pixels would be
+               showing neither theme. */
+            CornerRadius = new CornerRadius(_skin.Radius > 0
+                ? _skin.Radius
+                : Theme.Metric(_theme, "R", 18)),
             BorderThickness = new Thickness(1),
             BorderBrush = Colour("Line"),
-            Padding = new Thickness(16, 16, 16, 14),
+            /* Roomier than it was. The web card is 18 of padding on
+               a 22px corner, and the window's 16 against the same
+               corner read as cramped. */
+            Padding = new Thickness(18, 16, 18, 16),
             Child = content,
         };
         Frost(card, "Glass18Sat130");
