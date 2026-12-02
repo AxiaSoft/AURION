@@ -2,6 +2,7 @@ using Aurion.Desk.Ui;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Imaging;
 
 namespace Aurion.Desk.App;
 
@@ -44,11 +45,65 @@ public sealed class Shell
         "settings", "about",
     };
 
+    /// <summary>The theme's own material numbers and its wallpaper.</summary>
+    private readonly Theme.Skin _skin;
+
     public Shell(string theme, string lang)
     {
         _theme = theme;
         _lang = lang;
+        /* "ocean-dark" names a theme and a mode; the material
+           numbers and the picture belong to the theme half. */
+        var cut = theme.LastIndexOf('-');
+        _skin = Theme.SkinOf(cut > 0 ? theme[..cut] : Theme.DefaultSkin);
     }
+
+    /// <summary>
+    /// The photograph the desk is read against.
+    ///
+    /// A theme in this product is a palette AND a backdrop, and the
+    /// window shipped with only the palette - which is most of why
+    /// it read as a grey imitation of the browser rather than as
+    /// the same desk. It sits under everything, at full strength:
+    /// the panels carry their own fill, so legibility rests on them
+    /// rather than on spoiling the picture, exactly as the
+    /// stylesheet says.
+    /// </summary>
+    private UIElement? Wallpaper()
+    {
+        var name = _skin.Wallpaper(Mode);
+        if (name.Length == 0) return null;
+
+        var file = System.IO.Path.Combine(Paths.Root, name.Replace('/', System.IO.Path.DirectorySeparatorChar));
+        if (!System.IO.File.Exists(file)) return null;
+
+        try
+        {
+            return new Border
+            {
+                Background = new ImageBrush
+                {
+                    ImageSource = new BitmapImage(new Uri(file)),
+                    /* Cover, as the sheet asks: a desk window is any
+                       shape at all and a stretched photograph is
+                       worse than none. */
+                    Stretch = Stretch.UniformToFill,
+                },
+                IsHitTestVisible = false,
+            };
+        }
+        catch (Exception e)
+        {
+            /* A picture that will not decode is not a reason for a
+               trading desk to fail to open. */
+            Desk.LogLine("the theme's backdrop would not load: " + e.Message);
+            return null;
+        }
+    }
+
+    /// <summary>Which half of the theme name is the mode.</summary>
+    private string Mode =>
+        _theme.EndsWith(Theme.Light, StringComparison.OrdinalIgnoreCase) ? Theme.Light : Theme.Dark;
 
     /// <summary>Build the frame, with <paramref name="stage"/> in the middle.</summary>
     public Grid Build(UIElement stage)
@@ -67,6 +122,16 @@ public sealed class Shell
             Height = new GridLength(Theme.Metric(_theme, "Top", 64)),
         });
         root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+
+        if (Wallpaper() is { } picture)
+        {
+            Grid.SetColumn(picture, 0);
+            Grid.SetRow(picture, 0);
+            Grid.SetColumnSpan(picture, 2);
+            Grid.SetRowSpan(picture, 2);
+            /* First child, so everything else is drawn over it. */
+            root.Children.Add(picture);
+        }
 
         var rail = Nav();
         Grid.SetColumn(rail, 0);
@@ -96,6 +161,7 @@ public sealed class Shell
         var items = new StackPanel { Spacing = 4, Padding = new Thickness(10, 16, 10, 16) };
         items.Children.Add(Brand());
         foreach (var key in NavKeys) items.Children.Add(NavButton(key));
+        items.Children.Add(Foot());
 
         var rail = new Border
         {
@@ -116,7 +182,126 @@ public sealed class Shell
         return rail;
     }
 
-    private StackPanel Brand() => new()
+    /// <summary>
+    /// The mark the web rail is headed with.
+    ///
+    /// The picture, not a letter drawn in a circle: it is the
+    /// product's own logo, it is already shipped, and a wordmark
+    /// typed into the window would be a second version of the
+    /// brand to keep in step.
+    /// </summary>
+    private UIElement? Mark()
+    {
+        var file = System.IO.Path.Combine(Paths.Root, "assets", "mark.png");
+        if (!System.IO.File.Exists(file)) return null;
+
+        try
+        {
+            return new Image
+            {
+                Source = new BitmapImage(new Uri(file)),
+                Width = 28,
+                Height = 28,
+                VerticalAlignment = VerticalAlignment.Center,
+            };
+        }
+        catch (Exception e)
+        {
+            Desk.LogLine("the brand mark would not load: " + e.Message);
+            return null;
+        }
+    }
+
+    private Panel Brand()
+    {
+        var words = BrandWords();
+        if (Mark() is not { } mark) return words;
+
+        /* The mark beside the name, as the rail head has it. */
+        var row = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 10,
+            Padding = new Thickness(4, 2, 4, 16),
+            Children = { mark },
+        };
+        words.Padding = new Thickness(0);
+        row.Children.Add(words);
+        return row;
+    }
+
+    /// <summary>
+    /// The foot of the rail: the way out, the plan, and who made it.
+    ///
+    /// All three are in the web rail's foot and none of them were
+    /// here. The plan chip is the only route to the upgrade page a
+    /// trader finds without being told, and a desk with no visible
+    /// version is a desk nobody can report a fault against.
+    /// </summary>
+    private StackPanel Foot()
+    {
+        _plan.Content = Say("lic.freemium");
+        _plan.HorizontalAlignment = HorizontalAlignment.Stretch;
+        _plan.HorizontalContentAlignment = HorizontalAlignment.Left;
+        _plan.Click += (_, _) => Navigated?.Invoke("upgrade");
+
+        var quit = new Button
+        {
+            Content = Say("quit.menu"),
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = HorizontalAlignment.Left,
+            Background = Transparent,
+            BorderThickness = new Thickness(0),
+            Foreground = Colour("Muted"),
+        };
+        quit.Click += (_, _) => QuitAsked?.Invoke();
+
+        _version.FontSize = 11;
+        _version.Foreground = Colour("Faint");
+        _version.FontFamily = PageKit.Mono;
+
+        return new StackPanel
+        {
+            Spacing = 6,
+            Margin = new Thickness(0, 18, 0, 0),
+            Children =
+            {
+                quit,
+                _plan,
+                new TextBlock
+                {
+                    /* The maker's line. Held as a constant because
+                       it is a name and a mark, not a sentence: it
+                       is spelled the same in all three languages. */
+                    Text = Copyright + DateTime.Now.Year + Maker,
+                    FontSize = 11,
+                    Foreground = Colour("Faint"),
+                },
+                _version,
+            },
+        };
+    }
+
+    private const string Copyright = "\u00a9 ";
+    private const string Maker = " Axiasoft";
+
+    private readonly Button _plan = new();
+    private readonly TextBlock _version = new();
+
+    /// <summary>Raised when the rail's way out is pressed.</summary>
+    public event Action? QuitAsked;
+
+    /// <summary>The plan chip and the version line, from the snapshot.</summary>
+    public void SetPlan(string label, bool premium)
+    {
+        _plan.Content = label;
+        _plan.Foreground = Colour(premium ? "Gold" : "Muted");
+    }
+
+    public void SetVersion(string version) =>
+        _version.Text = version.Length > 0 ? "v" + version : "";
+
+    private StackPanel BrandWords() => new()
     {
         Padding = new Thickness(4, 2, 4, 16),
         Spacing = 3,
@@ -795,5 +980,6 @@ public sealed class Shell
             ? picked
             : Glass.ToColor(Theme.Colour(_theme, token)));
 
-    private string Say(string dotted) => I18n.T(_lang, dotted);
+    /// <summary>One label in the window's language.</summary>
+    public string Say(string dotted) => I18n.T(_lang, dotted);
 }

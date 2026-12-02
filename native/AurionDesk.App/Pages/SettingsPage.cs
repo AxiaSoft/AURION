@@ -411,6 +411,10 @@ public sealed class SettingsPage : SnapshotPage
             Spacing = 6,
             Children =
             {
+                Kit.Heading("themes.title"),
+                Kit.Note("themes.hint"),
+                Gallery(),
+                Kit.Note("themes.recommended"),
                 Kit.Heading("settings.theme"),
                 Kit.Line("settings.language", _langPick),
                 Kit.Line("settings.theme", _themePick),
@@ -442,6 +446,78 @@ public sealed class SettingsPage : SnapshotPage
     /// itself; a drop-down of names here would be the one place the
     /// two desks disagree about what choosing a colour looks like.
     /// </summary>
+    /// <summary>
+    /// The theme gallery: the eleven materials the web desk offers.
+    ///
+    /// A theme here is what it is on the browser - a palette, six
+    /// material numbers and the photograph the desk is read
+    /// against - so choosing one rebuilds the window the same way
+    /// light and dark do. The name and the sentence under it are
+    /// the stylesheet's own, not invented for this window.
+    /// </summary>
+    private StackPanel Gallery()
+    {
+        var chosen = Prefs.Text("skin", Theme.DefaultSkin);
+        var list = new StackPanel { Spacing = 6 };
+
+        foreach (var skin in Theme.Skins)
+        {
+            var card = new StackPanel
+            {
+                Spacing = 2,
+                Children =
+                {
+                    new TextBlock
+                    {
+                        Text = Kit.Say("themes." + skin.Id + "_name"),
+                        FontSize = 14,
+                        Foreground = Kit.Colour("Ink"),
+                    },
+                    new TextBlock
+                    {
+                        Text = Kit.Say("themes." + skin.Id + "_desc"),
+                        FontSize = 12,
+                        TextWrapping = Microsoft.UI.Xaml.TextWrapping.Wrap,
+                        Foreground = Kit.Colour("Muted"),
+                    },
+                },
+            };
+
+            var button = new Button
+            {
+                Content = card,
+                Tag = skin.Id,
+                HorizontalAlignment = Microsoft.UI.Xaml.HorizontalAlignment.Stretch,
+                HorizontalContentAlignment = Microsoft.UI.Xaml.HorizontalAlignment.Left,
+                Padding = new Microsoft.UI.Xaml.Thickness(10),
+                BorderBrush = Kit.Colour(skin.Id == chosen ? "Accent" : "Line"),
+                BorderThickness = new Microsoft.UI.Xaml.Thickness(skin.Id == chosen ? 2 : 1),
+            };
+
+            button.Click += (_, _) => Program.Guarded(() =>
+            {
+                Prefs.Set("skin", skin.Id);
+                /* The accent follows the theme, as it does on the
+                   browser: each theme was designed around one, and
+                   a trader who has not chosen their own gets the
+                   one it was drawn with. */
+                if (Prefs.Text("accent", "").Length == 0 && skin.Accent.Length > 0)
+                {
+                    Prefs.Set("accent", skin.Accent);
+                }
+
+                /* Rebuilt from the top, the same as light and dark:
+                   every brush in the window is resolved once, when
+                   the page is composed. */
+                ThemeWanted?.Invoke(Prefs.Text("theme", Theme.Dark));
+            });
+
+            list.Children.Add(button);
+        }
+
+        return list;
+    }
+
     private StackPanel Swatches()
     {
         var rows = new StackPanel { Spacing = 6 };

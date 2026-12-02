@@ -394,6 +394,104 @@ function buildGlass(sheets) {
   return lines.join("\n") + "\n";
 }
 
+/* ------------------------------------------------------------- the skins */
+
+/* The eleven themes, compiled the same way the two modes are.
+ *
+ * A theme in this product is not a colour scheme with a name: it is a
+ * palette, six material numbers (how opaque a panel is, how present a
+ * hairline, how far the blur reaches, how round the corners, how deep
+ * the shadow, how lively the motion) and a photograph behind the lot.
+ * The native desk shipped with one palette and no photograph, which is
+ * most of why it did not look like the desk.
+ *
+ * Both halves come from the files the browser already reads:
+ * themes.css for the palettes, js/themes.js for the knobs. Nothing is
+ * retyped, so a theme edited for the web is a theme the window gets.
+ */
+const SKIN_IDS = [
+  "glass", "frost", "neu", "clay", "aurora", "cyber",
+  "minimal", "midnight", "ocean", "sunset", "mono",
+];
+
+/* AURION's own backdrop is the orb, not a photograph in the gallery. */
+const SKIN_BG = {
+  glass: ["assets/login-orb.png", "assets/login-orb-light.png"],
+};
+
+const THEMES_CSS_REL = "apps/web/css/themes.css";
+const THEMES_JS_REL = "apps/web/js/themes.js";
+
+/** The six knobs each theme nominates, read out of js/themes.js. */
+function readKnobs() {
+  const js = fs.readFileSync(at(THEMES_JS_REL), "utf8");
+  const out = new Map();
+  const re = /id:\s*"([a-z]+)",\s*accent:\s*"([a-z]+)"[\s\S]{0,400}?knobs:\s*\{([^}]*)\}/g;
+  let m;
+  while ((m = re.exec(js))) {
+    const knobs = new Map();
+    knobs.set("accent", m[2]);
+    for (const pair of m[3].split(",")) {
+      const [k, v] = pair.split(":").map((x) => (x || "").trim());
+      if (k && v !== undefined && Number.isFinite(Number(v))) knobs.set(k, Number(v));
+    }
+    if (knobs.size) out.set(m[1], knobs);
+  }
+  return out;
+}
+
+function skinTokens(appCss, themesCss, skin, mode) {
+  const tokens = new Map(readBlock(appCss, ":root"));
+  for (const [k, v] of readBlock(themesCss, `html[data-skin="${skin}"]`)) tokens.set(k, v);
+  if (mode === "light") {
+    for (const [k, v] of readBlock(appCss, 'html[data-theme="light"]')) tokens.set(k, v);
+    for (const [k, v] of readBlock(themesCss, `html[data-skin="${skin}"][data-theme="light"]`)) {
+      tokens.set(k, v);
+    }
+  }
+  return tokens;
+}
+
+/** One file naming every theme's material numbers and its wallpaper. */
+function buildSkins(knobs) {
+  const lines = [];
+  lines.push(`<?xml version="1.0" encoding="utf-8"?>`);
+  lines.push(`<!--`);
+  lines.push(`    GENERATED FILE - do not edit by hand.`);
+  lines.push(``);
+  lines.push(`    Written by scripts/gen-native-theme.mjs from ${THEMES_JS_REL}`);
+  lines.push(`    and ${THEMES_CSS_REL}. One entry per theme: the six material`);
+  lines.push(`    numbers it nominates, and the picture it is read against.`);
+  lines.push(`-->`);
+  lines.push(`<ResourceDictionary`);
+  lines.push(`    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"`);
+  lines.push(`    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"`);
+  lines.push(`    xmlns:sys="clr-namespace:System;assembly=mscorlib">`);
+  lines.push(``);
+  lines.push(`    <sys:String x:Key="SkinList">${SKIN_IDS.join(" ")}</sys:String>`);
+  lines.push(``);
+  for (const id of SKIN_IDS) {
+    const k = knobs.get(id);
+    if (!k) throw new Error(`js/themes.js names no knobs for the ${id} theme`);
+    const name = id.charAt(0).toUpperCase() + id.slice(1);
+    const [dark, light] = SKIN_BG[id] || [`assets/bg/${id}-dark.jpg`, `assets/bg/${id}-light.jpg`];
+    lines.push(`    <!-- ${id} -->`);
+    for (const knob of ["surface", "border", "blur", "radius", "shadow", "motion"]) {
+      const key = name + knob.charAt(0).toUpperCase() + knob.slice(1);
+      lines.push(`    <sys:Double x:Key="${key}">${k.get(knob)}</sys:Double>`);
+    }
+    /* Which of the twenty accents this theme asks for. The accent
+       is not in the palette: the stylesheet derives it, and the
+       window has the same twenty names in Accents.cs. */
+    lines.push(`    <sys:String x:Key="${name}Accent">${k.get("accent")}</sys:String>`);
+    lines.push(`    <sys:String x:Key="${name}BgDark">${dark}</sys:String>`);
+    lines.push(`    <sys:String x:Key="${name}BgLight">${light}</sys:String>`);
+    lines.push(``);
+  }
+  lines.push(`</ResourceDictionary>`);
+  return lines.join("\n") + "\n";
+}
+
 /* ---------------------------------------------------------------- the run */
 
 function main() {
@@ -418,6 +516,23 @@ function main() {
     "Tokens.Light.xaml": buildDictionary(light, { theme: 'light (html[data-theme="light"])' }),
     "Glass.xaml": buildGlass(sheets),
   };
+
+  /* And one pair per theme. The default theme's pair is the two files
+     above - glass IS the product's own palette - but it is written
+     again under its own name so the loader has one rule rather than a
+     special case. */
+  const themesCss = fs.readFileSync(at(THEMES_CSS_REL), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+  for (const skin of SKIN_IDS) {
+    const name = skin.charAt(0).toUpperCase() + skin.slice(1);
+    for (const mode of ["dark", "light"]) {
+      files[`Tokens.${name}.${mode === "dark" ? "Dark" : "Light"}.xaml`] =
+        buildDictionary(skinTokens(css, themesCss, skin, mode), {
+          theme: `${skin} ${mode} (html[data-skin="${skin}"])`,
+        });
+    }
+  }
+
+  files["Skins.xaml"] = buildSkins(readKnobs());
 
   let bad = 0;
   for (const [name, body] of Object.entries(files)) {

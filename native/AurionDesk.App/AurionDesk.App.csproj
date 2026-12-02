@@ -106,6 +106,31 @@
     <Content Include="..\..\installer\window\Theme\*.xaml"
              Link="installer\window\Theme\%(Filename)%(Extension)"
              CopyToOutputDirectory="PreserveNewest" />
+    <!-- The product's three typefaces, as files beside the window.
+         DirectWrite cannot read the .woff2 the browser loads, so
+         these are the .ttf cut of the same families - Outfit for
+         the interface, Vazirmatn for Persian and Arabic, IBM Plex
+         Mono for every figure. Without them the desk falls back to
+         the system UI face, which is the single loudest way a
+         native port stops looking like the product. -->
+    <Content Include="Assets\Fonts\*.ttf"
+             Link="Assets\Fonts\%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="Assets\Fonts\*.txt"
+             Link="Assets\Fonts\%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" />
+    <!-- And the wallpapers. A theme in this product is a palette and
+         a photograph; shipping the palette alone is how the native
+         desk ended up looking like a grey imitation of itself. -->
+    <Content Include="..\..\apps\web\assets\bg\*.jpg"
+             Link="assets\bg\%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\..\apps\web\assets\login-orb*.png"
+             Link="assets\%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\..\apps\web\icons\mark.png"
+             Link="assets\mark.png"
+             CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

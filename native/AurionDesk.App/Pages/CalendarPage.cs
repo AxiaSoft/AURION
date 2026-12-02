@@ -536,7 +536,7 @@ public sealed class CalendarPage : SnapshotPage
     /// release is announced when it is due within the chosen lead
     /// and has not gone by.
     /// </summary>
-    private void Remind(IReadOnlyList<JsonNode?> events)
+    private void Remind(IEnumerable<JsonNode?> events)
     {
         if (_remind.IsChecked != true) return;
 

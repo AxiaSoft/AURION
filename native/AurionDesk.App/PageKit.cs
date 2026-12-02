@@ -183,7 +183,7 @@ public sealed class PageKit
     /// proportional font puts a 1 and a 7 in different places. The
     /// web desk's tables are .mono for the same reason.
     /// </summary>
-    public static FontFamily Mono { get; } = new("Consolas");
+    public static FontFamily Mono { get; } = Typeface.Mono;
 
     /* ---- reading what the desk sent ------------------------------------ */
 

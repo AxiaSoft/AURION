@@ -81,6 +81,12 @@ public sealed class AurionApp : Application, IXamlMetadataProvider
         {
             Resources.MergedDictionaries.Add(new XamlControlsResources());
             Program.Note("the control styles are loaded");
+            /* And the product's own typefaces over the top of them.
+               After the control styles, never before: these are
+               implicit styles keyed by type, and the dictionary
+               added last is the one that wins. */
+            Typeface.Apply(Resources, Prefs.Text("lang", "en"));
+            Program.Note("the product's typefaces are loaded");
         }
         catch (Exception e)
         {
@@ -166,8 +172,13 @@ public sealed class AurionApp : Application, IXamlMetadataProvider
         }
 
         var lang = Language();
-        var shell = new Shell(theme, lang);
+        var painted = Painted(theme);
+        var shell = new Shell(painted, lang);
         var kit = new PageKit(shell, lang);
+
+        /* The language can change without the window restarting, and
+           Persian is not set in the Latin face. */
+        Typeface.Apply(Resources, lang);
 
         /* One session and one client for the whole window.
            Every view reading the desk through the same HttpClient is
@@ -183,14 +194,14 @@ public sealed class AurionApp : Application, IXamlMetadataProvider
            "text" adds a TextBox, "password" adds a PasswordBox. */
         if (stage is "card" or "text" or "password")
         {
-            var only = Framed(shell, theme);
+            var only = Framed(shell, Painted(theme));
             var stack = new StackPanel
             {
                 Spacing = 12,
                 MaxWidth = 380,
                 HorizontalAlignment = Microsoft.UI.Xaml.HorizontalAlignment.Center,
                 VerticalAlignment = Microsoft.UI.Xaml.VerticalAlignment.Center,
-                Children = { new TextBlock { Text = "AURION", Foreground = Brush(theme, "Ink") } },
+                Children = { new TextBlock { Text = "AURION", Foreground = Brush(Painted(theme), "Ink") } },
             };
             if (stage is "text" or "password") stack.Children.Add(new TextBox());
             if (stage == "password") stack.Children.Add(new PasswordBox());
@@ -203,7 +214,7 @@ public sealed class AurionApp : Application, IXamlMetadataProvider
 
         if (stage == "shell")
         {
-            _window.Content = Framed(shell, theme);
+            _window.Content = Framed(shell, Painted(theme));
             _window.Activate();
             Program.Note(Program.Up);
             return;
@@ -236,8 +247,13 @@ public sealed class AurionApp : Application, IXamlMetadataProvider
     /// </summary>
     private void Compose(string lang, string theme, Session session, DeskClient desk)
     {
-        var shell = new Shell(theme, lang);
+        var painted = Painted(theme);
+        var shell = new Shell(painted, lang);
         var kit = new PageKit(shell, lang);
+
+        /* The language can change without the window restarting, and
+           Persian is not set in the Latin face. */
+        Typeface.Apply(Resources, lang);
 
         var command = new CommandPage(shell, lang, desk, session);
         /* Command drives the light in the bar: there is one poll, and
@@ -348,6 +364,9 @@ public sealed class AurionApp : Application, IXamlMetadataProvider
             Compose(next, theme, session, desk);
         });
 
+        /* The way out, from the rail's foot. */
+        shell.QuitAsked += () => Program.Guarded(() => _window?.Close());
+
         shell.FlattenAsked += button => Program.Safely(async () =>
         {
             if (!await Ask.Confirm(button, kit, "exec.confirm_flat")) return;
@@ -419,7 +438,10 @@ public sealed class AurionApp : Application, IXamlMetadataProvider
         /* Under the acrylic, not instead of it: the backdrop is what
            the glass has to frost, and a fully opaque root would leave
            every recipe in this window blurring a flat colour. */
-        root.Background = Brush(theme, "Bg");
+        /* Under the wallpaper and under the acrylic, not instead of
+           either: the picture is drawn over this and the panels are
+           drawn over the picture. */
+        root.Background = Brush(painted, "Bg");
         _window!.Content = root;
 
         /* The desk's heartbeat starts with the window, not with the
@@ -492,6 +514,18 @@ public sealed class AurionApp : Application, IXamlMetadataProvider
 
         _killed = Auth.Truthy(snap["kill_switch"]);
         shell.SetKilled(_killed);
+
+        /* The plan chip in the rail's foot, named the way the
+           browser names it: a paid desk says how many months it
+           holds, a free one says it is free. */
+        var licence = snap["license"];
+        var premium = Auth.Truthy(licence?["premium"]);
+        var months = (int)(PageKit.Number(licence?["months"]) ?? 0);
+        var label = premium && months > 0
+            ? shell.Say("lic.plan_months").Replace("{n}", months.ToString())
+            : shell.Say(premium ? "lic.premium" : "lic.freemium");
+        shell.SetPlan(label, premium);
+        shell.SetVersion(PageKit.Text(snap["version"] ?? snap["build"]?["version"]));
     }
 
     /// <summary>The frame, painted and ready to be given content.</summary>
@@ -513,6 +547,17 @@ public sealed class AurionApp : Application, IXamlMetadataProvider
     /// an unpackaged app, and it is right on the editions where
     /// the key is not.
     /// </summary>
+    /// <summary>
+    /// The theme name the window actually paints with: the chosen
+    /// theme and the chosen mode, as "ocean-dark".
+    ///
+    /// The mode is a switch in the header and the theme is a
+    /// gallery in settings, exactly as on the browser, and the
+    /// palette is the pair of them.
+    /// </summary>
+    private static string Painted(string mode) =>
+        Prefs.Text("skin", Theme.DefaultSkin) + "-" + mode;
+
     private static string Resolve(string wanted)
     {
         if (wanted == Theme.Light) return Theme.Light;

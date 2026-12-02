@@ -386,7 +386,7 @@ public sealed class HistoryPage : SnapshotPage
            summed here rather than asked for because it has to agree
            with the table underneath it to the last decimal, and two
            sources for one number is how they stop agreeing. */
-        _closed = PageKit.Rows(history?["trades"] ?? history);
+        _closed = PageKit.Rows(history?["trades"] ?? history).ToList();
         DrawMode();
 
         /* The four figures the net alone cannot carry, computed

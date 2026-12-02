@@ -499,7 +499,7 @@ public sealed class ProfilePage : SnapshotPage
         /* Two letters off whatever the account is called, Latin or
            Persian - a desk read in Tehran must not draw an empty
            square because the name is not spelled in ASCII. */
-        var called = PageKit.Text(who["display_name"]);
+        var called = display;
         if (called.Length == 0) called = handle;
         var letters = new string(called.Where(char.IsLetterOrDigit).Take(2).ToArray());
         _initials.Text = letters.Length > 0 ? letters.ToUpperInvariant() : "A";
