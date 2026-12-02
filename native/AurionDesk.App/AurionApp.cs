@@ -30,27 +30,37 @@ public sealed class AurionApp : Application
     public AurionApp(object? desk)
     {
         _desk = desk;
-
-        /* The control styles.
-         *
-         * In every other WinUI app this line is the XamlControlsResources
-         * element inside App.xaml, and nobody ever thinks about it. There
-         * is no App.xaml here - no .xaml at all, because the markup
-         * compiler only runs inside a Visual Studio installation and CI
-         * is the only compiler this migration has - so nothing was
-         * loading the default styles, and a templated control had no
-         * template.
-         *
-         * That is why a TextBlock on a glass card drew perfectly and the
-         * first TextBox closed the window with a bare E_FAIL: the one is
-         * drawn directly, the other needs a style it could not find.
-         */
-        Resources.MergedDictionaries.Add(new XamlControlsResources());
     }
 
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
         Program.Note("the window is being built");
+
+        /* The control styles.
+         *
+         * In every other WinUI app this arrives as XamlControlsResources
+         * inside App.xaml and nobody ever thinks about it. There is no
+         * App.xaml here - no .xaml at all, because the markup compiler
+         * only runs inside a Visual Studio installation and CI is the
+         * only compiler this migration has - so nothing was loading the
+         * default styles, and a templated control had no template. That
+         * is why a TextBlock on a glass card drew perfectly and the
+         * first TextBox closed the window.
+         *
+         * Here rather than in the constructor: the constructor runs
+         * before the framework is ready to be given a dictionary, and
+         * asking there took the process down earlier than before.
+         */
+        try
+        {
+            Resources.MergedDictionaries.Add(new XamlControlsResources());
+            Program.Note("the control styles are loaded");
+        }
+        catch (Exception e)
+        {
+            Program.Note($"the control styles would not load: 0x{e.HResult:X8} {e}");
+        }
+
         var theme = Theme.Dark;
 
         _window = new Window { Title = "AURION" };
