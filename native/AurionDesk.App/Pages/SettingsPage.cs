@@ -180,22 +180,44 @@ public sealed class SettingsPage : SnapshotPage
            gives it. The MetaTrader section is not translated - it is
            a product name, and a translated one would be a different
            product. */
-        Section("robot", Kit.Say("settings.sec_robot"), "\uE945", Risk());
-        Section("mt5", "MetaTrader 5", "\uE756", Link());
-        Section("terminal", Kit.Say("settings.connect"), "\uE70F", Terminal());
-        Section("personal", Kit.Say("settings.personal"), "\uE77B", Personal());
-        Section("telegram", Kit.Say("telegram.title"), "\uE8BD", Telegram());
-        Section("update", Kit.Say("upd.title"), "\uE895", Updates());
-        Section("system", Kit.Say("host.system"), "\uE713", Host());
-        Section("look", Kit.Say("settings.theme"), "\uE790", Look());
-        Section("sound", Kit.Say("notify.title"), "\uE767", Sound());
+        Group("rail.trading");
+        Section("robot", Kit.Say("settings.sec_robot"), "\uE945", Risk(), "rail.robot_hint");
+        Section("mt5", "MetaTrader 5", "\uE756", Link(), "rail.prop_hint");
+        Section("terminal", Kit.Say("settings.connect"), "\uE70F", Terminal(), "rail.mt5_hint");
+        Group("rail.personalize");
+        Section("personal", Kit.Say("settings.personal"), "\uE77B", Personal(), "rail.personal_hint");
+        Section("look", Kit.Say("settings.theme"), "\uE790", Look(), "rail.personal_hint");
+        Section("sound", Kit.Say("notify.title"), "\uE767", Sound(), "rail.notify_hint");
+        Section("telegram", Kit.Say("telegram.title"), "\uE8BD", Telegram(), "rail.telegram_hint");
+        Group("rail.system");
+        Section("update", Kit.Say("upd.title"), "\uE895", Updates(), "rail.update_hint");
+        Section("system", Kit.Say("host.system"), "\uE713", Host(), "rail.system_hint");
 
         Open(_tab);
         body.Children.Add(split);
     }
 
     /// <summary>One section: a rail button, and the card it shows.</summary>
-    private void Section(string id, string label, string glyph, StackPanel content)
+    /// <summary>
+    /// A heading over a run of rail entries.
+    ///
+    /// The web rail groups its nine sections into trading,
+    /// personalising and system, which is the difference between a
+    /// list a reader scans and one they search. Not a button, and
+    /// not reachable by tab: it names the entries under it.
+    /// </summary>
+    private void Group(string key)
+    {
+        _sectionRail.Children.Add(new TextBlock
+        {
+            Text = Kit.Say(key),
+            FontSize = 11,
+            Foreground = Kit.Colour("Muted"),
+            Margin = new Microsoft.UI.Xaml.Thickness(10, 10, 0, 2),
+        });
+    }
+
+    private void Section(string id, string label, string glyph, StackPanel content, string hintKey)
     {
         var button = new Button
         {
@@ -206,11 +228,27 @@ public sealed class SettingsPage : SnapshotPage
                 Children =
                 {
                     new FontIcon { Glyph = glyph, FontSize = 14, FontFamily = Aurion.Desk.App.Shell.Symbols },
-                    new TextBlock
+                    new StackPanel
                     {
-                        Text = label,
-                        TextTrimming = Microsoft.UI.Xaml.TextTrimming.CharacterEllipsis,
                         VerticalAlignment = Microsoft.UI.Xaml.VerticalAlignment.Center,
+                        Children =
+                        {
+                            new TextBlock
+                            {
+                                Text = label,
+                                TextTrimming = Microsoft.UI.Xaml.TextTrimming.CharacterEllipsis,
+                            },
+                            /* One line on what is inside, as the web
+                               rail carries: a section called "System"
+                               could hold anything. */
+                            new TextBlock
+                            {
+                                Text = Kit.Say(hintKey),
+                                FontSize = 11,
+                                Foreground = Kit.Colour("Muted"),
+                                TextTrimming = Microsoft.UI.Xaml.TextTrimming.CharacterEllipsis,
+                            },
+                        },
                     },
                 },
             },
@@ -1176,6 +1214,10 @@ public sealed class SettingsPage : SnapshotPage
         await Desk.Post("api/host/factory-reset", new JsonObject { ["confirm"] = "FACTORY" });
     }
 
+    private readonly CheckBox _autoUpdate = new();
+    private readonly Button _repair = new();
+    private readonly TextBlock _buildNo = new();
+
     private StackPanel Updates()
     {
         _check.Content = Kit.Say("upd.check");
@@ -1183,18 +1225,101 @@ public sealed class SettingsPage : SnapshotPage
         _updateSaid.TextWrapping = Microsoft.UI.Xaml.TextWrapping.Wrap;
         _updateSaid.Foreground = Kit.Colour("Muted");
 
+        _autoUpdate.Content = Kit.Say("upd.auto");
+        _autoUpdate.Checked += (_, _) => Program.Safely(() => AutoUpdate(true));
+        _autoUpdate.Unchecked += (_, _) => Program.Safely(() => AutoUpdate(false));
+
+        _repair.Content = Kit.Say("upd.repair_btn");
+        _repair.Click += (s, _) => Program.Safely(() => Repair((Button)s));
+
+        /* Read once, when the panel is built. Whether automatic
+           checking is on is a setting, not a reading, and polling
+           it would fight the switch under the trader's finger. */
+        Program.Safely(ReadUpdateSettings);
+
         return new StackPanel
         {
             Spacing = 8,
             Children =
             {
                 Kit.Heading("upd.title"),
+                Kit.Note("settings.why_update"),
+                Kit.Heading("upd.settings"),
+                _autoUpdate,
+                Kit.Note("upd.auto_hint"),
+                Kit.Note("upd.auto_how"),
+                Kit.Heading("upd.status"),
                 Kit.Line("upd.current_build", _build),
+                Kit.Line("upd.build_no", _buildNo),
                 Kit.Line("upd.last_check", _lastCheck),
                 _check,
                 _updateSaid,
+                /* A repair rewrites every shipped file rather than
+                   the few an update differs by. It is the answer to
+                   "it updated and now something is missing", and it
+                   is long, so it says so before it starts. */
+                _repair,
+                Kit.Note("upd.repair_hint"),
             },
         };
+    }
+
+    private async Task ReadUpdateSettings()
+    {
+        var answer = await Desk.Get("api/system/update/settings");
+        var data = answer?["data"] ?? answer;
+        if (data is null) return;
+
+        _echoUpdate = true;
+        try { _autoUpdate.IsChecked = Auth.Truthy(data["auto_check_enabled"]); }
+        finally { _echoUpdate = false; }
+    }
+
+    /* Set in code, so the switch does not post the state the desk
+       just read back to the engine. */
+    private bool _echoUpdate;
+
+    private async Task AutoUpdate(bool on)
+    {
+        if (_echoUpdate) return;
+
+        _autoUpdate.IsEnabled = false;
+        try
+        {
+            var answer = await Desk.Post("api/system/update/settings",
+                new JsonObject { ["auto_check_enabled"] = on });
+            if (answer is not null && Auth.Truthy(answer["ok"])) return;
+
+            /* Put it back: a switch that stays where it was left
+               after a refusal is the desk lying about what it will
+               do overnight. */
+            _echoUpdate = true;
+            try { _autoUpdate.IsChecked = !on; }
+            finally { _echoUpdate = false; }
+        }
+        finally
+        {
+            _autoUpdate.IsEnabled = true;
+        }
+    }
+
+    private async Task Repair(Button button)
+    {
+        if (!await Ask.Confirm(button, Kit, "upd.repair_confirm")) return;
+
+        button.IsEnabled = false;
+        _updateSaid.Text = Kit.Say("upd.checking");
+        try
+        {
+            var answer = await Desk.Post("api/system/update/repair", new JsonObject());
+            var ok = answer is not null && Auth.Truthy(answer["ok"]);
+            _updateSaid.Text = Kit.Say(ok ? "upd.repair_hint" : "errors.generic");
+            _updateSaid.Foreground = Kit.Colour(ok ? "Ok" : "Bad");
+        }
+        finally
+        {
+            button.IsEnabled = true;
+        }
     }
 
     private async Task Check()
@@ -1412,6 +1537,11 @@ public sealed class SettingsPage : SnapshotPage
 
         var build = data?["build"];
         _build.Text = PageKit.Text(build?["version"]);
+        /* The build id beside the version. Two installations can
+           carry the same version number and differ, and this is
+           the line support asks for. */
+        var stamp = PageKit.Text(build?["build"] ?? build?["id"] ?? build?["commit"]);
+        _buildNo.Text = stamp.Length > 0 ? stamp : PageKit.Dash;
         var checkedAt = PageKit.Text(build?["checked_at"] ?? data?["updates"]?["checked_at"]);
         _lastCheck.Text = checkedAt.Length > 0 ? checkedAt : Kit.Say("upd.never_checked");
     }
