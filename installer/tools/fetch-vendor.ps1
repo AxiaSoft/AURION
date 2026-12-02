@@ -285,7 +285,7 @@ if ($SkipWheels) {
             # a bare machine, four attempts, "could not install the engine's
             # libraries", and no way forward. If that trade is wanted it has
             # to be asked for, by name.
-            throw ((Get-BuildPythonAdvice) -join "`n")
+            throw ((Get-BuildPythonAdvice -UsedSkipRuntime:$SkipRuntime) -join "`n")
         } else {
             $wheels = Join-Path $Destination "wheels"
             New-Item -ItemType Directory -Path $wheels -Force | Out-Null
