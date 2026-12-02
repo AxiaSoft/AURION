@@ -159,10 +159,32 @@ function Find-BuildPython {
 function Get-BuildPythonAdvice {
     <#  What to say when there is none. The old message - "install
         Python 3.12" - was wrong on the machine that needed it: Python
-        3.12 was installed. What was missing was a way to REACH it. #>
+        3.12 was installed. What was missing was a way to REACH it.
+
+        -UsedSkipRuntime: the message used to list the switches that
+        avoid needing Python without mentioning the one the person had
+        just typed. Someone passed -SkipRuntime, read "skip", reasonably
+        expected it to skip this, and got a wall of text that never
+        referred to their command. -SkipRuntime still collects the
+        wheels, and collecting wheels needs a pip; say so by name
+        instead of leaving them to infer it. #>
+    param([switch] $UsedSkipRuntime)
+
+    $why = @()
+    if ($UsedSkipRuntime) {
+        $why = @(
+            "-SkipRuntime does not remove the need for Python. It only skips",
+            "pre-building runtime-python.zip; the wheels are still collected,",
+            "and collecting them needs a pip. Use -SkipWheels or -NoBundle to",
+            "build without Python at all.",
+            ""
+        )
+    }
+
     return @(
         "No usable Python was found on this build machine.",
-        "",
+        ""
+    ) + $why + @(
         "Looked for, in order: this tree's runtime\python, the py launcher",
         "(3.12/3.11/3.10), the python.org registry key, the usual install",
         "folders, and finally a bare 'python'.",

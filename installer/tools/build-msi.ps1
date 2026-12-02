@@ -249,7 +249,7 @@ $buildPython = $null
 if (-not $NoBundle -and -not $SkipWheels) {
     $buildPython = Find-BuildPython -RepoRoot $repoRoot
     if (-not $buildPython) {
-        throw ((Get-BuildPythonAdvice) -join "`n")
+        throw ((Get-BuildPythonAdvice -UsedSkipRuntime:$SkipRuntime) -join "`n")
     }
     Write-Host ("  {0}" -f $buildPython.Exe) -ForegroundColor DarkGray
     if ($buildPython.How -ne $buildPython.Exe) {

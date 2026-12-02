@@ -180,6 +180,46 @@ check("the icon writer survives PowerShell unrolling its byte arrays", () => {
   return "comma-wrapped and cast";
 });
 
+check("the advice answers the switch the person actually typed", () => {
+  /* Reported from a real build: -SkipRuntime was passed, the build
+   * stopped on "No usable Python", and the advice listed -SkipWheels
+   * and -NoBundle without ever mentioning -SkipRuntime. The switch is
+   * doing the right thing - it still collects wheels, and that needs a
+   * pip - but a message that ignores the command in front of it reads
+   * as a bug in the tool rather than a misunderstanding of the flag. */
+  if (!/param\(\[switch\] \$UsedSkipRuntime\)/.test(FINDER)) {
+    throw new Error("the advice cannot tell whether -SkipRuntime was used");
+  }
+  const body = /function Get-BuildPythonAdvice[\s\S]*?\n}/.exec(FINDER)[0];
+  if (!/-SkipRuntime does not remove the need for Python/.test(body)) {
+    throw new Error("it never says why -SkipRuntime did not help");
+  }
+  if (!/-SkipWheels/.test(body) || !/-NoBundle/.test(body)) {
+    throw new Error("the switches that DO avoid Python are no longer offered");
+  }
+  /* Both throw sites, or the one that fires first still says nothing. */
+  for (const [name, src] of [["build-msi", BUILD], ["fetch-vendor", FETCH]]) {
+    const calls = src.match(/Get-BuildPythonAdvice[^)]*\)/g) || [];
+    if (!calls.length) throw new Error(name + " no longer gives the advice at all");
+    for (const c of calls) {
+      if (!/-UsedSkipRuntime:\$SkipRuntime/.test(c)) {
+        throw new Error(name + " asks for the advice without saying which switches were used: " + c);
+      }
+    }
+  }
+  return "named, at both throw sites";
+});
+
+check("-SkipRuntime still requires Python, and is not quietly widened", () => {
+  /* The tempting "fix" is to let -SkipRuntime through the gate. That
+   * produces a bundle with no wheels while still claiming to be an
+   * offline installer - the exact support call the gate exists to
+   * prevent. Only -SkipWheels and -NoBundle may open it. */
+  const gate = /if \(-not \$NoBundle -and -not \$SkipWheels\) \{/.test(BUILD);
+  if (!gate) throw new Error("the Python gate's condition changed; -SkipRuntime may now skip wheels");
+  return "the gate still only yields to -SkipWheels and -NoBundle";
+});
+
 console.log("\nmsi-build-python: " + pass + " of " + (pass + fails.length) + " checks passed");
 if (fails.length) {
   console.error("\nFAILED:\n  " + fails.join("\n  "));
