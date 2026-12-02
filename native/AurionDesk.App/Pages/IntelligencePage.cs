@@ -44,6 +44,15 @@ public sealed class IntelligencePage : SnapshotPage
     private readonly TextBlock _nextLook = new();
     private readonly StackPanel _console = new() { Spacing = 2 };
 
+    /* The three reads the web page gives a card each, with the
+       engine's reason under each one. A regime with no reason is
+       a label; with the reason it is a reading the trader can
+       disagree with. */
+    private readonly TextBlock _regimeWhy = new();
+    private readonly TextBlock _patternWhy = new();
+    private readonly TextBlock _need = new();
+    private readonly TextBlock _why = new();
+
     public IntelligencePage(Shell shell, PageKit kit, DeskClient desk, Session session)
         : base(shell, kit, desk, session)
     {
@@ -92,17 +101,21 @@ public sealed class IntelligencePage : SnapshotPage
             {
                 Kit.Heading("ai.title"),
                 Kit.Line("ai.regime", _regime),
+                _regimeWhy,
                 Kit.Line("ai.direction", _direction),
                 Kit.Line("ai.confidence", _confidence),
                 Kit.Line("ai.pattern", _pattern),
+                _patternWhy,
                 Kit.Line("ai.samples", _samples),
+                _need,
+                Kit.Note("chart.regime_hint"),
             },
         }));
 
         body.Children.Add(Shell.Card(new StackPanel
         {
             Spacing = 8,
-            Children = { Kit.Heading("ai.features"), _features },
+            Children = { Kit.Heading("ai.features"), _features, _why },
         }));
 
         body.Children.Add(Shell.Card(new StackPanel
@@ -287,7 +300,33 @@ public sealed class IntelligencePage : SnapshotPage
     protected override void Paint(JsonNode? data)
     {
         var ai = data?["ai"];
-        _regime.Text = PageKit.Text(ai?["regime"]);
+        foreach (var note in new[] { _regimeWhy, _patternWhy, _why })
+        {
+            note.TextWrapping = Microsoft.UI.Xaml.TextWrapping.Wrap;
+            note.Foreground = Kit.Colour("Muted");
+            note.FontSize = 12;
+        }
+
+        _need.Foreground = Kit.Colour("Faint");
+        _need.FontSize = 11;
+
+        var regime = ai?["regime"];
+        /* The engine sends the regime either as a word or as an
+           object with its reason attached. Both are read, because
+           a build that changed the shape must not blank the one
+           line on the page that explains the rest of it. */
+        _regime.Text = PageKit.Text(regime is JsonObject ? regime["label"] ?? regime["state"] : regime);
+        _regimeWhy.Text = PageKit.Text(regime is JsonObject ? regime["reason"] : null);
+        _patternWhy.Text = PageKit.Text(ai?["pattern_why"] ?? ai?["pattern_reason"]) is { Length: > 0 } why
+            ? why
+            : Kit.Say("status.ai_idle");
+
+        /* How many bars it still wants. "412 bars" means nothing
+           without the number the model is waiting for. */
+        var need = PageKit.Number(ai?["samples_needed"] ?? ai?["need_samples"]);
+        _need.Text = need is null ? "" : "/ " + PageKit.Show(need, 0);
+
+        _why.Text = PageKit.Text(ai?["why"] ?? ai?["reason"]);
         _direction.Text = PageKit.Text(ai?["direction"]);
 
         var confidence = PageKit.Number(ai?["confidence"]);
