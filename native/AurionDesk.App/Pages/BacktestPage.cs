@@ -37,6 +37,14 @@ public sealed class BacktestPage : SnapshotPage
     private readonly TextBlock _state = new();
     private readonly TextBlock _net = new();
     private readonly TextBlock _trades = new();
+
+    /* The run's equity curve. The engine has sent equity_curve with
+       every backtest since backtests existed and both desks threw
+       it away for a while; a net figure says a strategy made money,
+       and only the curve says whether it made it steadily or made
+       it once and gave half of it back. */
+    private readonly CurveView _curve;
+    private readonly TextBlock _curveEmpty = new();
     private readonly TextBlock _dd = new();
     private readonly TextBlock _final = new();
     private readonly TextBlock _window = new();
@@ -47,6 +55,7 @@ public sealed class BacktestPage : SnapshotPage
     public BacktestPage(Shell shell, PageKit kit, DeskClient desk, Session session)
         : base(shell, kit, desk, session)
     {
+        _curve = new CurveView(kit);
     }
 
     public override string TitleKey => "nav.backtest";
@@ -62,6 +71,14 @@ public sealed class BacktestPage : SnapshotPage
     {
         body.Children.Add(Shell.Card(Form()));
         body.Children.Add(Shell.Card(Result()));
+
+        _curveEmpty.Text = Kit.Say("bt.empty");
+        _curveEmpty.Foreground = Kit.Colour("Muted");
+        body.Children.Add(Shell.Card(new StackPanel
+        {
+            Spacing = 6,
+            Children = { Kit.Heading("pnl.title"), _curve.Element, _curveEmpty },
+        }));
         body.Children.Add(Shell.Card(new StackPanel
         {
             Spacing = 8,
@@ -255,6 +272,35 @@ public sealed class BacktestPage : SnapshotPage
         {
             _state.Text = Kit.Say(PageKit.Rows(run?["trades"]).Count > 0 ? "bt.done_window" : "bt.empty");
         }
+
+        /* The engine's own curve when it sends one; otherwise the
+           running total of the trades in the table, which is the
+           same series computed from the same rows. Never both, and
+           never a blank chart where a flat line would imply the
+           strategy broke even. */
+        var curve = new List<double>();
+        foreach (var point in PageKit.Rows(run?["equity_curve"]))
+        {
+            var value = PageKit.Number(point);
+            if (value is not null) curve.Add(value.Value);
+        }
+
+        if (curve.Count == 0)
+        {
+            var running2 = 0.0;
+            foreach (var row in PageKit.Rows(run?["trades"]))
+            {
+                var net = PageKit.Number(row?["pnl"] ?? row?["net"] ?? row?["profit"]);
+                if (net is null) continue;
+                running2 += net.Value;
+                curve.Add(running2);
+            }
+        }
+
+        _curve.Show(curve);
+        _curveEmpty.Visibility = curve.Count == 0
+            ? Microsoft.UI.Xaml.Visibility.Visible
+            : Microsoft.UI.Xaml.Visibility.Collapsed;
 
         var from = PageKit.Text(run?["from"] ?? run?["start"]);
         var to = PageKit.Text(run?["to"] ?? run?["end"]);
