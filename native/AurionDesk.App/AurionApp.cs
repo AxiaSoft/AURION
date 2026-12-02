@@ -235,7 +235,12 @@ public sealed class AurionApp : Application, IXamlMetadataProvider
            a rail that appears all at once after sign-in is a rail
            that has to be re-learned at the worst moment. Disabled
            says the same thing without a sentence to translate. */
-        var login = new LoginPage(shell, kit, desk, session);
+        /* The licence gate, not a sign-in. See GatePage: this product
+           asks for a key or for the trader's decision to go on free,
+           and never for a username and a password on the first
+           screen. LoginPage still exists for the day an account
+           screen is wanted somewhere inside the desk. */
+        var login = new GatePage(shell, kit, desk, session);
         if (stage == "login")
         {
             var only = Framed(shell, theme);
