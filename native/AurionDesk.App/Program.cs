@@ -49,6 +49,7 @@ public static class Program
         /* Required before anything touches XAML, and it is what turns a
            missing Windows App Runtime into a message the user can act
            on rather than a silent failure to start. */
+        Anchor();
         XamlCheckProcessRequirements();
         Trace("the Windows App Runtime is there");
 
@@ -96,6 +97,43 @@ public static class Program
             };
         });
         Trace("the window loop ended");
+    }
+
+    /// <summary>
+    /// Point the desk at the installation, not at the folder the
+    /// executable happens to sit in.
+    ///
+    /// Paths.Root defaults to AppContext.BaseDirectory, which for a
+    /// published build is publish\ - a directory with no config\,
+    /// no lang\, no data\ and, fatally, no backend\src\access_db.py.
+    /// The desk then ran with default settings, wrote its logs
+    /// somewhere nobody was looking, and could not touch its own
+    /// database: every account route failed with "access_db empty:
+    /// can't open file ...\publish\backend\src\access_db.py", which
+    /// reached the trader as "Request failed" on the licence gate.
+    ///
+    /// EngineSupervisor.Home() already knows how to find the
+    /// installation - it looks for engine\main.py, walking up and
+    /// honouring AURION_ROOT - and it is the same answer the engine
+    /// is started from, so the window and the engine cannot disagree
+    /// about which installation this is. When nothing is found the
+    /// default stands: a developer running from bin\ is not broken.
+    /// </summary>
+    private static void Anchor()
+    {
+        try
+        {
+            var home = Aurion.Desk.EngineSupervisor.Home();
+            if (!string.IsNullOrEmpty(home) && home != Paths.Root)
+            {
+                Paths.Root = home!;
+                Trace("the installation is at " + home);
+            }
+        }
+        catch (Exception e)
+        {
+            Trace("could not locate the installation: " + e.Message);
+        }
     }
 
     /// <summary>
