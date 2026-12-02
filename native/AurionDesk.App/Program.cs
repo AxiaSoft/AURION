@@ -68,6 +68,10 @@ public static class Program
             Environment.Exit(1);
         };
 
+        /* The glass says so here rather than throwing at every panel;
+           see Glass.Unavailable. */
+        Aurion.Desk.Ui.Glass.Note = Note;
+
         var desk = Boot();
         Trace(desk is null ? "the desk did not take the port" : "the desk is serving");
 

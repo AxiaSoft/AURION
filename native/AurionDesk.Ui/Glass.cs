@@ -34,6 +34,23 @@ public static class Glass
     private const string Backdrop = "backdrop";
 
     /// <summary>
+    /// Where to say that the glass could not be made. The host fills
+    /// this in; the library has no opinion about where a log lives.
+    /// </summary>
+    public static Action<string>? Note;
+
+    /// <summary>
+    /// True once an effect graph has failed to build on this machine.
+    ///
+    /// Composing the graph needs Win2D's effect descriptions and a
+    /// device that will take them. Where that is not true - an old
+    /// driver, a remote session, a stripped deployment - every
+    /// surface in the product would otherwise throw as it is painted.
+    /// One flat surface is a worse desk; no desk at all is not a desk.
+    /// </summary>
+    public static bool Unavailable { get; private set; }
+
+    /// <summary>
     /// A brush for one named recipe - "Glass18Sat140" and friends.
     ///
     /// The tint is a theme token, not an argument with a default: the
@@ -108,10 +125,24 @@ public static class Glass
             Sources = { chain, new ColorSourceEffect { Name = "tint", Color = tint } },
         };
 
-        using var factory = compositor.CreateEffectFactory(composite);
-        var brush = factory.CreateBrush();
-        brush.SetSourceParameter(Backdrop, compositor.CreateBackdropBrush());
-        return brush;
+        if (Unavailable) return compositor.CreateColorBrush(Opaque(tint));
+
+        try
+        {
+            using var factory = compositor.CreateEffectFactory(composite);
+            var brush = factory.CreateBrush();
+            brush.SetSourceParameter(Backdrop, compositor.CreateBackdropBrush());
+            return brush;
+        }
+        catch (Exception e)
+        {
+            /* Said once, and then the product is plain for the rest of
+               the session rather than throwing at every panel. */
+            Unavailable = true;
+            Note?.Invoke($"the glass cannot be composed on this machine, so the surfaces are "
+                + $"plain: 0x{e.HResult:X8} {e.GetType().Name}: {e.Message}");
+            return compositor.CreateColorBrush(Opaque(tint));
+        }
     }
 
     /// <summary>

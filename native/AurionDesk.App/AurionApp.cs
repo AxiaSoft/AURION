@@ -37,16 +37,22 @@ public sealed class AurionApp : Application
         Program.Note("the window is being built");
         var theme = Theme.Dark;
 
-        _window = new Window
+        _window = new Window { Title = "AURION" };
+
+        /* Acrylic, not mica. Mica samples the desktop wallpaper once
+           and is deliberately flat; acrylic samples what is actually
+           behind the window, which is what makes a panel over a moving
+           chart read as glass rather than as a painted rectangle.
+
+           It is also the first thing in the window that asks the
+           machine for something it may not have - a composition
+           device that will do it - so a refusal is recorded and the
+           window carries on with a plain background. */
+        try { _window.SystemBackdrop = new DesktopAcrylicBackdrop(); }
+        catch (Exception e)
         {
-            Title = "AURION",
-            /* Acrylic, not mica. Mica samples the desktop wallpaper
-               once and is deliberately flat; acrylic samples what is
-               actually behind the window, which is what makes a panel
-               over a moving chart read as glass rather than as a
-               painted rectangle. */
-            SystemBackdrop = new DesktopAcrylicBackdrop(),
-        };
+            Program.Note($"this machine will not give the window an acrylic backdrop: {e.Message}");
+        }
 
         /* The title bar is part of the glass, not a strip of chrome
            sitting above it. */
