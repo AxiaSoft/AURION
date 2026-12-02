@@ -6249,8 +6249,102 @@ html[dir="rtl"] .set-focus-head .set-back svg{transform:scaleX(-1)}
   border-block-start:1px solid var(--line);
 }
 .bt-prop .chk{display:flex;align-items:center;gap:8px;cursor:pointer}
-.bt-prop-hint{flex-basis:100%;margin:0}
-.bt-prop-hint.hidden{display:none}
+.bt-prop-hint{margin:0}
+
+/* The reveal under the prop tick.
+ *
+ * Animated because the switch changes what the whole run means, and
+ * a block of rules that blinks into existence under a checkbox reads
+ * as a rendering fault - the motion is what says "this is here
+ * because you just did that".
+ *
+ * grid-template-rows 0fr -> 1fr, not max-height. A max-height
+ * animation needs a guessed ceiling: too low and the panel is
+ * clipped the moment a profile has a longer sentence in it, too high
+ * and the first third of the transition is empty time while nothing
+ * appears to move. This interpolates the content's OWN height, so it
+ * is correct at any length and even at any language - the Persian
+ * and Arabic strings here are visibly taller than the English.
+ *
+ * The inner element carries overflow:hidden. The grid row is what
+ * animates; without something to clip, the content simply overhangs
+ * a row of zero height and the whole thing is a no-op.
+ */
+.bt-prop-reveal{
+  flex-basis:100%;
+  display:grid;grid-template-rows:0fr;
+  opacity:0;
+  transition:grid-template-rows .32s var(--ease-out),
+             opacity .22s ease,
+             margin-block-start .32s var(--ease-out);
+}
+.bt-prop-reveal.is-on{grid-template-rows:1fr;opacity:1;margin-block-start:8px}
+.bt-prop-reveal-in{overflow:hidden;min-height:0}
+.bt-prop-caps{margin-block-start:8px}
+/* A trader who has asked for less motion gets the same two states
+   without the travel between them. Still a state change, just not a
+   journey. */
+@media (prefers-reduced-motion:reduce){
+  .bt-prop-reveal{transition:opacity .01s linear}
+}
+
+/* The gauges. Two bars, because the question is never "what is the
+   drawdown" but "how close is it to the line" - 3.8% is comfortable
+   against a 10% cap and nearly fatal against 4%. */
+.bt-prop-live{
+  margin-block-start:12px;padding:11px 13px;
+  border:1px solid var(--line);border-radius:14px;
+  background:rgba(255,255,255,.03);
+}
+.bt-prop-live h4{margin:0 0 10px;display:flex;align-items:center;gap:8px;font-size:.9rem}
+.bt-prop-live h4 svg{width:17px;height:17px}
+.bt-gauges{display:grid;gap:12px}
+/* Side by side once there is room; stacked below, where two
+   half-width tracks would each be too short to read a proportion
+   off. 561px is the documented scale's 560 step, plus one so it
+   cannot collide with the max-width rule on the same pixel. */
+@media (min-width:561px){.bt-gauges{grid-template-columns:1fr 1fr}}
+.bt-gauge-top{display:flex;align-items:baseline;justify-content:space-between;gap:8px;font-size:12px}
+.bt-gauge-top b{font-size:13px}
+.bt-gauge-top .sub{font-size:11px}
+.bt-gauge-track{
+  position:relative;height:6px;margin-block:6px 5px;
+  border-radius:999px;overflow:hidden;
+  background:color-mix(in srgb,var(--muted) 22%, transparent);
+}
+.bt-gauge-track > i{
+  display:block;height:100%;border-radius:inherit;
+  background:var(--ok);
+  /* Long enough to be a movement and short enough to keep up with a
+     snapshot twice a second. */
+  transition:width .4s var(--ease-out), background-color .3s ease;
+}
+/* The worst reading, as a tick on the track. An account that touched
+   4.9% of a 5% cap and recovered ends the run looking healthy, and
+   the live bar alone cannot say so. */
+.bt-gauge-track > u{
+  position:absolute;inset-block:0;inline-size:2px;
+  background:var(--warning);opacity:.85;
+  transition:inset-inline-start .4s var(--ease-out);
+}
+.bt-gauge.is-near .bt-gauge-track > i{background:var(--warning)}
+.bt-gauge.is-over .bt-gauge-track > i{background:var(--bad)}
+.bt-gauge.is-over .bt-gauge-top b{color:var(--bad)}
+.bt-gauge p.sub{margin:0;font-size:11px}
+@media (prefers-reduced-motion:reduce){
+  .bt-gauge-track > i,.bt-gauge-track > u{transition:none}
+}
+
+/* The breach, and the fact that the run ended on it. */
+.bt-prop-dead,.bt-prop-stop{
+  margin:10px 0 0;padding:8px 10px;
+  border:1px solid color-mix(in srgb,var(--bad) 40%,var(--line));
+  border-radius:10px;
+  background:color-mix(in srgb,var(--bad) 9%,transparent);
+  font-size:12px;line-height:1.55;color:var(--ink);
+}
+.bt-prop-stop{display:flex;align-items:flex-start;gap:7px}
+.bt-prop-stop svg{flex:none;width:15px;height:15px;margin-block-start:2px}
 
 /* The prop account's verdict under a result. Tinted by outcome, because
    "the strategy was profitable and the account still died" has to be

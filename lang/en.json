@@ -1558,7 +1558,11 @@
     "prop_refused": "Entries the rules refused",
     "prop_profile": "Profile",
     "prop_locked_at": "Failed on",
-    "prop_target_at": "Target reached on"
+    "prop_target_at": "Target reached on",
+    "prop_daily": "Daily loss",
+    "prop_dd": "Drawdown",
+    "prop_worst": "Worst in this run: {n}%",
+    "prop_halted": "The run stopped here — {why} ({at}). The figures above cover the period up to that bar and no further."
   },
   "chart": {
     "regime_hint": "The slider above shows direction and regime per chart — move between charts with the arrows.",

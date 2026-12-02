@@ -7325,6 +7325,25 @@ function btRobot() {
  * Expressly NOT derived from the live prop switch: the point of the
  * toggle is that a run can be judged by the funded-account rules
  * while the live desk is unarmed, and the reverse. */
+/* The two limits the run will be judged against, from the desk's own
+ * prop profile. Read live, not remembered: a trader who steps into
+ * the prop settings, tightens the daily loss and comes back must see
+ * the number they just set, or the panel is lying about the run it is
+ * describing.
+ */
+function btPropLimitsHtml() {
+  const pr = (S.snap && S.snap.prop && S.snap.prop.profile) || {};
+  const daily = Number(pr.max_daily_loss_pct) || 0;
+  const dd = Number(pr.max_drawdown_pct) || 0;
+  if (!daily && !dd) return "";
+  const cell = (label, v) => (v > 0
+    ? `<span>${esc(label)}</span><b class="mono">${fmt(v, 2)}%</b>` : "");
+  return `<div class="kv bt-prop-caps">
+    ${cell(I18N.t("bt.prop_daily"), daily)}
+    ${cell(I18N.t("bt.prop_dd"), dd)}
+  </div>`;
+}
+
 function btProp() {
   if (S._btProp == null) {
     try { S._btProp = localStorage.getItem("aurion.btProp") === "1"; } catch { S._btProp = false; }
@@ -10520,7 +10539,28 @@ const views = {
             <span>${esc(I18N.t("bt.prop"))}</span>
           </label>
           <button class="btn tiny ghost" id="bt-prop-go" type="button">${icon("shield")} ${esc(I18N.t("bt.prop_settings"))}</button>
-          <p class="sub bt-prop-hint${btProp() ? "" : " hidden"}" id="bt-prop-hint">${esc(I18N.t("bt.prop_hint"))}</p>
+          <!-- Revealed by the tick, and it slides rather than
+               appearing. Asked for in those words: the showing and
+               hiding should be animated.
+
+               It is not decoration. This panel changes what a run
+               MEANS, and a block of rules that blinks into existence
+               under the switch is read as a glitch - the motion is
+               what says "this appeared because you did that". The
+               height is animated with grid-template-rows 0fr->1fr so
+               the content keeps its natural height and nothing has to
+               be measured in JavaScript; see .bt-prop-reveal.
+
+               What it reveals is the two limits this run will be
+               judged against, read from the desk's own profile. A
+               switch labelled "prop rules" that shows nothing tells
+               the trader to go and look them up. -->
+          <div class="bt-prop-reveal${btProp() ? " is-on" : ""}" id="bt-prop-reveal" aria-hidden="${!btProp()}">
+            <div class="bt-prop-reveal-in">
+              <p class="sub bt-prop-hint" id="bt-prop-hint">${esc(I18N.t("bt.prop_hint"))}</p>
+              ${btPropLimitsHtml()}
+            </div>
+          </div>
         </div>
         ${backtestPeriodHtml()}
         <div class="row" style="margin-top:10px">
@@ -13331,8 +13371,19 @@ function bindView(view) {
     const propChk = $("bt-prop");
     if (propChk) propChk.onchange = () => {
       setBtProp(propChk.checked);
-      const hint = $("bt-prop-hint");
-      if (hint) hint.classList.toggle("hidden", !propChk.checked);
+      const rev = $("bt-prop-reveal");
+      if (rev) {
+        /* Re-read on the way IN rather than only at render time: the
+           usual route to this switch is via the prop settings, and
+           the numbers underneath it have to be the ones just set. */
+        if (propChk.checked) {
+          const inner = rev.querySelector(".bt-prop-caps");
+          const next = btPropLimitsHtml();
+          if (inner && next) inner.outerHTML = next;
+        }
+        rev.classList.toggle("is-on", propChk.checked);
+        rev.setAttribute("aria-hidden", String(!propChk.checked));
+      }
     };
     const propGo = $("bt-prop-go");
     if (propGo) propGo.onclick = () => openPropFocus();
@@ -14909,6 +14960,70 @@ function bindBacktestPeriod() {
   if (to) to.onchange = () => { S._btTo = String(to.value || ""); paintBacktestPeriod(); };
 }
 
+/* ------------------------------------------------------------------ *
+ * The prop account's two gauges, while the run goes.
+ *
+ * Asked for: with prop on, the drawdown and the daily loss have to be
+ * computed for that backtest, reset for every new one, and shown in
+ * the run - appearing and disappearing with the prop tick, animated.
+ *
+ * They are two bars rather than two numbers because the question is
+ * never "what is the drawdown", it is "how close is the drawdown to
+ * the line" - 3.8% is comfortable against a 10% cap and nearly fatal
+ * against 4%. The bar carries the number as well, so the exact figure
+ * is still readable; what the bar adds is the proportion, which is
+ * the part that is read at a glance while something else is being
+ * watched.
+ *
+ * The worst reading sits beside the live one. A run that touched 4.9%
+ * of a 5% daily cap and recovered ends with a flattering equity curve
+ * and was an hour from being over, and the live figure alone cannot
+ * say that.
+ *
+ * Reset is not handled here and does not need to be: the engine
+ * builds a fresh PropReplay for every run, so there is no previous
+ * account for a figure to survive from.
+ * ------------------------------------------------------------------ */
+function btPropGauges(pr) {
+  if (!pr || !pr.applied) return "";
+  const gauge = (key, label) => {
+    const now = Number(pr[key + "_pct"]);
+    const cap = Number(pr[key + "_limit"]);
+    const worst = Number(pr["worst_" + key + "_pct"]);
+    if (!Number.isFinite(now)) return "";
+    /* Against the cap where there is one. A profile that does not cap
+       this figure still reports it - the measurement is a fact about
+       the account - but there is no proportion to fill, so the track
+       stays empty rather than being filled against an invented
+       ceiling. */
+    const of = cap > 0 ? Math.max(0, Math.min(100, (now / cap) * 100)) : 0;
+    const ofWorst = cap > 0 ? Math.max(0, Math.min(100, (worst / cap) * 100)) : 0;
+    /* Three states, and the middle one is the point of the control:
+       "close" is the reading a trader needs before it becomes "over". */
+    const state = cap > 0 && now >= cap ? "is-over"
+      : cap > 0 && of >= 70 ? "is-near" : "";
+    return `<div class="bt-gauge ${state}">
+      <div class="bt-gauge-top">
+        <span>${esc(label)}</span>
+        <b class="mono"><span class="bt-gauge-now">${fmt(now, 2)}%</span>${cap > 0 ? ` <span class="sub">/ ${fmt(cap, 2)}%</span>` : ""}</b>
+      </div>
+      <div class="bt-gauge-track">
+        <i style="width:${of.toFixed(1)}%"></i>
+        ${cap > 0 && worst > now ? `<u style="inset-inline-start:${ofWorst.toFixed(1)}%"></u>` : ""}
+      </div>
+      <p class="sub">${esc(I18N.t("bt.prop_worst", { n: fmt(worst, 2) }))}</p>
+    </div>`;
+  };
+  return `<div class="bt-prop-live" id="bt-prop-live">
+    <h4>${icon("shield")} ${esc(I18N.t("bt.prop_result"))}${pr.profile ? ` · ${esc(String(pr.profile))}` : ""}</h4>
+    <div class="bt-gauges">
+      ${gauge("daily_loss", I18N.t("bt.prop_daily"))}
+      ${gauge("drawdown", I18N.t("bt.prop_dd"))}
+    </div>
+    ${pr.locked ? `<p class="bt-prop-dead">${esc(String(pr.lock_reason || ""))}</p>` : ""}
+  </div>`;
+}
+
 function renderBacktestLive(bt) {
   bt = bt || S.backtest || {};
   if (!bt.running) return "";
@@ -14940,6 +15055,7 @@ function renderBacktestLive(bt) {
       <span>${I18N.t("bt.live_bar")}</span><b class="mono">${at}</b>
       <span>${I18N.t("bt.live_position")}</span><b class="mono">${side}</b>
     </div>
+    ${btPropGauges(live.prop)}
     <div class="bt-live-chart">
       <canvas id="bt-replay"></canvas>
       <span class="bt-replay-at mono" id="bt-replay-at">${at}</span>
@@ -15014,7 +15130,11 @@ function paintBacktestLive(box, bt, running) {
   // becomes needed (the first snapshot arrives after the panel is up).
   const fresh = box.getAttribute("data-run") !== key;
   const needsCurve = lc.length > 1 && !box.querySelector("#bt-curve");
-  if (fresh || needsCurve) {
+  /* The gauges arrive with the first snapshot, which lands after the
+     panel is already up. Without this they would be missing for the
+     whole of a prop run that started before the engine answered. */
+  const needsProp = Boolean(snap.prop && snap.prop.applied) && !box.querySelector("#bt-prop-live");
+  if (fresh || needsCurve || needsProp) {
     box.innerHTML = renderBacktestLive(bt);
     box.setAttribute("data-run", key);
   } else {
@@ -15032,6 +15152,7 @@ function paintBacktestLive(box, bt, running) {
       cells[2].textContent = snap.at ? String(snap.at) : "—";
       cells[3].textContent = snap.open_side ? String(snap.open_side).toUpperCase() : "—";
     }
+    paintPropGauges(box, snap.prop);
   }
 
   if (lc.length > 1) requestAnimationFrame(() => drawEquityCurve(lc));
@@ -15043,6 +15164,58 @@ function paintBacktestLive(box, bt, running) {
   const stamp = box.querySelector("#bt-replay-at");
   if (stamp) stamp.textContent = snap.at ? String(snap.at) : "";
   paintReplay(box, bt, snap);
+}
+
+/* Move the gauges, do not rebuild them.
+ *
+ * Snapshots land about twice a second. Rewriting the block each time
+ * would restart the bar's width transition on every one of them, so
+ * the thing that is supposed to glide would stutter - and the whole
+ * value of a bar over a number is that it moves smoothly enough to be
+ * read out of the corner of an eye. Only the width, the figure and
+ * the state class are written; the CSS transition does the rest.
+ */
+function paintPropGauges(box, pr) {
+  const host = box.querySelector("#bt-prop-live");
+  if (!host) return;
+  if (!pr || !pr.applied) return;
+  const keys = ["daily_loss", "drawdown"];
+  host.querySelectorAll(".bt-gauge").forEach((el, i) => {
+    const key = keys[i];
+    if (!key) return;
+    const now = Number(pr[key + "_pct"]);
+    const cap = Number(pr[key + "_limit"]);
+    const worst = Number(pr["worst_" + key + "_pct"]);
+    if (!Number.isFinite(now)) return;
+    const of = cap > 0 ? Math.max(0, Math.min(100, (now / cap) * 100)) : 0;
+    const fill = el.querySelector(".bt-gauge-track > i");
+    if (fill) fill.style.width = of.toFixed(1) + "%";
+    const mark = el.querySelector(".bt-gauge-track > u");
+    if (mark && cap > 0) {
+      mark.style.insetInlineStart =
+        Math.max(0, Math.min(100, (worst / cap) * 100)).toFixed(1) + "%";
+      mark.hidden = !(worst > now);
+    }
+    /* Written as text into the two spans the renderer already laid
+       down, rather than as markup: nothing about the shape of this
+       line changes between snapshots, only the digits, and rewriting
+       the element would throw away the node the browser is currently
+       animating. */
+    const num = el.querySelector(".bt-gauge-top b > span.bt-gauge-now");
+    if (num) num.textContent = `${fmt(now, 2)}%`;
+    const note = el.querySelector("p.sub");
+    if (note) note.textContent = I18N.t("bt.prop_worst", { n: fmt(worst, 2) });
+    el.classList.toggle("is-over", cap > 0 && now >= cap);
+    el.classList.toggle("is-near", cap > 0 && now < cap && of >= 70);
+  });
+  /* The breach line is added rather than re-rendered, so the gauges
+     under it keep the frame they are mid-transition on. */
+  if (pr.locked && !host.querySelector(".bt-prop-dead")) {
+    const p = document.createElement("p");
+    p.className = "bt-prop-dead";
+    p.textContent = String(pr.lock_reason || "");
+    host.appendChild(p);
+  }
 }
 
 /* ------------------------------------------------------------------ *
@@ -15920,6 +16093,14 @@ function btPropVerdict(bt) {
   const cls = passed ? "ok" : (dead ? "bad" : "warn");
   const verdict = passed ? I18N.t("bt.prop_passed")
     : (dead ? I18N.t("bt.prop_failed") : I18N.t("bt.prop_survived"));
+  /* The run was CUT SHORT by the breach, and that has to be said
+     rather than left for the trader to infer from a short window.
+     Everything the result reports - the trade count, the win rate,
+     the net - covers the period up to this bar and no further,
+     because the account did not exist after it. A result that read
+     "18 trades" without saying it stopped on day four would be a
+     different claim about a different account. */
+  const stop = bt.prop_stopped;
   const refusals = pr.refusals && typeof pr.refusals === "object" ? pr.refusals : {};
   const rows = Object.keys(refusals)
     .sort((a, b) => (refusals[b] || 0) - (refusals[a] || 0))
@@ -15928,6 +16109,10 @@ function btPropVerdict(bt) {
   return `<div class="bt-prop-verdict is-${cls}">
     <h4>${icon("shield")} ${esc(I18N.t("bt.prop_result"))}</h4>
     <p class="bt-prop-say"><b>${esc(verdict)}</b>${pr.profile ? ` · ${esc(String(pr.profile))}` : ""}</p>
+    ${stop ? `<p class="bt-prop-stop">${icon("close")} ${esc(I18N.t("bt.prop_halted", {
+      why: String(stop.why || ""), at: String(stop.at || ""),
+    }))}</p>` : ""}
+    ${btPropGauges(pr)}
     ${dead && pr.lock_reason ? `<p class="sub">${esc(String(pr.lock_reason))}${pr.locked_at ? ` · ${esc(String(pr.locked_at))}` : ""}</p>` : ""}
     ${passed && pr.target_hit_at ? `<p class="sub">${esc(I18N.t("bt.prop_target_at"))} ${esc(String(pr.target_hit_at))}</p>` : ""}
     ${rows ? `<p class="sub" style="margin-top:8px">${esc(I18N.t("bt.prop_refused"))} · ${fmt(pr.refused_total || 0, 0)}</p><div class="kv bt-prop-ref">${rows}</div>` : ""}
