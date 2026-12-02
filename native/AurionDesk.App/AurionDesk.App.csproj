@@ -32,7 +32,12 @@
     <!-- Index Strings\**\*.resw, which is what makes the index exist
          at all. See Strings\en-US\Resources.resw: without an index the
          first templated control cannot find its default style, and
-         the window dies at the first text field with E_FAIL. -->
+         the window dies at the first text field with E_FAIL.
+
+         The glob is the SDK's own - naming the file as well is a
+         duplicate item and a hard error (NETSDK1022). The index was
+         being built all along once the resw existed; what was missing
+         was carrying it into the publish folder, below. -->
     <EnableDefaultPriItems>true</EnableDefaultPriItems>
     <!-- See AurionDesk.Ui.csproj: true so that `dotnet build` can
          generate the resource index at all, not because anything here
@@ -100,14 +105,6 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="1.6.241114003" />
-  </ItemGroup>
-
-  <!-- Named rather than left to the default glob, which did not pick it
-       up: without an indexed resource the tooling writes no index, and
-       without an index no templated control can find its default
-       style. See Strings\en-US\Resources.resw. -->
-  <ItemGroup>
-    <PRIResource Include="Strings\**\*.resw" />
   </ItemGroup>
 
   <!-- Publishing does not carry the index the way it carries an
