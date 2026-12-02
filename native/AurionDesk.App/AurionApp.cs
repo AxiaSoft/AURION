@@ -74,11 +74,21 @@ public sealed class AurionApp : Application
                 + "every view will report what it cannot reach");
         }
 
-        /* AURION_BARE_WINDOW puts one line of text in the window and
-           nothing else. If that survives, the fault is in what the
-           desk draws; if it does not, it is in the window itself. A
-           bisect takes two runs and no guesses. */
+        /* How much of the interface to put in the window. The bare
+           window survived where the desk did not, so the fault is in
+           what the desk draws, and this is how the rest of the bisect
+           is run: "bare" is one line of text, "shell" is the frame
+           with nothing in it, "login" is the frame and the sign-in,
+           and anything else is the product.
+
+           AURION_BARE_WINDOW is kept as the name of the first rung,
+           because it is the one already in somebody's shell. */
+        var stage = Environment.GetEnvironmentVariable("AURION_WINDOW_STAGE") ?? "";
         if (Environment.GetEnvironmentVariable("AURION_BARE_WINDOW") is not (null or ""))
+            stage = "bare";
+        if (stage.Length > 0) Program.Note($"stage: {stage}");
+
+        if (stage == "bare")
         {
             _window.Content = new TextBlock
             {
@@ -87,7 +97,6 @@ public sealed class AurionApp : Application
                 VerticalAlignment = Microsoft.UI.Xaml.VerticalAlignment.Center,
             };
             _window.Activate();
-            Program.Note("bare, by AURION_BARE_WINDOW");
             Program.Note(Program.Up);
             return;
         }
@@ -102,6 +111,14 @@ public sealed class AurionApp : Application
            pool, one timeout, one token, one answer per poll. */
         var session = new Session();
         var desk = new DeskClient(session);
+
+        if (stage == "shell")
+        {
+            _window.Content = Framed(shell, theme);
+            _window.Activate();
+            Program.Note(Program.Up);
+            return;
+        }
 
         var command = new CommandPage(shell, lang, desk, session);
         /* Command drives the light in the bar: there is one poll, and
@@ -143,6 +160,16 @@ public sealed class AurionApp : Application
            that has to be re-learned at the worst moment. Disabled
            says the same thing without a sentence to translate. */
         var login = new LoginPage(shell, kit, desk, session);
+        if (stage == "login")
+        {
+            var only = Framed(shell, theme);
+            shell.SetRail(Array.Empty<string>());
+            shell.Show(login);
+            _window.Content = only;
+            _window.Activate();
+            Program.Note(Program.Up);
+            return;
+        }
         session.Changed += () => Program.Guarded(() =>
         {
             shell.SetRail(session.SignedIn ? pages.Keys : Array.Empty<string>());
@@ -161,6 +188,15 @@ public sealed class AurionApp : Application
         _window.Content = root;
         _window.Activate();
         Program.Note(Program.Up);
+    }
+
+    /// <summary>The frame, painted and ready to be given content.</summary>
+    private static Grid Framed(Shell shell, string theme)
+    {
+        var root = shell.Build(new Grid());
+        shell.SetRail(Array.Empty<string>());
+        root.Background = Brush(theme, "Bg");
+        return root;
     }
 
     /// <summary>
