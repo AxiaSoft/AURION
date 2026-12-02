@@ -76,6 +76,9 @@ function icon(name) {
        stroked in currentColor, no fill. */
     power: '<path d="M7.1 6.6a7.5 7.5 0 109.8 0"/><line x1="12" y1="3" x2="12" y2="11.5"/>',
     chevron: '<polyline points="6,9.5 12,15.5 18,9.5"/>',
+    /* Points left in an LTR layout and is flipped by the RTL rules in
+       app.css along with the rest of the directional glyphs. */
+    back: '<line x1="20" y1="12" x2="5" y2="12"/><polyline points="11,6 5,12 11,18"/>',
     heart: '<path d="M12 20s-7.5-4.4-7.5-9.4A4.1 4.1 0 0112 8.2a4.1 4.1 0 017.5 2.4c0 5-7.5 9.4-7.5 9.4z"/>',
     lock: '<rect x="4.5" y="10.5" width="15" height="10" rx="2"/><path d="M8 10.5V7.8a4 4 0 018 0v2.7"/>',
     headset: '<path d="M4.5 14v-2a7.5 7.5 0 0115 0v2"/><rect x="2.8" y="13.5" width="4" height="6" rx="1.6"/><rect x="17.2" y="13.5" width="4" height="6" rx="1.6"/><path d="M19.2 19.5a3.4 3.4 0 01-3.4 2.3H13"/>',
@@ -5337,8 +5340,34 @@ function closeChartDesk() {
   show("charts", { animate: true, closeMenu: false });
 }
 
+/* The prop rules on a page of their own, and the way back.
+ *
+ * A mode on the settings view rather than a new view, so that the
+ * form, its bindings and its live-apply path are the one copy that
+ * Settings already uses. What is remembered is where the trader came
+ * FROM, because "back to backtest" has to be true - the same button
+ * reached from Settings would be a lie, and so it is not rendered
+ * there: the mode is only ever entered from here.
+ */
+function openPropFocus() {
+  S._setFocus = "prop";
+  S._setFocusFrom = S.view || "backtest";
+  show("settings");
+}
+
+function closePropFocus() {
+  const back = S._setFocusFrom || "backtest";
+  S._setFocus = "";
+  S._setFocusFrom = "";
+  show(back);
+}
+
 function show(view, opts) {
   opts = opts || {};
+  /* Leaving settings by any other route - the rail, the header, a
+     keyboard shortcut - drops the focus, or the next visit to
+     Settings would open with seven of its eight sections missing. */
+  if (view !== "settings") { S._setFocus = ""; S._setFocusFrom = ""; }
   const stage = $("stage");
   if (!stage) return;
   const prev = S.mountedView;
@@ -7278,6 +7307,29 @@ function btRobot() {
   return S._btRobot === true;
 }
 
+/* Prop mode for the backtest, remembered across re-renders.
+ *
+ * Kept in S rather than read from the checkbox because the backtest
+ * form is re-rendered from scratch on every snapshot, and remembered
+ * in localStorage because "replay under prop rules" is a habit, not a
+ * per-run decision - a trader preparing for a challenge wants every
+ * run that way and should not have to re-tick it after each restart.
+ *
+ * Expressly NOT derived from the live prop switch: the point of the
+ * toggle is that a run can be judged by the funded-account rules
+ * while the live desk is unarmed, and the reverse. */
+function btProp() {
+  if (S._btProp == null) {
+    try { S._btProp = localStorage.getItem("aurion.btProp") === "1"; } catch { S._btProp = false; }
+  }
+  return S._btProp === true;
+}
+
+function setBtProp(on) {
+  S._btProp = Boolean(on);
+  try { localStorage.setItem("aurion.btProp", S._btProp ? "1" : "0"); } catch { /* */ }
+}
+
 function strategyItems() {
   const st = S.snap?.strategy || {};
   const items = st.items && st.items.length ? st.items : [
@@ -8058,6 +8110,62 @@ function switchRow(o) {
  * own, and the rest flow in columns that break wherever they like, so a
  * short card no longer reserves the height of a tall one beside it.
  */
+/* The approval stage, as a trader sets it.
+ *
+ * Three complaints, one card. "The entry is late" is the chase limit.
+ * "It trades a signal that is still forming, and even names it in the
+ * notification, when the direction is not decided yet" is the
+ * unfinished-candle switch, off by default. "It should confirm first,
+ * and only trade when it is confident - it should not trade every
+ * signal, it should use some judgement" is the bars-that-must-agree
+ * and the conviction floor.
+ *
+ * They are settings rather than fixed engine behaviour because
+ * "judgement" is not a number anyone else can choose: a scalper who
+ * waits two closed bars has missed the move, and a swing trader who
+ * waits none is trading noise. What the desk can do is state the
+ * question clearly and then obey the answer.
+ */
+function approvalCardHtml() {
+  const c = (S.snap && S.snap.conviction) || {};
+  const on = c.enabled !== false;
+  const last = (S.snap && S.snap.last_approval) || null;
+  const floor = Number(c.min_score ?? 0.55);
+  const bars = Number(c.confirm_bars ?? 1);
+  const chase = Number(c.max_chase_atr ?? 0.5);
+  return `<div class="card" id="set-approval">
+    <h3 class="card-h">${icon("shield")} ${I18N.t("settings.sec_approval")}</h3>
+    <p class="sub">${I18N.t("settings.why_approval")}</p>
+    <hr class="set-rule" />
+    ${switchRow({ id: "ap-on", title: I18N.t("settings.approval_on"),
+      sub: I18N.t("settings.approval_on_hint"), on })}
+    <div class="ap-fields${on ? "" : " is-off"}" id="ap-fields">
+      <div class="field conf-field">
+        <span class="conf-head">${I18N.t("settings.approval_score")}<b class="mono conf-pct" id="ap-score-n">${Math.round(floor * 100)}%</b></span>
+        <input id="ap-score" type="range" step="0.01" min="0" max="0.95" value="${floor}"
+               aria-label="${esc(I18N.t("settings.approval_score"))}" />
+      </div>
+      <p class="sub">${I18N.t("settings.approval_score_hint")}</p>
+      <div class="field conf-field">
+        <span class="conf-head">${I18N.t("settings.approval_bars")}<b class="mono conf-pct" id="ap-bars-n">${bars}</b></span>
+        <input id="ap-bars" type="range" step="1" min="1" max="5" value="${bars}"
+               aria-label="${esc(I18N.t("settings.approval_bars"))}" />
+      </div>
+      <p class="sub">${I18N.t("settings.approval_bars_hint")}</p>
+      <div class="field conf-field">
+        <span class="conf-head">${I18N.t("settings.approval_chase")}<b class="mono conf-pct" id="ap-chase-n">${chase.toFixed(2)} ATR</b></span>
+        <input id="ap-chase" type="range" step="0.05" min="0" max="3" value="${chase}"
+               aria-label="${esc(I18N.t("settings.approval_chase"))}" />
+      </div>
+      <p class="sub">${I18N.t("settings.approval_chase_hint")}</p>
+      ${switchRow({ id: "ap-forming", title: I18N.t("settings.approval_forming"),
+        sub: I18N.t("settings.approval_forming_hint"), on: c.allow_forming === true })}
+      ${last && last.code && last.code !== "approved"
+        ? `<p class="sub ap-last">${esc(String(last.why || ""))}</p>` : ""}
+    </div>
+  </div>`;
+}
+
 function robotPanelHtml() {
   const st = S.snap?.strategy || {};
   /* The desk's default lot, stepped on the active instrument's own
@@ -8199,6 +8307,8 @@ function robotPanelHtml() {
         <p class="sub" id="ai-conf-why">${I18N.t("strategies.min_conf_help")}</p>
         ${aiCeilingWarning(st)}
       </div>
+
+      ${approvalCardHtml()}
 
       <div class="card">
         ${switchRow({
@@ -9242,7 +9352,7 @@ function propFormHtml() {
         <p class="sub pr-throttle-note">${I18N.t(pr.throttle_entries ? "risk.throttle_on" : "risk.throttle_off")}</p>
       </section>
     </fieldset>
-    ${locked ? "" : `<div class="pr-save"><button class="btn block" id="pr-save" type="button">${I18N.t("risk.save")}</button></div>`}`;
+    ${locked ? "" : `<p class="sub pr-live-note" id="pr-live-note">${I18N.t("risk.live_note")}</p>`}`;
 }
 
 
@@ -10393,6 +10503,18 @@ const views = {
           </label>
         </div>
         <p class="sub bt-robot-hint${btRobot() ? "" : " hidden"}" id="bt-robot-hint">${esc(I18N.t("bt.robot_hint"))}</p>
+        <!-- Prop mode. Its own row under the form because it changes
+             what the whole run MEANS - not "which strategy" but "by
+             whose rules" - and because the way to the rules it will
+             apply belongs beside the switch that turns them on. -->
+        <div class="bt-prop" id="bt-prop-row">
+          <label class="chk">
+            <input type="checkbox" id="bt-prop"${btProp() ? " checked" : ""}>
+            <span>${esc(I18N.t("bt.prop"))}</span>
+          </label>
+          <button class="btn tiny ghost" id="bt-prop-go" type="button">${icon("shield")} ${esc(I18N.t("bt.prop_settings"))}</button>
+          <p class="sub bt-prop-hint${btProp() ? "" : " hidden"}" id="bt-prop-hint">${esc(I18N.t("bt.prop_hint"))}</p>
+        </div>
         ${backtestPeriodHtml()}
         <div class="row" style="margin-top:10px">
           <button class="btn" id="h-bt" type="button"${running || !items.length ? " disabled" : ""}>${running ? I18N.t("history.backtest_running") : I18N.t("history.backtest_run")}</button>
@@ -10523,6 +10645,41 @@ const views = {
        the end overriding all of them. That is now one block. */
     const mt = S.snap?.mt5 || {};
     const tab = S.setTab || "set-robot";
+
+    /* Focused mode: the prop rules, and nothing else at all.
+     *
+     * Asked for by name. The route is "I am in the backtest, I want
+     * the prop rules the run is about to use, I want to set them, and
+     * I want to be back where I was" - and the ordinary settings page
+     * answers none of that well. It arrives with a rail of eight
+     * sections to scan past, and under the prop form sits the prop
+     * guide, which is forty rows of explanation that are exactly what
+     * someone who came here deliberately does not need.
+     *
+     * So in this mode the rail, the sheet and the guide are all gone,
+     * the page is the prop form, and the one piece of navigation is
+     * the way back. It is a MODE rather than a separate view because
+     * the form, its bindings and its live-apply path have to be the
+     * same ones - a second copy of the prop form is two places to fix
+     * every prop bug. */
+    if (S._setFocus === "prop") {
+      return `<div class="set-desk stx is-focus">
+        <div class="set-main">
+          <section class="set-block" id="set-prop">
+            <header class="stx-head set-focus-head">
+              <button class="btn tiny ghost set-back" id="set-focus-back" type="button">
+                ${icon("back")} ${esc(I18N.t("risk.back_to_bt"))}
+              </button>
+              <h2 class="set-title">${I18N.t("risk.focus_title")}</h2>
+              <p class="stx-why sub">${I18N.t("risk.focus_hint")}</p>
+            </header>
+            ${licFeat("prop")
+              ? `${propStatusHtml()}${propFormHtml()}`
+              : lockedUpgradeCard("prop")}
+          </section>
+        </div>
+      </div>`;
+    }
 
     /* The rail is names and nothing else.
 
@@ -13164,6 +13321,14 @@ function bindView(view) {
       const hint = $("bt-robot-hint");
       if (hint) hint.classList.toggle("hidden", !S._btRobot);
     };
+    const propChk = $("bt-prop");
+    if (propChk) propChk.onchange = () => {
+      setBtProp(propChk.checked);
+      const hint = $("bt-prop-hint");
+      if (hint) hint.classList.toggle("hidden", !propChk.checked);
+    };
+    const propGo = $("bt-prop-go");
+    if (propGo) propGo.onclick = () => openPropFocus();
     const stopBt = $("bt-stop");
     if (stopBt) stopBt.onclick = () => cancelBacktest();
     const goBt = $("h-bt");
@@ -13194,6 +13359,7 @@ function bindView(view) {
         kind: String((stOpt && stOpt.dataset && stOpt.dataset.kind) || "builtin"),
         from: r.from,
         to: r.to,
+        prop: btProp(),
       });
     };
   }
@@ -13251,6 +13417,20 @@ function bindView(view) {
        the stage, so this is belt and braces for anyone who re-renders
        the view directly. */
     sweepSetSheet();
+    /* The focused prop page has no rail, no sheet and none of the
+       other sections, so binding them would be binding nothing. Only
+       the prop form and the way back exist here. */
+    if (S._setFocus === "prop") {
+      bindPropForm();
+      bindPropEnable();
+      const back = $("set-focus-back");
+      if (back) back.onclick = () => closePropFocus();
+      // Without a licence this page is the upgrade card, and the
+      // card's links are wired at the tail of this function that the
+      // early return skips.
+      bindUpgradeLinks($("stage"));
+      return;
+    }
     bindRobotPanel();
     bindNotifySounds($("stage"));
     bindTelegramPanel();
@@ -13699,7 +13879,62 @@ function paintSwitch(el, on) {
   el.setAttribute("aria-pressed", on ? "true" : "false");
 }
 
+/* The approval controls, applied as they are moved.
+ *
+ * Same reasoning as the prop form: these are limits on a robot that
+ * is trading now, and a number sitting unsaved in a box while the
+ * robot keeps taking the trades it was told to is the failure mode,
+ * not the safeguard. Debounced for the sliders, which fire
+ * continuously while being dragged. */
+function bindApprovalPanel() {
+  const sw = $("ap-on");
+  const fields = $("ap-fields");
+  if (!sw && !fields) return;
+  let timer = 0;
+
+  const read = () => ({
+    enabled: sw ? sw.classList.contains("on") : true,
+    min_score: Number($("ap-score")?.value ?? 0.55),
+    confirm_bars: Number($("ap-bars")?.value ?? 1),
+    max_chase_atr: Number($("ap-chase")?.value ?? 0.5),
+    allow_forming: Boolean($("ap-forming")?.classList.contains("on")),
+  });
+
+  const push = async () => {
+    timer = 0;
+    const body = read();
+    const r = await API.post("/api/auto", { conviction: body });
+    if (!r || r.ok === false) { toast(errText(r)); return; }
+    S.snap = S.snap || {};
+    S.snap.conviction = r.conviction || body;
+  };
+  const queue = () => { clearTimeout(timer); timer = setTimeout(push, 350); };
+
+  if (sw) sw.onclick = () => {
+    const on = !sw.classList.contains("on");
+    paintSwitch(sw, on);
+    if (fields) fields.classList.toggle("is-off", !on);
+    queue();
+  };
+  const fm = $("ap-forming");
+  if (fm) fm.onclick = () => { paintSwitch(fm, !fm.classList.contains("on")); queue(); };
+
+  const live = (id, out, fmtv) => {
+    const el = $(id);
+    const lbl = $(out);
+    if (!el) return;
+    el.oninput = () => {
+      if (lbl) lbl.textContent = fmtv(Number(el.value));
+      queue();
+    };
+  };
+  live("ap-score", "ap-score-n", (v) => `${Math.round(v * 100)}%`);
+  live("ap-bars", "ap-bars-n", (v) => String(v));
+  live("ap-chase", "ap-chase-n", (v) => `${v.toFixed(2)} ATR`);
+}
+
 function bindRobotPanel() {
+  bindApprovalPanel();
   const auto = $("st-auto");
   if (auto) auto.onclick = async () => {
     if (auto.dataset.busy) return;
@@ -14347,13 +14582,81 @@ function bindPropForm() {
       }
     };
   }
-  const save = $("pr-save");
-  if (!save) return;
-  save.onclick = async () => {
+  bindPropLive();
+}
+
+/* Every prop control applies itself, the moment it is moved.
+ *
+ * Asked for: "whatever I change in prop has to apply immediately -
+ * no save-profile button, in Settings and from the backtest alike".
+ * The button was not a safety net, which is the usual argument for
+ * keeping one. These are not destructive edits; they are limits on a
+ * robot, and the dangerous state was the one the button created - a
+ * form full of numbers that LOOK like the rules in force while the
+ * robot is still trading the old ones. A trader who tightened the
+ * daily loss, walked away and did not press Save had tightened
+ * nothing.
+ *
+ * Only the custom profile is editable - the built-ins ship disabled -
+ * so nothing here can rewrite a factory preset.
+ *
+ * Debounced, because an editable number field fires on every
+ * keystroke and "0.5" is four of them, two of which ("0" and "0.")
+ * are rules nobody meant to set. 450 ms is long enough to finish
+ * typing a number and short enough that nobody reaches for a button.
+ */
+function bindPropLive() {
+  const host = document.querySelector(".prop-fields");
+  if (!host || host.dataset.liveBound) return;
+  host.dataset.liveBound = "1";
+  const note = $("pr-live-note");
+  let timer = 0;
+  let pending = false;
+
+  const push = async () => {
+    timer = 0;
+    pending = false;
     const r = await API.post("/api/prop", { profile: customPropPayload() });
-    if (!licGateToast(r)) toast(r.ok ? I18N.t("common.save") : (errText(r)));
-    if (r.ok) await reloadSettings();
+    if (licGateToast(r)) return;
+    if (!r.ok) {
+      /* A refusal must be loud. A silent failure here is the exact
+         fault the save button was being blamed for, with the button
+         removed. */
+      toast(errText(r));
+      return;
+    }
+    S.snap = S.snap || {};
+    S.snap.prop = { ...(S.snap.prop || {}), profile: r.data || customPropPayload(), ...(r.prop || {}) };
+    if (note) {
+      note.textContent = I18N.t("risk.live_saved");
+      note.classList.add("is-live");
+      clearTimeout(note._t);
+      note._t = setTimeout(() => {
+        note.textContent = I18N.t("risk.live_note");
+        note.classList.remove("is-live");
+      }, 1400);
+    }
+    /* Deliberately NOT reloadSettings(). Re-rendering the form under
+       the pointer would take the focus out of the box being typed in,
+       which is how a live-applying form becomes unusable. The engine
+       has the value; the input already shows it. */
   };
+
+  const queue = () => {
+    pending = true;
+    clearTimeout(timer);
+    timer = setTimeout(push, 450);
+  };
+
+  /* `input` for the boxes as they are typed, `change` for the
+     checkboxes, the selects and the time fields - which do not fire
+     `input` in every engine the desk has to survive. */
+  host.addEventListener("input", queue);
+  host.addEventListener("change", queue);
+  /* Leaving the page with an edit still in the debounce window would
+     throw it away, which is the one way this could lose a change. */
+  host.addEventListener("focusout", () => { if (pending) { clearTimeout(timer); push(); } });
+  window.addEventListener("beforeunload", () => { if (pending) { clearTimeout(timer); push(); } });
 }
 
 /* ------------------------------------------------- backtest, while running
@@ -15579,7 +15882,50 @@ function renderBacktestCard(bt) {
       <span>${I18N.t("history.net")}</span><b class="${clsPnl(m.net)}">${fmt(m.net)}</b>
       <span>${I18N.t("history.trades")}</span><b>${fmt(m.trades || (bt.trades || []).length, 0)}</b>
     </div>
+    ${btPropVerdict(bt)}
     ${btProvenance(bt)}`;
+}
+
+/* The prop account's verdict on the run.
+ *
+ * Shown only when the run was a prop run, and placed above the
+ * provenance because it answers the question the trader actually
+ * came with. A profit factor of 2.4 and a dead account is a common
+ * pairing and the most dangerous thing a backtest can hide: the
+ * strategy made money and the challenge was still lost on day four,
+ * because the equity curve went through a 6% day on its way up.
+ *
+ * The refusal counts are given for the same reason. A strategy whose
+ * entries were turned away four hundred times by the session window
+ * did not really produce this curve; it produced a different one,
+ * and knowing WHICH rule did the turning away is the difference
+ * between changing the session and abandoning the strategy. */
+function propRefusalLabel(code) {
+  const key = "risk.refuse_" + String(code || "");
+  return I18N.has(key) ? I18N.t(key) : String(code || "");
+}
+
+function btPropVerdict(bt) {
+  const pr = bt && bt.prop;
+  if (!pr || !pr.applied) return "";
+  const passed = Boolean(pr.passed);
+  const dead = Boolean(pr.locked);
+  const cls = passed ? "ok" : (dead ? "bad" : "warn");
+  const verdict = passed ? I18N.t("bt.prop_passed")
+    : (dead ? I18N.t("bt.prop_failed") : I18N.t("bt.prop_survived"));
+  const refusals = pr.refusals && typeof pr.refusals === "object" ? pr.refusals : {};
+  const rows = Object.keys(refusals)
+    .sort((a, b) => (refusals[b] || 0) - (refusals[a] || 0))
+    .map((k) => `<span>${esc(propRefusalLabel(k))}</span><b>${fmt(refusals[k], 0)}</b>`)
+    .join("");
+  return `<div class="bt-prop-verdict is-${cls}">
+    <h4>${icon("shield")} ${esc(I18N.t("bt.prop_result"))}</h4>
+    <p class="bt-prop-say"><b>${esc(verdict)}</b>${pr.profile ? ` · ${esc(String(pr.profile))}` : ""}</p>
+    ${dead && pr.lock_reason ? `<p class="sub">${esc(String(pr.lock_reason))}${pr.locked_at ? ` · ${esc(String(pr.locked_at))}` : ""}</p>` : ""}
+    ${passed && pr.target_hit_at ? `<p class="sub">${esc(I18N.t("bt.prop_target_at"))} ${esc(String(pr.target_hit_at))}</p>` : ""}
+    ${rows ? `<p class="sub" style="margin-top:8px">${esc(I18N.t("bt.prop_refused"))} · ${fmt(pr.refused_total || 0, 0)}</p><div class="kv bt-prop-ref">${rows}</div>` : ""}
+    ${(pr.notes || []).length ? `<ul class="sub bt-prop-notes">${pr.notes.map((n) => `<li>${esc(String(n))}</li>`).join("")}</ul>` : ""}
+  </div>`;
 }
 
 /**
@@ -16138,6 +16484,7 @@ async function startBacktest(opts) {
   const kind = String(o.kind || "builtin");
   const from = String(o.from || "");
   const to = String(o.to || "");
+  const prop = Boolean(o.prop);
   if (!symbol || !liveSymbols().some((x) => x.symbol === symbol)) {
     toast(I18N.t("exec.no_ea_symbol"));
     return false;
@@ -16154,7 +16501,7 @@ async function startBacktest(opts) {
     S._btFrom = from;
     S._btTo = to;
   }
-  S.backtest = { running: true, mode: "backtest", symbol, timeframe, strategy: name, progress: 0, from, to };
+  S.backtest = { running: true, mode: "backtest", symbol, timeframe, strategy: name, progress: 0, from, to, prop };
   // Put the live panel up and scroll to it immediately. The run is
   // watched in the same place the result will appear, so the trader
   // never has to hunt for either. A run started from the calendar also
@@ -16175,6 +16522,9 @@ async function startBacktest(opts) {
     // bug: a replay longer than the proxy's 25 second patience came
     // back as "engine offline" after finishing perfectly.
     const body = { symbol, timeframe, strategy: { kind, name } };
+    // The engine reads the desk's own prop profile when this is set,
+    // whatever the live prop switch says. See trader.backtest_run.
+    if (prop) body.prop = true;
     if (from) body.from = from;
     if (to) body.to = to;
     const r = await postBacktestWhenHistoryIsReady(body);

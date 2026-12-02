@@ -451,7 +451,23 @@
     "no_limit": "No limit set",
     "throttle": "Apply the trade-count limits",
     "throttle_on": "The count limits above — open trades, per symbol, per day, the gap between entries and the losing streak — are being enforced. They are AURION's own brake, not a firm's rule, and they will reduce how many trades the robot takes.",
-    "throttle_off": "Only the money limits are enforced: daily loss, drawdown, lot size, hours, news and the symbol list. The count boxes above keep their numbers but nothing is refused for taking too many trades."
+    "throttle_off": "Only the money limits are enforced: daily loss, drawdown, lot size, hours, news and the symbol list. The count boxes above keep their numbers but nothing is refused for taking too many trades.",
+    "focus_title": "Prop rules",
+    "focus_hint": "Only the prop rules are shown. Every change applies the moment you make it.",
+    "back_to_bt": "Back to backtest",
+    "live_note": "Changes apply immediately — there is nothing to save.",
+    "live_saved": "Applied",
+    "refuse_locked": "Account locked",
+    "refuse_day_closed": "Day already closed",
+    "refuse_symbol": "Symbol not allowed",
+    "refuse_hours": "Outside trading hours",
+    "refuse_hedging": "Hedging not allowed",
+    "refuse_max_open": "Too many open trades",
+    "refuse_per_symbol": "Too many on that symbol",
+    "refuse_per_day": "Daily trade count reached",
+    "refuse_losing_streak": "Losing streak limit",
+    "refuse_gap": "Too soon after the last entry",
+    "refuse_lot": "No lot size left under the rules"
   },
   "money": {
     "title": "Money management — the stop cap",
@@ -722,7 +738,19 @@
     "sheet_open": "All settings",
     "sheet_title": "Settings sections",
     "sheet_close": "Close the list",
-    "sheet_drag": "Drag to close"
+    "sheet_drag": "Drag to close",
+    "sec_approval": "Signal approval",
+    "why_approval": "A strategy saying \"buy\" is a nomination, not an order. This is what turns one into the other.",
+    "approval_on": "Approve signals before trading them",
+    "approval_on_hint": "Off, the robot trades every setup its strategy produces.",
+    "approval_score": "Conviction floor",
+    "approval_score_hint": "How good a setup has to be. Higher means fewer trades, and only the ones the desk rates highly.",
+    "approval_bars": "Closed bars that must agree",
+    "approval_bars_hint": "1 is the signalling bar itself. Raising it buys confirmation with a whole bar of lateness.",
+    "approval_chase": "Never chase further than",
+    "approval_chase_hint": "In ATR, from the level the setup named. Past it the trade on offer is not the one that was judged — this is what stops a late entry.",
+    "approval_forming": "Allow entries on an unfinished candle",
+    "approval_forming_hint": "Off by default, and it should stay off unless you are running a tick strategy: half of a bullish engulfing is a long red candle."
   },
   "style": {
     "title": "Trade model",
@@ -1261,7 +1289,8 @@
     "telegram_hint": "notifications",
     "update_hint": "version & updates",
     "system_hint": "license & service",
-    "notify_hint": "sounds & alerts"
+    "notify_hint": "sounds & alerts",
+    "approval_hint": "What has to be true before an order goes out"
   },
   "upd": {
     "title": "System updates",
@@ -1518,7 +1547,18 @@
     "cancelled_toast": "Backtest stopped",
     "cancelled_note": "You stopped this run. The figures below cover only the bars that were replayed before it stopped, not the whole period.",
     "period_short": "Only {have} onwards could be downloaded for this period — {days} days of what you asked for, starting {asked}, are not in the terminal. The figures below cover the shorter period.",
-    "why_cancelled": "Run stopped"
+    "why_cancelled": "Run stopped",
+    "prop": "Prop rules",
+    "prop_hint": "Replay this strategy as a funded account: the daily loss, the drawdown, the lot ceilings, the session window and the hold limits all apply. Independent of the prop switch in Settings.",
+    "prop_settings": "Prop settings",
+    "prop_result": "Prop account",
+    "prop_passed": "Target reached",
+    "prop_failed": "Account failed",
+    "prop_survived": "Still alive, target not reached",
+    "prop_refused": "Entries the rules refused",
+    "prop_profile": "Profile",
+    "prop_locked_at": "Failed on",
+    "prop_target_at": "Target reached on"
   },
   "chart": {
     "regime_hint": "The slider above shows direction and regime per chart — move between charts with the arrows.",
@@ -2109,6 +2149,10 @@
     "news_block": "A news blackout is in force",
     "news_block_fix": "Wait for the window to pass.",
     "license": "The free plan's trading limit has been reached",
-    "license_fix": "Upgrade, or wait for the window to reset."
+    "license_fix": "Upgrade, or wait for the window to reset.",
+    "forming_bar": "The candle had not closed",
+    "low_conviction": "Not confident enough",
+    "not_confirmed": "Not confirmed yet",
+    "chased": "Price had already gone"
   }
 }

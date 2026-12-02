@@ -6213,6 +6213,70 @@ input[type="number"]::-webkit-inner-spin-button{
 
 .pr-save{margin-block-start:14px}
 
+/* ---------------------------------------------------------------------
+ * The save button is gone; this line stands in its place.
+ *
+ * Something has to occupy that slot, or a form whose last control used
+ * to sit above a button now ends flush against the card edge and reads
+ * as truncated. It also does the job the button did - telling the
+ * trader the state of their edit - which is the only part of the
+ * button worth keeping.
+ * ------------------------------------------------------------------ */
+.pr-live-note{
+  margin-block-start:14px;
+  padding-block-start:10px;
+  border-block-start:1px solid var(--line);
+  transition:color .18s ease;
+}
+.pr-live-note.is-live{color:var(--ok);font-weight:600}
+
+/* The prop rules on their own page, reached from the backtest. No rail,
+   so the single column centres itself instead of sitting where the rail
+   left it. */
+.set-desk.is-focus{display:block;max-width:860px;margin-inline:auto}
+.set-desk.is-focus .set-main{width:100%}
+.set-focus-head{display:flex;flex-direction:column;align-items:flex-start;gap:8px}
+.set-focus-head .set-back{align-self:flex-start}
+.set-focus-head .set-back svg{width:16px;height:16px}
+/* The glyph points towards the start of the line, whichever way the
+   line runs. */
+html[dir="rtl"] .set-focus-head .set-back svg{transform:scaleX(-1)}
+
+/* Prop mode in the backtest form. */
+.bt-prop{
+  display:flex;align-items:center;gap:12px;flex-wrap:wrap;
+  margin-block-start:12px;padding-block-start:12px;
+  border-block-start:1px solid var(--line);
+}
+.bt-prop .chk{display:flex;align-items:center;gap:8px;cursor:pointer}
+.bt-prop-hint{flex-basis:100%;margin:0}
+.bt-prop-hint.hidden{display:none}
+
+/* The prop account's verdict under a result. Tinted by outcome, because
+   "the strategy was profitable and the account still died" has to be
+   readable at a glance or it will be read as a pass. */
+.bt-prop-verdict{
+  margin-block-start:14px;padding:12px 14px;border-radius:14px;
+  border:1px solid var(--line);background:rgba(255,255,255,.03);
+}
+.bt-prop-verdict h4{margin:0 0 6px;display:flex;align-items:center;gap:8px;font-size:.95rem}
+.bt-prop-verdict h4 svg{width:18px;height:18px}
+.bt-prop-verdict .bt-prop-say{margin:0}
+.bt-prop-verdict.is-ok{border-color:color-mix(in srgb,var(--ok) 45%,var(--line))}
+.bt-prop-verdict.is-ok .bt-prop-say b{color:var(--ok)}
+.bt-prop-verdict.is-bad{border-color:color-mix(in srgb,var(--bad) 45%,var(--line))}
+.bt-prop-verdict.is-bad .bt-prop-say b{color:var(--bad)}
+.bt-prop-verdict.is-warn{border-color:color-mix(in srgb,var(--warning) 45%,var(--line))}
+.bt-prop-ref{margin-block-start:6px}
+.bt-prop-notes{margin:8px 0 0;padding-inline-start:18px}
+
+/* The approval card. Its numbers go flat when the stage is switched
+   off - still legible, so the trader can see what they would be, but
+   plainly not in force. */
+.ap-fields{transition:opacity .18s ease}
+.ap-fields.is-off{opacity:.45;pointer-events:none}
+.ap-last{margin-block-start:10px;color:var(--warning)}
+
 @media (max-width:560px){
   .pr-meters,.pr-grid,.pr-checks{grid-template-columns:minmax(0,1fr)}
   .pr-state{font-size:17px}

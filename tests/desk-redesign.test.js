@@ -696,15 +696,21 @@ if (!jsdom) {
       const fs_ = d.querySelector("fieldset.prop-fields");
       if (!fs_ || !fs_.hasAttribute("disabled")) throw new Error("a preset account's fields are editable");
       if (d.querySelector("#pr-save")) throw new Error("a locked profile offers a save button");
+      if (d.querySelector("#pr-live-note")) throw new Error("a locked profile claims its edits apply live");
     });
 
-    check("a custom profile can be edited and saved", () => {
+    /* Renamed from "...and saved". There is no save button any more:
+       every prop control applies itself the moment it is moved, so
+       what a custom profile offers is an editable fieldset and the
+       line that says so. */
+    check("a custom profile can be edited, and applies live", () => {
       const keep = T.S.snap.prop.profile.id;
       T.S.snap.prop.profile.id = "custom";
       const d = frag(T.propFormHtml());
       T.S.snap.prop.profile.id = keep;
       if (d.querySelector("fieldset.prop-fields").hasAttribute("disabled")) throw new Error("custom fields are locked");
-      if (!d.querySelector("#pr-save")) throw new Error("there is no save button");
+      if (d.querySelector("#pr-save")) throw new Error("the save button is back");
+      if (!d.querySelector("#pr-live-note")) throw new Error("nothing says the edits apply immediately");
     });
 
     /* ---- 6b. the command centre -------------------------------------- */

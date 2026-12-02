@@ -70,6 +70,9 @@ const SKIP = new Set([
   "pr-syms-q", "pr-syms-all", "pr-syms-none", "pr-syms-list", "pr-syms-foot",
   "pr-about", "prop-enable-sub", "risk-state", "risk-lock", "risk-dpl", "risk-dd",
   "prop-guide-q",
+  // Not a control: the line that replaced the save button, which says
+  // whether the last edit has been applied.
+  "pr-live-note",
 ]);
 
 const ids = new Set();
