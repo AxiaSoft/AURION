@@ -276,6 +276,7 @@ public sealed class AurionApp : Application, IXamlMetadataProvider
            the whole window, and an object inside a collection
            initialiser cannot be subscribed to. */
         var settings = new SettingsPage(shell, kit, desk, session, lang, theme);
+        var profile = new ProfilePage(shell, kit, desk, session);
 
         var pages = new Dictionary<string, IPage>
         {
@@ -300,7 +301,7 @@ public sealed class AurionApp : Application, IXamlMetadataProvider
             /* Reached from the header, like the web desk's avatar -
                not from the rail, which lists twelve items on the
                browser and must list twelve here. */
-            ["profile"] = new ProfilePage(shell, kit, desk, session),
+            ["profile"] = profile,
         };
 
         /* What the header's own controls do. They are the web
@@ -330,6 +331,10 @@ public sealed class AurionApp : Application, IXamlMetadataProvider
         settings.ThemeWanted += picked => Program.Guarded(() =>
             Compose(lang, picked, session, desk));
         settings.LanguageWanted += picked => Program.Guarded(() =>
+            Compose(picked, theme, session, desk));
+        /* And from the profile page's own pills, which the web desk
+           puts next to the display name. */
+        profile.LanguageWanted += picked => Program.Guarded(() =>
             Compose(picked, theme, session, desk));
 
         /* The three the desk speaks, in the order the web desk's own

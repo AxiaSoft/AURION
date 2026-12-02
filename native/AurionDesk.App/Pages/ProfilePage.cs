@@ -27,6 +27,13 @@ public sealed class ProfilePage : SnapshotPage
 {
     private readonly TextBlock _name = new();
     private readonly TextBlock _handle = new();
+
+    /* The initials block the web desk draws in place of a photo,
+       and the button that copies the handle - the one piece of
+       this page a trader is asked to quote at support. */
+    private readonly TextBlock _initials = new();
+    private readonly Button _copy = new();
+    private string _username = "";
     private readonly TextBlock _role = new();
     private readonly TextBlock _since = new();
     private readonly TextBlock _lastSeen = new();
@@ -72,6 +79,9 @@ public sealed class ProfilePage : SnapshotPage
         "Asia/Dubai", "America/New_York",
     };
 
+    /// <summary>Raised when the language is picked from this page.</summary>
+    public event Action<string>? LanguageWanted;
+
     public ProfilePage(Shell shell, PageKit kit, DeskClient desk, Session session)
         : base(shell, kit, desk, session)
     {
@@ -98,13 +108,32 @@ public sealed class ProfilePage : SnapshotPage
         _name.Foreground = Kit.Colour("Ink");
         _handle.Foreground = Kit.Colour("Muted");
 
+        _initials.FontSize = 22;
+        _initials.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;
+        _initials.Foreground = Kit.Colour("Ink");
+        _initials.VerticalAlignment = Microsoft.UI.Xaml.VerticalAlignment.Center;
+
+        _copy.Content = Kit.Say("profile.copy");
+        _copy.Click += (_, _) => Program.Guarded(Copy);
+
+        var crest = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 12,
+            Children =
+            {
+                _initials,
+                new StackPanel { Spacing = 2, Children = { _name, _handle } },
+            },
+        };
+
         return new StackPanel
         {
             Spacing = 6,
             Children =
             {
-                _name,
-                _handle,
+                crest,
+                _copy,
                 Kit.Line("profile.identity", _role),
                 Kit.Line("profile.member", _since),
                 Kit.Line("profile.last_seen", _lastSeen),
@@ -134,13 +163,48 @@ public sealed class ProfilePage : SnapshotPage
             {
                 Kit.Heading("profile.prefs"),
                 Kit.Note("profile.why_prefs"),
-                _display,
-                _zone,
+                /* Labelled, both of them. A bare box with a hint
+                   inside it stops saying what it is the moment
+                   anything is typed into it. */
+                Kit.Line("profile.name", _display),
+                Kit.Line("profile.tz", _zone),
+                Kit.Line("profile.lang", Pills()),
                 _savePrefs,
                 _prefsSaid,
             },
         };
     }
+
+    /// <summary>
+    /// The three languages the desk speaks, as the web page shows
+    /// them: each pill written in its own script, because a reader
+    /// looking for Persian is looking for the Persian word.
+    ///
+    /// Picking one recomposes the window. Every label is resolved
+    /// when a page is built, so re-reading the pack without
+    /// rebuilding would leave half the desk in the old language.
+    /// </summary>
+    private StackPanel Pills()
+    {
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+        foreach (var (code, label) in new[] { ("en", "EN"), ("fa", Farsi), ("ar", Arabic) })
+        {
+            var pill = new Button { Content = label, Tag = code };
+            pill.Click += (_, _) => Program.Guarded(() =>
+            {
+                Prefs.Set("lang", code);
+                LanguageWanted?.Invoke(code);
+            });
+            row.Children.Add(pill);
+        }
+
+        return row;
+    }
+
+    /* Each language's own name for itself. Not sentences - they
+       are never translated, which is the point of them. */
+    private const string Farsi = "\u0641\u0627\u0631\u0633\u06cc";
+    private const string Arabic = "\u0627\u0644\u0639\u0631\u0628\u064a\u0629";
 
     private async Task SavePrefs()
     {
@@ -345,6 +409,23 @@ public sealed class ProfilePage : SnapshotPage
         };
     }
 
+    /// <summary>
+    /// Put the handle on the clipboard.
+    ///
+    /// The button says so afterwards rather than silently
+    /// succeeding: a copy that leaves no trace is one a trader
+    /// presses three times.
+    /// </summary>
+    private void Copy()
+    {
+        if (_username.Length == 0) return;
+
+        var parcel = new Windows.ApplicationModel.DataTransfer.DataPackage();
+        parcel.SetText("@" + _username);
+        Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(parcel);
+        _copy.Content = Kit.Say("profile.copied");
+    }
+
     private StackPanel Receipts()
     {
         _receipts.Spacing = 4;
@@ -413,6 +494,16 @@ public sealed class ProfilePage : SnapshotPage
         var handle = PageKit.Text(who?["username"]);
         _name.Text = display.Length > 0 ? display : handle;
         _handle.Text = handle.Length > 0 ? "@" + handle : "";
+        _username = handle;
+
+        /* Two letters off whatever the account is called, Latin or
+           Persian - a desk read in Tehran must not draw an empty
+           square because the name is not spelled in ASCII. */
+        var called = PageKit.Text(who["display_name"]);
+        if (called.Length == 0) called = handle;
+        var letters = new string(called.Where(char.IsLetterOrDigit).Take(2).ToArray());
+        _initials.Text = letters.Length > 0 ? letters.ToUpperInvariant() : "A";
+        _copy.IsEnabled = handle.Length > 0;
         _role.Text = PageKit.Text(who?["role"]);
         _since.Text = Ten(PageKit.Text(who?["created"]));
         _lastSeen.Text = Ten(PageKit.Text(who?["last_login"]));
@@ -474,15 +565,63 @@ public sealed class ProfilePage : SnapshotPage
             if (id.Length == 0) continue;
 
             var amount = PageKit.Number(plan?["amount"]);
+            var days = PageKit.Number(plan?["days"]);
+
+            /* Priced in toman, as the web desk prices it: the
+               config is in rial and no Iranian trader reads a
+               price in rial. The monthly figure underneath is what
+               makes a six-month plan comparable to a one-month
+               one, which is the whole reason the longer plans
+               exist. */
+            var monthly = amount is not null && days is not null && days.Value > 0
+                ? PageKit.Show((amount.Value / 10) / (days.Value / 30), 0)
+                : PageKit.Dash;
+
+            var face = new StackPanel
+            {
+                Spacing = 4,
+                Children =
+                {
+                    new TextBlock
+                    {
+                        /* One plan is marked as the one most
+                           people take. It is the same plan the
+                           browser marks. */
+                        Text = id == Popular ? Kit.Say("profile.popular") : "",
+                        FontSize = 11,
+                        Foreground = Kit.Colour("Gold"),
+                    },
+                    new TextBlock
+                    {
+                        Text = PageKit.Text(plan?["label"]),
+                        FontSize = 15,
+                        Foreground = Kit.Colour("Ink"),
+                    },
+                    new TextBlock
+                    {
+                        Text = (amount is null ? PageKit.Dash : PageKit.Show(amount.Value / 10, 0))
+                            + "  ·  " + monthly + " " + Kit.Say("profile.per_month"),
+                        FontFamily = PageKit.Mono,
+                        Foreground = Kit.Colour("Ink"),
+                    },
+                    Feature("profile.feature_live"),
+                    new TextBlock
+                    {
+                        Text = Kit.Say("profile.feature_days")
+                            .Replace("{n}", days is null ? PageKit.Dash : PageKit.Show(days.Value, 0)),
+                        FontSize = 12,
+                        Foreground = Kit.Colour("Muted"),
+                    },
+                    Feature("profile.feature_renew"),
+                },
+            };
+
             var button = new Button
             {
-                /* Priced in toman, as the web desk prices it: the
-                   config is in rial and no Iranian trader reads a
-                   price in rial. */
-                Content = PageKit.Text(plan?["label"]) + "  ·  "
-                    + (amount is null ? PageKit.Dash : PageKit.Show(amount.Value / 10, 0)),
+                Content = face,
                 HorizontalAlignment = Microsoft.UI.Xaml.HorizontalAlignment.Stretch,
-                HorizontalContentAlignment = Microsoft.UI.Xaml.HorizontalAlignment.Left,
+                HorizontalContentAlignment = Microsoft.UI.Xaml.HorizontalAlignment.Stretch,
+                Padding = new Microsoft.UI.Xaml.Thickness(10),
                 Tag = id,
             };
             button.Click += (s, _) => Program.Guarded(() => Pick((Button)s));
@@ -506,6 +645,17 @@ public sealed class ProfilePage : SnapshotPage
 
         if (_receipts.Children.Count == 0) _receipts.Children.Add(Kit.Note("profile.pay_none"));
     }
+
+    /* The plan the desk puts forward, named as the browser names
+       it rather than worked out from the prices. */
+    private const string Popular = "m6";
+
+    private TextBlock Feature(string key) => new()
+    {
+        Text = Kit.Say(key),
+        FontSize = 12,
+        Foreground = Kit.Colour("Muted"),
+    };
 
     /// <summary>Mark one plan, unmark the rest.</summary>
     private void Pick(Button chosen)
