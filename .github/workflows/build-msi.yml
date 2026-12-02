@@ -286,6 +286,28 @@ jobs:
             echo "::error::publish: the Windows App SDK did not travel with the window"; exit 1; }
           du -sh publish-check | sed "s/^/  payload: /"
 
+      # The window, downloadable, without waiting for the MSI.
+      #
+      # The installer job is blocked on something that has nothing to do
+      # with this window - Windows Defender deleting the bundled Python
+      # wheels mid-build on the runner - and "you cannot look at it until
+      # that is fixed" is the wrong answer to "can I see it yet". This is
+      # the same self-contained folder the MSI would install: unzip it
+      # anywhere and run AURION.exe. No .NET, no Windows App SDK, no Node
+      # to install first.
+      #
+      # It is NOT a release: unsigned, so SmartScreen will warn, and
+      # without the Python engine the MSI also ships, so the engine light
+      # stays red unless an engine is already running on this machine.
+      - name: Upload the window so it can be looked at
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: AURION-window-x64
+          path: publish-check
+          if-no-files-found: error
+          retention-days: 14
+
       # Deliberately NOT chcp 65001. A fix that only works because the
       # workflow changed the console code page would not be a fix for the
       # user who ran it from their own prompt, which is how this was found.
