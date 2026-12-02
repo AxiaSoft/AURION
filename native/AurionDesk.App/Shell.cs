@@ -556,7 +556,11 @@ public sealed class Shell
     /* Segoe Fluent Icons is the Windows 11 set and Segoe MDL2 the
        Windows 10 one; naming both lets the fallback happen in the
        font stack rather than in our code. */
-    private static readonly FontFamily Symbols =
+    /* Public because the pages draw icons too - the settings rail
+       among them - and a second copy of this stack in another file
+       is how two parts of one window end up on two different icon
+       sets. */
+    public static readonly FontFamily Symbols =
         new("Segoe Fluent Icons, Segoe MDL2 Assets");
 
     /// <summary>One header button, worded by the desk and nothing else.</summary>

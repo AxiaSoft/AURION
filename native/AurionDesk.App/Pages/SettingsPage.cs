@@ -111,49 +111,161 @@ public sealed class SettingsPage : SnapshotPage
     private readonly TextBlock _updateSaid = new();
     private readonly Button _check = new();
 
+    /* The section rail, as on the web page.
+     *
+     * Eight sections in one scroll was how this page grew: the
+     * broker link at the top, the factory reset nine cards below
+     * it, and no way to get from one to the other except the wheel.
+     * The web desk answers that with a rail down the left and one
+     * section on screen at a time, and the trader who knows where
+     * "Telegram" is on the browser should find it in the same place
+     * here. */
+    private readonly StackPanel _sectionRail = new();
+    private readonly Grid _sections = new();
+    private readonly Dictionary<string, Button> _tabs = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, Microsoft.UI.Xaml.FrameworkElement> _panels = new(StringComparer.Ordinal);
+    private string _tab = "robot";
+
     protected override void Compose(StackPanel body)
     {
-        body.Children.Add(Shell.Card(new StackPanel
+        var split = new Grid();
+        split.ColumnDefinitions.Add(new ColumnDefinition
         {
-            Spacing = 6,
-            Children =
-            {
-                Kit.Heading("settings.link_title"),
-                Kit.Line("settings.link_route", _route),
-                Kit.Line("settings.link_account", _account),
-                Kit.Line("settings.link_server", _server),
-                Kit.Line("settings.link_company", _company),
-                Kit.Line("settings.link_leverage", _leverage),
-                Kit.Line("settings.link_trading", _trading),
-            },
-        }));
-
-        body.Children.Add(Shell.Card(Risk()));
-        body.Children.Add(Shell.Card(Terminal()));
-        body.Children.Add(Shell.Card(Telegram()));
-        body.Children.Add(Shell.Card(Updates()));
-        body.Children.Add(Shell.Card(Host()));
-
-        body.Children.Add(Shell.Card(Personal()));
-
-        body.Children.Add(Shell.Card(new StackPanel
+            Width = new Microsoft.UI.Xaml.GridLength(216),
+        });
+        split.ColumnDefinitions.Add(new ColumnDefinition
         {
-            Spacing = 6,
-            Children =
-            {
-                Kit.Heading("settings.theme"),
-                Kit.Line("settings.language", Value(_lang)),
-                Kit.Line("settings.theme", Value(Kit.Say(
-                    _theme == Theme.Light ? "settings.theme_light" : "settings.theme_dark"))),
-                /* The glass is on, and on this window it is not a
-                   preference: the whole surface is composed against
-                   the system backdrop. The line is here so the page
-                   does not silently omit a setting the web desk has. */
-                Kit.Line("settings.liquid_glass", Value(Kit.Say("about.on"))),
-                Kit.Note("settings.liquid_glass_hint"),
-            },
-        }));
+            Width = new Microsoft.UI.Xaml.GridLength(1, Microsoft.UI.Xaml.GridUnitType.Star),
+        });
+
+        _sectionRail.Spacing = 2;
+        _sectionRail.Margin = new Microsoft.UI.Xaml.Thickness(0, 0, 12, 0);
+        Grid.SetColumn(_sectionRail, 0);
+        split.Children.Add(_sectionRail);
+        Grid.SetColumn(_sections, 1);
+        split.Children.Add(_sections);
+
+        /* In the web page's order, each with the glyph the web rail
+           gives it. The MetaTrader section is not translated - it is
+           a product name, and a translated one would be a different
+           product. */
+        Section("robot", Kit.Say("settings.sec_robot"), "\uE945", Risk());
+        Section("mt5", "MetaTrader 5", "\uE756", Link());
+        Section("terminal", Kit.Say("settings.connect"), "\uE70F", Terminal());
+        Section("personal", Kit.Say("settings.personal"), "\uE77B", Personal());
+        Section("telegram", Kit.Say("telegram.title"), "\uE8BD", Telegram());
+        Section("update", Kit.Say("upd.title"), "\uE895", Updates());
+        Section("system", Kit.Say("host.system"), "\uE713", Host());
+        Section("look", Kit.Say("settings.theme"), "\uE790", Look());
+
+        Open(_tab);
+        body.Children.Add(split);
     }
+
+    /// <summary>One section: a rail button, and the card it shows.</summary>
+    private void Section(string id, string label, string glyph, StackPanel content)
+    {
+        var button = new Button
+        {
+            Content = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 10,
+                Children =
+                {
+                    new FontIcon { Glyph = glyph, FontSize = 14, FontFamily = Aurion.Desk.App.Shell.Symbols },
+                    new TextBlock
+                    {
+                        Text = label,
+                        TextTrimming = Microsoft.UI.Xaml.TextTrimming.CharacterEllipsis,
+                        VerticalAlignment = Microsoft.UI.Xaml.VerticalAlignment.Center,
+                    },
+                },
+            },
+            HorizontalAlignment = Microsoft.UI.Xaml.HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = Microsoft.UI.Xaml.HorizontalAlignment.Left,
+            MinHeight = 40,
+            Padding = new Microsoft.UI.Xaml.Thickness(10, 6, 10, 6),
+            CornerRadius = new Microsoft.UI.Xaml.CornerRadius(12),
+            BorderThickness = new Microsoft.UI.Xaml.Thickness(0),
+        };
+        button.Click += (_, _) => Program.Guarded(() => Open(id));
+
+        var card = Shell.Card(content);
+        card.Visibility = Microsoft.UI.Xaml.Visibility.Collapsed;
+
+        _tabs[id] = button;
+        _panels[id] = card;
+        _sectionRail.Children.Add(button);
+        _sections.Children.Add(card);
+    }
+
+    /// <summary>
+    /// Show one section. Every panel is built once and hidden, not
+    /// built on demand: the boxes hold what the trader typed, and a
+    /// section rebuilt on each visit is a section that forgets a
+    /// half-finished token every time they check something else.
+    /// </summary>
+    private void Open(string id)
+    {
+        _tab = id;
+        foreach (var (key, button) in _tabs)
+        {
+            var on = key == id;
+            /* Transparent, not a theme token: there is no "clear"
+               colour in the palette and inventing one here would be
+               a colour nobody can re-theme. */
+            button.Background = on
+                ? Kit.Colour("Glass2")
+                : new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Transparent);
+            button.Foreground = Kit.Colour(on ? "Ink" : "Muted");
+            button.FontWeight = on
+                ? Microsoft.UI.Text.FontWeights.SemiBold
+                : Microsoft.UI.Text.FontWeights.Normal;
+        }
+
+        foreach (var (key, panel) in _panels)
+        {
+            panel.Visibility = key == id
+                ? Microsoft.UI.Xaml.Visibility.Visible
+                : Microsoft.UI.Xaml.Visibility.Collapsed;
+        }
+    }
+
+    /// <summary>The broker link, read-only: what is attached right now.</summary>
+    private StackPanel Link() => new()
+    {
+        Spacing = 6,
+        Children =
+        {
+            Kit.Heading("settings.link_title"),
+            Kit.Line("settings.link_route", _route),
+            Kit.Line("settings.link_account", _account),
+            Kit.Line("settings.link_server", _server),
+            Kit.Line("settings.link_company", _company),
+            Kit.Line("settings.link_leverage", _leverage),
+            Kit.Line("settings.link_trading", _trading),
+        },
+    };
+
+    /// <summary>Language, theme, and the glass.</summary>
+    private StackPanel Look() => new()
+    {
+        Spacing = 6,
+        Children =
+        {
+            Kit.Heading("settings.theme"),
+            Kit.Line("settings.language", Value(_lang)),
+            Kit.Line("settings.theme", Value(Kit.Say(
+                _theme == Theme.Light ? "settings.theme_light" : "settings.theme_dark"))),
+            /* The glass is on, and on this window it is not a
+               preference: the whole surface is composed against the
+               system backdrop. The line is here so the page does not
+               silently omit a setting the web desk has. */
+            Kit.Line("settings.liquid_glass", Value(Kit.Say("about.on"))),
+            Kit.Note("settings.liquid_glass_hint"),
+        },
+    };
 
     /// <summary>
     /// Prop rules: armed or not, how much of today's allowance and
