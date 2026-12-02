@@ -74,6 +74,12 @@ param(
     [switch] $SkipWheels,
     [switch] $SkipRuntime,
     [switch] $InstallDotnet,
+    # The desk window that ships as AURION.exe. Native by default - the
+    # ported WinUI window drawing the desk itself. -WebViewDesk goes back
+    # to the WebView2 host that loads the web desk from the local server,
+    # which is what shipped before the migration and is kept so a release
+    # can be cut from either side while the port is finished.
+    [switch] $WebViewDesk,
     [ValidateSet("Release", "Debug")] [string] $Configuration = "Release"
 )
 
@@ -93,7 +99,7 @@ function Step([string] $text) {
 
 # Bumped whenever this script changes, so a stale copy is obvious at a glance
 # instead of failing with a confusing parameter error.
-$ScriptRevision = "33"
+$ScriptRevision = "34"
 
 Write-Host ""
 Write-Host "  AURION installer build" -ForegroundColor White
@@ -513,10 +519,26 @@ Step "Staging payload"
 # ---------------------------------------------------------------------------
 # 3b. The desk window
 #
-# AURION.exe is the installer-owned WebView2 host that shows the desk in a real
-# window. It is published self-contained, so the trader's machine needs no .NET
-# runtime, and it lands directly in the staged payload next to start-aurion.cmd,
-# where Files.wxs harvests it with everything else.
+# AURION.exe is the window the trader opens, published self-contained so the
+# machine needs no .NET runtime, landing in the staged payload next to
+# start-aurion.cmd where Files.wxs harvests it with everything else.
+#
+# Two possible windows, and the shortcut does not care which:
+#
+#   native (default)  native\AurionDesk.App - the ported desk. It draws the
+#                     interface itself and hosts the desk in-process, so
+#                     there is no second program to start and no port to
+#                     lose a race for.
+#   -WebViewDesk      installer\window - the WebView2 host that loads the
+#                     web desk over localhost. What shipped before the
+#                     migration, kept until the port is finished.
+#
+# The native one is NOT published as a single file. WinUI 3 loads its own
+# native components by path at startup and a single-file bundle has no
+# paths to load them from; the result starts and then dies without a
+# window, which is the worst shape a failure can take on a trader's
+# machine. The payload is a folder either way - the MSI is what the
+# customer sees, not the layout underneath it.
 # ---------------------------------------------------------------------------
 Step "Building the desk window"
 
@@ -571,19 +593,35 @@ function Test-ProductIcon {
 
 Test-ProductIcon -Path (Join-Path $assetsDir "aurion.ico")
 
-$windowProject = Join-Path $installerDir "window\AurionWindow.csproj"
 $stageApp = Join-Path $installerDir "stage\app"
 
-& $dotnetExe publish $windowProject `
-    -c $Configuration `
-    -r win-x64 `
-    --self-contained true `
-    -p:PublishSingleFile=true `
-    -p:IncludeNativeLibrariesForSelfExtract=true `
-    -p:EnableCompressionInSingleFile=true `
-    -p:AurionVersion=$Version `
-    -o $stageApp `
-    --nologo -v quiet
+if ($WebViewDesk) {
+    Write-Host "  window: the WebView2 host (-WebViewDesk)" -ForegroundColor Yellow
+    & $dotnetExe publish (Join-Path $installerDir "window\AurionWindow.csproj") `
+        -c $Configuration `
+        -r win-x64 `
+        --self-contained true `
+        -p:PublishSingleFile=true `
+        -p:IncludeNativeLibrariesForSelfExtract=true `
+        -p:EnableCompressionInSingleFile=true `
+        -p:AurionVersion=$Version `
+        -o $stageApp `
+        --nologo -v quiet
+} else {
+    Write-Host "  window: the native desk" -ForegroundColor Gray
+    # WindowsAppSDKSelfContained is the other half of --self-contained for
+    # a WinUI app: without it the .NET runtime travels and the Windows App
+    # SDK does not, and the window needs an SDK installed on the machine -
+    # exactly the dependency this installer exists to avoid.
+    & $dotnetExe publish (Join-Path $repoRoot "native\AurionDesk.App\AurionDesk.App.csproj") `
+        -c $Configuration `
+        -r win-x64 `
+        --self-contained true `
+        -p:WindowsAppSDKSelfContained=true `
+        -p:AurionVersion=$Version `
+        -o $stageApp `
+        --nologo -v quiet
+}
 
 if ($LASTEXITCODE -ne 0) { throw "Building the desk window (AURION.exe) failed." }
 

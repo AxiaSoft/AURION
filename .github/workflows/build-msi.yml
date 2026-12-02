@@ -254,6 +254,38 @@ jobs:
           fi
           tail -5 ui.log
 
+      # Stage 5: the window as the trader receives it.
+      #
+      # Compiling is not shipping. The installer publishes this project
+      # self-contained, and the two flags that make that true for a WinUI
+      # app - --self-contained for .NET and WindowsAppSDKSelfContained for
+      # the App SDK - are exactly the ones that fail late and quietly: the
+      # window builds, installs, starts on a developer machine with the
+      # SDK present, and does nothing at all on a customer's. So the
+      # publish the MSI performs is performed here too, and the result is
+      # checked for the executable and for the App SDK travelling with it.
+      - name: Publish the window the way the installer ships it
+        shell: bash
+        run: |
+          if ! dotnet publish native/AurionDesk.App/AurionDesk.App.csproj \
+                -c Release -r win-x64 --self-contained true \
+                -p:WindowsAppSDKSelfContained=true \
+                -o publish-check > pub.log 2>&1; then
+            cat pub.log
+            grep -iE "error|unable to|not found" pub.log | head -20 | while IFS= read -r line; do
+              echo "::error::publish: $line"
+            done
+            exit 1
+          fi
+          test -f publish-check/AURION.exe || {
+            echo "::error::publish: AURION.exe was not produced"; exit 1; }
+          # Microsoft.WindowsAppRuntime.Bootstrap.dll is the one that has to
+          # be in the folder for a self-contained WinUI app to find its own
+          # runtime. Its absence is what "works here, dead there" looks like.
+          ls publish-check | grep -qi "WindowsAppRuntime" || {
+            echo "::error::publish: the Windows App SDK did not travel with the window"; exit 1; }
+          du -sh publish-check | sed "s/^/  payload: /"
+
       # Deliberately NOT chcp 65001. A fix that only works because the
       # workflow changed the console code page would not be a fix for the
       # user who ran it from their own prompt, which is how this was found.
