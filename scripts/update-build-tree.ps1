@@ -67,6 +67,35 @@ function Head { param([string] $T) Write-Host ""; Write-Host $T -ForegroundColor
 function Good { param([string] $T) Write-Host "  $T" -ForegroundColor Green }
 function Warn { param([string] $T) Write-Host "  $T" -ForegroundColor Yellow }
 
+# Run git, print what it says, and hand back its exit code.
+#
+# Why this exists. PowerShell turns a native program's stderr into
+# ErrorRecord objects the moment you merge it into the pipeline with
+# `2>&1`, and with $ErrorActionPreference = "Stop" the first one of those
+# is a terminating error. git writes ordinary progress to stderr - "From
+# https://github.com/AxiaSoft/AURION" is stderr, not a failure - so
+#
+#     git fetch origin $Branch 2>&1 | ForEach-Object { Say $_ }
+#
+# killed this script on a fetch that had just succeeded, with a
+# NativeCommandError pointing at the line that printed the good news.
+# Here stderr comes back as plain text and nothing but the exit code is
+# allowed to decide that something went wrong.
+function Git {
+    param(
+        [Parameter(Mandatory = $true)] [string[]] $Arguments,
+        [switch] $Quiet
+    )
+    # Local to this function; the caller's "Stop" is untouched.
+    $ErrorActionPreference = "Continue"
+    & git @Arguments 2>&1 | ForEach-Object {
+        $line = if ($_ -is [System.Management.Automation.ErrorRecord]) { $_.Exception.Message }
+                else { [string] $_ }
+        if (-not $Quiet -and $line.Trim().Length -gt 0) { Say $line.TrimEnd() }
+    }
+    return $LASTEXITCODE
+}
+
 # Run from the repository, wherever this script was called from.
 $root = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 Set-Location $root
@@ -154,8 +183,8 @@ if ($dirty.Count -gt 0) {
 # Fetch by name, never by tracking
 # ---------------------------------------------------------------------------
 Head "Fetching"
-git fetch origin $Branch 2>&1 | ForEach-Object { Say $_ }
-if ($LASTEXITCODE -ne 0) {
+$code = Git @("fetch", "origin", $Branch)
+if ($code -ne 0) {
     Warn "Could not reach GitHub. Check the connection and try again."
     exit 3
 }
@@ -179,14 +208,14 @@ if ($incoming.Count -gt 0) {
 }
 
 Head "Updating"
-git reset --hard FETCH_HEAD 2>&1 | ForEach-Object { Say $_ }
-if ($LASTEXITCODE -ne 0) {
+$code = Git @("reset", "--hard", "FETCH_HEAD")
+if ($code -ne 0) {
     Warn "The reset failed. Nothing was changed."
     exit 4
 }
 
 # Point the branch at origin, so a plain `git pull` works from now on.
-git branch --set-upstream-to="origin/$Branch" 2>&1 | Out-Null
+$null = Git @("branch", "--set-upstream-to=origin/$Branch") -Quiet
 
 $after = (git rev-parse --short HEAD).Trim()
 
@@ -218,7 +247,7 @@ if ($stray.Count -gt 0) {
     Say "$($stray.Count) leftover file(s)/folder(s) not on the branch:"
     $stray | Select-Object -First 10 | ForEach-Object { Say "    $_" }
     if ($stray.Count -gt 10) { Say "    ... and $($stray.Count - 10) more" }
-    git clean -fd @keep 2>&1 | Out-Null
+    $null = Git (@("clean", "-fd") + $keep) -Quiet
     Good "removed."
 } else {
     Say "nothing left over."

@@ -200,7 +200,7 @@ const upPs = read("scripts/update-build-tree.ps1");
 const upSh = read("scripts/update-build-tree.sh");
 
 check("the updater sweeps untracked leftovers as well as tracked deletions",
-  /git clean -fd/.test(upPs) && /git clean -fd/.test(upSh));
+  /"clean",\s*"-fd"/.test(upPs) && /git clean -fd/.test(upSh));
 
 check("but never the vendor bundle, node_modules, a .env or a token",
   ["installer/vendor", "node_modules", ".venv_dev", "*.env", "seed.key"]
