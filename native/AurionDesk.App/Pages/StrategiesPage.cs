@@ -37,6 +37,36 @@ public sealed class StrategiesPage : SnapshotPage
     private readonly CheckBox _riskFree = new();
     private readonly TextBlock _guardSaid = new();
 
+    /* The numbers behind the two guards. A switch that can only be
+       flipped is half a control: "danger guard on" says nothing
+       about how early it fires, and the web page has always let the
+       trader set that. */
+    private readonly Slider _sens = new();
+    private readonly TextBlock _sensNow = new();
+    private readonly Button _sensSave = new();
+    private readonly Slider _steps = new();
+    private readonly TextBlock _stepsNow = new();
+    private readonly Button _stepsSave = new();
+
+    /* The stop cap, in money. The one rule on this page written in
+       the unit the trader actually loses. */
+    private readonly TextBox _cap = new();
+    private readonly ComboBox _scope = new();
+    private readonly ComboBox _mode = new();
+    private readonly TextBox _riskPct = new();
+    private readonly Button _capSave = new();
+    private readonly TextBlock _capSaid = new();
+
+    /* How many trades one signal may open, how many may be held,
+       and the quality a setup needs. */
+    private readonly TextBox _minTrades = new();
+    private readonly TextBox _maxTrades = new();
+    private readonly Slider _quality = new();
+    private readonly TextBlock _qualityNow = new();
+    private readonly TextBlock _slotsNow = new();
+    private readonly Button _slotsSave = new();
+    private bool _tuned;
+
     /* Upload and edit, which the web page has and this one did
        not: a trader who writes their own strategy had to go to the
        browser to put it on the desk, and then come back here to
@@ -99,9 +129,13 @@ public sealed class StrategiesPage : SnapshotPage
                 Kit.Heading("strategies.rf_title"),
                 Kit.Note("strategies.rf_help"),
                 _riskFree,
+                Tuning(),
                 _guardSaid,
             },
         }));
+
+        body.Children.Add(Shell.Card(Money()));
+        body.Children.Add(Shell.Card(Slots()));
 
         body.Children.Add(Shell.Card(Code()));
 
@@ -137,6 +171,45 @@ public sealed class StrategiesPage : SnapshotPage
         _gate.Text = Kit.Say(Auth.Truthy(strategy?["ai_gate"]) ? "about.on" : "about.off");
         var minimum = PageKit.Number(strategy?["min_confidence"] ?? strategy?["min_conf"]);
         _minConf.Text = minimum is null ? PageKit.Dash : minimum.Value.ToString("0.0") + "%";
+
+        /* The live count, every poll: it is the one figure on this
+           card that moves on its own. */
+        var open = PageKit.Number(strategy?["open_trades"]) ?? 0;
+        var cap = PageKit.Number(strategy?["max_open_trades"]) ?? 0;
+        _slotsNow.Text = Kit.Fill("slots.state",
+            ("n", ((int)open).ToString()),
+            ("cap", ((int)cap).ToString()),
+            ("free", ((int)Math.Max(0, cap - open)).ToString()));
+        _slotsNow.Foreground = Kit.Colour("Muted");
+
+        /* The settings themselves once, so a poll arriving while
+           the trader is dragging a slider does not pull it back to
+           where it was. */
+        if (!_tuned && strategy is not null)
+        {
+            _tuned = true;
+            _sens.Value = PageKit.Number(strategy["danger_guard"]?["sensitivity"]) ?? 50;
+            _steps.Value = PageKit.Number(strategy["risk_free"]?["steps"]) ?? 1;
+            _quality.Value = (PageKit.Number(strategy["min_signal_quality"]) ?? 0.55) * 100;
+            _minTrades.Text = ((int)(PageKit.Number(strategy["min_open_trades"]) ?? 1)).ToString();
+            _maxTrades.Text = ((int)(PageKit.Number(strategy["max_open_trades"]) ?? 2)).ToString();
+
+            var money = strategy["money"];
+            var capped = PageKit.Number(money?["max_loss_per_lot"]);
+            _cap.Text = capped is null
+                ? ""
+                : capped.Value.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
+            var pct = PageKit.Number(money?["risk_pct"]);
+            _riskPct.Text = pct is null
+                ? ""
+                : pct.Value.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
+            if (PageKit.Text(money?["scope"]) == "lot") _scope.SelectedIndex = 1;
+            if (PageKit.Text(money?["mode"]) == "auto")
+            {
+                _mode.SelectedIndex = 1;
+                _riskPct.IsEnabled = true;
+            }
+        }
 
         /* Painted, not posted. Setting IsChecked raises the same
            event the trader's click does, so the echo guard is held
@@ -229,6 +302,282 @@ public sealed class StrategiesPage : SnapshotPage
             box.IsEnabled = true;
         }
     }
+
+    /// <summary>
+    /// The sensitivity of the danger guard and the number of rungs
+    /// the risk-free ladder climbs.
+    ///
+    /// Both are sliders with their value written beside them, and
+    /// both save on a press rather than on every drag: each save is
+    /// a POST that changes how live positions are managed, and a
+    /// slider that posts while it is being dragged sends the engine
+    /// twenty settings the trader never meant.
+    /// </summary>
+    private StackPanel Tuning()
+    {
+        _sens.Minimum = 1;
+        _sens.Maximum = 100;
+        _sens.StepFrequency = 1;
+        _sens.MinWidth = 240;
+        _sens.ValueChanged += (_, _) => _sensNow.Text = ((int)_sens.Value) + "%";
+        _sensSave.Content = Kit.Say("common.save");
+        _sensSave.Click += (_, _) => Program.Safely(() => Tune(
+            _sensSave, "api/danger", "sensitivity", (int)_sens.Value));
+
+        _steps.Minimum = 1;
+        _steps.Maximum = 5;
+        _steps.StepFrequency = 1;
+        _steps.MinWidth = 240;
+        _steps.ValueChanged += (_, _) => _stepsNow.Text = ((int)_steps.Value).ToString();
+        _stepsSave.Content = Kit.Say("common.save");
+        _stepsSave.Click += (_, _) => Program.Safely(() => Tune(
+            _stepsSave, "api/risk_free", "steps", (int)_steps.Value));
+
+        foreach (var block in new[] { _sensNow, _stepsNow })
+        {
+            block.FontFamily = PageKit.Mono;
+            block.MinWidth = 48;
+            block.VerticalAlignment = Microsoft.UI.Xaml.VerticalAlignment.Center;
+        }
+
+        return new StackPanel
+        {
+            Spacing = 6,
+            Children =
+            {
+                Kit.Note("strategies.danger_sens"),
+                new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Spacing = 8,
+                    Children = { _sens, _sensNow, _sensSave },
+                },
+                Kit.Note("strategies.danger_sens_help"),
+                Kit.Note("strategies.rf_steps"),
+                new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Spacing = 8,
+                    Children = { _steps, _stepsNow, _stepsSave },
+                },
+                Kit.Note("strategies.rf_ladder_help"),
+            },
+        };
+    }
+
+    /// <summary>
+    /// The stop cap: the most a trade may lose, with the scope it
+    /// is measured in and whether it is a fixed amount or a share
+    /// of equity.
+    /// </summary>
+    private StackPanel Money()
+    {
+        _cap.MinWidth = 120;
+        _riskPct.MinWidth = 90;
+        _capSave.Content = Kit.Say("money.save");
+        _capSave.Click += (_, _) => Program.Safely(SaveMoney);
+        _capSaid.TextWrapping = Microsoft.UI.Xaml.TextWrapping.Wrap;
+        _capSaid.Foreground = Kit.Colour("Muted");
+
+        _scope.MinWidth = 160;
+        _scope.Items.Add(new ComboBoxItem { Content = Kit.Say("money.scope_trade"), Tag = "trade" });
+        _scope.Items.Add(new ComboBoxItem { Content = Kit.Say("money.scope_lot"), Tag = "lot" });
+        _scope.SelectedIndex = 0;
+
+        _mode.MinWidth = 160;
+        _mode.Items.Add(new ComboBoxItem { Content = Kit.Say("money.mode_fixed"), Tag = "fixed" });
+        _mode.Items.Add(new ComboBoxItem { Content = Kit.Say("money.mode_auto"), Tag = "auto" });
+        _mode.SelectedIndex = 0;
+        /* The percentage box only means anything in automatic mode.
+           Leaving it live in fixed mode is a field the trader can
+           fill in and watch do nothing. */
+        _mode.SelectionChanged += (_, _) => _riskPct.IsEnabled = Mode() == "auto";
+        _riskPct.IsEnabled = false;
+
+        return new StackPanel
+        {
+            Spacing = 8,
+            Children =
+            {
+                Kit.Heading("money.title"),
+                Kit.Note("money.help"),
+                new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Spacing = 8,
+                    Children =
+                    {
+                        _cap,
+                        new TextBlock
+                        {
+                            Text = Kit.Say("money.unit"),
+                            Foreground = Kit.Colour("Faint"),
+                            VerticalAlignment = Microsoft.UI.Xaml.VerticalAlignment.Center,
+                        },
+                        _scope,
+                        _mode,
+                        _riskPct,
+                    },
+                },
+                Kit.Note("money.zero_off"),
+                Kit.Note("money.auto_always_on"),
+                _capSave,
+                _capSaid,
+            },
+        };
+    }
+
+    /// <summary>
+    /// How many trades the robot opens, and the score a setup needs
+    /// before it is given the full lot.
+    /// </summary>
+    private StackPanel Slots()
+    {
+        _minTrades.MinWidth = 90;
+        _maxTrades.MinWidth = 90;
+
+        _quality.Minimum = 20;
+        _quality.Maximum = 90;
+        _quality.StepFrequency = 1;
+        _quality.MinWidth = 240;
+        _quality.ValueChanged += (_, _) => _qualityNow.Text = ((int)_quality.Value) + "%";
+        _qualityNow.FontFamily = PageKit.Mono;
+        _qualityNow.MinWidth = 48;
+        _qualityNow.VerticalAlignment = Microsoft.UI.Xaml.VerticalAlignment.Center;
+
+        _slotsNow.Foreground = Kit.Colour("Muted");
+        _slotsSave.Content = Kit.Say("common.save");
+        _slotsSave.Click += (_, _) => Program.Safely(SaveSlots);
+
+        return new StackPanel
+        {
+            Spacing = 8,
+            Children =
+            {
+                Kit.Heading("slots.title"),
+                Kit.Note("slots.help"),
+                new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Spacing = 8,
+                    Children =
+                    {
+                        new TextBlock
+                        {
+                            Text = Kit.Say("slots.min_label"),
+                            Foreground = Kit.Colour("Muted"),
+                            VerticalAlignment = Microsoft.UI.Xaml.VerticalAlignment.Center,
+                        },
+                        _minTrades,
+                        new TextBlock
+                        {
+                            Text = Kit.Say("slots.max_label"),
+                            Foreground = Kit.Colour("Muted"),
+                            VerticalAlignment = Microsoft.UI.Xaml.VerticalAlignment.Center,
+                        },
+                        _maxTrades,
+                    },
+                },
+                _slotsNow,
+                Kit.Note("slots.quality"),
+                new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Spacing = 8,
+                    Children = { _quality, _qualityNow },
+                },
+                Kit.Note("slots.quality_help"),
+                _slotsSave,
+            },
+        };
+    }
+
+    private string Mode() => (_mode.SelectedItem as ComboBoxItem)?.Tag as string ?? "fixed";
+
+    private async Task Tune(Button near, string route, string field, int value)
+    {
+        near.IsEnabled = false;
+        try
+        {
+            var answer = await _client.Post(route, new JsonObject { [field] = value });
+            var ok = answer is not null && Auth.Truthy(answer["ok"]);
+            _guardSaid.Text = Kit.Say(ok ? "common.ok" : "errors.generic");
+            _guardSaid.Foreground = Kit.Colour(ok ? "Ok" : "Bad");
+        }
+        finally
+        {
+            near.IsEnabled = true;
+        }
+    }
+
+    private async Task SaveMoney()
+    {
+        var auto = Mode() == "auto";
+        var body = new JsonObject
+        {
+            ["max_loss_per_lot"] = Figure(_cap.Text),
+            ["scope"] = (_scope.SelectedItem as ComboBoxItem)?.Tag as string ?? "trade",
+            ["mode"] = auto ? "auto" : "fixed",
+        };
+        /* The percentage only travels in automatic mode - sending it
+           with a fixed cap would store a risk share the engine is
+           not using and the page is not showing. */
+        if (auto) body["risk_pct"] = Figure(_riskPct.Text);
+
+        _capSave.IsEnabled = false;
+        try
+        {
+            var answer = await _client.Post("api/money", body);
+            var ok = answer is not null && Auth.Truthy(answer["ok"]);
+            var key = !ok ? "errors.generic"
+                : auto ? "money.saved_auto"
+                : Figure(_cap.Text) > 0 ? "money.saved" : "money.saved_off";
+            _capSaid.Text = Kit.Say(key);
+            _capSaid.Foreground = Kit.Colour(ok ? "Ok" : "Bad");
+        }
+        finally
+        {
+            _capSave.IsEnabled = true;
+        }
+    }
+
+    private async Task SaveSlots()
+    {
+        /* Clamped here, and the ceiling never below the floor: the
+           engine would reject the pair, but a desk that lets the
+           trader type it and then reports a failure has taught them
+           nothing about which of the two numbers was wrong. */
+        var low = Math.Clamp((int)Figure(_minTrades.Text), 1, 20);
+        var high = Math.Clamp((int)Figure(_maxTrades.Text), low, 20);
+        _minTrades.Text = low.ToString();
+        _maxTrades.Text = high.ToString();
+
+        _slotsSave.IsEnabled = false;
+        try
+        {
+            var answer = await _client.Post("api/auto", new JsonObject
+            {
+                ["min_open_trades"] = low,
+                ["max_open_trades"] = high,
+                /* A share, not a percentage: the engine stores the
+                   gate as 0-1 and the slider shows it as 0-100. */
+                ["min_signal_quality"] = Math.Round(_quality.Value / 100.0, 2),
+            });
+            var ok = answer is not null && Auth.Truthy(answer["ok"]);
+            _slotsNow.Text = Kit.Say(ok ? "common.ok" : "errors.generic");
+            _slotsNow.Foreground = Kit.Colour(ok ? "Ok" : "Bad");
+        }
+        finally
+        {
+            _slotsSave.IsEnabled = true;
+        }
+    }
+
+    private static double Figure(string text) =>
+        double.TryParse(text.Trim(), System.Globalization.NumberStyles.Float,
+            System.Globalization.CultureInfo.InvariantCulture, out var value) && value > 0
+            ? value
+            : 0;
 
     /// <summary>
     /// The strategy's own source: load a .py off this disk, paste

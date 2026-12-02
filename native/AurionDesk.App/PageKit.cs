@@ -34,6 +34,18 @@ public sealed class PageKit
     /// <summary>The desk's word for a thing, in the user's language.</summary>
     public string Say(string dotted) => I18n.T(_lang, dotted);
 
+    /// <summary>
+    /// The desk's word for a thing with its blanks filled in.
+    ///
+    /// The language packs carry sentences like "{n} open of {cap}"
+    /// because the word order differs per language; a page that
+    /// builds the same sentence by concatenation produces English
+    /// grammar in Persian words.
+    /// </summary>
+    public string Fill(string dotted, params (string Name, string Value)[] vars) =>
+        I18n.T(_lang, dotted,
+            Array.ConvertAll(vars, v => new KeyValuePair<string, string>(v.Name, v.Value)));
+
     public SolidColorBrush Colour(string token) => _shell.Text(token);
 
     /// <summary>A card's heading: small, spaced, quiet.</summary>
