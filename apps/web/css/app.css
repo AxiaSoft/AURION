@@ -3980,13 +3980,16 @@ html[data-theme="light"] .set-jump button[data-jump].on{
 
 .robot-groups{ display:flex; flex-direction:column; gap:26px }
 .sx-grp{ min-inline-size:0 }
+/* One setting per row, full width - not tiles.
+   Asked for after the grouping landed: keep the groups, drop the
+   tiling. These are settings read top to bottom, not dashboard tiles
+   compared side by side, and two columns of them means the eye has to
+   decide which of two cards to read first on every row. Down the page
+   there is one order and it is the order they were put in. */
 .sx-grp-cards{
-  display:grid; gap:14px;
-  grid-template-columns:repeat(auto-fit, minmax(330px, 1fr));
-  align-items:start;
+  display:flex; flex-direction:column; gap:14px;
 }
-.sx-grp-cards > .card{ margin:0 }
-@media (max-width:760px){ .sx-grp-cards{ grid-template-columns:1fr } }
+.sx-grp-cards > .card{ margin:0; inline-size:100%; min-inline-size:0 }
 
 /* ---- the head of a settings panel ---------------------------------
    What this is, and whether it is working - at the TOP. Every one of

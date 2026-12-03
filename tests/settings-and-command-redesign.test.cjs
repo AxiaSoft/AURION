@@ -134,11 +134,20 @@ section("4a. the robot page is grouped instead of flowed");
         "st-danger", "st-danger-sens"].every((id) => all.includes(id));
     })());
 
-  check("the group grid keeps neighbours neighbours",
-    /grid-template-columns:repeat\(auto-fit, minmax\(330px, 1fr\)\)/.test(rule("\\.sx-grp-cards")));
+  /* Asked for after the grouping landed: keep the groups, drop the
+     tiling. These are settings read in order, not dashboard tiles
+     compared side by side - two columns of them makes the eye choose
+     which of two cards to read first on every row. */
+  check("one setting per row, full width - the group is not tiled",
+    (() => {
+      const r = rule("\\.sx-grp-cards");
+      return /display:flex/.test(r) && /flex-direction:column/.test(r)
+        && !/grid-template-columns/.test(r);
+    })(),
+    rule("\\.sx-grp-cards"));
 
-  check("...and collapses to one column on a phone",
-    /@media \(max-width:760px\)\{ \.sx-grp-cards\{ grid-template-columns:1fr \} \}/.test(CSS));
+  check("...and a card cannot sit narrower than the row it owns",
+    /inline-size:100%/.test(rule("\\.sx-grp-cards > \\.card")));
 
   check("the group owns its gap, so no card inside is shortened by a stacking margin",
     /\.sx-grp-cards, \.robot-groups/.test(CSS),
