@@ -369,6 +369,56 @@ function Show-ScannerAdvisory {
     }
 }
 
+# Which packages are hollow?
+#
+# "AttributeError: module 'numpy' has no attribute '__version__'" is not a
+# broken numpy. It is numpy imported as a NAMESPACE package: the directory
+# survived and its __init__.py did not, so Python imports the folder, finds
+# no module code, and every attribute is missing. The traceback names the
+# attribute and never the cause, and a build was spent reading it as a
+# version conflict.
+#
+# It is also the clearest possible evidence of partial deletion - more
+# specific than "python.exe went away", because it says which package lost
+# which file.
+function Get-HollowPackages {
+    $hollow = @()
+    try {
+        if (-not (Test-Path -LiteralPath $site)) { return $hollow }
+        foreach ($d in @(Get-ChildItem -LiteralPath $site -Directory -ErrorAction SilentlyContinue)) {
+            if ($d.Name -like "*.dist-info" -or $d.Name -like "*.data" -or $d.Name -eq "__pycache__") { continue }
+            # A real namespace package ships no __init__.py on purpose, so
+            # only count a directory that also still has module files in it.
+            $init = Join-Path $d.FullName "__init__.py"
+            if (Test-Path -LiteralPath $init) { continue }
+            $any = @(Get-ChildItem -LiteralPath $d.FullName -Filter "*.py" -ErrorAction SilentlyContinue |
+                     Select-Object -First 1)
+            $pyd = @(Get-ChildItem -LiteralPath $d.FullName -Filter "*.pyd" -ErrorAction SilentlyContinue |
+                     Select-Object -First 1)
+            if ($any.Count -gt 0 -or $pyd.Count -gt 0) { $hollow += $d.Name }
+        }
+    } catch { }
+    return $hollow
+}
+
+# Is real-time protection watching the folder we assemble in? The advisory
+# at the start answers this; the failure at the end needs it too, and used
+# to leave it out - so a run that had already warned "Defender is on and
+# this folder is not excluded" ended by saying the cause was something else.
+function Test-ScannerWatching {
+    try {
+        if (-not (Get-Command Get-MpComputerStatus -ErrorAction SilentlyContinue)) { return $false }
+        $status = Get-MpComputerStatus -ErrorAction SilentlyContinue
+        if (-not $status -or -not $status.RealTimeProtectionEnabled) { return $false }
+        $excluded = @()
+        try { $excluded = @((Get-MpPreference -ErrorAction SilentlyContinue).ExclusionPath) } catch { }
+        foreach ($path in $excluded) {
+            if ($path -and $work.ToLowerInvariant().StartsWith($path.ToLowerInvariant().TrimEnd('\'))) { return $false }
+        }
+        return $true
+    } catch { return $false }
+}
+
 # Is the interpreter we unpacked still there?
 #
 # PowerShell's own answer when it is not - "The term '...python.exe' is not
@@ -708,16 +758,41 @@ $report = $run.Text
 $code = $run.Code
 if ($code -ne 0) {
     $advice = ""
+
+    # Name the packages that lost their __init__.py, and lead with the
+    # scanner when the scanner is in fact watching. The old text asserted
+    # "it is not Defender" from one machine where that had been checked,
+    # and then shipped to machines where it was.
+    $hollow = @(Get-HollowPackages)
+    if ($hollow.Count -gt 0) {
+        $advice += ("`n  These packages are present but hollow - the folder is there and its`n" +
+                    "  __init__.py is not, which is why the import succeeds and the version`n" +
+                    "  is missing. Files were deleted after pip wrote them:`n" +
+                    "      " + (($hollow | Select-Object -First 12) -join ", "))
+        if ($hollow.Count -gt 12) { $advice += (" ... and " + ($hollow.Count - 12) + " more") }
+        $advice += "`n"
+    }
+
+    if (Test-ScannerWatching) {
+        $advice += ("`n  Windows Defender real-time protection is on and this folder is not`n" +
+                    "  excluded. That is the first thing to rule out, in an administrator`n" +
+                    "  PowerShell:`n" +
+                    "      Add-MpPreference -ExclusionPath '$Root'`n" +
+                    "  then run this build again.`n")
+    }
+
     if ($script:LibraryRepairs -gt 0 -or $script:Restores -gt 0) {
-        # Said plainly, because three builds have now been lost to this and
-        # the next step is not another build.
-        # It is not Defender, and it is not another antivirus. That was
-        # asked and answered on the machine this keeps happening to:
-        # SecurityCenter2 lists Windows Defender and nothing else, and
-        # Defender's real-time protection is switched off. So the thing
-        # removing these files is an ordinary program, and the only way
-        # left to name it is to have Windows record who does it.
-        $advice = ("`n  This runtime was repaired during the build and still does not work, so`n" +
+        # Said plainly, because builds have been lost to this and the next
+        # step is not another build.
+        #
+        # This used to assert outright that it was not Defender. That was
+        # true of the ONE machine it was written on - real-time protection
+        # off, SecurityCenter2 listing nothing else - and the conclusion
+        # travelled to machines where protection was on and the folder was
+        # not excluded, telling their owners to rule out the one cause that
+        # was staring at them from the top of the same run. Hence the
+        # scanner block above, which tests rather than remembers.
+        $advice += ("`n  This runtime was repaired during the build and still does not work, so`n" +
                    "  something on this machine is removing files faster than they can be put`n" +
                    "  back. Have Windows name it:`n" +
                    "      installer\tools\find-the-deleter.ps1 -Arm      (administrator)`n" +

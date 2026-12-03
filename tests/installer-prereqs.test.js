@@ -1678,6 +1678,32 @@ check("...and says what the trade actually costs",
   /a bundle with no\s*\n?\s*wheels is a bundle that needs the customer's network/.test(buildMsi),
   "the customer's first run is slower; it is never online");
 
+// A hollow package is the fingerprint of partial deletion, and the build
+// spent a run reading it as a version conflict.
+check("an import that works but has no version is diagnosed, not just printed",
+  /function Get-HollowPackages/.test(prepareRuntime) &&
+  /__init__\.py/.test(prepareRuntime) &&
+  /present but hollow/.test(prepareRuntime),
+  "\"module 'numpy' has no attribute '__version__'\" means the __init__.py is gone");
+
+// Only count a folder that still holds module files: plenty of real
+// namespace packages ship no __init__.py and are perfectly healthy.
+check("a genuine namespace package is not reported as damage",
+  /\*\.pyd/.test(prepareRuntime) &&
+  /dist-info/.test(prepareRuntime),
+  "a dist-info folder and an empty dir are not evidence");
+
+// The run warns at the start that Defender is watching, then used to end
+// by telling the reader to rule out something else.
+check("the failure leads with the scanner when the scanner is watching",
+  /function Test-ScannerWatching/.test(prepareRuntime) &&
+  /RealTimeProtectionEnabled/.test(prepareRuntime),
+  "it tests, rather than remembering one machine");
+
+check("and no longer asserts it cannot be Defender",
+  !/It is not Defender, and it is not another antivirus/.test(prepareRuntime),
+  "that was true of one machine and shipped to all of them");
+
 const bad = results.filter((r) => !r.ok);
 console.log(`\n${results.length - bad.length}/${results.length} checks passed`);
 process.exit(bad.length ? 1 : 0);
