@@ -1813,6 +1813,22 @@ check("and the damage is named when it is made, not only when an import fails",
   /installed but incomplete/.test(prepareRuntime),
   "same fact, twenty minutes and two repair passes earlier");
 
+// "something is deleting files" and "pip never wrote them" produce the
+// same output, and the trimming step is the only thing standing between
+// pip finishing and the check noticing. Counting on both sides of it is
+// the difference between knowing and guessing - this investigation spent
+// hours hunting a deleter on the strength of the guess.
+check("whether the files ever existed is measured, not assumed",
+  /\$hollowBefore = @\(Get-HollowPackages\)/.test(prepareRuntime) &&
+  /already incomplete when pip finished/.test(prepareRuntime) &&
+  /The trimming step above is the only thing in between/.test(prepareRuntime),
+  "one count before the trim, one after");
+
+check("and a build that never had the files is not sent hunting a deleter",
+  /\$script:HollowAtInstall/.test(prepareRuntime) &&
+  /elseif \(\$script:LibraryRepairs -gt 0/.test(prepareRuntime),
+  "the deleter advice is the else branch now");
+
 const bad = results.filter((r) => !r.ok);
 console.log(`\n${results.length - bad.length}/${results.length} checks passed`);
 process.exit(bad.length ? 1 : 0);
