@@ -1532,8 +1532,13 @@ check("configuration-change records are counted, not quoted",
   /configuration-change records, which are updates and settings, not deletions/.test(findDeleter),
   "thirteen lines about MpEngineRing buried the part that mattered");
 
+// This used to pin the exact -Include spelling, which is the spelling
+// that deleted the runtime. A test can hold a bug in place as firmly as
+// it holds a feature; what matters here is that the repair re-trims,
+// not how the files are listed.
 check("the repair leaves the zip the size it would have been",
-  /\$pycAgain = @\(Get-ChildItem -LiteralPath \$python -Recurse -File -Include "\*\.pyc", "\*\.pyo"/.test(prepareRuntime) &&
+  /\$pycAgain = @\(Get-ChildItem -LiteralPath \$python -Recurse -File/.test(prepareRuntime) &&
+  /\$pycAgain[\s\S]{0,200}Extension -eq "\.pyc"/.test(prepareRuntime) &&
   /\$cacheAgain = @\(Get-ChildItem -LiteralPath \$python -Recurse -Directory -Filter "__pycache__"/.test(prepareRuntime),
   "step 7 already ran and will not run again");
 
@@ -1818,6 +1823,32 @@ check("and the damage is named when it is made, not only when an import fails",
 // pip finishing and the check noticing. Counting on both sides of it is
 // the difference between knowing and guessing - this investigation spent
 // hours hunting a deleter on the strength of the guess.
+// THE bug. -Include is only honoured when the path carries a wildcard;
+// -LiteralPath turns wildcard processing off, so the two together match
+// everything. The line said "dropped 12192 bytecode files" and had
+// deleted every file under the runtime: python.exe, the DLLs, and the
+// __init__.py of 28 packages. Days went into hunting an antivirus.
+check("the trimming step cannot match every file in the runtime",
+  !/-LiteralPath[^\n]*-Include/.test(prepareRuntime),
+  "-Include with -LiteralPath silently matches everything");
+
+check("bytecode is selected by extension",
+  /\$_\.Extension -eq "\.pyc" -or \$_\.Extension -eq "\.pyo"/.test(prepareRuntime),
+  "an explicit test, not a wildcard the path type can switch off");
+
+check("and the delete refuses anything that is not bytecode",
+  /was about to delete/.test(prepareRuntime) &&
+  /Refusing: this is how the runtime was emptied/.test(prepareRuntime),
+  "the loop deletes what it is handed; it should not be the only check");
+
+// Under StrictMode, reading a $script: variable that was never assigned
+// is fatal - and these are read while reporting a failure, so the build
+// threw away its own diagnosis to report a missing variable.
+check("the failure path's flags exist before the failure path runs",
+  /\$script:HollowAtInstall = \$false/.test(prepareRuntime) &&
+  /\$script:HollowAfterTrim = \$false/.test(prepareRuntime),
+  "an error while reporting an error loses both");
+
 check("whether the files ever existed is measured, not assumed",
   /\$hollowBefore = @\(Get-HollowPackages\)/.test(prepareRuntime) &&
   /already incomplete when pip finished/.test(prepareRuntime) &&
