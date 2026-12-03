@@ -1686,12 +1686,14 @@ check("an import that works but has no version is diagnosed, not just printed",
   /present but hollow/.test(prepareRuntime),
   "\"module 'numpy' has no attribute '__version__'\" means the __init__.py is gone");
 
-// Only count a folder that still holds module files: plenty of real
-// namespace packages ship no __init__.py and are perfectly healthy.
+// Plenty of real namespace packages ship no __init__.py and are
+// perfectly healthy. The discriminator is no longer "are there files
+// left" - which produced a false negative on the only case that
+// mattered - but "did pip record a distribution here".
 check("a genuine namespace package is not reported as damage",
-  /\*\.pyd/.test(prepareRuntime) &&
+  /PathType Container/.test(prepareRuntime) &&
   /dist-info/.test(prepareRuntime),
-  "a dist-info folder and an empty dir are not evidence");
+  "only a directory pip's own metadata points at is judged");
 
 // The run warns at the start that Defender is watching, then used to end
 // by telling the reader to rule out something else.
@@ -1768,10 +1770,28 @@ check("and it asks about the module that actually failed",
 
 // A zero-byte __init__.py is listed by every tool and imports as an
 // empty module: the same symptom, one step harder to see.
-check("an __init__.py of zero bytes counts as hollow",
-  /\$len -ne 0/.test(prepareRuntime) &&
-  /zero bytes is hollow/.test(prepareRuntime),
-  "a half-written file looks present");
+check("damage is judged from what pip recorded, not from what is left",
+  /\*\.dist-info/.test(prepareRuntime) &&
+  /top_level\.txt/.test(prepareRuntime) &&
+  /\$len -le 0/.test(prepareRuntime),
+  "a dist-info means pip wrote a real package there; no __init__.py means it is damaged");
+
+// The first version asked "does the folder still hold .py or .pyd
+// files?" as a guard against flagging genuine namespace packages, and
+// that guard is exactly why it stayed silent: numpy had lost its root
+// files too, so it looked like an ordinary namespace package.
+check("a package that lost every top-level file is still reported",
+  !/only count a directory that also still has module files/.test(prepareRuntime),
+  "the old guard turned the one real case into a false negative");
+
+check("a wheel that is not a readable zip is caught before pip runs",
+  /System\.IO\.Compression/.test(prepareRuntime) &&
+  /unreadable wheel, deleting/.test(prepareRuntime),
+  "a cut-short download survives in the reused wheels folder until something opens it");
+
+check("and the damage is named when it is made, not only when an import fails",
+  /installed but incomplete/.test(prepareRuntime),
+  "same fact, twenty minutes and two repair passes earlier");
 
 const bad = results.filter((r) => !r.ok);
 console.log(`\n${results.length - bad.length}/${results.length} checks passed`);
