@@ -335,6 +335,31 @@ check("it takes the row's own direction, so a buy and a sell are not two identic
   /\.tvp-row\.is-buy \.tvp-pin\{ color:var\(--candle-up\) \}/.test(CHCSS)
   && /\.tvp-row\.is-sell \.tvp-pin\{ color:var\(--candle-down\) \}/.test(CHCSS));
 
+check("pressing a position opens its chart FULL SCREEN, like every other route in",
+  (() => {
+    const a = APP.indexOf("function bindRowJump");
+    const b = APP.indexOf("function installPositionRowJump");
+    const direct = APP.slice(a, b);
+    const delegate = APP.slice(b, b + 1800);
+    const full = /openChartDesk\(sym, \(S\.chartFocus && S\.chartFocus\.timeframe\) \|\| S\.timeframe \|\| "M15",\s*\n\s*\{ fullscreen: true \}\);/;
+    return full.test(direct) && full.test(delegate);
+  })(),
+  "it was the only way into the workspace that arrived with the nav, header and view head still on screen");
+
+check("...and the EA chart is still the ONLY thing that may fill the screen",
+  (() => {
+    /* Every openChartDesk call that asks for fullscreen, counted - so
+       a fullscreen flag cannot be added to some other destination
+       without this number moving. */
+    const asks = (APP.match(/openChartDesk\([^;]*\{ fullscreen: true \}\)/g) || []).length;
+    return asks === 5 && /if \(!toWorkspace\) leaveChartFullscreen\(\);/.test(APP);
+  })(),
+  (APP.match(/openChartDesk\([^;]*\{ fullscreen: true \}\)/g) || []).length + " callers ask for it");
+
+check("switching symbol from inside the workspace still does not re-enter fullscreen",
+  /onSymbol: \(sym\) => openChartDesk\(sym, S\.chartFocus \? S\.chartFocus\.timeframe : S\.timeframe\),/.test(APP),
+  "a re-mount must not drag the trader back into a fullscreen they left");
+
 check("a pressable row says so, on every page",
   /\.tvp-row\[role="button"\]:not\(\.tvp-head\)\{cursor:pointer\}/.test(CHCSS)
   && !/\.tvp-row\.is-away\[role="button"\]\{cursor:pointer\}/.test(CHCSS));
