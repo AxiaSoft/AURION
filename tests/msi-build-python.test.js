@@ -212,6 +212,34 @@ check("the refusal names what it found, not only where it looked", () => {
   return "names the interpreter and the reason";
 });
 
+check("an interpreter installed by uv is found", () => {
+  /* A build machine ran 'uv python install 3.12', got it in 68
+   * seconds, and the build still said there was no Python anywhere.
+   * uv installs into %APPDATA%\uv\python - not the registry, not
+   * Program Files, not PATH - so every place this function looked was
+   * the wrong one. uv is a normal way to get a Python now; a resolver
+   * that cannot see one is simply out of date. */
+  const find = /function Find-BuildPython[\s\S]*?\n}/.exec(FINDER)[0];
+  if (!/uv\\+python/.test(find)) throw new Error("uv's store is never searched");
+  if (!/APPDATA/.test(find) || !/LOCALAPPDATA/.test(find)) {
+    throw new Error("only one of uv's two possible roots is searched");
+  }
+  if (!/cpython-\$v\.\*/.test(find)) {
+    throw new Error("the version is not pinned, so a 3.15 could be picked up");
+  }
+  /* 3.12.16 must beat 3.12.1, and a string sort does that only
+     descending - picking the oldest patch release would be a slow
+     surprise rather than a loud one. */
+  if (!/Sort-Object Name -Descending/.test(find)) {
+    throw new Error("uv builds are not ordered, so the patch release chosen is arbitrary");
+  }
+  const advice = /function Get-BuildPythonAdvice[\s\S]*?\n}/.exec(FINDER)[0];
+  if (!/uv python install 3\.12/.test(advice)) {
+    throw new Error("the advice does not offer uv, which is often already on the machine");
+  }
+  return "uv's store searched, newest patch first";
+});
+
 check("a failed launch keeps the interpreter's own explanation", () => {
   /* The probe redirected stderr to $null, so every launch failure
    * arrived as a bare number: "py -3.12 ran, but exited 101" on a

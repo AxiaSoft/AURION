@@ -37,7 +37,8 @@
       2. the py launcher, 3.12 then 3.11 then 3.10;
       3. HKCU/HKLM Software\Python\PythonCore\<v>\InstallPath;
       4. the usual per-user and machine-wide install folders;
-      5. a bare `python`, last, and only if it is 3.10-3.12.
+      5. uv's own store, %APPDATA%\uv\python and the LOCALAPPDATA twin;
+      6. a bare `python`, last, and only if it is 3.10-3.12.
 
     The engine is pinned to NumPy 1.26.4 - the last official Windows
     wheel that does not need x86-64-v2 - and that wheel exists only for
@@ -176,6 +177,29 @@ function Find-BuildPython {
         }
     }
 
+    # uv's interpreters. uv is how a lot of machines get a Python now,
+    # and it installs nowhere this function used to look: not the
+    # registry, not Program Files, not PATH. A build box had
+    # 'uv python install 3.12' sitting unused in %APPDATA%\uv\python
+    # while the build insisted there was no Python at all.
+    #
+    # Newest first within a version, so 3.12.16 beats 3.12.1.
+    foreach ($base in @(
+        (Join-Path $env:APPDATA "uv\python"),
+        (Join-Path $env:LOCALAPPDATA "uv\python")
+    )) {
+        if (-not $base -or -not (Test-Path -LiteralPath $base)) { continue }
+        foreach ($v in @("3.12", "3.11", "3.10")) {
+            $dirs = @(Get-ChildItem -LiteralPath $base -Directory -ErrorAction SilentlyContinue |
+                      Where-Object { $_.Name -like "cpython-$v.*" } |
+                      Sort-Object Name -Descending)
+            foreach ($d in $dirs) {
+                $exe = Join-Path $d.FullName "python.exe"
+                if (Test-Path -LiteralPath $exe) { $candidates += , @($exe) }
+            }
+        }
+    }
+
     $candidates += , @("python")
 
     # Why a script-scoped variable: the caller that prints the advice is
@@ -270,7 +294,8 @@ function Get-BuildPythonAdvice {
     ) + $why + $found + $registered + @(
         "Looked for, in order: this tree's runtime\python, the py launcher",
         "(3.12/3.11/3.10), the python.org registry key, the usual install",
-        "folders, and finally a bare 'python'.",
+        "folders, uv's store under %APPDATA%\uv\python, and finally a",
+        "bare 'python'.",
         "",
         "Two things are refused on purpose:",
         "  * %LOCALAPPDATA%\Microsoft\WindowsApps\python.exe - the Microsoft",
@@ -279,9 +304,10 @@ function Get-BuildPythonAdvice {
         "  * Python 3.13 or newer - the engine is pinned to NumPy 1.26.4, whose",
         "    last official Windows wheel is for CPython 3.12.",
         "",
-        "Fix it with either:",
+        "Fix it with any of:",
+        "  * uv python install 3.12            (fastest, if uv is here)",
         "  * install python.org's Python 3.12 with 'py launcher' ticked, or",
-        "  * winget install Python.Python.3.12",
+        "  * winget install -e --id Python.Python.3.12",
         "then open a NEW shell (this one inherited the old PATH) and build again.",
         "",
         "To build anyway, knowing the MSI will need the customer's network:",
