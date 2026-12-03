@@ -2014,6 +2014,23 @@ html:fullscreen body { background: var(--bg) }
  * edge and the symbol in the accent, which also says the row is the
  * way to get to that chart.
  */
+/* The entry mark, in the entry-price cell.
+   The pin is hollow when the entry is drawn on a chart you are not
+   looking at and filled when it is on the one in front of you. It
+   carries the row's own direction colour, so a buy entry and a sell
+   entry are not two identical dots. */
+.tvp-pin{
+  display:inline-block; inline-size:7px; block-size:7px;
+  margin-inline-end:6px; vertical-align:1px;
+  border-radius:50%;
+  border:1.5px solid currentColor;
+  background:transparent;
+  opacity:.75;
+}
+.tvp-pin.is-on{ background:currentColor; opacity:1 }
+.tvp-row.is-buy .tvp-pin{ color:var(--candle-up) }
+.tvp-row.is-sell .tvp-pin{ color:var(--candle-down) }
+.tvp-row.is-resting .tvp-pin{ color:var(--muted); border-style:dashed }
 .tvp-row.is-away{border-inline-start-style:dotted}
 .tvp-row.is-away .tvp-sym{color:var(--accent);font-weight:600}
 /* Every row that can be pressed says so, not only the ones for another

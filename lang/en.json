@@ -818,7 +818,9 @@
     "strategy": "Strategy",
     "comment": "Comment",
     "event": "Event",
-    "time": "Time"
+    "time": "Time",
+    "entry_marked": "Entry marked on the chart",
+    "entry_elsewhere": "Entry is on the {sym} chart"
   },
   "logs": {
     "connected": "Live tape connected",

@@ -302,9 +302,50 @@ check("a row for the chart already on screen is left plain, not a button that do
 check("...and the delegate refuses it too, for a row some other renderer marked",
   (APP.match(/if \(S\.chartFocus && String\(S\.chartFocus\.symbol \|\| ""\) === sym\) return;/g) || []).length === 2);
 
+check("the entry point is marked on every list, not implied on one",
+  (() => {
+    const i = APP.indexOf("const entryMarkHtml = (r, onChart)");
+    const b = APP.slice(i, i + 1200);
+    return i > 0 && /class="tvp-pin/.test(b)
+      && (APP.match(/entryMarkHtml\(r, here\)/g) || []).length === 2;
+  })(),
+  "it was stated by the ABSENCE of .is-away, on one list out of four");
+
+check("...filled when the entry is on the chart in front of you, hollow when it is elsewhere",
+  (() => {
+    const i = APP.indexOf("const entryMarkHtml = (r, onChart)");
+    const b = APP.slice(i, i + 1200);
+    return /const mine = Boolean\(onChart\) && sym === String\(onChart\);/.test(b)
+      && /table\.entry_elsewhere/.test(b);
+  })(),
+  "2400 is not a price that exists on a EURUSD scale, so the gold entry is not on that chart");
+
+check("a position with no entry price gets no mark",
+  /if \(!Number\.isFinite\(at\) \|\| !\(at > 0\)\) return "";/.test(APP),
+  "a planted marker over a blank is a claim about something that is not there");
+
+check("the mark is named for a screen reader, not only hovered",
+  (() => {
+    const i = APP.indexOf("const entryMarkHtml = (r, onChart)");
+    const b = APP.slice(i, i + 1200);
+    return /aria-label="\$\{esc\(tip\)\}"/.test(b) && /role="img"/.test(b);
+  })());
+
+check("it takes the row's own direction, so a buy and a sell are not two identical dots",
+  /\.tvp-row\.is-buy \.tvp-pin\{ color:var\(--candle-up\) \}/.test(CHCSS)
+  && /\.tvp-row\.is-sell \.tvp-pin\{ color:var\(--candle-down\) \}/.test(CHCSS));
+
 check("a pressable row says so, on every page",
   /\.tvp-row\[role="button"\]:not\(\.tvp-head\)\{cursor:pointer\}/.test(CHCSS)
   && !/\.tvp-row\.is-away\[role="button"\]\{cursor:pointer\}/.test(CHCSS));
+
+const PACKS = ["en", "fa", "ar"].map((c) =>
+  [c, JSON.parse(fs.readFileSync(path.join(ROOT, `lang/${c}.json`), "utf8"))]);
+for (const key of ["entry_marked", "entry_elsewhere"]) {
+  check("table." + key + " in all three packs",
+    PACKS.every(([, p]) => p.table && p.table[key]),
+    PACKS.filter(([, p]) => !(p.table && p.table[key])).map(([c]) => c).join(","));
+}
 
 console.log("\n" + (pass + fail) + " checks, " + pass + " passed, " + fail + " failed");
 process.exit(fail ? 1 : 0);
