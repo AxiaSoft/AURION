@@ -239,7 +239,12 @@ check("one function owns what happens when the switch moves", () => {
 
 check("every path that can move the switch goes through it", () => {
   const live = code(appJs);
-  const poll = /S\.snap = r\.data;\s*\n\s*noteKillSwitch\(S\.snap\.kill_switch\);/.test(live);
+  /* The two lines no longer touch: the poll reconciles the position
+     book between them, because a snapshot answered after a close must
+     not reinstate the closed trade. What this check is for is that
+     the poll reports the switch AT ALL, so it matches that rather
+     than the adjacency it happened to have. */
+  const poll = /S\.snap = r\.data;[\s\S]{0,600}?noteKillSwitch\(S\.snap\.kill_switch\);/.test(live);
   if (!poll) throw new Error("the snapshot poll does not report the change");
   if (!/if \("kill_switch" in d\) noteKillSwitch\(d\.kill_switch\);/.test(live)) {
     throw new Error("the live socket's status frame does not report it");

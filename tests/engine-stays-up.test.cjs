@@ -294,10 +294,20 @@ const CHARTCSS = read("apps", "web", "css", "chart.css");
   ok(/k !== S\.candlesKey/.test(remember),
     "and eviction never throws away the series being drawn");
 
-  /* Held bars that nothing is updating are worse than no bars: they
-     draw instantly and are silently stale. */
+  /* Held bars that nothing is updating used to be emptied the moment
+     the last expert went away, on the reasoning that they draw
+     instantly and are silently stale. Half of that is right: they
+     ARE stale. Throwing them away was the wrong cure - it blanked
+     the chart a trader was reading and lost prices that cannot be
+     fetched back with nothing attached. Asked for directly: the
+     chart stays, dimmed, and says when it stopped.
+
+     So the cache must still be emptiable, and the staleness must
+     still be unmistakable; it is now said on the screen instead of
+     enforced by deletion. */
   ok(/function forgetSeries\(\)/.test(APP), "the cache can be emptied");
-  ok(/forgetSeries\(\);/.test(APP), "and is, when no expert is attached anywhere");
+  ok(/S\.eaOffline = true;/.test(APP) && /charts\.offline_title/.test(APP),
+     "and stale bars are marked stale rather than deleted");
 
   /* A symbol being held but not looked at must stay current, or
      switching back shows a chart frozen at the moment it was left. */

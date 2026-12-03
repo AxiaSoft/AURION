@@ -153,8 +153,17 @@ check("detaching ONE chart of several also leaves fullscreen", () => {
      fullscreen - no navigation, no header, no panel, and no way out
      but a reload. That is the commoner case and it was the one that
      was missed. */
-  const i = appJs.indexOf("if (S.chartFocus && (!live.size || !live.has(S.chartFocus.symbol)))");
-  if (i < 0) throw new Error("nothing drops the focus when its chart goes away");
+  /* Matched on intent, not on spelling. This pinned the condition
+     verbatim, so it failed the moment the condition changed for an
+     unrelated and correct reason - the LAST expert going away now
+     keeps the chart on screen, dimmed and labelled, instead of
+     blanking it, which is a different case from the one this guards.
+     What matters here is that a focus pointing at a chart that is no
+     longer attached is dropped, and that the list it falls back to is
+     not left filling the screen. */
+  const m = /if \(S\.chartFocus && [^\n]*live\.has\(S\.chartFocus\.symbol\)\)[^\n]*\{/.exec(appJs);
+  if (!m) throw new Error("nothing drops the focus when its chart goes away");
+  const i = m.index;
   const body = appJs.slice(i, i + 900);
   const clear = body.indexOf("S.chartFocus = null");
   const leave = body.indexOf("leaveChartFullscreen()");
