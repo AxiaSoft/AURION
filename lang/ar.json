@@ -1605,7 +1605,10 @@
     "prop_days": "أيام التداول",
     "prop_at_high": "عند القمة",
     "pdf_section": "القسم {n} من {total}",
-    "equity_title": "الحساب خلال التشغيل"
+    "equity_title": "الحساب خلال التشغيل",
+    "step_what": "ما الذي يُختبر",
+    "step_rules": "بقواعد مَن",
+    "step_when": "على أي فترة"
   },
   "chart": {
     "regime_hint": "يعرض الشريط أعلاه الاتجاه والنظام لكل رسم بياني — تنقّل بينها بالأسهم.",
@@ -1883,7 +1886,11 @@
     "search_objects": "بحث في الكائنات",
     "no_match": "لا شيء يطابق ذلك.",
     "other": "أخرى",
-    "replay_pick": "اختر نطاقًا"
+    "replay_pick": "اختر نطاقًا",
+    "q_bid": "شراء",
+    "q_ask": "بيع",
+    "q_spread": "الفارق",
+    "ohlc_change": "التغير"
   },
   "quit": {
     "menu": "إيقاف AURION",

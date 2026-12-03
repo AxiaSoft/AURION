@@ -72,10 +72,14 @@ function liveBarKit() {
      are the REAL ones out of charts.js, so what this exercises is the
      merge as it actually runs. */
   const fn = new Function("S", "c", "mergeBar", "barTime", "seriesKey",
-    "scheduleSignalFill", "rememberSeries", "findBarIndex", "sortBarsByTime", body);
+    "scheduleSignalFill", "rememberSeries", "findBarIndex", "sortBarsByTime",
+    /* The OHLC legend reads the same series this block merges into, so
+       the handler repaints it here. It draws nothing in this harness;
+       it only has to exist. */
+    "paintOhlcLegend", body);
   const seriesKey = (s, t) => (s && t ? s + "|" + t : "");
   return (S, c) => fn(S, c, mergeBar, barTime, seriesKey, () => {}, () => {},
-    findBarIndex, sortBarsByTime);
+    findBarIndex, sortBarsByTime, () => {});
 }
 
 const applyLiveBar = liveBarKit();

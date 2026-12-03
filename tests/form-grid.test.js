@@ -177,7 +177,13 @@ const app = fs.readFileSync(path.join(__dirname, "..", "apps/web/js/app.js"), "u
    is covered by tests/ea-chart-ux.test.js. */
 const uses = [...app.matchAll(/class="ct-grid ct-grid-3"/g)].length;
 ok(uses === 1, `the backtest form is the remaining three-up grid (${uses})`);
-ok(/id="bt-card"[\s\S]{0,600}class="ct-grid ct-grid-3"/.test(app),
+/* Match the contract, not a character count. This used to allow 600
+   characters between the card and its grid, which the step headings of
+   the redesigned form outgrew - the grid is still the backtest card's,
+   it just has a numbered heading in front of it now. */
+const cardAt = app.indexOf('id="bt-card"');
+const gridAt = app.indexOf('class="ct-grid ct-grid-3"');
+ok(cardAt > -1 && gridAt > cardAt && app.slice(cardAt, gridAt).indexOf('id="bt-card"', 1) === -1,
   "and it is the backtest form that has it");
 const btView = app.slice(app.indexOf("backtest() {"), app.indexOf("\n  history() {"));
 ok(btView.includes('class="ct-grid ct-grid-3"'), "the backtest form uses the three-up grid");
