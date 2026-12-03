@@ -30,6 +30,7 @@ const APP = fs.readFileSync(path.join(ROOT, "apps/web/js/app.js"), "utf8");
 const CHARTS = fs.readFileSync(path.join(ROOT, "apps/web/js/charts.js"), "utf8");
 const CSS = fs.readFileSync(path.join(ROOT, "apps/web/css/app.css"), "utf8");
 const CHCSS = fs.readFileSync(path.join(ROOT, "apps/web/css/chart.css"), "utf8");
+const TOOLS = fs.readFileSync(path.join(ROOT, "apps/web/js/chart-tools.js"), "utf8");
 
 let pass = 0;
 let fail = 0;
@@ -136,13 +137,14 @@ section("1. the head gap no longer eats candles");
 section("2. only the EA chart workspace may be fullscreen");
 
 check("every page mounts through one guard that drops it",
-  /const toWorkspace = view === "charts" && Boolean\(S\.chartFocus\);\s*\n\s*if \(!toWorkspace\) leaveChartFullscreen\(\);/.test(APP),
+  /const toWorkspace = view === "charts" && Boolean\(S\.chartFocus\);\s*\n\s*if \(!toWorkspace\) \{/.test(APP)
+  && /if \(!toWorkspace\) \{[\s\S]{0,200}leaveChartFullscreen\(\);/.test(APP),
   "the upgrade page arrived with the navigation and the header still hidden");
 
 check("...and the guard runs before the page is painted",
   (() => {
     const i = APP.indexOf("function show(view, opts)");
-    const g = APP.indexOf("if (!toWorkspace) leaveChartFullscreen();", i);
+    const g = APP.indexOf("if (!toWorkspace) {", i);
     const p = APP.indexOf("stage.innerHTML = views[view]", i);
     return g > i && g < p;
   })());
@@ -164,6 +166,44 @@ check("leaveChartFullscreen still clears all three forms of it",
     return /AurionChartUI\.setFullscreen\(false\)/.test(b)
       && /document\.exitFullscreen/.test(b)
       && /classList\.remove\("chart-full"\)/.test(b);
+  })());
+
+section("2b. the chart's floating menu does not outlive the chart");
+
+check("leaving the workspace sweeps what the chart parented to <body>",
+  (() => {
+    const i = APP.indexOf("if (!toWorkspace) {");
+    const b = APP.slice(i, i + 1400);
+    return i > 0 && /AurionChartUI\.sweepFloating\(\)/.test(b)
+      && /leaveChartFullscreen\(\)/.test(b);
+  })(),
+  "the settings popover sat on top of the upgrade page, over a chart that was no longer there");
+
+check("...and the sweep takes the settings menu AND the replay dialog",
+  (() => {
+    const i = TOOLS.indexOf("function sweepFloating()");
+    const b = TOOLS.slice(i, i + 400);
+    return i > 0 && /closeMenu\(\);/.test(b) && /\$\("tvr-modal"\)/.test(b)
+      && /modal\.remove\(\)/.test(b);
+  })(),
+  "both are appended to the document, so a stage rebuild does not remove either");
+
+check("the sweep is published, or the desk cannot call it",
+  /bind, refresh, pickTool, setFullscreen, showDock, closeMenu, sweepFloating,/.test(TOOLS));
+
+check("it is swept at the door, not at each gate",
+  (() => {
+    /* One sweep in show(), not one per premium switch - the next
+       switch added to that menu would otherwise have the same bug. */
+    return (APP.match(/sweepFloating\(\)/g) || []).length === 1;
+  })(),
+  (APP.match(/sweepFloating\(\)/g) || []).length + " callers");
+
+check("the gate that was reported still goes through that door",
+  (() => {
+    const i = APP.indexOf("onSignals: async (on) =>");
+    const b = APP.slice(i, i + 400);
+    return /licFeat\("chart_signals"\)/.test(b) && /show\("upgrade"\)/.test(b);
   })());
 
 section("3a. the first backtest no longer reports a failure it did not have");
@@ -352,7 +392,7 @@ check("...and the EA chart is still the ONLY thing that may fill the screen",
        a fullscreen flag cannot be added to some other destination
        without this number moving. */
     const asks = (APP.match(/openChartDesk\([^;]*\{ fullscreen: true \}\)/g) || []).length;
-    return asks === 5 && /if \(!toWorkspace\) leaveChartFullscreen\(\);/.test(APP);
+    return asks === 5 && /if \(!toWorkspace\) \{/.test(APP);
   })(),
   (APP.match(/openChartDesk\([^;]*\{ fullscreen: true \}\)/g) || []).length + " callers ask for it");
 

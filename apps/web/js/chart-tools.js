@@ -2900,8 +2900,30 @@
     if (!open) tv.classList.add("no-dock");
   }
 
+  /**
+   * Take down everything this workspace parented to <body>.
+   *
+   * The settings popover and the replay dialog are appended to the
+   * document - they have to be, or an element-level fullscreen would
+   * not paint them - so rebuilding the stage does NOT remove them.
+   * Reported: turning on strategy signals from the chart's settings
+   * menu on a freemium licence sends the trader to the upgrade page,
+   * and the menu is still sitting on top of it. The menu belongs to a
+   * chart that is no longer on screen.
+   *
+   * One sweep rather than a close call at each gate, because every
+   * premium switch in that menu has the same exit and the next one
+   * added would have the same bug.
+   */
+  function sweepFloating() {
+    closeMenu();
+    const modal = $("tvr-modal");
+    if (modal) modal.remove();
+  }
+
   Object.assign(UI, {
-    bind, refresh, pickTool, setFullscreen, showDock, closeMenu, markTool, markRailState,
+    bind, refresh, pickTool, setFullscreen, showDock, closeMenu, sweepFloating,
+    markTool, markRailState,
     /* The desk unmounts this workspace on every view change, and a
        setInterval that outlives its chart is a chart being stepped
        in the background for the rest of the session. */
