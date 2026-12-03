@@ -753,7 +753,20 @@
     "approval_chase": "Never chase further than",
     "approval_chase_hint": "In ATR, from the level the setup named. Past it the trade on offer is not the one that was judged — this is what stops a late entry.",
     "approval_forming": "Allow entries on an unfinished candle",
-    "approval_forming_hint": "Off by default, and it should stay off unless you are running a tick strategy: half of a bullish engulfing is a long red candle."
+    "approval_forming_hint": "Off by default, and it should stay off unless you are running a tick strategy: half of a bullish engulfing is a long red candle.",
+    "approval_how": "How picky should the robot be?",
+    "approval_how_hint": "Pick one. Every number below moves with it — you only need these if you want to set them yourself.",
+    "ap_careful": "Careful",
+    "ap_careful_sub": "Fewest trades, only the clearest setups",
+    "ap_balanced": "Balanced",
+    "ap_balanced_sub": "The recommended setting",
+    "ap_quick": "Quick",
+    "ap_quick_sub": "More trades, takes weaker setups too",
+    "ap_custom": "Your own",
+    "ap_custom_sub": "Set by hand below",
+    "approval_effect": "Right now: the robot only trades a setup the desk scores at {score} or better, waits for {bars} closed candle(s) to agree, and will not enter if price has already run more than {chase} of an average candle past the level the strategy named.",
+    "approval_effect_off": "Approval is off: the robot trades every setup its strategy produces, at whatever price the market is at by then.",
+    "approval_adv": "Set the numbers myself"
   },
   "style": {
     "title": "Trade model",

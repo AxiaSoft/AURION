@@ -8176,6 +8176,60 @@ function switchRow(o) {
  * waits none is trading noise. What the desk can do is state the
  * question clearly and then obey the answer.
  */
+/* The four numbers, said back as one sentence.
+ *
+ * "Conviction floor 0.70, confirm bars 2, max chase 0.25 ATR" is three
+ * units and an abbreviation. It is accurate and it is unreadable to
+ * the person it is addressed to, who told us so. This is the same
+ * settings read out as what the robot will actually DO, and it is
+ * built from the live values rather than written per preset, so a
+ * hand-set combination describes itself just as well as a named one.
+ */
+function approvalEffectText(c, floor, bars, chase) {
+  if (c.enabled === false) return I18N.t("settings.approval_effect_off");
+  return I18N.t("settings.approval_effect", {
+    score: Math.round(floor * 100) + "%",
+    bars: String(bars),
+    /* Said as a fraction of an average candle rather than as "ATR".
+       ATR is the honest name and it is not one a new trader has. */
+    chase: chase <= 0 ? "0" : (Math.round(chase * 100) + "%"),
+  });
+}
+
+/* One question, three answers, instead of four numbers.
+ *
+ * Reported: "the signal approval settings are very vague and I cannot
+ * work out how to set them." The wording was not the fault - a
+ * conviction floor, a bar count and an ATR allowance are three
+ * different units that interact, and nothing said what any
+ * COMBINATION would do. Four sliders is not a choice, it is homework.
+ *
+ * "Your own" is shown only when the numbers match no preset: it is a
+ * state the desk reports, never one it asks for. Nothing is snapped -
+ * a trader who deliberately set 0.69 keeps 0.69.
+ */
+function approvalPresetHtml(c, floor, bars, chase) {
+  const cur = String(c.preset || "custom");
+  const opts = [
+    ["careful", "settings.ap_careful", "settings.ap_careful_sub"],
+    ["balanced", "settings.ap_balanced", "settings.ap_balanced_sub"],
+    ["quick", "settings.ap_quick", "settings.ap_quick_sub"],
+  ];
+  if (cur === "custom") opts.push(["custom", "settings.ap_custom", "settings.ap_custom_sub"]);
+  return `<div class="ap-how">
+    <span class="conf-head">${esc(I18N.t("settings.approval_how"))}</span>
+    <p class="sub">${esc(I18N.t("settings.approval_how_hint"))}</p>
+    <div class="ap-picks" role="radiogroup" aria-label="${esc(I18N.t("settings.approval_how"))}">
+      ${opts.map(([id, t, sub]) => `<button type="button" class="ap-pick${cur === id ? " is-on" : ""}"
+        data-preset="${id}" role="radio" aria-checked="${cur === id ? "true" : "false"}"
+        ${id === "custom" ? "disabled" : ""}>
+        <b>${esc(I18N.t(t))}</b><small>${esc(I18N.t(sub))}</small>
+      </button>`).join("")}
+    </div>
+    <p class="sub ap-effect" id="ap-effect">${esc(approvalEffectText(c, floor, bars, chase))}</p>
+  </div>`;
+}
+
 function approvalCardHtml() {
   const c = (S.snap && S.snap.conviction) || {};
   const on = c.enabled !== false;
@@ -8183,6 +8237,7 @@ function approvalCardHtml() {
   const floor = Number(c.min_score ?? 0.55);
   const bars = Number(c.confirm_bars ?? 1);
   const chase = Number(c.max_chase_atr ?? 0.5);
+  const preset = String(c.preset || "custom");
   return `<div class="card" id="set-approval">
     <h3 class="card-h">${icon("shield")} ${I18N.t("settings.sec_approval")}</h3>
     <p class="sub">${I18N.t("settings.why_approval")}</p>
@@ -8190,6 +8245,9 @@ function approvalCardHtml() {
     ${switchRow({ id: "ap-on", title: I18N.t("settings.approval_on"),
       sub: I18N.t("settings.approval_on_hint"), on })}
     <div class="ap-fields${on ? "" : " is-off"}" id="ap-fields">
+      ${approvalPresetHtml(c, floor, bars, chase)}
+      <details class="ap-adv" id="ap-adv"${preset === "custom" ? " open" : ""}>
+        <summary>${esc(I18N.t("settings.approval_adv"))}</summary>
       <div class="field conf-field">
         <span class="conf-head">${I18N.t("settings.approval_score")}<b class="mono conf-pct" id="ap-score-n">${Math.round(floor * 100)}%</b></span>
         <input id="ap-score" type="range" step="0.01" min="0" max="0.95" value="${floor}"
@@ -8210,6 +8268,7 @@ function approvalCardHtml() {
       <p class="sub">${I18N.t("settings.approval_chase_hint")}</p>
       ${switchRow({ id: "ap-forming", title: I18N.t("settings.approval_forming"),
         sub: I18N.t("settings.approval_forming_hint"), on: c.allow_forming === true })}
+      </details>
       ${last && last.code && last.code !== "approved"
         ? `<p class="sub ap-last">${esc(String(last.why || ""))}</p>` : ""}
     </div>
@@ -13994,6 +14053,44 @@ function bindApprovalPanel() {
     allow_forming: Boolean($("ap-forming")?.classList.contains("on")),
   });
 
+  /* The sentence under the picker, rebuilt from whatever the controls
+     say right now. Repainted on every move rather than on the reply,
+     because the point of it is to answer "what will this do" while
+     the trader is still deciding. */
+  const repaint = (cfg) => {
+    const el = $("ap-effect");
+    if (!el) return;
+    el.textContent = approvalEffectText(
+      cfg, Number(cfg.min_score), Number(cfg.confirm_bars), Number(cfg.max_chase_atr));
+  };
+
+  /* Which named setting the controls currently spell, if any.
+     Mirrors conviction.PRESETS in the engine; the engine remains the
+     authority - its answer overwrites this one on every reply - but
+     the highlight has to move the instant a slider does, and a round
+     trip is not instant. */
+  const PRESETS = {
+    careful: { min_score: 0.70, confirm_bars: 2, max_chase_atr: 0.25, allow_forming: false },
+    balanced: { min_score: 0.55, confirm_bars: 1, max_chase_atr: 0.50, allow_forming: false },
+    quick: { min_score: 0.40, confirm_bars: 1, max_chase_atr: 1.00, allow_forming: false },
+  };
+  const presetOf = (cfg) => {
+    for (const [name, v] of Object.entries(PRESETS)) {
+      if (Math.abs(Number(cfg.min_score) - v.min_score) < 1e-9
+        && Number(cfg.confirm_bars) === v.confirm_bars
+        && Math.abs(Number(cfg.max_chase_atr) - v.max_chase_atr) < 1e-9
+        && Boolean(cfg.allow_forming) === v.allow_forming) return name;
+    }
+    return "custom";
+  };
+  const markPicks = (name) => {
+    document.querySelectorAll(".ap-pick").forEach((b) => {
+      const on = b.dataset.preset === name;
+      b.classList.toggle("is-on", on);
+      b.setAttribute("aria-checked", on ? "true" : "false");
+    });
+  };
+
   const push = async () => {
     timer = 0;
     const body = read();
@@ -14001,8 +14098,42 @@ function bindApprovalPanel() {
     if (!r || r.ok === false) { toast(errText(r)); return; }
     S.snap = S.snap || {};
     S.snap.conviction = r.conviction || body;
+    /* The engine has the last word on what these numbers are called:
+       it owns the table, and it clamps. */
+    markPicks(String((r.conviction || {}).preset || presetOf(body)));
   };
-  const queue = () => { clearTimeout(timer); timer = setTimeout(push, 350); };
+  const queue = () => {
+    const now = read();
+    repaint(now);
+    markPicks(presetOf(now));
+    clearTimeout(timer);
+    timer = setTimeout(push, 350);
+  };
+
+  /* Choosing a named setting moves every control to it, visibly, and
+     then saves - so the trader can see what they just chose rather
+     than taking the label on trust. */
+  document.querySelectorAll(".ap-pick").forEach((btn) => {
+    if (btn.disabled) return;
+    btn.onclick = () => {
+      const want = PRESETS[btn.dataset.preset];
+      if (!want) return;
+      const set = (id, out, value, fmtv) => {
+        const el = $(id);
+        if (el) el.value = String(value);
+        const lbl = $(out);
+        if (lbl) lbl.textContent = fmtv(value);
+      };
+      set("ap-score", "ap-score-n", want.min_score, (v) => `${Math.round(v * 100)}%`);
+      set("ap-bars", "ap-bars-n", want.confirm_bars, (v) => String(v));
+      set("ap-chase", "ap-chase-n", want.max_chase_atr, (v) => `${v.toFixed(2)} ATR`);
+      const fmEl = $("ap-forming");
+      if (fmEl && fmEl.classList.contains("on") !== want.allow_forming) {
+        paintSwitch(fmEl, want.allow_forming);
+      }
+      queue();
+    };
+  });
 
   if (sw) sw.onclick = () => {
     const on = !sw.classList.contains("on");
