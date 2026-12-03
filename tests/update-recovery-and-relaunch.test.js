@@ -309,11 +309,24 @@ check("a failed navigation is retried rather than left on screen", () => {
   if (!/if \(!e\.IsSuccess\)/.test(WINDOW)) {
     throw new Error("NavigationCompleted still treats a failure as an arrival");
   }
-  const retry = WINDOW.slice(WINDOW.indexOf("private async Task RetryNavigationAsync()"));
-  if (!/DeskIsAnsweringAsync\(\)/.test(retry.slice(0, 1800))) {
+  /* Measured to the end of the method rather than to a fixed 1800
+     characters: the method grew when it learned to stand down for a
+     shutdown the desk had already announced - that watchdog was
+     putting the start-up splash over the desk's own update curtain -
+     and a window counted in characters silently stopped containing
+     the lines being checked for. */
+  const from = WINDOW.indexOf("private async Task RetryNavigationAsync()");
+  let depth = 0;
+  let end = WINDOW.length;
+  for (let i = WINDOW.indexOf("{", from); i < WINDOW.length; i++) {
+    if (WINDOW[i] === "{") depth++;
+    else if (WINDOW[i] === "}") { depth--; if (!depth) { end = i + 1; break; } }
+  }
+  const retry = WINDOW.slice(from, end);
+  if (!/DeskIsAnsweringAsync\(\)/.test(retry)) {
     throw new Error("the retry navigates blind instead of waiting for the desk");
   }
-  if (!/Navigate\(DeskUrl\)/.test(retry.slice(0, 1800))) {
+  if (!/Navigate\(DeskUrl\)/.test(retry)) {
     throw new Error("the retry never reloads the page");
   }
 });
@@ -370,8 +383,8 @@ check("the relaunch puts the window back on screen", () => {
   const cmd = read("scripts", "relaunch-aurion.cmd");
   if (!/:OPENWINDOW/.test(cmd)) throw new Error("the relaunch never opens the window");
   const body = cmd.slice(cmd.indexOf(":OPENWINDOW"));
-  if (!/start "" "%~dp0[.][.][\\/]+AURION[.]exe"/.test(body)) {
-    throw new Error("the window is not started by name");
+  if (!/start "" "%~dp0[.][.][\\/]+AURION[.]exe" --relaunch/.test(body)) {
+    throw new Error("the window is not started by name, with the flag that waits for the old one to let go");
   }
   if (!/start "" "http:\/\/127\.0\.0\.1:8080"/.test(body)) {
     throw new Error("a tree with no shell beside it is left with nothing on screen");

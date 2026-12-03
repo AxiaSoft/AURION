@@ -87,17 +87,30 @@ check("ShowStoppingScreen is still the one place this is decided",
   fn.length > 100, "the function has moved");
 
 const deskBranch = fn.indexOf("if (deskIsShowingItsOwn)");
+/* The three lines moved into ShowShutdownFace once it turned out that
+   TWO other paths reveal the same panel while stopping - "End task"
+   and the navigation watchdog - and neither of them passes through
+   ShowStoppingScreen at all. So the check follows the call, and then
+   checks the face itself. */
+const face = win.slice(win.indexOf("private void ShowShutdownFace"));
+const faceBody = face.slice(0, face.indexOf("\n    }"));
 check("the shutdown face is set before either branch",
-  fn.indexOf("_splash.ShuttingDown = true;") >= 0 &&
-  fn.indexOf("_splash.ShuttingDown = true;") < deskBranch,
+  fn.indexOf("ShowShutdownFace();") >= 0 &&
+  fn.indexOf("ShowShutdownFace();") < deskBranch &&
+  /_splash\.ShuttingDown = true;/.test(faceBody),
   "set in the fallback only, the splash kept 'Loading the desk...' behind the WebView");
 
 check("so is the status line and the indeterminate bar",
-  fn.indexOf("_splash.Status") < deskBranch && fn.indexOf("_splash.Progress = -1f;") < deskBranch,
+  /_splash\.Status/.test(faceBody) && /_splash\.Progress = -1f;/.test(faceBody),
   "a full bar left over from start-up is worse than no bar");
 
+check("every path that stops the product sets it",
+  (win.match(/ShowShutdownFace\(\);/g) || []).length >= 2
+  && win.slice(win.indexOf("if (forced)"), win.indexOf("if (_stopping) { e.Cancel")).includes("ShowShutdownFace();"),
+  "'End task' and a session ending reveal the same panel and set nothing");
+
 check("and the progress is never given a figure it cannot know",
-  !/_splash\.Progress = [01](\.\d+)?f;/.test(fn),
+  !/_splash\.Progress = [01](\.\d+)?f;/.test(fn) && !/_splash\.Progress = [01](\.\d+)?f;/.test(faceBody),
   "nothing here can know how long the engine takes to release MetaTrader");
 
 /* ------------------------------------------------------------------

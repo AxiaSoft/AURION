@@ -196,6 +196,13 @@ internal sealed class AppWindow : Form
             // non-blocking post, and on "End task" the window can stay on
             // screen for a moment while Windows works through it.
             _tray.Visible = false;
+            // The face, here too. This path never touched the splash, so
+            // an "End task" or a Windows shutdown that revealed it - the
+            // page going away, the view being torn down - showed the
+            // start-up screen, bar full, while the product was being
+            // ended. Same reported symptom as the ordinary quit, on the
+            // one path that was not covered.
+            ShowShutdownFace();
             TellDeskWeAreStopping(_sessionEnding ? "session" : "endtask");
             StopAurionNow(hard: true);
             _stopped = true;
@@ -244,11 +251,35 @@ internal sealed class AppWindow : Form
             _stopping = false;
             _stopped = true;
         }
+        // Started here, not earlier: the desk, the engine and the port
+        // are down by this line, and a second AURION that raced the
+        // first would meet port 8080 held by the instance it is
+        // replacing. Before Close() only so that a failure to start can
+        // still be written to the log by a live window.
+        if (_relaunchAfterStop) RelaunchAurion();
         Close();
     }
 
     /// <summary>True once the desk has confirmed its stopping screen is painted.</summary>
     private bool _deskStoppingShown;
+
+    /// <summary>
+    /// True once the desk has told us it is going away on purpose.
+    ///
+    /// Distinct from _stopping, which only becomes true once the window
+    /// has actually begun to close. Between the desk posting its
+    /// shutdown and that happening, the desk's port can already be gone
+    /// - an update restarts the engine in the same breath - and
+    /// everything that watches for the desk disappearing has to know the
+    /// difference between that and a crash.
+    /// </summary>
+    private bool _deskSaidStopping;
+
+    /// <summary>
+    /// True when this shutdown is the middle of an update, so AURION has
+    /// to start itself again once everything is down.
+    /// </summary>
+    private bool _relaunchAfterStop;
 
     /// <summary>True while the desk has been asked to put its own quit modal up.</summary>
     private bool _deskAsking;
@@ -362,6 +393,39 @@ internal sealed class AppWindow : Form
     /// True when the shutdown message reached a live, visible page, so
     /// the desk is painting its own screen and must not be covered.
     /// </param>
+    /// <summary>
+    /// Put the splash into its shutdown face and say what is happening.
+    ///
+    /// The splash lives behind the WebView for the whole session and it
+    /// holds whatever it was last told - which, after a normal start, is
+    /// "Loading the desk..." with the bar full. ANY path that can reveal
+    /// it while the product is stopping has to set this first, or the
+    /// trader is shown a start-up screen during a shutdown. That was
+    /// reported once, fixed on the ordinary quit path only, and reported
+    /// again - because two other paths reveal the same panel and neither
+    /// of them went anywhere near this code. One method now, called by
+    /// all of them.
+    /// </summary>
+    private void ShowShutdownFace()
+    {
+        try
+        {
+            _splash.ShuttingDown = true;
+            // A restart is not a shutdown and must not say it is: the
+            // trader did not ask to be left without a desk, they asked
+            // for an update, and the next thing they will see is AURION
+            // opening again.
+            _splash.Status = _relaunchAfterStop
+                ? "AURION is restarting\u2026"
+                : "AURION is shutting down\u2026";
+            // Indeterminate on purpose: nothing here can know how long
+            // the engine will take to let go of MetaTrader, and a bar
+            // that filled would be inventing the number.
+            _splash.Progress = -1f;
+        }
+        catch { /* a cosmetic step must never block the shutdown */ }
+    }
+
     private void ShowStoppingScreen(bool deskIsShowingItsOwn)
     {
         try
@@ -381,12 +445,7 @@ internal sealed class AppWindow : Form
             //
             // Setting it unconditionally costs nothing and means there
             // is no state in which the wrong face can appear.
-            _splash.ShuttingDown = true;
-            _splash.Status = "AURION is shutting down\u2026";
-            // Indeterminate on purpose: nothing here can know how long
-            // the engine will take to let go of MetaTrader, and a bar
-            // that filled would be inventing the number.
-            _splash.Progress = -1f;
+            ShowShutdownFace();
 
             if (deskIsShowingItsOwn)
             {
@@ -913,6 +972,56 @@ internal sealed class AppWindow : Form
         _splash.BringToFront();
         _splash.Status = "Starting AURION\u2026";
         return true;
+    }
+
+    /// <summary>
+    /// Start AURION again, after this copy of it has finished stopping.
+    ///
+    /// Only ever reached from an update. Everything else that closes the
+    /// window means it.
+    ///
+    /// The new process is told it is a relaunch, and that matters: the
+    /// application holds a single-instance mutex, and this one is still
+    /// held for the few milliseconds between here and the process
+    /// actually exiting. Without the flag the second instance would find
+    /// the mutex taken, do what a second double-click should do - raise
+    /// the window that already exists - and exit, leaving the trader
+    /// with nothing. See Program.Main: --relaunch waits for the mutex
+    /// instead of standing down.
+    ///
+    /// UseShellExecute, so the new process is not a child of this one
+    /// and does not inherit its handles or die with it.
+    /// </summary>
+    private void RelaunchAurion()
+    {
+        try
+        {
+            var exe = Environment.ProcessPath;
+            if (string.IsNullOrWhiteSpace(exe) || !File.Exists(exe))
+            {
+                exe = Path.Combine(_installDir, "AURION.exe");
+            }
+            if (!File.Exists(exe))
+            {
+                Note("relaunch skipped: cannot find the executable to start");
+                return;
+            }
+            Process.Start(new ProcessStartInfo
+            {
+                FileName = exe,
+                Arguments = "--relaunch",
+                WorkingDirectory = _installDir,
+                UseShellExecute = true,
+            });
+            Note("relaunch started after update");
+        }
+        catch (Exception ex)
+        {
+            // A failed relaunch must never become a window that will not
+            // close: the update is already installed and the trader can
+            // open AURION themselves. It is logged so support can see it.
+            Note("relaunch failed: " + ex.Message);
+        }
     }
 
     /// <summary>One line into data\logs\window.log, and never fail writing it.</summary>
@@ -1488,6 +1597,25 @@ internal sealed class AppWindow : Form
             if (raw.Contains("\"shutdown\""))
             {
                 _askedByDesk = true;
+                // The desk going quiet from here on is intended, so the
+                // navigation watchdog must not treat it as a crash and
+                // throw a start-up splash over the screen the desk is
+                // already painting. See RetryNavigationAsync.
+                _deskSaidStopping = true;
+                // Why it is stopping, which until now was read off the
+                // wire and thrown away.
+                //
+                // Reported: "after an update it only shuts down, the desk
+                // never comes back, and I want it to open itself again".
+                // The desk's own comment says the product closes and
+                // opens itself - it posts {"type":"shutdown",
+                // "reason":"update"} to say so - but every shutdown
+                // arrived here as the same thing as the power button, so
+                // an update ended with the application simply gone.
+                if (string.Equals(Field(raw, "reason"), "update", StringComparison.OrdinalIgnoreCase))
+                {
+                    _relaunchAfterStop = true;
+                }
                 BeginInvoke(new Action(Close));
                 return;
             }
@@ -1581,6 +1709,16 @@ internal sealed class AppWindow : Form
     private async Task RetryNavigationAsync()
     {
         if (_renavigating || _stopping || _stopped || _sessionEnding) return;
+        // The desk going away because it SAID it was going away is not a
+        // navigation failure, and this is where the reported "the loading
+        // screen comes up instead of the shutdown screen" came from: an
+        // update posts its shutdown, calls /api/host/restart, and the
+        // port disappears a moment before the window begins to close -
+        // so _stopping was still false, WebView2 raised its error page,
+        // and this put the splash up over the desk's own update curtain
+        // wearing the face and the words it was left with at the end of
+        // start-up.
+        if (_deskSaidStopping || _relaunchAfterStop) return;
         _renavigating = true;
         try
         {
@@ -1589,6 +1727,12 @@ internal sealed class AppWindow : Form
             // can see.
             _view.Visible = false;
             _splash.Visible = true;
+            // ...and it has to say what it is really doing. The panel
+            // keeps its last status, so without this line a reconnect
+            // reads "Loading the desk..." - a sentence about a start-up
+            // that finished minutes ago.
+            _splash.ShuttingDown = false;
+            _splash.Status = "Reconnecting to the desk\u2026";
             _splash.Progress = -1f;
 
             var clock = Stopwatch.StartNew();
