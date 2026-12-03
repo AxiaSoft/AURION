@@ -382,28 +382,49 @@ function Show-ScannerAdvisory {
 # specific than "python.exe went away", because it says which package lost
 # which file.
 function Get-HollowPackages {
+    <#  Which installed distributions lost their package?
+
+        The first version of this asked "is there an __init__.py, and
+        if not does the folder still hold .py or .pyd files?" - the
+        second half meant as protection against flagging a genuine
+        namespace package. It made the check useless on the one case
+        it was written for: numpy had lost its __init__.py AND every
+        other file at its top level, so the folder looked like an
+        ordinary namespace package and was skipped. The build then
+        reported nothing while the interpreter was reporting
+        origin=None.
+
+        pip leaves the answer behind. A <name>-<version>.dist-info
+        directory means pip installed that distribution as a real
+        package; top_level.txt names the import packages it wrote. If
+        one of those has no usable __init__.py, the install is damaged
+        - no guessing about namespaces required. #>
     $hollow = @()
     try {
         if (-not (Test-Path -LiteralPath $site)) { return $hollow }
-        foreach ($d in @(Get-ChildItem -LiteralPath $site -Directory -ErrorAction SilentlyContinue)) {
-            if ($d.Name -like "*.dist-info" -or $d.Name -like "*.data" -or $d.Name -eq "__pycache__") { continue }
-            # A real namespace package ships no __init__.py on purpose, so
-            # only count a directory that also still has module files in it.
-            # An __init__.py of zero bytes is hollow too, and harder to
-            # see: the file is listed, every tool says it is there, and
-            # Python imports a module with nothing in it. A half-written
-            # file looks exactly like this.
-            $init = Join-Path $d.FullName "__init__.py"
-            if (Test-Path -LiteralPath $init) {
-                $len = -1
-                try { $len = (Get-Item -LiteralPath $init -ErrorAction Stop).Length } catch { }
-                if ($len -ne 0) { continue }
+        foreach ($info in @(Get-ChildItem -LiteralPath $site -Directory -Filter "*.dist-info" -ErrorAction SilentlyContinue)) {
+            $tops = @()
+            $topFile = Join-Path $info.FullName "top_level.txt"
+            if (Test-Path -LiteralPath $topFile) {
+                $tops = @(Get-Content -LiteralPath $topFile -ErrorAction SilentlyContinue |
+                          ForEach-Object { "$_".Trim() } | Where-Object { $_ })
+            } else {
+                # No top_level.txt (newer wheels often omit it): fall back
+                # to the distribution name, normalised the way pip does.
+                $tops = @(($info.Name -split "-")[0] -replace "[-.]", "_")
             }
-            $any = @(Get-ChildItem -LiteralPath $d.FullName -Filter "*.py" -ErrorAction SilentlyContinue |
-                     Select-Object -First 1)
-            $pyd = @(Get-ChildItem -LiteralPath $d.FullName -Filter "*.pyd" -ErrorAction SilentlyContinue |
-                     Select-Object -First 1)
-            if ($any.Count -gt 0 -or $pyd.Count -gt 0) { $hollow += $d.Name }
+            foreach ($t in $tops) {
+                $dir = Join-Path $site $t
+                if (-not (Test-Path -LiteralPath $dir -PathType Container)) { continue }
+                $init = Join-Path $dir "__init__.py"
+                $len = -1
+                if (Test-Path -LiteralPath $init) {
+                    try { $len = (Get-Item -LiteralPath $init -ErrorAction Stop).Length } catch { $len = -1 }
+                }
+                # Missing, unreadable, or zero bytes: all three import as
+                # a module with nothing in it.
+                if ($len -le 0 -and $hollow -notcontains $t) { $hollow += $t }
+            }
         }
     } catch { }
     return $hollow
@@ -657,6 +678,38 @@ try {
 # ---------------------------------------------------------------------------
 Head "Installing the engine's libraries from vendor\wheels"
 Say ("{0} wheels, {1:N1} MB" -f $wheels.Count, ((($wheels | Measure-Object Length -Sum).Sum) / 1MB))
+
+# Is every wheel actually whole?
+#
+# A wheel is a zip. A download cut short loses the central directory at
+# the end of the file and will not open at all - which is worth finding
+# HERE, by name, rather than twenty minutes later as "module numpy has
+# no attribute '__version__'" with nothing pointing at the wheel.
+#
+# This folder is reused between runs, so one bad download survives every
+# retry until something looks at it. Opening each central directory
+# costs about a second for the lot.
+Add-Type -AssemblyName System.IO.Compression.FileSystem -ErrorAction SilentlyContinue
+$damaged = @()
+foreach ($w in $wheels) {
+    try {
+        $zip = [System.IO.Compression.ZipFile]::OpenRead($w.FullName)
+        try {
+            if (@($zip.Entries).Count -lt 1) { $damaged += $w }
+        } finally { $zip.Dispose() }
+    } catch {
+        $damaged += $w
+    }
+}
+if ($damaged.Count -gt 0) {
+    foreach ($w in $damaged) {
+        Write-Host ("  unreadable wheel, deleting: {0}" -f $w.Name) -ForegroundColor Yellow
+        Remove-Item -LiteralPath $w.FullName -Force -ErrorAction SilentlyContinue
+    }
+    throw ("{0} wheel(s) in vendor\wheels are not readable zips and have been deleted.`n" -f $damaged.Count +
+           "  A truncated download stays a valid-looking file, so pip installs part of`n" +
+           "  the package and says nothing. Re-run the build to collect them again.")
+}
 # --no-index is the point: not "prefer the wheels", but "only the wheels". A
 # build that silently reached PyPI here would produce a zip nobody can audit,
 # and would hide a wheel that fetch-vendor.ps1 failed to collect.
@@ -780,6 +833,16 @@ if (-not $KeepTests) {
 # This is the part that makes the rest worth doing. -I isolates the run from
 # this machine: no PYTHONPATH, no PYTHONHOME, no user site-packages. If an
 # import below succeeds, it succeeded on what is in the zip and nothing else.
+# Check the install the moment it is made, not only when an import fails
+# at the end. "numpy has no attribute __version__" is the symptom seen
+# twenty minutes and two repair passes later; "numpy was installed
+# without its __init__.py" is the same fact, named, here.
+$hollowNow = @(Get-HollowPackages)
+if ($hollowNow.Count -gt 0) {
+    Write-Host ("  installed but incomplete: {0}" -f (($hollowNow | Select-Object -First 12) -join ", ")) -ForegroundColor Yellow
+    Write-Host "  pip wrote these distributions without a usable __init__.py." -ForegroundColor Yellow
+}
+
 Head "Verifying the runtime in isolation"
 $imports = "import sys, fastapi, uvicorn, numpy, pandas, scipy, sklearn, pydantic, websockets, httpx, openpyxl, tzdata; print('ok', sys.version.split()[0], numpy.__version__, pandas.__version__, sklearn.__version__)"
 $run = Invoke-PythonRaw -Phase "verifying the runtime" -Arguments @("-I", "-c", $imports)
