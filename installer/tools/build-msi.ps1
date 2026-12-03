@@ -221,6 +221,25 @@ $dotnetExe = $found.Exe
 Write-Host ("  .NET SDK {0}" -f $found.Sdk) -ForegroundColor Gray
 Write-Host ("  {0}" -f $dotnetExe) -ForegroundColor DarkGray
 
+# Build with the SDK, and only the SDK.
+#
+# MSBuild auto-imports .props/.targets that anything has dropped into the
+# user's MSBuild extension folders, so an editor extension silently joins
+# every build on the machine. VS Code's C# Dev Kit installs a task built
+# against .NET 10; under the SDK 8 this build requires, loading it fails
+# with MSB4062 "Could not load file or assembly 'System.Runtime,
+# Version=10.0.0.0'" and the build dies for a reason that has nothing to
+# do with this repository. Installing an editor should not decide whether
+# the product compiles.
+$env:MSBUILDDISABLEUSEREXTENSIONS = "1"
+$userExt = @(
+    (Join-Path $env:LOCALAPPDATA "Microsoft\MSBuild"),
+    (Join-Path $env:USERPROFILE  "AppData\Local\Microsoft\MSBuild")
+) | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+if ($userExt) {
+    Write-Host "  building without per-user MSBuild extensions" -ForegroundColor DarkGray
+}
+
 # npm is needed by stage.ps1 to restore the desk's production dependencies.
 if (-not $SkipNpm -and -not (Get-Command npm -ErrorAction SilentlyContinue)) {
     throw @"
@@ -585,7 +604,16 @@ $stageApp = Join-Path $installerDir "stage\app"
     -o $stageApp `
     --nologo -v quiet
 
-if ($LASTEXITCODE -ne 0) { throw "Building the desk window (AURION.exe) failed." }
+if ($LASTEXITCODE -ne 0) {
+    # MSB4062 survives MSBUILDDISABLEUSEREXTENSIONS when the import comes
+    # from a Directory.Build.props in a parent folder rather than the
+    # per-user extension path, so name the cure rather than the symptom.
+    throw ("Building the desk window (AURION.exe) failed.`n" +
+           "  If the error above is MSB4062 naming a task under .vscode\extensions,`n" +
+           "  an editor extension is being imported into this build. It is not part`n" +
+           "  of AURION. Close VS Code and run this build from a plain PowerShell`n" +
+           "  window, or remove the C# Dev Kit extension's MSBuild folder.")
+}
 
 $windowExe = Join-Path $stageApp "AURION.exe"
 if (-not (Test-Path $windowExe)) { throw "AURION.exe was not produced in $stageApp." }

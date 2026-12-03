@@ -371,7 +371,7 @@ function Show-ScannerAdvisory {
         Write-Host "  A freshly extracted python.exe that writes thousands of files is a" -ForegroundColor DarkYellow
         Write-Host "  heuristic match, and this build has lost one mid-run before. If it" -ForegroundColor DarkYellow
         Write-Host "  happens, in an administrator PowerShell:" -ForegroundColor DarkYellow
-        Write-Host "      Add-MpPreference -ExclusionPath '$Root'" -ForegroundColor DarkYellow
+        Write-Host "      Add-MpPreference -ExclusionPath '$work'" -ForegroundColor DarkYellow
         Write-Host ""
     } catch {
         # An advisory that fails is not a build problem.
@@ -509,7 +509,7 @@ function Assert-Interpreter {
            "  Nothing in this script deletes it. What does:`n" +
            "$evidence`n" +
            "    * an antivirus scanner. Exclude the build tree, in an administrator PowerShell:`n" +
-           "        Add-MpPreference -ExclusionPath '$Root'`n" +
+           "        Add-MpPreference -ExclusionPath '$work'`n" +
            "      or assemble the runtime somewhere already excluded:`n" +
            "        powershell -ExecutionPolicy Bypass -File installer\tools\prepare-runtime.ps1 -Force -Work D:\build-scratch`n" +
            "        (`$env:AURION_RUNTIME_WORK does the same through build-msi.ps1)`n" +
@@ -972,7 +972,7 @@ if ($code -ne 0) {
         $advice += ("`n  Windows Defender real-time protection is on and this folder is not`n" +
                     "  excluded. That is the first thing to rule out, in an administrator`n" +
                     "  PowerShell:`n" +
-                    "      Add-MpPreference -ExclusionPath '$Root'`n" +
+                    "      Add-MpPreference -ExclusionPath '$work'`n" +
                     "  then run this build again.`n")
     }
 
@@ -1077,7 +1077,7 @@ if ($script:Restores -gt 0) {
     Write-Host ("  python.exe was removed from under this build {0} time(s) and put back." -f $script:Restores) -ForegroundColor Yellow
     Write-Host "  The runtime was verified after that, so this zip is good. The machine is not:" -ForegroundColor Yellow
     foreach ($line in (Get-DefenderEvidence -PathLike $python)) { Write-Host $line -ForegroundColor Yellow }
-    Write-Host "      Add-MpPreference -ExclusionPath '$Root'        (administrator PowerShell)" -ForegroundColor Yellow
+    Write-Host "      Add-MpPreference -ExclusionPath '$work'        (administrator PowerShell)" -ForegroundColor Yellow
     Write-Host "      or build with -Work D:\build-scratch, somewhere already excluded" -ForegroundColor Yellow
     Write-Host ""
 }
