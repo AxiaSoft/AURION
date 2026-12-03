@@ -180,6 +180,50 @@ check("the icon writer survives PowerShell unrolling its byte arrays", () => {
   return "comma-wrapped and cast";
 });
 
+check("the refusal names what it found, not only where it looked", () => {
+  /* Three builds in a row failed on a machine whose owner knew Python
+   * was installed. The message listed the places it had searched -
+   * which is not information anyone can act on - and never once said
+   * what it had actually found there or what was wrong with it. A
+   * Store stub, a 3.13, and nothing at all produced the same wall of
+   * text. */
+  if (!/function Get-BuildPythonTried/.test(FINDER)) {
+    throw new Error("nothing records what was tried");
+  }
+  const probe = /function Test-BuildPythonCandidate[\s\S]*?\n}/.exec(FINDER)[0];
+  if (!/Why\s*=/.test(probe)) throw new Error("the probe still answers yes/no with no reason");
+  /* Each refusal must be distinguishable; a shared "no" helps nobody. */
+  for (const reason of [
+    ["the Store stub", /Microsoft Store stub at \$exe/],
+    ["an out-of-range version", /is Python \$ver/],
+    ["a non-zero exit", /exited \$code/]
+  ]) {
+    if (!reason[1].test(probe)) throw new Error("no distinct reason for " + reason[0]);
+  }
+  const advice = /function Get-BuildPythonAdvice[\s\S]*?\n}/.exec(FINDER)[0];
+  if (!/Get-BuildPythonTried/.test(advice)) {
+    throw new Error("the advice does not report what was tried");
+  }
+  /* Candidates that simply are not installed are noise - the py
+     launcher is asked for three versions and usually has one. */
+  if (!/not on this machine/.test(advice)) {
+    throw new Error("absent candidates are not filtered out, so the list is mostly noise");
+  }
+  return "names the interpreter and the reason";
+});
+
+check("the Store stub is matched with a single backslash", () => {
+  /* PowerShell does not use backslash as an escape, so "*\\WindowsApps\\*"
+   * is a literal double backslash and matches no real path - which
+   * would let the stub through as a usable interpreter, the exact
+   * failure this file was written to stop. */
+  const probe = /function Test-BuildPythonCandidate[\s\S]*?\n}/.exec(FINDER)[0];
+  const m = /-like\s+"([^"]*WindowsApps[^"]*)"/.exec(probe);
+  if (!m) throw new Error("the WindowsApps guard is gone");
+  if (m[1].includes("\\\\")) throw new Error("doubled backslash; the guard matches nothing: " + m[1]);
+  return m[1];
+});
+
 check("the advice answers the switch the person actually typed", () => {
   /* Reported from a real build: -SkipRuntime was passed, the build
    * stopped on "No usable Python", and the advice listed -SkipWheels

@@ -49,13 +49,21 @@
 Set-StrictMode -Version Latest
 
 function Test-BuildPythonCandidate {
-    <#  Returns the real executable path, or "" if this candidate is not
-        a usable interpreter. One probe answers both questions that
-        matter: where it actually is, and whether its version is one the
-        engine's wheels exist for. #>
+    <#  Returns an object: Exe (the real executable, or "") and Why (if
+        it was refused, in words). One probe answers both questions
+        that matter: where it actually is, and whether its version is
+        one the engine's wheels exist for.
+
+        It reports WHY, not just no. The message used to list the
+        places it had looked, which is not the same information: on a
+        machine whose owner knew Python was installed, "looked in the
+        registry" left nothing to act on, and three builds in a row
+        failed without anyone learning what was on the disk. #>
     param([string[]] $Candidate)
 
-    if (-not $Candidate -or $Candidate.Count -lt 1) { return "" }
+    $no = { param([string] $Reason) [pscustomobject]@{ Exe = ""; Why = $Reason } }
+
+    if (-not $Candidate -or $Candidate.Count -lt 1) { return (& $no "nothing to try") }
 
     $tail = @()
     # Not [1..($Count-1)]: on a one-element array that range is 1,0 in
@@ -68,33 +76,40 @@ function Test-BuildPythonCandidate {
     $previous = $ErrorActionPreference
     $ErrorActionPreference = "Continue"
     $out = @()
+    $code = $null
     try {
         $out = @(& $Candidate[0] @tail -c $script 2>$null)
         $code = $LASTEXITCODE
     } catch {
-        return ""
+        return (& $no "not on this machine")
     } finally {
         $ErrorActionPreference = $previous
     }
-    if ($code -ne 0) { return "" }
+    if ($code -ne 0) { return (& $no "ran, but exited $code") }
 
     $lines = @($out | ForEach-Object { "$_".Trim() } | Where-Object { $_ })
-    if ($lines.Count -lt 2) { return "" }
+    if ($lines.Count -lt 2) { return (& $no "ran, but said nothing useful") }
 
     $exe = $lines[0]
     $ver = $lines[1]
 
     # The stub, by whichever name it was reached.
-    if ($exe -like "*\WindowsApps\*") { return "" }
-    if (-not (Test-Path -LiteralPath $exe)) { return "" }
+    if ($exe -like "*\WindowsApps\*") {
+        return (& $no "the Microsoft Store stub at $exe - not an interpreter")
+    }
+    if (-not (Test-Path -LiteralPath $exe)) {
+        return (& $no "claims to be $exe, which does not exist")
+    }
 
     # NumPy 1.26.4 has no wheel above CPython 3.12.
     try {
         $v = [version] $ver
-        if ($v -lt [version] "3.10" -or $v -gt [version] "3.12") { return "" }
-    } catch { return "" }
+        if ($v -lt [version] "3.10" -or $v -gt [version] "3.12") {
+            return (& $no "$exe is Python $ver - the engine needs 3.10 to 3.12")
+        }
+    } catch { return (& $no "$exe reported an unreadable version '$ver'") }
 
-    return $exe
+    return [pscustomobject]@{ Exe = $exe; Why = "" }
 }
 
 function Find-BuildPython {
@@ -143,17 +158,34 @@ function Find-BuildPython {
 
     $candidates += , @("python")
 
+    # Why a script-scoped variable: the caller that prints the advice is
+    # several frames away, in another file, and threading a return value
+    # through it would mean changing every call site of a function whose
+    # whole job is to answer yes or no.
+    $script:BuildPythonTried = @()
+
     foreach ($c in $candidates) {
-        $exe = Test-BuildPythonCandidate -Candidate $c
-        if ($exe) {
+        $how = (@($c) -join " ")
+        $r = Test-BuildPythonCandidate -Candidate $c
+        if ($r.Exe) {
             return [pscustomobject]@{
                 Argv = @($c)
-                Exe  = $exe
-                How  = (@($c) -join " ")
+                Exe  = $r.Exe
+                How  = $how
             }
         }
+        $script:BuildPythonTried += , [pscustomobject]@{ How = $how; Why = $r.Why }
     }
     return $null
+}
+
+function Get-BuildPythonTried {
+    <#  What the last Find-BuildPython tried, and why each was refused.
+        Empty until it has run. #>
+    if (Get-Variable -Name BuildPythonTried -Scope Script -ErrorAction SilentlyContinue) {
+        return @($script:BuildPythonTried)
+    }
+    return @()
 }
 
 function Get-BuildPythonAdvice {
@@ -170,6 +202,19 @@ function Get-BuildPythonAdvice {
         instead of leaving them to infer it. #>
     param([switch] $UsedSkipRuntime)
 
+    # What was actually on the disk, and what was wrong with it. This is
+    # the part that was missing: "looked in the registry" tells the
+    # reader nothing they can act on, and three builds in a row failed
+    # on a machine whose owner knew perfectly well that Python was
+    # installed. Now the refusal names the interpreter and the reason.
+    $tried = @(Get-BuildPythonTried | Where-Object { $_.Why -ne "not on this machine" })
+    $found = @()
+    if ($tried.Count -gt 0) {
+        $found = @("What was tried on this machine, and why each was refused:")
+        foreach ($t in $tried) { $found += ("  * {0,-22} {1}" -f $t.How, $t.Why) }
+        $found += ""
+    }
+
     $why = @()
     if ($UsedSkipRuntime) {
         $why = @(
@@ -184,7 +229,7 @@ function Get-BuildPythonAdvice {
     return @(
         "No usable Python was found on this build machine.",
         ""
-    ) + $why + @(
+    ) + $why + $found + @(
         "Looked for, in order: this tree's runtime\python, the py launcher",
         "(3.12/3.11/3.10), the python.org registry key, the usual install",
         "folders, and finally a bare 'python'.",
