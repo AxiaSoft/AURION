@@ -1604,7 +1604,8 @@
     "curve_title": "Equity curve",
     "prop_days": "Trading days",
     "prop_at_high": "At the high",
-    "pdf_section": "Section {n} of {total}"
+    "pdf_section": "Section {n} of {total}",
+    "equity_title": "Account over the run"
   },
   "chart": {
     "regime_hint": "The slider above shows direction and regime per chart — move between charts with the arrows.",
