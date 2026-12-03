@@ -1254,6 +1254,26 @@ check("two builds cannot unpack the same tree at once",
   /Get-Process -Id \$previousPid/.test(prepareRuntime),
   "the first thing the unpack does is delete the folder the other one is using");
 
+// A PID is not an identity: Windows reuses them. A marker from a build
+// that crashed can name something unrelated started later, and then the
+// build refuses to run and hands the reader a judgement call they have
+// no way to make - which is what happened on a machine that had been
+// chasing a vanishing interpreter for hours.
+check("a reused process id cannot pass for the build that crashed",
+  /StartTime/.test(prepareRuntime) &&
+  /yyyyMMddTHHmmssZ/.test(prepareRuntime),
+  "the marker records when the process started, and both must match");
+
+check("a stale marker is cleared rather than blocking every future build",
+  /Stale: either nothing is running under that id/.test(prepareRuntime) &&
+  /Remove-Item -LiteralPath \$lockFile/.test(prepareRuntime),
+  "it used to be left for the reader to delete by hand");
+
+check("and a genuine clash names the process and how to end it",
+  /ProcessName/.test(prepareRuntime) &&
+  /Stop-Process -Id \$previousPid/.test(prepareRuntime),
+  "\"process 9720\" alone is not something anyone can act on");
+
 check("the lock is keyed by a hash that survives leaving the process",
   /MD5\]::Create\(\)\.ComputeHash/.test(prepareRuntime) &&
   !/GetHashCode\(\)/.test(prepareRuntime),

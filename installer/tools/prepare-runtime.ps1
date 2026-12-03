@@ -614,19 +614,50 @@ $lockKey = [System.BitConverter]::ToString(
         [System.Text.Encoding]::UTF8.GetBytes($vendorDir.ToLowerInvariant()))).Replace("-", "").Substring(0, 8)
 $lockName = "aurion-prepare-runtime-$lockKey.pid"
 $lockFile = Join-Path ([System.IO.Path]::GetTempPath()) $lockName
+# A PID on its own is not an identity. Windows reuses process ids, so a
+# marker left by a build that crashed can name a browser tab started
+# hours later, and the build then refuses to run for a reason that
+# cannot be checked by the person reading it. The marker therefore
+# records WHEN the process started, and a candidate only counts as the
+# same process if its start time matches to the second.
 if (Test-Path -LiteralPath $lockFile) {
     $previousPid = 0
+    $startedAt = ""
     $recorded = (Get-Content -LiteralPath $lockFile -ErrorAction SilentlyContinue | Select-Object -First 1)
-    if ($recorded) { [void][int]::TryParse(($recorded -split "\s+")[0], [ref] $previousPid) }
-    if ($previousPid -gt 0 -and $previousPid -ne $PID -and
-        (Get-Process -Id $previousPid -ErrorAction SilentlyContinue)) {
-        throw ("Another build is already building the runtime in this tree (process $previousPid).`n" +
-               "  Two of them delete and unpack $work at the same time, and the one that`n" +
-               "  loses fails with an interpreter that has vanished. Wait for it, or stop it.`n" +
-               "  If that process is not a build, delete $lockFile and run this again.")
+    if ($recorded) {
+        $parts = @($recorded -split "\s+" | Where-Object { $_ })
+        if ($parts.Count -ge 1) { [void][int]::TryParse($parts[0], [ref] $previousPid) }
+        if ($parts.Count -ge 2) { $startedAt = $parts[1] }
     }
+    $other = $null
+    if ($previousPid -gt 0 -and $previousPid -ne $PID) {
+        $other = Get-Process -Id $previousPid -ErrorAction SilentlyContinue
+    }
+    if ($other -and $startedAt) {
+        $same = $false
+        try {
+            $same = ((Get-Date $other.StartTime).ToUniversalTime().ToString("yyyyMMddTHHmmssZ") -eq $startedAt)
+        } catch {
+            # A process we cannot read the start time of is not one we can
+            # claim is ours. Treat the marker as stale rather than blocking.
+            $same = $false
+        }
+        if (-not $same) { $other = $null }
+    }
+    if ($other) {
+        $what = ""
+        try { $what = " - $($other.ProcessName)" } catch { }
+        throw ("Another build is already building the runtime in this tree (process $previousPid$what).`n" +
+               "  Two of them delete and unpack $work at the same time, and the one that`n" +
+               "  loses fails with an interpreter that has vanished. Wait for it, or stop it:`n" +
+               "      Stop-Process -Id $previousPid`n" +
+               "  The marker is $lockFile.")
+    }
+    # Stale: either nothing is running under that id, or something else is.
+    Remove-Item -LiteralPath $lockFile -Force -ErrorAction SilentlyContinue
 }
-Set-Content -LiteralPath $lockFile -Value ("{0}  {1:u}  {2}" -f $PID, (Get-Date), $vendorDir)
+$myStart = (Get-Date (Get-Process -Id $PID).StartTime).ToUniversalTime().ToString("yyyyMMddTHHmmssZ")
+Set-Content -LiteralPath $lockFile -Value ("{0}  {1}  {2:u}  {3}" -f $PID, $myStart, (Get-Date), $vendorDir)
 
 Show-ScannerAdvisory
 
