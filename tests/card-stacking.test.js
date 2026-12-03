@@ -291,7 +291,9 @@ check("the stacking exemption names every gap-owning container it has to", () =>
   const i = css.indexOf("margin-block-start:0;");
   if (i < 0) return "no exemption rule found";
   const rule = css.slice(css.lastIndexOf("}", i) + 1, i);
-  const missing = [".grid", ".cmd", ".set-desk", ".ccx-pair", ".ai-read", ".exx-cols", ".pfx-cols", ".snd-wrap"]
+  const missing = [".grid", ".cmd", ".set-desk", ".ccx-pair", ".ai-read", ".exx-cols", ".pfx-cols", ".snd-wrap",
+    /* The settings groups own their gap too - see .sx-grp-cards. */
+    ".sx-grp-cards", ".robot-groups"]
     .filter((c) => !rule.includes(c));
   return missing.length === 0 || `missing ${missing.join(", ")}`;
 });

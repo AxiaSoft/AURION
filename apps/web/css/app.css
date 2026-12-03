@@ -3967,9 +3967,74 @@ html[data-theme="light"] .set-jump button[data-jump].on{
   background:linear-gradient(180deg, rgb(var(--accent-rgb) / .10), rgb(var(--s4) / .6));
   border-color:rgb(var(--accent-rgb) / .38);
 }
+/* The robot page was ten cards of equal weight flowed into two CSS
+   columns. A column flow fills the first column to the bottom before
+   it starts the second, so what sits beside what is an accident of
+   height: the lot size could land next to the danger guard, and "where
+   do I set the size" was a search of the page rather than a glance.
+   Three named groups now, each a grid, so neighbours stay neighbours.
+   Kept for the cards inside each group. */
 .robot-cols{ column-count:2; column-gap:14px }
 .robot-cols > .card{ break-inside:avoid; margin:0 0 14px; display:block; width:100% }
 @media (max-width:1100px){ .robot-cols{ column-count:1 } }
+
+.robot-groups{ display:flex; flex-direction:column; gap:26px }
+.sx-grp{ min-inline-size:0 }
+.sx-grp-cards{
+  display:grid; gap:14px;
+  grid-template-columns:repeat(auto-fit, minmax(330px, 1fr));
+  align-items:start;
+}
+.sx-grp-cards > .card{ margin:0 }
+@media (max-width:760px){ .sx-grp-cards{ grid-template-columns:1fr } }
+
+/* ---- the head of a settings panel ---------------------------------
+   What this is, and whether it is working - at the TOP. Every one of
+   these sections reported its state at the bottom, under the controls
+   that change it. */
+.sx-head{
+  display:flex; align-items:center; gap:11px;
+  margin:0 0 14px; min-inline-size:0;
+}
+.sx-grp > .sx-head{
+  padding-block-end:11px;
+  border-block-end:1px solid var(--line);
+}
+.sx-ic{
+  display:inline-flex; align-items:center; justify-content:center;
+  inline-size:32px; block-size:32px; flex:none;
+  border-radius:9px; border:1px solid var(--line);
+  background:rgb(var(--s2) / .5); color:var(--accent);
+}
+.sx-ic svg{ inline-size:17px; block-size:17px }
+.sx-head-txt{ display:flex; flex-direction:column; gap:2px; min-inline-size:0; flex:1 1 auto }
+.sx-head-txt > b{ font-size:14.5px; font-weight:600; line-height:1.25 }
+.sx-head-txt > small{ font-size:11.5px; color:var(--muted); line-height:1.35 }
+/* The chip never shrinks into an ellipsis: a status that cannot be
+   read is not a status. */
+.sx-chip{
+  display:inline-flex; align-items:center; gap:6px; flex:none;
+  padding:4px 10px; border-radius:999px;
+  border:1px solid var(--line); background:rgb(var(--s2) / .5);
+  font-size:11.5px; font-weight:600; white-space:nowrap;
+}
+.sx-dot{ inline-size:7px; block-size:7px; border-radius:50%; background:currentColor; flex:none }
+.sx-chip.is-ok{ color:var(--up, #2bd47d); border-color:rgb(43 212 125 / .35) }
+.sx-chip.is-warn{ color:var(--warn, #f0b429); border-color:rgb(240 180 41 / .35) }
+.sx-chip.is-off{ color:var(--muted) }
+
+/* ---- a settings form that fits the screen -------------------------
+   Four boxes in one column made the MetaTrader card taller than the
+   viewport, so the buttons that act on the fields were never visible
+   at the same time as the fields. */
+.sx-fields{
+  display:grid; gap:12px;
+  grid-template-columns:repeat(2, minmax(0, 1fr));
+}
+.sx-fields > .field{ margin:0; min-inline-size:0 }
+.sx-fields > .field.is-wide{ grid-column:1 / -1 }
+@media (max-width:560px){ .sx-fields{ grid-template-columns:1fr } }
+.sx-acts{ margin-block-start:16px; padding-block-start:14px; border-block-start:1px solid var(--line) }
 
 /* One switch on a row: heading, explanation, control. */
 .set-switch{ display:flex; align-items:center; justify-content:space-between; gap:14px }
@@ -4840,7 +4905,8 @@ html[data-skin="neu"] .cndl::after{
  * this is still (0,3,0) and still beats .card + .card (0,2,0) on weight
  * rather than on source order. tests/card-stacking.test.js walks every
  * view and fails if a gap-owning container is missing from the list. */
-:is(.grid, .cmd, .set-desk, .ccx-pair, .ai-read, .exx-cols, .pfx-cols, .snd-wrap)
+:is(.grid, .cmd, .set-desk, .ccx-pair, .ai-read, .exx-cols, .pfx-cols, .snd-wrap,
+     .sx-grp-cards, .robot-groups)
   > :is(.card, .grid, .row, .table-wrap) + :is(.card, .grid, .row, .table-wrap){
   margin-block-start:0;
 }
@@ -7654,3 +7720,12 @@ body.ea-offline .chc-state.is-on .chc-dot{animation:none}
   border-block-start:1px solid var(--line);
 }
 .bt-run .btn{min-inline-size:150px}
+
+/* The command centre's panels and the settings panels now share one
+   head. A card that already carries .sx-head must not also indent its
+   first child by the generic heading rule. */
+.sx-card > .sx-head{ margin-block-start:0 }
+.sx-card > .sx-head + *{ margin-block-start:0 }
+/* The positions heading carries its own summary chip, between the
+   title and the close-all button. */
+.pos-head .sx-chip{ flex:none; margin-inline-end:4px }

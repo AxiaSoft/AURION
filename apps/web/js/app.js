@@ -5890,6 +5890,19 @@ function patchLive() {
     if (msg && !typing()) {
       msg.textContent = mt.last_error || (mt.connected ? I18N.t("status.mt5_live") : I18N.t("status.mt5_down"));
     }
+    /* The chip at the head of the card says the same thing in one
+       word, and it has to move with the terminal - a card that states
+       its state only at render time lies for as long as the page is
+       left open, which on this page is the whole session. */
+    const chip = $("s-chip");
+    if (chip) {
+      const ok = Boolean(mt.connected);
+      chip.classList.toggle("is-ok", ok);
+      chip.classList.toggle("is-off", !ok);
+      const say = I18N.t(ok ? "settings.conn_live" : "settings.conn_down");
+      const txt = chip.lastChild;
+      if (txt && txt.nodeType === 3) { if (txt.nodeValue !== say) txt.nodeValue = say; }
+    }
     /* The connection card is live. It is the one card on this page
        whose facts change without anybody clicking - a terminal is
        closed, an expert is detached, a login is swapped - and a card
@@ -8352,6 +8365,55 @@ function approvalCardHtml() {
   </div>`;
 }
 
+/**
+ * The head of a settings panel: what this is, and whether it is working.
+ *
+ * Every one of these four sections told you its state at the BOTTOM.
+ * MetaTrader's was the last line of the card, under four inputs and
+ * three buttons - so the first question anybody opens that page with,
+ * "am I connected?", was the last thing the page answered. Telegram's
+ * was a lock-note that only appeared when the service was down, which
+ * means its absence had to be read as success. The state belongs at
+ * the top, in one shape, in all of them.
+ *
+ * `state` is ok / warn / off, or empty for a section that has no state
+ * to report - in which case no chip is drawn rather than a blank one.
+ */
+function setHeadHtml(o) {
+  o = o || {};
+  const chip = o.state
+    ? `<span class="sx-chip is-${esc(o.state)}"${o.chipId ? ` id="${esc(o.chipId)}"` : ""}>
+         <i class="sx-dot" aria-hidden="true"></i>${esc(o.stateText || "")}</span>`
+    : "";
+  return `<header class="sx-head">
+      <span class="sx-ic" aria-hidden="true">${o.icon ? icon(o.icon) : ""}</span>
+      <span class="sx-head-txt">
+        <b>${esc(o.title || "")}</b>
+        ${o.sub ? `<small>${esc(o.sub)}</small>` : ""}
+      </span>
+      ${chip}
+    </header>`;
+}
+
+/**
+ * A named group of setting cards.
+ *
+ * The robot page was ten cards of equal weight flowed into two CSS
+ * columns. Multi-column flow fills the first column to the bottom and
+ * then starts the second, so the order on screen is not the order
+ * anything was written in and no two cards beside each other are
+ * related - which is why "where is the lot size" was a search rather
+ * than a glance. Three groups, each with a name and a sentence saying
+ * what it decides, and the cards inside a grid that keeps neighbours
+ * neighbours.
+ */
+function setGroupHtml(ic, title, sub, body) {
+  return `<section class="sx-grp">
+      ${setHeadHtml({ icon: ic, title, sub })}
+      <div class="sx-grp-cards">${body}</div>
+    </section>`;
+}
+
 function robotPanelHtml() {
   const st = S.snap?.strategy || {};
   /* The desk's default lot, stepped on the active instrument's own
@@ -8392,7 +8454,8 @@ function robotPanelHtml() {
       ${freeAuto}
     </div>
 
-    <div class="robot-cols">
+    <div class="robot-groups">
+    ${setGroupHtml("bolt", I18N.t("settings.grp_trading"), I18N.t("settings.grp_trading_sub"), `
       <div class="card">
         <h3 class="card-h">${I18N.t("style.title")}</h3>
         <div class="tabs" id="style-tabs">
@@ -8444,8 +8507,9 @@ function robotPanelHtml() {
         </ul>
         <p class="sub">${I18N.t("autoentry.tradeoff")}</p>
         ${st.auto_entry && st.pending_orders ? `<p class="sub">${I18N.t("autoentry.waiting", { n: st.pending_orders })}</p>` : ""}
-      </div>
+      </div>`)}
 
+    ${setGroupHtml("target", I18N.t("settings.grp_size"), I18N.t("settings.grp_size_sub"), `
       <div class="card">
         <h3 class="card-h">${I18N.t("strategies.lot_title")}
           ${!licFeat("volume_mode") ? `<span class="pill no">${I18N.t("themes.premium_tag")}</span>` : ""}</h3>
@@ -8474,7 +8538,9 @@ function robotPanelHtml() {
         </div>
         <p class="sub" id="vol-sub">${I18N.t(st.volume_mode === "manual" ? "strategies.lot_manual_sub" : "strategies.lot_auto_sub")}</p>
       </div>
+      ${robotMoneyCardHtml(st, money)}`)}
 
+    ${setGroupHtml("shield", I18N.t("settings.grp_protect"), I18N.t("settings.grp_protect_sub"), `
       <div class="card">
         <!-- No card heading above the switch. The heading and the
              switch's own label were the same sentence - "Require AI
@@ -8513,7 +8579,37 @@ function robotPanelHtml() {
         <p class="sub">${I18N.t("strategies.rf_ladder_help")}</p>
       </div>
 
-      <div class="card" id="set-money">
+      <div class="card">
+        ${switchRow({
+          id: "st-danger",
+          title: I18N.t("strategies.danger_title"),
+          sub: propOn ? I18N.t("strategies.danger_prop_note") : I18N.t("strategies.danger_help"),
+          subId: "st-danger-sub",
+          on: dg.enabled,
+          disabled: propOn,
+        })}
+        <div class="field conf-field"><span class="conf-head">${I18N.t("strategies.danger_sens")}<b class="mono conf-pct" id="st-danger-pct">${dg.sensitivity ?? 50}%</b></span>
+          <input id="st-danger-sens" type="range" step="1" min="1" max="100" value="${dg.sensitivity ?? 50}" ${propOn ? "disabled" : ""}
+                 aria-label="${esc(I18N.t("strategies.danger_sens"))}" />
+        </div>
+        <p class="sub">${I18N.t("strategies.danger_sens_help")}</p>
+      </div>`)}
+    </div>
+`;
+}
+
+/**
+ * The money card, lifted out whole.
+ *
+ * It sat between the risk-free ladder and the danger guard, which is
+ * the order a multi-column flow made meaningless anyway. It belongs
+ * with the lot size - those two together are the whole answer to "how
+ * much is at stake" - so it is named and placed, rather than left
+ * where the file happened to grow it. Not one line of its contents
+ * changed; every id it carries is bound elsewhere.
+ */
+function robotMoneyCardHtml(st, money) {
+  return `      <div class="card" id="set-money">
         <h3 class="card-h">${I18N.t("money.title")}</h3>
         <p class="sub">${I18N.t("money.help")}</p>
         <hr class="set-rule" />
@@ -8568,25 +8664,7 @@ function robotPanelHtml() {
         <p class="sub" id="st-money-at-lot">${esc(moneyAtLot(money))}</p>
         <button class="btn tiny" id="st-money-save" type="button">${I18N.t("money.save")}</button>
         <p class="sub" id="st-money-off-note">${I18N.t(moneyMode(money) === "auto" ? "money.auto_always_on" : "money.zero_off")}</p>
-      </div>
-
-      <div class="card">
-        ${switchRow({
-          id: "st-danger",
-          title: I18N.t("strategies.danger_title"),
-          sub: propOn ? I18N.t("strategies.danger_prop_note") : I18N.t("strategies.danger_help"),
-          subId: "st-danger-sub",
-          on: dg.enabled,
-          disabled: propOn,
-        })}
-        <div class="field conf-field"><span class="conf-head">${I18N.t("strategies.danger_sens")}<b class="mono conf-pct" id="st-danger-pct">${dg.sensitivity ?? 50}%</b></span>
-          <input id="st-danger-sens" type="range" step="1" min="1" max="100" value="${dg.sensitivity ?? 50}" ${propOn ? "disabled" : ""}
-                 aria-label="${esc(I18N.t("strategies.danger_sens"))}" />
-        </div>
-        <p class="sub">${I18N.t("strategies.danger_sens_help")}</p>
-      </div>
-    </div>
-`;
+      </div>`;
 }
 
 /**
@@ -10266,15 +10344,17 @@ const views = {
            desktop they sit side by side, which is the width the old
            single-column stack was throwing away. -->
       <div class="ccx-pair${propOn ? "" : " is-solo"}">
-        ${propOn ? `<section class="card ccx-risk">
-          <h3>${I18N.t("risk.sec_limits")}</h3>
+        ${propOn ? `<section class="card ccx-risk sx-card">
+          ${setHeadHtml({ icon: "shield", title: I18N.t("risk.sec_limits"),
+                          sub: I18N.t("settings.grp_protect_sub") })}
           <div class="ccx-panel">
             ${risk("command.daily_pl", prop.daily_pl_pct, prof.max_daily_loss_pct, true)}
             ${risk("command.drawdown", prop.drawdown_pct, prof.max_drawdown_pct)}
           </div>
         </section>` : ""}
-        <section class="card ccx-ref">
-          <h3>${I18N.t("command.title_account")}</h3>
+        <section class="card ccx-ref sx-card">
+          ${setHeadHtml({ icon: "book", title: I18N.t("command.title_account"),
+                          sub: esc([acc.company, acc.server].filter(Boolean).join(" \u00B7 ")) })}
           <div class="ccx-panel"><div class="ccx-ref-rows">
             ${ref("command.balance", acc.balance, cur)}
             ${ref("command.margin", acc.margin, cur)}
@@ -10303,8 +10383,26 @@ const views = {
         <div id="live-pos">${pos.length ? `<div class="pos-pane">${positionsListHtml(pos, [])}</div>` : emptyMini(I18N.t("status.no_positions"))}</div>
       </div>
 
-      <div class="card" id="live-st-wrap">
-        <h3>${I18N.t("strategies.live")}</h3>
+      <!-- The robots, with their count on the heading. It was a bare
+           title over a grid that is empty on a desk with nothing armed
+           - and an empty grid under a heading reads as a page that
+           failed to load rather than as a desk with no robot running. -->
+      <div class="card sx-card" id="live-st-wrap">
+        ${(() => {
+          /* strategyItems() is the one list the cards below are drawn
+             from, so the count on the heading cannot disagree with
+             what is underneath it. */
+          const live = strategyItems().filter((x) => x && x.enabled);
+          return setHeadHtml({
+            icon: "spark",
+            title: I18N.t("strategies.live"),
+            state: live.length ? "ok" : "off",
+            stateText: live.length
+              ? fmtNum(live.length, 0)
+              : I18N.t("strategies.disable"),
+            chipId: "live-st-chip",
+          });
+        })()}
         <div class="grid g-2" id="live-st">${strategyLiveCards()}</div>
       </div>
     </div>`;
@@ -11088,23 +11186,43 @@ const views = {
 
       ${block("set-mt5", "MetaTrader 5", I18N.t("settings.why_mt5"), `
         ${brokerLinkHtml()}
-        <div class="card">
+        <div class="card sx-card">
+          <!-- Connected or not, FIRST.
+               It was the last line of the card, printed as grey
+               sub-text under four inputs and three buttons, so the one
+               question anybody opens this page with was the one thing
+               they had to read to the bottom to answer. -->
+          ${setHeadHtml({
+            icon: "term",
+            title: I18N.t("settings.mt5_account"),
+            sub: I18N.t("settings.mt5_account_sub"),
+            state: mt.connected ? "ok" : "off",
+            stateText: I18N.t(mt.connected ? "settings.conn_live" : "settings.conn_down"),
+            chipId: "s-chip",
+          })}
           <!-- Rendered with their text, not with an empty <span data-i18n>
                filled in afterwards by I18N.apply(). These four were the
                only fields on the desk built that way, and between render
                and apply they were four unlabelled boxes - which is also
                what they stayed as if apply() never reached them. -->
-          <label class="field"><span>${esc(I18N.t("settings.mt5_path"))}</span>
-            <input id="s-path" autocomplete="off" spellcheck="false" /></label>
-          <label class="field"><span>${esc(I18N.t("settings.mt5_login"))}</span>
-            <input id="s-login" type="number" inputmode="numeric" autocomplete="off" /></label>
-          <label class="field"><span>${esc(I18N.t("settings.mt5_server"))}</span>
-            <input id="s-server" autocomplete="off" spellcheck="false" /></label>
-          <label class="field"><span>${esc(I18N.t("settings.mt5_password"))}</span>
-            <input id="s-pass" type="password" autocomplete="current-password" /></label>
+          <!-- Two to a row on a desk and one on a phone. Four boxes in
+               one column made the card taller than the screen, so the
+               buttons that act on them were never visible at the same
+               time as the fields. The path is its own row because it
+               is the only one of the four that is long. -->
+          <div class="sx-fields">
+            <label class="field is-wide"><span>${esc(I18N.t("settings.mt5_path"))}</span>
+              <input id="s-path" autocomplete="off" spellcheck="false" /></label>
+            <label class="field"><span>${esc(I18N.t("settings.mt5_login"))}</span>
+              <input id="s-login" type="number" inputmode="numeric" autocomplete="off" /></label>
+            <label class="field"><span>${esc(I18N.t("settings.mt5_server"))}</span>
+              <input id="s-server" autocomplete="off" spellcheck="false" /></label>
+            <label class="field is-wide"><span>${esc(I18N.t("settings.mt5_password"))}</span>
+              <input id="s-pass" type="password" autocomplete="current-password" /></label>
+          </div>
           <p class="sub">${esc(I18N.t("settings.mt5_password_hint"))}</p>
           <p class="sub">${esc(I18N.t("settings.password_note"))}</p>
-          <div class="row stx-acts">
+          <div class="row stx-acts sx-acts">
             <button class="btn" id="s-save" type="button">${I18N.t("settings.save")}</button>
             <button class="btn" id="s-con" type="button">${I18N.t("settings.connect")}</button>
             <button class="btn ghost" id="s-dis" type="button">${I18N.t("settings.disconnect")}</button>
@@ -11149,8 +11267,8 @@ const views = {
         licFeat("telegram") ? telegramPanelHtml() : lockedUpgradeCard("telegram"))}
 
       ${block("set-update", I18N.t("upd.title"), I18N.t("settings.why_update"), `
-        <div class="card">
-          <h3>${I18N.t("upd.settings")}</h3>
+        <div class="card sx-card">
+          ${setHeadHtml({ icon: "gear", title: I18N.t("upd.settings") })}
           <div class="stx-toggle">
             <div class="stx-toggle-txt">
               <b>${I18N.t("upd.auto")}</b>
@@ -11174,8 +11292,12 @@ const views = {
           <p class="sub">${esc(I18N.t("upd.auto_how"))}</p>
           <p class="sub" id="upd-save-msg" aria-live="polite"></p>
         </div>
-        <div class="card">
-          <h3>${I18N.t("upd.status")}</h3>
+        <div class="card sx-card">
+          ${setHeadHtml({
+            icon: "pulse",
+            title: I18N.t("upd.status"),
+            sub: I18N.t("settings.why_update"),
+          })}
           <!-- The card above the switch promises to say which build this
                machine is on. It never did: the status read
                "Last check: 2026-11-03T18:04:11.221Z - Up to date", which
@@ -12330,7 +12452,25 @@ function telegramPanelHtml() {
       }).join("")}</ul>`
     : `<p class="sub">${I18N.t("telegram.no_chat")}</p>`;
 
-  return `<div class="card tg-pair-card">
+  /* Paired, not paired, or the service is down - said once, at the
+     top. It used to be inferrable only from two places that both
+     describe something else: the chat list further down, and a
+     lock-note that appears when the bot is off, so its ABSENCE was
+     the only way the page ever said "this is working". */
+  const tgState = tg.running === false ? "warn" : chats.length ? "ok" : "off";
+  const tgSays = tg.running === false
+    ? I18N.t("telegram.offline_note")
+    : I18N.t(chats.length ? "settings.conn_paired" : "settings.conn_unpaired");
+
+  return `<div class="card tg-pair-card sx-card">
+      ${setHeadHtml({
+        icon: "send",
+        title: I18N.t("telegram.title"),
+        sub: botName,
+        state: tgState,
+        stateText: tgSays,
+        chipId: "tg-chip",
+      })}
       <h3 class="card-h">${I18N.t("telegram.pair")}</h3>
       <p class="sub">${I18N.t("telegram.pair_hint")}${botName ? ` <b class="mono">${esc(botName)}</b>` : ""}</p>
       <div class="tg-code" data-empty="${code ? "0" : "1"}">
@@ -18237,8 +18377,21 @@ function allPositions() {
    destructive button that is live over an empty book can only do
    nothing or do something surprising. */
 function posCardHead(title) {
+  /* The heading says how much is open, not just that a list follows.
+     "Open positions" over a list of three rows makes the trader count
+     the rows and add up the column to learn the two things the
+     heading could have told them - and on a scrolled list the total
+     was off the bottom of the card entirely. */
+  const rows = allPositions();
+  const net = rows.reduce((a, r) => a + (Number(r.profit) || 0), 0);
+  const state = !rows.length ? "off" : net >= 0 ? "ok" : "warn";
+  const says = rows.length
+    ? `${fmtNum(rows.length, 0)} \u00B7 ${fmtSigned(net)}`
+    : I18N.t("status.no_positions");
   return `<header class="pos-head">
     <h3>${esc(title)}</h3>
+    <span class="sx-chip is-${state}" id="pos-head-chip">
+      <i class="sx-dot" aria-hidden="true"></i>${esc(says)}</span>
     <button type="button" class="pos-flat" data-flatten disabled
             title="${esc(I18N.t("exec.close_all"))}">${esc(I18N.t("exec.close_all"))}</button>
   </header>`;
