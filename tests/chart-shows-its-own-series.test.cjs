@@ -49,7 +49,7 @@ const ok = (cond, name) => {
 const section = (t) => console.log("\n— " + t);
 
 const APP = read("apps", "web", "js", "app.js");
-const { mergeBar, barTime } = require(path.join(ROOT, "apps/web/js/charts.js"));
+const { mergeBar, barTime, findBarIndex, sortBarsByTime } = require(path.join(ROOT, "apps/web/js/charts.js"));
 
 /* ========================================================= behaviour == */
 section("1. a live bar is only merged into its OWN series");
@@ -66,10 +66,16 @@ function liveBarKit() {
      chart-painting lines are dropped; every merge decision is kept. */
   const body = (APP.slice(start, end + tail.length) + "\n}")
     .replace(/if \(S\.chart\) \{[\s\S]*?\n      \}\n/, "");
+  /* Every helper the block reaches for has to be handed in, including
+     the two the merge was moved onto for speed - a forward findIndex
+     normalised the whole series on its way to the forming bar. They
+     are the REAL ones out of charts.js, so what this exercises is the
+     merge as it actually runs. */
   const fn = new Function("S", "c", "mergeBar", "barTime", "seriesKey",
-    "scheduleSignalFill", "rememberSeries", body);
+    "scheduleSignalFill", "rememberSeries", "findBarIndex", "sortBarsByTime", body);
   const seriesKey = (s, t) => (s && t ? s + "|" + t : "");
-  return (S, c) => fn(S, c, mergeBar, barTime, seriesKey, () => {}, () => {});
+  return (S, c) => fn(S, c, mergeBar, barTime, seriesKey, () => {}, () => {},
+    findBarIndex, sortBarsByTime);
 }
 
 const applyLiveBar = liveBarKit();
