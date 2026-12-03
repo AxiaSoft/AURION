@@ -153,8 +153,23 @@ REM engine sometimes came up without its EA bridge.
 REM
 REM Letting the window do it is also the only way the new desk gets a
 REM CORRECT owner pid, which is the whole point of the variable.
+REM --relaunch, and it is not decoration.
+REM
+REM AURION holds a single-instance mutex, and a second copy that finds
+REM it taken does what a second double-click should do: it raises the
+REM window that already exists and exits. The taskkill above asked the
+REM old window to close and gave it four seconds, but a desk shutting
+REM down persists its settings, waits for the engine to let go of
+REM MetaTrader and frees port 8080 - which can take longer than that.
+REM When it did, this line raised a window that was already on its way
+REM out, the second process exited, the first one finished closing, and
+REM the trader was left with the reported "after an update it only
+REM shuts down and never comes back".
+REM
+REM The flag makes the new copy WAIT for the mutex instead of standing
+REM down. See Program.Main.
 if exist "%~dp0..\AURION.exe" (
-  start "" "%~dp0..\AURION.exe"
+  start "" "%~dp0..\AURION.exe" --relaunch
   >>"%LOG%" echo {"msg":"relaunch: the window was started again"}
   REM ...but not blindly. If the shell cannot start - a missing
   REM WebView2 runtime, a blocked executable - then nothing at all is

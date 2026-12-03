@@ -171,7 +171,12 @@ ok(/raw\.Contains\("\\"shutdown\\""\)/.test(WINDOW),
   "the host hears the desk's power button");
 {
   const at = WINDOW.indexOf('raw.Contains("\\"shutdown\\"")');
-  const b = WINDOW.slice(at, at + 400);
+  /* The whole handler block, not a fixed 400 characters of it. The
+     block grew when the shutdown REASON started being read - an update
+     has to relaunch and a power button must not - and a window measured
+     in characters silently stopped containing the line it was checking
+     for. The brace is the end of the block; that is what to measure to. */
+  const b = WINDOW.slice(at, WINDOW.indexOf("\n            }", at) + 14);
   ok(/_askedByDesk = true/.test(b), "...remembers that the trader has already been asked");
   ok(/BeginInvoke\(new Action\(Close\)\)/.test(b),
     "and closes the window, which runs the one shutdown path there is");

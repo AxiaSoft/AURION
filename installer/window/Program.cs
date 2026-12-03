@@ -14,6 +14,16 @@ internal static class Program
     // generic host process and a pinned taskbar item can lose the AURION icon.
     private const string AppUserModelId = "AxiaSoft.AURION.Desk";
 
+    /// <summary>
+    /// How long a relaunch waits for the instance it is replacing.
+    ///
+    /// Generous: the copy that asked for this is shutting a trading desk
+    /// down - persisting settings, waiting for the engine to let go of
+    /// MetaTrader, freeing port 8080 - and that is measured in seconds,
+    /// not milliseconds.
+    /// </summary>
+    private const int RelaunchWaitMs = 60000;
+
     [STAThread]
     private static void Main(string[] args)
     {
@@ -29,7 +39,24 @@ internal static class Program
         try { SetCurrentProcessExplicitAppUserModelID(AppUserModelId); }
         catch { /* older Windows: the window icon is still correct */ }
 
+        // AURION restarting itself at the end of an update.
+        //
+        // The copy that asked for this is still exiting when we get
+        // here, so it still holds the single-instance mutex. Without
+        // this flag we would do exactly what a second double-click
+        // should do - raise the window that already exists and stand
+        // down - and the trader would be left with no desk at all,
+        // which is the reported "after an update it only shuts down and
+        // never comes back". See AppWindow.RelaunchAurion.
+        var relaunching = args.Any(a =>
+            string.Equals(a, "--relaunch", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(a, "/relaunch", StringComparison.OrdinalIgnoreCase));
+
         using var single = new Mutex(initiallyOwned: true, MutexName, out bool isFirst);
+        if (!isFirst && relaunching && !setupOnly)
+        {
+            isFirst = WaitForTheOtherInstance(single);
+        }
         if (!isFirst && !setupOnly)
         {
             RaiseExistingWindow();
@@ -45,6 +72,36 @@ internal static class Program
 
         ApplicationConfiguration.Initialize();
         Application.Run(new AppWindow(setupOnly));
+    }
+
+    /// <summary>
+    /// Wait for the instance we are replacing to let go, and say whether it did.
+    ///
+    /// Bounded, because the alternative to giving up is a process that
+    /// never shows a window and never exits. If the wait runs out the
+    /// caller falls back to the ordinary second-instance behaviour,
+    /// which at least raises whatever is still on screen.
+    ///
+    /// An abandoned mutex is the NORMAL outcome here, not an error: the
+    /// previous owner holds it until its process ends and never
+    /// releases it explicitly, so .NET hands it over by throwing. That
+    /// exception IS the handover, and treating it as a failure would
+    /// turn the common case into the one that does not work.
+    /// </summary>
+    private static bool WaitForTheOtherInstance(Mutex single)
+    {
+        try
+        {
+            return single.WaitOne(RelaunchWaitMs);
+        }
+        catch (AbandonedMutexException)
+        {
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     private static void ReportFault(Exception? ex)

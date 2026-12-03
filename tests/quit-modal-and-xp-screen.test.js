@@ -178,8 +178,16 @@ check("the native splash has a shutdown face of its own", () => {
 });
 
 check("...and the window turns it on when it stops, not the start-up one", () => {
-  const at = WINC.indexOf("private void ShowStoppingScreen");
-  const body = WINC.slice(at, WINC.indexOf("\n    }", at));
+  /* These lines used to be written out inside ShowStoppingScreen and
+     were asserted there by their exact spelling. They have moved into
+     ShowShutdownFace, because the start-up screen was still appearing
+     during a stop by way of two OTHER paths - "End task" and the
+     navigation watchdog - neither of which ever went near
+     ShowStoppingScreen. The contract is unchanged and wider: the face
+     is set, and it is set on every path that can stop the product.
+     Checked by following the call rather than by where it lives. */
+  const face = WINC.slice(WINC.indexOf("private void ShowShutdownFace"));
+  const body = face.slice(0, face.indexOf("\n    }"));
   if (!/_splash\.ShuttingDown = true;/.test(body)) {
     throw new Error("pressing the X still shows the start-up screen");
   }
@@ -191,6 +199,10 @@ check("...and the window turns it on when it stops, not the start-up one", () =>
   }
   if (!/_splash\.Progress = -1f;/.test(body)) {
     throw new Error("the shutdown bar is not indeterminate");
+  }
+  const stopping = WINC.slice(WINC.indexOf("private void ShowStoppingScreen"));
+  if (!/ShowShutdownFace\(\);/.test(stopping.slice(0, stopping.indexOf("if (deskIsShowingItsOwn)")))) {
+    throw new Error("the stopping screen no longer sets the face before it chooses a branch");
   }
 });
 
