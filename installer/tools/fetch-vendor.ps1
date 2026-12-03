@@ -323,9 +323,19 @@ if ($SkipWheels) {
                 throw ("pip download failed with code $code, so the engine's wheels are not in the bundle.`n" +
                        "  Fix the download here, or build with -SkipWheels to ship without them deliberately.")
             }
-            $n = (Get-ChildItem -LiteralPath $wheels -Filter *.whl -ErrorAction SilentlyContinue).Count
+            # @() around it, not .Count on the result: with no matches
+            # Get-ChildItem returns nothing, and under Set-StrictMode
+            # -Version Latest reading .Count off $null throws
+            # "The property 'Count' cannot be found on this object" -
+            # which is what a build machine saw INSTEAD of the message
+            # below that was written for exactly this case.
+            $n = @(Get-ChildItem -LiteralPath $wheels -Filter *.whl -File -ErrorAction SilentlyContinue).Count
             if ($n -lt 1) {
-                throw "pip reported success but no wheels landed in $wheels."
+                throw ("pip reported success but no wheels landed in $wheels.`n" +
+                       "  pip exited 0 and wrote nothing, so the download was a no-op rather`n" +
+                       "  than a failure - an index that answered with no matching wheel for`n" +
+                       "  win_amd64/3.12, or a wheels folder removed under the build.`n" +
+                       "  Re-run with -Verbose to see pip's own output.")
             }
             Say "$n wheels collected"
 
