@@ -212,6 +212,34 @@ check("the refusal names what it found, not only where it looked", () => {
   return "names the interpreter and the reason";
 });
 
+check("a failed launch keeps the interpreter's own explanation", () => {
+  /* The probe redirected stderr to $null, so every launch failure
+   * arrived as a bare number: "py -3.12 ran, but exited 101" on a
+   * machine whose owner was sure 3.12 was installed. Python had said
+   * why, one line before it was deleted. */
+  const probe = /function Test-BuildPythonCandidate[\s\S]*?\n}/.exec(FINDER)[0];
+  if (/-c \$script 2>\$null/.test(probe)) {
+    throw new Error("stderr is still discarded, so failures are bare exit codes");
+  }
+  if (!/ErrorRecord/.test(probe)) throw new Error("stderr is not separated from the output");
+  /* The launcher's codes are not self-explanatory; 103 and 101 mean
+     very different things and point at different fixes. */
+  for (const code of ["103", "101", "9009"]) {
+    if (!new RegExp("\\b" + code + "\\s").test(probe)) {
+      throw new Error("exit code " + code + " is not translated into words");
+    }
+  }
+  return "stderr kept, launcher codes named";
+});
+
+check("the advice shows what the py launcher thinks it has", () => {
+  /* "exited 101" means a version is registered that will not start.
+     The launcher's own inventory is the one line that settles it. */
+  const advice = /function Get-BuildPythonAdvice[\s\S]*?\n}/.exec(FINDER)[0];
+  if (!/py -0p/.test(advice)) throw new Error("the launcher's inventory is never shown");
+  return "py -0p is printed";
+});
+
 check("the Store stub is matched with a single backslash", () => {
   /* PowerShell does not use backslash as an escape, so "*\\WindowsApps\\*"
    * is a literal double backslash and matches no real path - which

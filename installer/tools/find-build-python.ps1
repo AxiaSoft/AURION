@@ -73,19 +73,39 @@ function Test-BuildPythonCandidate {
 
     $script = "import sys; print(sys.executable); print('%d.%d' % sys.version_info[:2])"
 
+    # stderr is kept, not discarded. Throwing it away turned every
+    # launch failure into a bare exit code: "py -3.12 ran, but exited
+    # 101" on a machine where the person was certain 3.12 was there,
+    # with the interpreter's own explanation deleted one line earlier.
     $previous = $ErrorActionPreference
     $ErrorActionPreference = "Continue"
     $out = @()
+    $errs = @()
     $code = $null
     try {
-        $out = @(& $Candidate[0] @tail -c $script 2>$null)
+        & $Candidate[0] @tail -c $script 2>&1 | ForEach-Object {
+            if ($_ -is [System.Management.Automation.ErrorRecord]) { $errs += "$($_.Exception.Message)" }
+            else { $out += "$_" }
+        }
         $code = $LASTEXITCODE
     } catch {
         return (& $no "not on this machine")
     } finally {
         $ErrorActionPreference = $previous
     }
-    if ($code -ne 0) { return (& $no "ran, but exited $code") }
+
+    # The launcher's own codes, which say far more than the number does.
+    $said = @($errs | ForEach-Object { "$_".Trim() } | Where-Object { $_ }) -join "; "
+    if ($code -ne 0) {
+        $hint = switch ($code) {
+            103     { "the py launcher has no such version installed" }
+            101     { "the py launcher knows this version but could not start it - the install is registered but broken or removed" }
+            9009    { "not on PATH at all" }
+            default { "exited $code" }
+        }
+        if ($said) { $hint = "$hint - $said" }
+        return (& $no $hint)
+    }
 
     $lines = @($out | ForEach-Object { "$_".Trim() } | Where-Object { $_ })
     if ($lines.Count -lt 2) { return (& $no "ran, but said nothing useful") }
@@ -215,6 +235,24 @@ function Get-BuildPythonAdvice {
         $found += ""
     }
 
+    # And what the launcher itself believes it has. "py -3.12 exited
+    # 101" means the launcher has a 3.12 registered that will not
+    # start - usually an install that was moved or removed without the
+    # launcher's index being updated. Printing its own inventory turns
+    # that from a riddle into a line the reader can check.
+    $registered = @()
+    try {
+        $previous = $ErrorActionPreference
+        $ErrorActionPreference = "Continue"
+        $list = @(& py -0p 2>&1 | ForEach-Object { "$_".Trim() } | Where-Object { $_ })
+        $ErrorActionPreference = $previous
+        if ($LASTEXITCODE -eq 0 -and $list.Count -gt 0) {
+            $registered = @("The py launcher reports these installs (py -0p):")
+            foreach ($l in $list) { $registered += "  $l" }
+            $registered += ""
+        }
+    } catch { }
+
     $why = @()
     if ($UsedSkipRuntime) {
         $why = @(
@@ -229,7 +267,7 @@ function Get-BuildPythonAdvice {
     return @(
         "No usable Python was found on this build machine.",
         ""
-    ) + $why + $found + @(
+    ) + $why + $found + $registered + @(
         "Looked for, in order: this tree's runtime\python, the py launcher",
         "(3.12/3.11/3.10), the python.org registry key, the usual install",
         "folders, and finally a bare 'python'.",
