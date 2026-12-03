@@ -74,7 +74,7 @@ $installerDir = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 if (-not $Root)   { $Root   = (Resolve-Path (Join-Path $installerDir "..")).Path }
 if (-not $Vendor) { $Vendor = Join-Path $installerDir "vendor" }
 if (-not (Test-Path -LiteralPath $Vendor)) {
-    throw "No bundle at $Vendor. Run installer\tools\fetch-vendor.ps1 first."
+    throw "No bundle at $Vendor. Run powershell -ExecutionPolicy Bypass -File installer\tools\fetch-vendor.ps1 first."
 }
 $Vendor = (Resolve-Path -LiteralPath $Vendor).Path
 $requirements = Join-Path $Root "engine\requirements.txt"

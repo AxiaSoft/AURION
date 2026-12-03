@@ -254,7 +254,8 @@ if (Test-Path $vendorSrc) {
         } else {
             throw ("vendor\ is missing runtime-python.zip, so this build would install the`n" +
                    "  engine's libraries on the customer's machine instead of shipping them ready.`n" +
-                   "  Build it with: installer\tools\fetch-vendor.ps1  (it runs prepare-runtime.ps1)`n" +
+                   "  Build it with: powershell -ExecutionPolicy Bypass -File installer\tools\fetch-vendor.ps1`n" +
+                   "  (it runs prepare-runtime.ps1)`n" +
                    "  or stage with -AllowIncompleteVendor if you meant to ship without it.")
         }
     }

@@ -387,7 +387,7 @@ if ($badAssets.Count -gt 0) {
           "  compiler both refuse it. Fix it with one of:`n" +
           "      git checkout -- installer/assets/generated`n" +
           "      python installer\assets\build-assets.py`n" +
-          "      powershell -File installer\tools\make-icon.ps1 -Source logo.png -Destination installer\assets\generated\aurion.ico"
+          "      powershell -ExecutionPolicy Bypass -File installer\tools\make-icon.ps1 -Source logo.png -Destination installer\assets\generated\aurion.ico"
 }
 # The logo is one file, and the icon follows it.
 #
