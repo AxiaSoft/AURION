@@ -1845,8 +1845,24 @@ check("the build does not import per-user MSBuild extensions",
   /\$env:MSBUILDDISABLEUSEREXTENSIONS = "1"/.test(buildMsi),
   "an editor extension joined the build and broke it");
 
+// MSBUILDDISABLEUSEREXTENSIONS covers the extension folders and nothing
+// else. C# Dev Kit injects through CustomAfterMicrosoftCommonTargets and
+// friends, set in VS Code's integrated terminal - which is why the first
+// attempt at this fix shipped and changed nothing. A release build must
+// not depend on which window started it.
+check("MSBuild import hooks from the terminal are cleared too",
+  /CustomAfterMicrosoftCommonTargets/.test(buildMsi) &&
+  /CustomBeforeMicrosoftCommonProps/.test(buildMsi) &&
+  /Remove-Item -Path \("Env:" \+ \$name\)/.test(buildMsi),
+  "the editor injects through the environment, not only the folders");
+
+check("but the variables MSBuild needs to find itself are left alone",
+  !/"MSBuildExtensionsPath"/.test(buildMsi),
+  "clearing those to fix an editor would break the SDK");
+
 check("and an MSB4062 from an editor extension is explained",
-  /MSB4062/.test(buildMsi) && /\.vscode\\extensions/.test(buildMsi),
+  /MSB4062/.test(buildMsi) && /\.vscode\\extensions/.test(buildMsi) &&
+  /code --uninstall-extension ms-dotnettools\.csdevkit/.test(buildMsi),
   "the task name in that error is not from this repository");
 
 check("the trimming step cannot match every file in the runtime",
