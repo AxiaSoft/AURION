@@ -445,7 +445,7 @@ function Assert-Interpreter {
            "    * an antivirus scanner. Exclude the build tree, in an administrator PowerShell:`n" +
            "        Add-MpPreference -ExclusionPath '$Root'`n" +
            "      or assemble the runtime somewhere already excluded:`n" +
-           "        installer\tools\prepare-runtime.ps1 -Force -Work D:\build-scratch`n" +
+           "        powershell -ExecutionPolicy Bypass -File installer\tools\prepare-runtime.ps1 -Force -Work D:\build-scratch`n" +
            "        (`$env:AURION_RUNTIME_WORK does the same through build-msi.ps1)`n" +
            "    * a second build running in the same tree at the same time.")
 }
@@ -511,7 +511,7 @@ if ($wheels.Count -eq 0) { $missing += "wheels\*.whl - run fetch-vendor.ps1 with
 if ($missing.Count -gt 0) {
     throw ("The Python runtime cannot be built from what is in $vendorDir.`n" +
            (($missing | ForEach-Object { "  missing: $_" }) -join [Environment]::NewLine) + "`n" +
-           "  Every one of those comes from: installer\tools\fetch-vendor.ps1`n" +
+           "  Every one of those comes from: powershell -ExecutionPolicy Bypass -File installer\tools\fetch-vendor.ps1`n" +
            "  Without them the installer falls back to installing the libraries on the`n" +
            "  customer's machine, which is what this build is meant to remove.")
 }
@@ -795,10 +795,11 @@ if ($code -ne 0) {
         $advice += ("`n  This runtime was repaired during the build and still does not work, so`n" +
                    "  something on this machine is removing files faster than they can be put`n" +
                    "  back. Have Windows name it:`n" +
-                   "      installer\tools\find-the-deleter.ps1 -Arm      (administrator)`n" +
+                   "      powershell -ExecutionPolicy Bypass -File installer\tools\find-the-deleter.ps1 -Arm`n" +
+                   "          (in an administrator PowerShell)`n" +
                    "      ... run this build again and let it fail ...`n" +
-                   "      installer\tools\find-the-deleter.ps1 -Report`n" +
-                   "      installer\tools\find-the-deleter.ps1 -Off`n" +
+                   "      powershell -ExecutionPolicy Bypass -File installer\tools\find-the-deleter.ps1 -Report`n" +
+                   "      powershell -ExecutionPolicy Bypass -File installer\tools\find-the-deleter.ps1 -Off`n" +
                    "  Or sidestep it entirely by assembling the runtime somewhere else:`n" +
                    "      `$env:AURION_RUNTIME_WORK = 'C:\rtbuild'")
     }

@@ -1727,6 +1727,30 @@ check("and an empty download says what an empty download means",
   /no-op rather/.test(fetchVendor),
   "pip exiting 0 with nothing written is not the same as pip failing");
 
+// A command printed as advice has to be one the reader can paste. On a
+// machine with the default execution policy, "installer\tools\x.ps1"
+// is refused outright - which is what happened to someone following
+// the find-the-deleter instructions at the moment the build failed.
+check("every script this prints can actually be run as printed",
+  (() => {
+    const bare = [];
+    for (const [name, src] of [["prepare-runtime", prepareRuntime], ["stage", stagePs1],
+                               ["verify-bundle", verifyBundle], ["build-msi", buildMsi],
+                               ["fetch-vendor", fetchVendor]]) {
+      for (const line of src.split("\n")) {
+        // Only quoted text: the scripts call each other in code, where
+        // the policy has already been settled by the outer invocation.
+        const m = /"[^"]*?([A-Za-z-]*installer\\tools\\[a-z-]+\.ps1)/.exec(line);
+        if (!m) continue;
+        if (/ExecutionPolicy Bypass/.test(line)) continue;
+        if (/comes from|lives in|written by/.test(line)) continue;
+        bare.push(name + ": " + m[1]);
+      }
+    }
+    return bare.length === 0 || bare.join(" | ");
+  })() === true,
+  "powershell -ExecutionPolicy Bypass -File ... , the way every other instruction reads");
+
 const bad = results.filter((r) => !r.ok);
 console.log(`\n${results.length - bad.length}/${results.length} checks passed`);
 process.exit(bad.length ? 1 : 0);
