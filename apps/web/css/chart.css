@@ -480,8 +480,15 @@ html[data-glass="off"] .tv-dock {
   content: "";
   position: absolute;
   inset-block-end: 3px;
-  inset-inline-start: 50%;
-  transform: translateX(-50%);
+  /* Centred in BOTH reading directions - see .abx-hero-wash and
+     .cndl::before in app.css for the same fault. A logical inset at
+     50% resolves to `right` under RTL while translateX always pulls
+     left, so the strength bar sat off to one side of the magnet
+     button in Persian and Arabic and was dead centre in English.
+     That is the reported crooked bar. Auto margins between two zero
+     insets centre a fixed width whichever way the page reads. */
+  inset-inline: 0;
+  margin-inline: auto;
   height: 2px;
   border-radius: 2px;
   background: currentColor;
@@ -2009,8 +2016,11 @@ html:fullscreen body { background: var(--bg) }
  */
 .tvp-row.is-away{border-inline-start-style:dotted}
 .tvp-row.is-away .tvp-sym{color:var(--accent);font-weight:600}
-.tvp-row.is-away[role="button"]{cursor:pointer}
-.tvp-row.is-away:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+/* Every row that can be pressed says so, not only the ones for another
+   symbol - a position row goes to its own chart from any page that
+   lists one now. See bindRowJump. */
+.tvp-row[role="button"]:not(.tvp-head){cursor:pointer}
+.tvp-row[role="button"]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 
 .tvp-head{
   padding-block:2px 4px;

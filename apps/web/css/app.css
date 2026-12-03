@@ -5757,8 +5757,19 @@ html[dir="rtl"] .ct-side span{letter-spacing:0;text-transform:none;font-size:12p
 /* The accent wash, behind everything, centred under the mark. */
 .abx-hero-wash{
   position:absolute; z-index:0;
-  inset-block-start:-30%; inset-inline-start:50%;
-  translate:-50% 0;
+  inset-block-start:-30%;
+  /* Centred in BOTH reading directions.
+     Reported: in English there is a blue light behind the logo, and
+     in Persian and Arabic there is not. It was never missing - it was
+     off the side of the panel, which clips its overflow. This was
+     `inset-inline-start:50%` pulled back with `translate:-50% 0`, and
+     the two disagree under RTL: the inset is logical and resolves to
+     `right`, while the translate is physical and always moves left.
+     So the wash ended up a full width away from the mark it is lit
+     from. Exactly the fault already fixed on .cndl::before, in the
+     same shape. Both insets plus auto margins centre a fixed width
+     with no transform to disagree with. */
+  inset-inline:0; margin-inline:auto;
   inline-size:min(760px, 120%); aspect-ratio:1;
   background:radial-gradient(closest-side, rgb(var(--accent-rgb) / .16), transparent 70%);
   pointer-events:none;
