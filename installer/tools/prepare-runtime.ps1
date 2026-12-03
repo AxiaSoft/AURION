@@ -837,6 +837,16 @@ foreach ($required in @("vcruntime140.dll", "msvcp140.dll")) {
 # ---------------------------------------------------------------------------
 Assert-Interpreter -Phase "the trimming step"
 $site = Join-Path $python "Lib\site-packages"
+
+# Measure before and after, because the answer decides where to look.
+#
+# When 28 of 34 distributions turn up without an __init__.py, "something
+# on this machine is deleting files" and "this script deleted them" look
+# identical in the output - and this step is the only thing standing
+# between pip finishing and the check noticing. One count on each side
+# of it settles which, and costs a directory listing.
+$hollowBefore = @(Get-HollowPackages)
+
 $pyc = @(Get-ChildItem -LiteralPath $python -Recurse -File -Include "*.pyc", "*.pyo" -ErrorAction SilentlyContinue)
 foreach ($f in $pyc) { Remove-Item -LiteralPath $f.FullName -Force -ErrorAction SilentlyContinue }
 $cacheDirs = @(Get-ChildItem -LiteralPath $python -Recurse -Directory -Filter "__pycache__" -ErrorAction SilentlyContinue)
@@ -871,7 +881,19 @@ if (-not $KeepTests) {
 $hollowNow = @(Get-HollowPackages)
 if ($hollowNow.Count -gt 0) {
     Write-Host ("  installed but incomplete: {0}" -f (($hollowNow | Select-Object -First 12) -join ", ")) -ForegroundColor Yellow
-    Write-Host "  pip wrote these distributions without a usable __init__.py." -ForegroundColor Yellow
+    if ($hollowBefore.Count -ge $hollowNow.Count) {
+        # They were already like that when pip finished. Nothing between
+        # pip and here touched them, so the install itself is the place
+        # to look - not a scanner, and not this script.
+        Write-Host ("  {0} of them were already incomplete when pip finished, before this" -f $hollowBefore.Count) -ForegroundColor Yellow
+        Write-Host "  script removed anything - so they were never fully written." -ForegroundColor Yellow
+        $script:HollowAtInstall = $true
+    } else {
+        # They were whole, and the trimming step is between the two counts.
+        Write-Host ("  they were whole when pip finished ({0} incomplete) and are not now ({1})." -f $hollowBefore.Count, $hollowNow.Count) -ForegroundColor Yellow
+        Write-Host "  The trimming step above is the only thing in between." -ForegroundColor Yellow
+        $script:HollowAfterTrim = $true
+    }
 }
 
 Head "Verifying the runtime in isolation"
@@ -923,7 +945,17 @@ if ($code -ne 0) {
                     "  then run this build again.`n")
     }
 
-    if ($script:LibraryRepairs -gt 0 -or $script:Restores -gt 0) {
+    if ($script:HollowAtInstall) {
+        # Measured, not guessed: they were already incomplete the moment
+        # pip returned. Sending someone to hunt a deleter from here has
+        # cost this investigation several hours.
+        $advice += ("`n  Those packages were already incomplete when pip finished, before`n" +
+                    "  anything here deleted a file - so nothing is removing them after`n" +
+                    "  the fact. The install itself is where to look:`n" +
+                    "      powershell -ExecutionPolicy Bypass -File installer\tools\prepare-runtime.ps1 -Force -Verbose`n" +
+                    "  and read pip's own output for the packages named above.`n")
+    }
+    elseif ($script:LibraryRepairs -gt 0 -or $script:Restores -gt 0) {
         # Said plainly, because builds have been lost to this and the next
         # step is not another build.
         #
