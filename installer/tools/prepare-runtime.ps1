@@ -85,6 +85,14 @@ param(
 )
 
 Set-StrictMode -Version Latest
+
+# Declared up front. Under StrictMode, reading a $script: variable that
+# has never been assigned is a terminating error - and these are read in
+# the failure path, so a build that was already failing died with
+# "The variable '$script:HollowAtInstall' cannot be retrieved" and threw
+# away the diagnosis it was in the middle of printing.
+$script:HollowAtInstall = $false
+$script:HollowAfterTrim = $false
 $ErrorActionPreference = "Stop"
 
 function Say([string] $msg) { Write-Host "  $msg" }
@@ -330,7 +338,8 @@ function Repair-Libraries {
     # Step 7 ran before this and will not run again, and a reinstall writes
     # bytecode as it goes. Dropping it here keeps the finished zip the size
     # it would have been.
-    $pycAgain = @(Get-ChildItem -LiteralPath $python -Recurse -File -Include "*.pyc", "*.pyo" -ErrorAction SilentlyContinue)
+    $pycAgain = @(Get-ChildItem -LiteralPath $python -Recurse -File -ErrorAction SilentlyContinue |
+                  Where-Object { $_.Extension -eq ".pyc" -or $_.Extension -eq ".pyo" })
     foreach ($f in $pycAgain) { Remove-Item -LiteralPath $f.FullName -Force -ErrorAction SilentlyContinue }
     $cacheAgain = @(Get-ChildItem -LiteralPath $python -Recurse -Directory -Filter "__pycache__" -ErrorAction SilentlyContinue)
     foreach ($d in $cacheAgain) { Remove-Item -LiteralPath $d.FullName -Recurse -Force -ErrorAction SilentlyContinue }
@@ -847,7 +856,29 @@ $site = Join-Path $python "Lib\site-packages"
 # of it settles which, and costs a directory listing.
 $hollowBefore = @(Get-HollowPackages)
 
-$pyc = @(Get-ChildItem -LiteralPath $python -Recurse -File -Include "*.pyc", "*.pyo" -ErrorAction SilentlyContinue)
+# Filtered by extension, never with -Include.
+#
+# -Include is only applied when the path carries a wildcard; -LiteralPath
+# exists precisely to switch wildcard processing off, so the pair silently
+# matches EVERYTHING. This line reported "dropped 12192 bytecode files"
+# and had in fact deleted every file under the runtime - python.exe, the
+# DLLs, and the __init__.py of 28 packages. That is the whole mystery:
+# the interpreter that kept vanishing, the libraries that would not
+# survive, the numpy with no __version__, and an antivirus hunt for a
+# deleter that was this script.
+$pyc = @(Get-ChildItem -LiteralPath $python -Recurse -File -ErrorAction SilentlyContinue |
+         Where-Object { $_.Extension -eq ".pyc" -or $_.Extension -eq ".pyo" })
+# A second lock on the same door. The filter above is correct now, but
+# this loop deletes whatever it is handed, and when it was handed the
+# whole runtime it removed it without a word. Anything that is not
+# bytecode stops the build instead.
+$stray = @($pyc | Where-Object { $_.Extension -ne ".pyc" -and $_.Extension -ne ".pyo" })
+if ($stray.Count -gt 0) {
+    throw ("The trimming step was about to delete {0} file(s) that are not bytecode, " -f $stray.Count +
+           "starting with $($stray[0].FullName).`n" +
+           "  Refusing: this is how the runtime was emptied while reporting that it had " +
+           "dropped bytecode.")
+}
 foreach ($f in $pyc) { Remove-Item -LiteralPath $f.FullName -Force -ErrorAction SilentlyContinue }
 $cacheDirs = @(Get-ChildItem -LiteralPath $python -Recurse -Directory -Filter "__pycache__" -ErrorAction SilentlyContinue)
 foreach ($d in $cacheDirs) { Remove-Item -LiteralPath $d.FullName -Recurse -Force -ErrorAction SilentlyContinue }
