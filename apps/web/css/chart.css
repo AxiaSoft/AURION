@@ -2132,3 +2132,34 @@ html:fullscreen body { background: var(--bg) }
 /* The 560px block that hid .tv-pos-lv and .tv-pos-at is gone: the list
    folds into labelled cards at 760px now, so there is nothing left to
    hide and the classes it named no longer exist. */
+
+/* ------------------------------------------------------------------
+   A feed that has stopped must not look like a feed that is running.
+
+   The bars stay on screen when the expert is detached - they are real
+   prices, and blanking the chart mid-thought lost history that cannot
+   be fetched back while nothing is attached. What they must not do is
+   keep the confident look of live data. Dimmed and desaturated, with
+   the note above saying when they stopped.
+------------------------------------------------------------------- */
+body.ea-offline .chart-box,
+body.ea-offline .tv-chart,
+body.ea-offline .chart-mini {
+  filter: grayscale(0.55) opacity(0.62);
+  transition: filter .18s ease;
+}
+body.ea-offline .chart-box::after {
+  /* Belt and braces: the panel is readable but visibly not current
+     even if the note above it has been scrolled off. */
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: repeating-linear-gradient(
+    135deg,
+    transparent 0 14px,
+    rgba(127, 127, 127, .055) 14px 28px);
+}
+.ea-off-note {
+  border-inline-start: 3px solid var(--warn, #d9a441);
+}

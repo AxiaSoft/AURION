@@ -4661,17 +4661,29 @@ function pruneDeadSymbols() {
     changed = true;
   }
   if (!live.size) {
-    if (S.symbol || (S.candles && S.candles.length)) changed = true;
-    S.symbol = "";
-    S.candles = [];
-    S.candlesKey = "";
-    /* No expert is attached anywhere, so nothing held is being kept
-       current by anything. Held bars that no live feed is updating
-       are a trap: they would draw instantly and silently out of date
-       the moment an expert came back. */
-    forgetSeries();
+    /* The last expert has gone. The bars STAY.
+     *
+     * They used to be thrown away, on the reasoning that held bars
+     * nothing is updating are a trap. The trap is real but the cure
+     * was worse: detaching an expert blanked the chart the trader was
+     * reading, mid-thought, and took the price history with it. Bars
+     * that are visibly out of date are useful; an empty panel is not,
+     * and it loses the one thing that cannot be re-fetched while
+     * nothing is attached.
+     *
+     * So the series is kept and the desk is marked disconnected
+     * instead. Everything that draws it dims it and says when the
+     * feed stopped, and the moment an expert comes back the flag
+     * clears and live bars resume into the same series. */
+    if (!S.eaOffline) changed = true;
+    S.eaOffline = true;
+    S.eaOfflineAt = S.eaOfflineAt || Date.now();
+  } else if (S.eaOffline) {
+    S.eaOffline = false;
+    S.eaOfflineAt = 0;
+    changed = true;
   }
-  if (S.chartFocus && (!live.size || !live.has(S.chartFocus.symbol))) {
+  if (S.chartFocus && live.size && !live.has(S.chartFocus.symbol)) {
     /* The chart being looked at is gone - its expert was detached, or
        the terminal closed. The view falls back to the chart list, and
        the list must not inherit the chart's fullscreen.
@@ -5574,8 +5586,14 @@ async function flattenAll(reason) {
   });
   if (!ok) return false;
   try {
+    const open = allPositions().map((p) => p.ticket);
     const r = await API.post("/api/flatten", { reason });
     toast(r && r.ok ? I18N.t("exec.close_all") : (errText(r)));
+    if (r && r.ok) {
+      open.forEach(suppressTicket);
+      if (S.snap) S.snap.positions = adoptPositions(S.snap.positions);
+      syncLive();
+    }
     await refresh(false);
     return !!(r && r.ok);
   } catch (err) {
@@ -5612,8 +5630,19 @@ function bindCloseButtons(root) {
       b.textContent = I18N.t("exec.closing");
       b.classList.add("is-busy");
       try {
-        const r = await API.post("/api/order", { action: "close", ticket: +b.dataset.close });
+        const ticket = +b.dataset.close;
+        const r = await API.post("/api/order", { action: "close", ticket });
         if (r && r.ok === false) toast(r.message || errText(r));
+        else {
+          /* Confirmed by the broker. The row goes now, off the state
+             rather than off the DOM, so every card showing this book
+             agrees - and so the snapshot poll cannot bring it back.
+             Waiting for refresh() to fetch the news is what made
+             closing feel slow: the order itself is already done. */
+          suppressTicket(ticket);
+          if (S.snap) S.snap.positions = adoptPositions(S.snap.positions);
+          syncLive();
+        }
         await refresh(false);
       } catch (err) {
         toast((err && err.message) || I18N.t("errors.generic"));
@@ -6208,6 +6237,11 @@ function stopEngineWatch() {
 
 function headerState() {
   noteEaLink();
+  /* One class, so every panel that draws prices can dim itself when
+     nothing is feeding them. Set here because this runs after both the
+     poll and the socket, which are the only two things that can change
+     whether an expert is attached. */
+  try { document.body.classList.toggle("ea-offline", Boolean(S.eaOffline)); } catch (e) { /* no body in tests */ }
   const eng = $("st-engine");
   const mtEl = $("st-mt5");
   if (!eng || !mtEl) return;
@@ -10386,6 +10420,18 @@ const views = {
     </div>`;
   },
   charts() {
+    /* Attached, then gone, and the bars are still on screen.
+       They are real prices that simply stopped, so they are kept and
+       labelled rather than blanked - but a stopped feed that looks
+       live is the dangerous state, so it is said plainly, above the
+       chart, and the whole panel is dimmed by the body class. */
+    const offline = S.eaOffline ? `<div class="card is-warn ea-off-note" role="status">
+      <h3>${esc(I18N.t("charts.offline_title"))} <span class="pill is-sm is-warn">${esc(I18N.t("charts.offline_pill"))}</span></h3>
+      <p class="sub">${esc(I18N.t("charts.offline_body", {
+        sym: S.symbol || "\u2014",
+        at: S.eaOfflineAt ? new Date(S.eaOfflineAt).toLocaleTimeString(I18N.locale()) : "\u2014",
+      }))}</p>
+    </div>` : "";
     if (S.chartFocus) {
       const f = S.chartFocus;
       // The workspace - top bar, drawing rail, chart, dock - is built by
@@ -10394,7 +10440,7 @@ const views = {
       if (typeof AurionChartUI === "undefined") {
         return `<div class="card">${emptyCard(I18N.t("errors.generic"), "chart-tools.js")}</div>`;
       }
-      return AurionChartUI.html({
+      return offline + AurionChartUI.html({
         symbol: f.symbol,
         timeframe: f.timeframe,
         ticket: chartTicketHtml(),
@@ -10461,7 +10507,7 @@ const views = {
       ${agents.length ? `${testers.length ? `<h3 class="chx-h">${I18N.t("charts.live_now")}</h3>` : ""}<div class="grid g-2 ch-grid" id="ch-grid">${agents.map((a) => chartCard(a, isTesterAgent(a), true)).join("")}</div>` : ""}
       <p class="ch-none sub" id="ch-none" hidden>${esc(I18N.t("markets.no_sym_match"))}</p>`;
     }
-    return `<div class="card">${emptyCard(I18N.t("status.no_eas"), I18N.t("wizard.step3") + " — " + I18N.t("charts.empty_hint"))}</div>`;
+    return offline + `<div class="card">${emptyCard(I18N.t("status.no_eas"), I18N.t("wizard.step3") + " \u2014 " + I18N.t("charts.empty_hint"))}</div>`;
   },
   terminal() {
     return `<div class="card">
@@ -17608,6 +17654,61 @@ async function hardRefresh() {
    on each; the per-symbol view of it is the chart desk's own dock, which
    is beside the chart that trade is actually on.
 */
+/* ------------------------------------------------------------------
+   A position you closed stays closed.
+
+   Reported as two faults that are one fault: "closing is very slow",
+   and "the position I closed comes back open, and after two or three
+   goes it finally stays gone".
+
+   The desk mirrors MetaTrader from two sources - a live socket push,
+   which arrives the instant the terminal confirms a trade, and a REST
+   snapshot poll every twelve seconds. refresh() took the poll's body
+   whole (`S.snap = r.data`), positions included. A poll issued BEFORE
+   the close and answered AFTER it therefore reinstated the position:
+   a straight lost update. It cleared after a few tries because the
+   retries eventually landed outside the window, which is exactly the
+   "two or three goes" in the report.
+
+   Nothing here fabricates state. A ticket is suppressed only once the
+   broker has confirmed the close, it is released the moment a server
+   list arrives without it, and it expires on its own after
+   CLOSED_TICKET_TTL so a desk left open cannot accumulate a hidden
+   position for ever. The worst case is a row that disappears a few
+   seconds early; the current behaviour is a row that reappears as
+   tradable when it does not exist, which is far worse.
+------------------------------------------------------------------- */
+const CLOSED_TICKET_TTL = 120000;
+
+/** Remember a ticket the broker has confirmed closed. */
+function suppressTicket(ticket) {
+  const id = String(ticket || "");
+  if (!id || id === "0") return;
+  S._closedTickets = S._closedTickets || new Map();
+  S._closedTickets.set(id, Date.now());
+  /* Positions are now newer than any poll already in flight. */
+  S._posTruthAt = Date.now();
+}
+
+/**
+ * Filter a server position list through the confirmed-closed set, and
+ * release tickets the server has stopped reporting.
+ */
+function adoptPositions(list) {
+  const rows = Array.isArray(list) ? list.filter(Boolean) : [];
+  const closed = S._closedTickets;
+  if (!closed || !closed.size) return rows;
+  const now = Date.now();
+  const present = new Set(rows.map((p) => String(p.ticket || "")));
+  for (const [id, at] of [...closed]) {
+    /* The server agrees it is gone, or we have waited long enough.
+       Either way stop second-guessing the engine about this ticket. */
+    if (!present.has(id) || now - at > CLOSED_TICKET_TTL) closed.delete(id);
+  }
+  if (!closed.size) return rows;
+  return rows.filter((p) => !closed.has(String(p.ticket || "")));
+}
+
 /** Every open position, whatever instrument it is on. */
 function allPositions() {
   return (S.snap?.positions || []).filter(Boolean);
@@ -19757,6 +19858,10 @@ async function refresh(rebuild = false) {
          the poll died mid-flight, the header never heard about it, and
          the engine chip kept whatever it was last told. */
       let r = null;
+      /* Noted BEFORE the request goes out. Anything that changes the
+         book while this is in flight is newer than the answer, and
+         the answer must not be allowed to undo it. */
+      const issuedAt = Date.now();
       try {
         r = await API.get("/api/snapshot");
       } catch (err) {
@@ -19771,7 +19876,17 @@ async function refresh(rebuild = false) {
         // below do not rebuild the same card twice for the same content.
         const anSig = JSON.stringify(r.data?.analysis || null);
         if (anSig !== S._anSig) S._anSig = anSig;
+        const heldPositions = (S.snap && S.snap.positions) || null;
         S.snap = r.data;
+        /* The book, reconciled rather than replaced. A snapshot that
+           was asked for before a close and answered after it describes
+           a world that no longer exists; taking its word for the
+           positions is what put closed trades back on the board. */
+        if (heldPositions && S._posTruthAt && S._posTruthAt > issuedAt) {
+          S.snap.positions = heldPositions;
+        } else {
+          S.snap.positions = adoptPositions(S.snap.positions);
+        }
         noteKillSwitch(S.snap.kill_switch);
         if (Array.isArray(S.snap.robot) && S.snap.robot.length) {
           S.robotLogs = S.snap.robot.slice();
@@ -20015,7 +20130,11 @@ function onLive(msg) {
   }
   if (msg.type === "positions" && S.snap) {
     const raw = (msg.data && msg.data.items) || msg.items || msg.data || [];
-    S.snap.positions = Array.isArray(raw) ? raw : [];
+    /* The terminal pushed this the moment it confirmed a trade, so it
+       is newer than any snapshot poll already in flight - stamped, so
+       refresh() below knows not to overwrite it with an older answer. */
+    S._posTruthAt = Date.now();
+    S.snap.positions = adoptPositions(raw);
     scheduleSync();
   }
   if (msg.type === "ai" && S.snap) {

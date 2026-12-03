@@ -262,10 +262,24 @@ const lift = (name) => {
 
 {
   /* The cache has to be dropped when it stops being true, or the desk
-     would paint a chart of an instrument whose expert is gone. */
+     would paint a chart of an instrument whose expert is gone.
+     "Stops being true" means the desk MOVED to another instrument -
+     those bars belong to something else and would be read as this
+     symbol's. */
   const fn = lift("pruneDeadSymbols");
-  check("losing the symbol clears the remembered series",
-    (fn.match(/S\.candlesKey = ""/g) || []).length >= 2);
+  check("switching to another live symbol clears the remembered series",
+    (fn.match(/S\.candlesKey = ""/g) || []).length >= 1);
+
+  /* Losing the LAST expert is a different case, and this used to
+     clear the series for it too. Asked for directly: "when I
+     disconnect the EA the chart should stay". Those bars are real
+     prices that merely stopped, they cannot be fetched again while
+     nothing is attached, and blanking the panel mid-read lost them.
+     They are kept and marked instead - which only works if nothing
+     throws them away first. */
+  check("but losing the last expert keeps them, and says they are stale",
+    /S\.eaOffline = true;/.test(fn) && !/forgetSeries\(\)/.test(fn),
+    "the chart is dimmed and labelled, not emptied");
 }
 
 console.log(failed ? `\n${failed} failed` : "\nall good");

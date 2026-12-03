@@ -615,7 +615,10 @@
     "veil_none": "MetaTrader has not sent any {tf} candles for this symbol yet.",
     "scan_done": "Signals analysed on the last {n} candles — {from} to {to}",
     "scan_progress": "Analysed {done} of {total} candles — back to {from}",
-    "scan_doing": "Analysing {n} candles now — {from} to {to} · {done} of {total} done"
+    "scan_doing": "Analysing {n} candles now — {from} to {to} · {done} of {total} done",
+    "offline_title": "The expert is no longer attached",
+    "offline_body": "These are the last prices {sym} sent, at {at}. Nothing is updating them. Attach AurionBridge to a chart in MetaTrader and the feed resumes here.",
+    "offline_pill": "Disconnected"
   },
   "terminal": {
     "title": "Terminal",

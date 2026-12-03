@@ -441,6 +441,19 @@ int OnInit()
    return(INIT_SUCCEEDED);
   }
 
+string ByeReason(const int reason)
+  {
+   switch(reason)
+     {
+      case REASON_REMOVE:     return "remove";
+      case REASON_CHARTCLOSE: return "chart_closed";
+      case REASON_CLOSE:      return "terminal_closed";
+      case REASON_PROGRAM:    return "stopped";
+      case REASON_ACCOUNT:    return "account_changed";
+     }
+   return "gone";
+  }
+
 void OnDeinit(const int reason)
   {
    EventKillTimer();
@@ -458,10 +471,27 @@ void OnDeinit(const int reason)
    g_hist_phase = 0;
    g_hist_sent = 0;
    ArrayFree(g_hist_rates);
-   if(reason == REASON_REMOVE)
+   /* Say goodbye for every departure that is really a departure.
+      This fired on REASON_REMOVE alone, so taking the expert off was
+      announced but closing its chart, or closing MetaTrader, was not -
+      and the desk went on showing that chart as attached until the
+      heartbeat timed out eighteen seconds later. Reported as "I
+      disconnect the EA and the desk still shows its symbol".
+
+      The re-init reasons are deliberately silent: PARAMETERS,
+      CHARTCHANGE, RECOMPILE and TEMPLATE all tear the expert down and
+      start it again within the same second, and announcing those would
+      make the desk flicker a chart out and back for a timeframe
+      change. */
+   bool leaving = (reason == REASON_REMOVE
+                   || reason == REASON_CHARTCLOSE
+                   || reason == REASON_CLOSE
+                   || reason == REASON_PROGRAM
+                   || reason == REASON_ACCOUNT);
+   if(leaving)
      {
       ArrayResize(g_http_q, 0);
-      QueueOut("{\"type\":\"bye\",\"reason\":\"remove\",\"chart_id\":\"" +
+      QueueOut("{\"type\":\"bye\",\"reason\":\"" + ByeReason(reason) + "\",\"chart_id\":\"" +
                ChartIdToken() + "\",\"symbol\":\"" + JsonEsc(_Symbol) + "\"," +
                TapeTag() + "}");
       FlushOut();
