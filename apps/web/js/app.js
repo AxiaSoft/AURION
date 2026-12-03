@@ -5452,7 +5452,27 @@ function show(view, opts) {
    * Leaving the workspace for the workspace - changing symbol inside
    * it - keeps whatever the trader set. */
   const toWorkspace = view === "charts" && Boolean(S.chartFocus);
-  if (!toWorkspace) leaveChartFullscreen();
+  if (!toWorkspace) {
+    leaveChartFullscreen();
+    /* And take the chart's floating furniture with it.
+     *
+     * The settings popover and the replay dialog are parented to
+     * <body> - they have to be, or an element-level fullscreen would
+     * not paint them - so rebuilding the stage leaves them on screen.
+     * Reported: switching strategy signals on from that menu on a
+     * freemium licence lands on the upgrade page with the chart's
+     * settings menu still sitting on top of it, over a chart that is
+     * no longer there.
+     *
+     * Here rather than at the gate, for the same reason the
+     * fullscreen drop is here: every premium switch in that menu
+     * leaves by this door, and so will the next one. */
+    try {
+      if (typeof AurionChartUI !== "undefined" && AurionChartUI.sweepFloating) {
+        AurionChartUI.sweepFloating();
+      }
+    } catch (e) { /* non-fatal */ }
+  }
   const prev = S.mountedView;
   const changing = prev !== view;
   if (view === "profile" || view === "execution") view = "command";
