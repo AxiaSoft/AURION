@@ -20244,7 +20244,11 @@ function onLive(msg) {
          2026-11-23T10:00:00+00:00 - this test failed and the bar was
          appended instead of updated. One tick, one new candle. */
       const when = barTime(c.time);
-      const i = S.candles.findIndex((b) => b && barTime(b.time) === when);
+      /* From the end: this bar is the one still forming, which is the
+         last element, and a forward scan normalised every bar in the
+         series on the way to it - several times a second. See
+         findBarIndex in charts.js for the measurement. */
+      const i = findBarIndex(S.candles, when);
       /* Merged rather than replaced - see mergeBar in charts.js. The
          same bar reaches the desk many times and the copies do not all
          tell the same story; the open never moves again, the high only
@@ -20252,7 +20256,7 @@ function onLive(msg) {
       if (i >= 0) S.candles[i] = mergeBar(S.candles[i], c);
       else {
         S.candles.push(c);
-        S.candles.sort((a, b) => barTime(a.time).localeCompare(barTime(b.time)));
+        sortBarsByTime(S.candles);
         /* A bar this chart has never seen: the previous one has just
            CLOSED. That is the moment the analysis falls behind the
            chart, and it was the moment nothing happened - the desk
@@ -20284,11 +20288,11 @@ function onLive(msg) {
       const other = (S.series || {})[seriesKey(c.symbol, c.timeframe)];
       if (other && Array.isArray(other.bars)) {
         const when = barTime(c.time);
-        const j = other.bars.findIndex((b) => b && barTime(b.time) === when);
+        const j = findBarIndex(other.bars, when);
         if (j >= 0) other.bars[j] = mergeBar(other.bars[j], c);
         else {
           other.bars.push(c);
-          other.bars.sort((a, b) => barTime(a.time).localeCompare(barTime(b.time)));
+          sortBarsByTime(other.bars);
         }
       }
     }

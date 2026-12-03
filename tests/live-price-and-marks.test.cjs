@@ -289,10 +289,32 @@ function priceKit(opts) {
   /* And the desk's own socket handler, which keeps S.candles. */
   const handler = APP.slice(APP.indexOf('if (msg.type === "candle")'),
     APP.indexOf('if (msg.type === "hist_progress")'));
-  ok(/barTime\(c\.time\)/.test(handler) && /barTime\(b\.time\)/.test(handler),
-    "the forming bar is still matched on the raw string, so one tick makes one new candle");
-  ok(/barTime\(a\.time\)\.localeCompare\(barTime\(b\.time\)\)/.test(handler),
-    "the series is sorted on the raw string, which puts the spellings in separate blocks");
+  /* These two used to pin the exact expressions
+   *     barTime(b.time) ... .localeCompare(barTime(a.time))
+   * which stopped being true when the lookup and the sort were moved
+   * into shared helpers for speed - a forward findIndex normalised
+   * every bar in the series on its way to the forming one, several
+   * times a second. The CONTRACT is unchanged and is what is checked
+   * now: both go through the normalising helpers, and those helpers
+   * really do treat two spellings of one minute as one bar. */
+  ok(/findBarIndex\(S\.candles, when\)/.test(handler) && /barTime\(c\.time\)/.test(handler),
+    "the forming bar is no longer matched through the normalising lookup");
+  ok(/sortBarsByTime\(S\.candles\)/.test(handler),
+    "the series is no longer sorted through the normalising sort");
+
+  const { sortBarsByTime, findBarIndex, barTime } = require(path.join(ROOT, "apps", "web", "js", "charts.js"));
+  const series = [
+    { time: "2026-11-23T08:00:00" },
+    { time: "2026-11-23 10:00:00" },
+    { time: "2026-11-23T09:00:00.500Z" },
+  ];
+  ok(findBarIndex(series, "2026-11-23T10:00:00") === 1,
+    "the lookup does not see two spellings of the same minute as one bar");
+  ok(findBarIndex(series, "2026-11-23T23:00:00") === -1, "...and invents nothing");
+  ok(findBarIndex([], "2026-11-23T10:00:00") === -1, "an empty series answers -1 rather than throwing");
+  const order = sortBarsByTime(series.slice()).map((b) => barTime(b.time));
+  ok(order.join(",") === order.slice().sort().join(","),
+    "the sort puts the spellings in separate blocks: " + order.join(" "));
   const merge = grab(APP, "mergeOlder");
   ok(/barTime\(/.test(merge), "an older slab can still re-add bars the chart already holds");
 }
