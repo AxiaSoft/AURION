@@ -1704,6 +1704,29 @@ check("and no longer asserts it cannot be Defender",
   !/It is not Defender, and it is not another antivirus/.test(prepareRuntime),
   "that was true of one machine and shipped to all of them");
 
+// A build machine saw "The property 'Count' cannot be found on this object"
+// where a written-for-the-purpose error message should have been. Under
+// Set-StrictMode -Version Latest, a Get-ChildItem that matches nothing
+// returns $null and .Count on it throws - swallowing the diagnosis.
+check("counting files cannot throw instead of reporting none",
+  (() => {
+    for (const [name, src] of [["fetch-vendor", fetchVendor],
+                               ["prepare-runtime", prepareRuntime],
+                               ["build-msi", buildMsi]]) {
+      if (!/Set-StrictMode/.test(src)) continue;
+      // (?<!@) so the correct form, @( ... ).Count, is not reported.
+      const bare = src.match(/(?<!@)\((?:Get-ChildItem|Get-Content|Select-String)[^()]*\)\.Count/g) || [];
+      if (bare.length) return false;
+    }
+    return true;
+  })(),
+  "@(...) around the collection, not .Count on whatever came back");
+
+check("and an empty download says what an empty download means",
+  /pip reported success but no wheels landed/.test(fetchVendor) &&
+  /no-op rather/.test(fetchVendor),
+  "pip exiting 0 with nothing written is not the same as pip failing");
+
 const bad = results.filter((r) => !r.ok);
 console.log(`\n${results.length - bad.length}/${results.length} checks passed`);
 process.exit(bad.length ? 1 : 0);
