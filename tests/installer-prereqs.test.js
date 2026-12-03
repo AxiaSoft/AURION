@@ -1828,6 +1828,27 @@ check("and the damage is named when it is made, not only when an import fails",
 // everything. The line said "dropped 12192 bytecode files" and had
 // deleted every file under the runtime: python.exe, the DLLs, and the
 // __init__.py of 28 packages. Days went into hunting an antivirus.
+// The advisory named the folder Defender is watching in its warning and
+// a different folder in the command to fix it: "C:\rtbuild\... is not
+// excluded" followed by "Add-MpPreference -ExclusionPath 'D:\AURION-BUILD'".
+// Advice you cannot copy is worse than none.
+check("the exclusion advice names the folder the build actually uses",
+  !/-ExclusionPath '\$Root'/.test(prepareRuntime) &&
+  (prepareRuntime.match(/-ExclusionPath '\$work'/g) || []).length >= 4,
+  "$Root is the repository; $work is what the scanner is watching");
+
+// An editor extension dropped a .NET 10 MSBuild task into the per-user
+// extension path, so every build on the machine imported it and died
+// with MSB4062 under the SDK 8 this product requires. Installing VS Code
+// should not decide whether AURION compiles.
+check("the build does not import per-user MSBuild extensions",
+  /\$env:MSBUILDDISABLEUSEREXTENSIONS = "1"/.test(buildMsi),
+  "an editor extension joined the build and broke it");
+
+check("and an MSB4062 from an editor extension is explained",
+  /MSB4062/.test(buildMsi) && /\.vscode\\extensions/.test(buildMsi),
+  "the task name in that error is not from this repository");
+
 check("the trimming step cannot match every file in the runtime",
   !/-LiteralPath[^\n]*-Include/.test(prepareRuntime),
   "-Include with -LiteralPath silently matches everything");
