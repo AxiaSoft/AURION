@@ -7459,3 +7459,84 @@ html.sup-locked{overflow:hidden}
 .bt-trades tbody tr:nth-child(even){background:rgb(var(--wash) / .03)}
 .bt-trades tbody tr:hover{background:rgb(var(--wash) / .07)}
 .bt-trades td.mono,.bt-trades th{font-variant-numeric:tabular-nums}
+
+/* ==================================================================
+   EA chart cards: the chart first.
+
+   Asked for as a professional, modern redesign of the opened-chart
+   page. What it actually was: a heading, an expert name in 18px, and
+   then THREE rows of a label-and-value grid - the terminal's internal
+   chart handle, the last signal, the state - all above a 200px
+   preview. So two thirds of every card was a form, the chart was
+   pushed down, and the one urgent fact on the page (is this EA
+   alive?) was the third row of a table, in words, with no more weight
+   than a number nobody reads on purpose.
+
+   Now the card is laid out the way it is used: identify, look, then
+   detail. A compact header, the chart at full card width, and one
+   footer line carrying the signal and the expert.
+=================================================================== */
+.chart-card{display:flex;flex-direction:column;gap:10px}
+.chc-head{
+  display:flex;align-items:center;justify-content:space-between;
+  gap:10px;flex-wrap:wrap;min-width:0;
+}
+.chc-id{display:flex;align-items:baseline;gap:8px;min-width:0;flex-wrap:wrap}
+.chc-sym{font-size:17px;font-weight:700;letter-spacing:.2px}
+.chc-tf{
+  font-size:11px;color:var(--muted);padding:3px 7px;border-radius:999px;
+  border:1px solid var(--line);line-height:1;
+}
+
+/* The state. A dot AND the word: colour alone is not a message every
+   trader can receive, and this one matters too much to encode twice
+   in the same channel. */
+.chc-state{
+  display:inline-flex;align-items:center;gap:6px;
+  font-size:12px;color:var(--muted);white-space:nowrap;
+}
+.chc-dot{
+  width:7px;height:7px;border-radius:50%;background:currentColor;
+  flex:none;
+}
+.chc-state.is-on{color:var(--up, #2bd47d)}
+.chc-state.is-idle{color:var(--amber, #d8a657)}
+.chc-state.is-off{color:var(--down, #f4596c)}
+/* A live EA pulses, so a frozen desk is distinguishable from a
+   running one without waiting for a tick to arrive. */
+.chc-state.is-on .chc-dot{animation:chc-beat 2.4s ease-in-out infinite}
+/* Deliberately opacity only. A ring drawn from currentColor needs
+   relative colour syntax - rgb(from ...) - which the desk's WebView
+   does not reliably have, and an unsupported colour makes the whole
+   declaration drop. A fade carries the same "this is live" and
+   cannot fail to parse. */
+@keyframes chc-beat{
+  0%,100%{opacity:1}
+  50%{opacity:.4}
+}
+@media (prefers-reduced-motion:reduce){
+  .chc-state.is-on .chc-dot{animation:none}
+}
+
+.chc-foot{
+  display:flex;align-items:center;justify-content:space-between;
+  gap:10px;min-width:0;
+  padding-block-start:9px;border-block-start:1px solid var(--line);
+}
+.chc-sig{
+  display:inline-flex;align-items:center;gap:5px;
+  font-size:12.5px;font-weight:600;white-space:nowrap;
+}
+.chc-sig.is-none{color:var(--muted);font-weight:400}
+.chc-sig.up{color:var(--up, #2bd47d)}
+.chc-sig.down{color:var(--down, #f4596c)}
+.chc-arrow{font-style:normal;font-size:13px;line-height:1}
+.chc-ea{
+  font-size:11.5px;color:var(--muted);min-width:0;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+}
+.chc-cid{margin-inline-start:6px;opacity:.75}
+
+/* A detached EA keeps its card and its last prices (by request) but
+   must not look like a working one. */
+body.ea-offline .chc-state.is-on .chc-dot{animation:none}

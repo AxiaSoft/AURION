@@ -4560,6 +4560,51 @@ function agentState(status) {
   return I18N.has(key) ? I18N.t(key) : (status || "online");
 }
 
+/* Running, or not, at a glance.
+ *
+ * The state was the third row of a three-row label-and-value grid
+ * above the chart - the same weight as the terminal's internal chart
+ * handle, and in words only. Whether an EA is alive is the one thing
+ * on this page that is URGENT, and reading it meant reading. A dot
+ * carries it without being read; the word stays beside it, because a
+ * colour on its own is not something everyone can see.
+ */
+function agentStateKind(status) {
+  const raw = String(status || "online").toLowerCase().trim();
+  if (raw === "offline" || raw === "removed") return "off";
+  if (raw === "idle" || raw === "paused") return "idle";
+  return "on";
+}
+
+function agentStateHtml(a) {
+  const kind = agentStateKind(a && a.status);
+  return `<span class="chc-state is-${kind}">
+    <i class="chc-dot" aria-hidden="true"></i>${esc(agentState(a && a.status))}
+  </span>`;
+}
+
+/* The last signal, in the reader's language and with a direction.
+ *
+ * It was printed as whatever token the bridge sent - "buy", "sell",
+ * sometimes "long" - straight into the card, so a Persian desk showed
+ * a Persian heading over an English protocol word. The same fault was
+ * found and fixed in the backtest trade table; this is the other
+ * place it survived. btSide() is that translation, reused rather than
+ * copied so the two cannot drift.
+ */
+function agentSignalHtml(a) {
+  const raw = String((a && a.last_signal
+    && (a.last_signal.direction || a.last_signal.action)) || "").toLowerCase().trim();
+  const buy = raw === "buy" || raw === "long";
+  const sell = raw === "sell" || raw === "short";
+  if (!buy && !sell) {
+    return `<span class="chc-sig is-none">${esc(I18N.t("charts.signal"))} \u00b7 ${raw ? esc(raw) : "\u2014"}</span>`;
+  }
+  return `<span class="chc-sig ${buy ? "up" : "down"}">
+    <i class="chc-arrow" aria-hidden="true">${buy ? "\u2191" : "\u2193"}</i>${esc(btSide(buy ? "buy" : "sell"))}
+  </span>`;
+}
+
 function isTesterAgent(a) {
   return Boolean(a && (a.tester || String(a.mode || "").toLowerCase() === "tester" || String(a.mode || "").toLowerCase() === "backtest"));
 }
@@ -10537,16 +10582,27 @@ const views = {
        click. Nothing inside it is a second way in. */
     const chartCard = (a, tester, clickable) => `<div class="card chart-card"${clickable ? ` data-open-chart role="button" tabindex="0"
       aria-label="${esc(I18N.t("charts.open_sr", { sym: a.symbol || "", tf: a.timeframe || "" }))}"` : ""} data-sym="${a.symbol||""}" data-tf="${a.timeframe||""}">
-      <h3>${a.symbol || "\u2014"} \u00b7 ${a.timeframe || ""} <span class="pill is-sm ${tester ? "is-backtest" : ""}">${I18N.t(tester ? "tape.backtest" : "tape.live")}</span></h3>
-      <p class="metric is-sm">${a.ea_name || "AurionBridge"}</p>
-      <div class="kv">
-        <span>${I18N.t("charts.chart")}</span><b class="mono">${a.chart_id || "—"}</b>
-        <span>${I18N.t("charts.signal")}</span><b>${a.last_signal?.direction || a.last_signal?.action || "—"}</b>
-        <span>${I18N.t("charts.state")}</span><b>${esc(agentState(a.status))}</b>
-      </div>
+      <header class="chc-head">
+        <div class="chc-id">
+          <b class="chc-sym">${esc(a.symbol || "\u2014")}</b>
+          <span class="chc-tf">${esc(a.timeframe || "")}</span>
+          ${tester ? `<span class="pill is-sm is-backtest">${I18N.t("tape.backtest")}</span>` : ""}
+        </div>
+        ${agentStateHtml(a)}
+      </header>
       ${tester && !clickable ? `<p class="sub">${I18N.t("tape.showing_backtest")}</p>` : `
       <div class="chart-box chart-mini"><canvas data-mini="${a.symbol||""}" data-tf="${a.timeframe||""}"></canvas></div>
 `}
+      <footer class="chc-foot">
+        ${agentSignalHtml(a)}
+        <!-- The expert and the terminal's own handle for the chart. The
+             handle is how a trader tells two EURUSD M15 charts apart in
+             MetaTrader, so it has to stay; it is not something anyone
+             reads on purpose, so it stops being a titled row. -->
+        <span class="chc-ea" title="${esc(I18N.t("charts.chart"))} ${esc(String(a.chart_id || "\u2014"))}">
+          ${esc(a.ea_name || "AurionBridge")}<span class="chc-cid mono">#${esc(String(a.chart_id || "\u2014"))}</span>
+        </span>
+      </footer>
     </div>`;
     if (agents.length || testers.length) {
       /* A search over the attached charts. With thirty EAs on the
