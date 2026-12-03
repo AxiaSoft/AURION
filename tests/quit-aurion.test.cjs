@@ -86,8 +86,23 @@ ok(/private bool TellDeskWeAreStopping\(string reason\)/.test(WINDOW),
   "the window has one way to tell the desk, and uses it");
 {
   const b = body(WINDOW, "private bool TellDeskWeAreStopping", "\n    }\n");
-  ok(/PostWebMessageAsString/.test(b) && !/await|\.Wait\(/.test(b),
-    "posted and never waited on - a wedged page cannot delay a shutdown");
+  /* The contract is that a wedged page cannot DELAY a shutdown, and
+     that used to be enforced by never waiting at all. That turned out
+     to be too strong: deciding "the desk is painting its own stopping
+     screen" from _view.Visible the instant after posting the message
+     counted a page that had not yet run a line of its handler as
+     covered, so for that gap no screen anywhere said AURION was
+     stopping. The host now waits for the desk to say the curtain is
+     up - but the wait must stay bounded, and must pump rather than
+     block, because the acknowledgement arrives on this very thread.
+     So: no open-ended wait, and a ceiling under a second. */
+  ok(/PostWebMessageAsString/.test(b), "the desk is still told");
+  ok(!/\bawait\b|\.Wait\(|WaitOne|\.Result\b/.test(b),
+    "no open-ended wait - a wedged page must not hold the window open");
+  const bounded = /Environment\.TickCount < until/.test(b) && /Application\.DoEvents\(\)/.test(b);
+  const ceiling = Number((/DeskStoppingAckMs = (\d+);/.exec(WINDOW) || [])[1] || 0);
+  ok(!bounded || (ceiling > 0 && ceiling <= 1000),
+    "any wait is pumped and capped under a second (got " + ceiling + "ms)");
   ok(/catch/.test(b), "and a view that never started is not an error here");
 }
 

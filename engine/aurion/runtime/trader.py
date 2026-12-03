@@ -457,6 +457,12 @@ class Trader:
         # Which rule last moved each position's stop, so "this trade is
         # now risk free" is journalled once rather than on every tick.
         self._stop_note: dict[int, str] = {}
+        # The furthest-forward stop this engine has ever asked for on a
+        # ticket. See _stop_floor_ok: every "forward only" test below
+        # used to compare against pos.sl, which is what the BROKER last
+        # reported, and a position whose sl reads back as 0 for a moment
+        # made every target look like an improvement on nothing.
+        self._stop_floor: dict[int, float] = {}
         # The stop a position was opened with, per ticket. Break-even
         # rewrites pos.sl, so after the first move the broker can no
         # longer tell us what the original risk was - and R is measured
@@ -2370,6 +2376,15 @@ class Trader:
         if bridge is None:
             return
 
+        # Tickets that have gone. Without this the floors accumulate for
+        # the life of the process, and a broker that reuses ticket
+        # numbers would inherit a stop level from a closed trade.
+        if self._stop_floor:
+            alive = {int(p.ticket) for p in bridge.positions}
+            for gone in [t for t in self._stop_floor if t not in alive]:
+                self._stop_floor.pop(gone, None)
+                self._stop_note.pop(gone, None)
+
         for pos in list(bridge.positions):
             if pos.symbol != symbol:
                 continue
@@ -2378,6 +2393,35 @@ class Trader:
             close_px = bid if side == "buy" else ask
             if not close_px:
                 continue
+
+            # What "forward" is measured from.
+            #
+            # Reported: "once risk free has happened it should not go
+            # back - the stop should stay where it is." Every forward-
+            # only test here compared the new target with pos.sl, the
+            # level the BROKER last reported. That is the right number
+            # almost always and the wrong one exactly when it matters:
+            # a modify that has been sent but not yet acknowledged, a
+            # position snapshot that arrives with sl still 0, a
+            # reconnect that repopulates the book before stops are
+            # read. In each case current reads 0, "anything is better
+            # than nothing" applies, and the stop is moved BACK to a
+            # fresh break-even or trailing level behind the rung
+            # already locked.
+            #
+            # The floor is this engine's own memory of the furthest it
+            # has ever pushed this ticket. It only ever moves forward,
+            # it outlives a momentary zero, and it is dropped when the
+            # position is.
+            floor = float(self._stop_floor.get(int(pos.ticket), 0.0) or 0.0)
+            reported = float(pos.sl or 0)
+            if floor > 0 and reported > 0:
+                # Trust whichever is further forward. A stop the trader
+                # moved up by hand in MetaTrader is real and must not be
+                # undone by our memory of a lower one.
+                current_sl = max(floor, reported) if side == "buy" else min(floor, reported)
+            else:
+                current_sl = reported or floor
 
             entry = float(pos.price_open or 0)
             trigger, lock = be_trigger, be_lock
@@ -2411,7 +2455,7 @@ class Trader:
                 )
             if ladder is not None:
                 target, rung = ladder
-                current = float(pos.sl or 0)
+                current = current_sl
                 # Forward only. A rung already locked is never given up,
                 # and a stop that would not move by a meaningful amount
                 # is not worth a round trip to the broker.
@@ -2431,6 +2475,11 @@ class Trader:
                         f"{symbol} #{pos.ticket} reached TP{rung} — stop moved up to "
                         f"{'break-even' if rung == 1 else f'TP{rung - 1}'} to protect the profit",
                     )
+                # Recorded BEFORE the request goes out. If the modify is
+                # in flight when the next tick arrives, or the broker
+                # answers late, the floor already holds this rung and
+                # nothing can propose a level behind it in the meantime.
+                self._stop_floor[int(pos.ticket)] = target
                 await bridge.send_order({
                     "action": "modify",
                     "ticket": pos.ticket,
@@ -2449,7 +2498,7 @@ class Trader:
                     entry,
                     initial,
                     close_px,
-                    float(pos.sl or 0),
+                    current_sl,
                     be_at_r=be_at_r,
                     be_lock_r=be_lock_r,
                     trail_at_r=trail_at_r,
@@ -2462,7 +2511,7 @@ class Trader:
                     side,
                     entry,
                     close_px,
-                    float(pos.sl or 0),
+                    current_sl,
                     breakeven_points=trigger,
                     breakeven_lock_points=lock,
                     trailing_points=trailing,
@@ -2483,6 +2532,7 @@ class Trader:
                         f"{symbol} #{pos.ticket} is now risk free - stop moved past entry",
                     )
 
+            self._stop_floor[int(pos.ticket)] = plan.sl
             await bridge.send_order({
                 "action": "modify",
                 "ticket": pos.ticket,

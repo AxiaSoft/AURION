@@ -3538,6 +3538,15 @@ function showShutdownScreen(reason) {
      to be going away. */
   try { if (S._poll) { clearInterval(S._poll); S._poll = null; } } catch { /* */ }
   try { if (S._engineWatch) { clearInterval(S._engineWatch); S._engineWatch = null; } } catch { /* */ }
+  /* Tell the host the curtain is actually up.
+   *
+   * The host decided whether to draw its own stopping screen from
+   * `_view.Visible` immediately after posting the message - before this
+   * page had run a line of it. A visible WebView that had not yet
+   * painted the veil counted as "the desk is showing its own", so for
+   * that gap there was no stopping screen anywhere. This is the same
+   * acknowledgement the quit modal already sends, for the same reason. */
+  try { tellHost({ type: "shutdown-shown" }); } catch (e) { /* the host may not be there */ }
   return veil;
 }
 

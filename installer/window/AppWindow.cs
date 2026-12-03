@@ -247,6 +247,9 @@ internal sealed class AppWindow : Form
         Close();
     }
 
+    /// <summary>True once the desk has confirmed its stopping screen is painted.</summary>
+    private bool _deskStoppingShown;
+
     /// <summary>True while the desk has been asked to put its own quit modal up.</summary>
     private bool _deskAsking;
 
@@ -263,6 +266,14 @@ internal sealed class AppWindow : Form
     /// than leaving a window that will not close.
     /// </summary>
     private const int DeskAskAckMs = 1200;
+
+    /// <summary>
+    /// How long to wait for the desk to confirm its stopping screen is
+    /// painted before covering it with the host's own. Short, because
+    /// the alternative to waiting is a window with nothing in it, and
+    /// the desk has only to append one element and set two strings.
+    /// </summary>
+    private const int DeskStoppingAckMs = 700;
 
     /// <summary>
     /// Hand the question to the desk, and say whether it took it.
@@ -355,6 +366,28 @@ internal sealed class AppWindow : Form
     {
         try
         {
+            // Whichever screen ends up on top, the splash is now a
+            // SHUTDOWN splash.
+            //
+            // This was set in the fallback branch only, so when the desk
+            // was painting its own screen the splash kept the face, the
+            // status line and the progress value it was left with at the
+            // end of start-up - "Loading the desk...", bar full. It sits
+            // behind the WebView for the whole session, and anything
+            // that reveals it during a stop (the page going away, the
+            // view being hidden, a crash as the desk closes its own
+            // server) therefore showed a LOADING screen while the
+            // product was shutting down. Which is what was reported.
+            //
+            // Setting it unconditionally costs nothing and means there
+            // is no state in which the wrong face can appear.
+            _splash.ShuttingDown = true;
+            _splash.Status = "AURION is shutting down\u2026";
+            // Indeterminate on purpose: nothing here can know how long
+            // the engine will take to let go of MetaTrader, and a bar
+            // that filled would be inventing the number.
+            _splash.Progress = -1f;
+
             if (deskIsShowingItsOwn)
             {
                 // Nothing to draw. Keep the splash down so it cannot
@@ -367,13 +400,6 @@ internal sealed class AppWindow : Form
             }
 
             _view.Visible = false;
-            // The shutdown face, not the start-up one.
-            _splash.ShuttingDown = true;
-            _splash.Status = "AURION is shutting down\u2026";
-            // Indeterminate on purpose: nothing here can know how long
-            // the engine will take to let go of MetaTrader, and a bar
-            // that filled would be inventing the number.
-            _splash.Progress = -1f;
             _splash.Visible = true;
             _splash.BringToFront();
             Refresh();
@@ -1281,9 +1307,33 @@ internal sealed class AppWindow : Form
         {
             var core = _view.CoreWebView2;
             if (core == null) return false;
+            _deskStoppingShown = false;
             core.PostWebMessageAsString(
                 "{\"type\":\"shutdown\",\"reason\":\"" + Escape(reason ?? "window") + "\"}");
-            return _view.Visible;
+            if (!_view.Visible) return false;
+
+            // Wait for the desk to say the curtain is up, rather than
+            // assuming it from the view being visible.
+            //
+            // The message is posted asynchronously and this returned
+            // immediately, so a page that had not yet run a line of its
+            // handler still counted as "showing its own screen" - and
+            // for that gap nothing anywhere said AURION was stopping.
+            //
+            // Pumped rather than blocked: this runs on the UI thread
+            // during OnFormClosing and the acknowledgement arrives on
+            // it, so stopping the thread here would deadlock against
+            // the very message it needs. Exactly as
+            // AskTheDeskToConfirmShutdown already does, and bounded by
+            // the same reasoning - a wedged page must cost a fraction
+            // of a second, never the shutdown.
+            var until = Environment.TickCount + DeskStoppingAckMs;
+            while (!_deskStoppingShown && Environment.TickCount < until)
+            {
+                Application.DoEvents();
+                System.Threading.Thread.Sleep(15);
+            }
+            return _deskStoppingShown;
         }
         catch
         {
@@ -1422,6 +1472,16 @@ internal sealed class AppWindow : Form
             if (raw.Contains("\"ask-shutdown-shown\""))
             {
                 _deskAskAcked = true;
+                return;
+            }
+
+            // "My stopping screen is up." Same reason as the line above,
+            // and the same ordering trap: "shutdown" is a substring of
+            // "shutdown-shown", so testing for the quit first would turn
+            // this acknowledgement into a second teardown.
+            if (raw.Contains("\"shutdown-shown\""))
+            {
+                _deskStoppingShown = true;
                 return;
             }
 
