@@ -7388,3 +7388,74 @@ html.sup-locked{overflow:hidden}
 }
 .ap-adv>summary:hover{color:inherit}
 .ap-adv[open]>summary{margin-block-end:4px}
+
+/* ==================================================================
+   Backtest result: one hierarchy, one vocabulary.
+
+   Reported as needing a tidier, more professional layout. What was
+   actually wrong was information design rather than paint: a finished
+   run stated ten figures in two near-identical two-column lists -
+   six at the top of the card, four further down past the curve - so
+   nothing on the page said which number answered the question the
+   trader ran the test to ask. The net result now has the size of an
+   answer, everything else is one grid of equal tiles, and the equity
+   readings stay beside the curve they are a reading of.
+=================================================================== */
+.bt-head{
+  display:flex;align-items:flex-end;justify-content:space-between;
+  gap:14px;flex-wrap:wrap;
+  margin:14px 0 12px;padding-block-end:12px;
+  border-block-end:1px solid var(--line);
+}
+.bt-head-id{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}
+.bt-tag{
+  font-size:11.5px;line-height:1;padding:5px 9px;border-radius:999px;
+  border:1px solid var(--line);color:var(--muted);
+  background:rgb(var(--s2) / .45);white-space:nowrap;
+}
+.bt-tag.is-sym{color:inherit;font-weight:650;letter-spacing:.2px}
+.bt-hero{display:flex;flex-direction:column;align-items:flex-end;gap:2px;min-width:0}
+.bt-hero-k{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.7px}
+/* clamp(), so the headline stays a headline on a phone without
+   wrapping the figure onto two lines. */
+.bt-hero-v{
+  font-size:clamp(24px,5.2vw,34px);font-weight:700;line-height:1.1;
+  font-variant-numeric:tabular-nums;
+}
+.bt-hero.up .bt-hero-v{color:var(--up, #2bd47d)}
+.bt-hero.down .bt-hero-v{color:var(--down, #f4596c)}
+
+.bt-stats{
+  display:grid;gap:8px;
+  grid-template-columns:repeat(auto-fit,minmax(104px,1fr));
+}
+.bt-stat{
+  position:relative;overflow:hidden;
+  display:flex;flex-direction:column;gap:3px;
+  padding:10px 12px;border-radius:12px;
+  border:1px solid var(--line);background:rgb(var(--s2) / .35);
+}
+.bt-stat-k{font-size:11px;color:var(--muted);white-space:nowrap;
+  overflow:hidden;text-overflow:ellipsis}
+.bt-stat-v{font-size:17px;font-weight:650;font-variant-numeric:tabular-nums}
+/* The meter is the tile's own baseline, not a separate widget: it sits
+   on the bottom edge and fills from the inline start, so it reads the
+   same way round in Persian and Arabic. */
+.bt-stat-bar{
+  position:absolute;inset-block-end:0;inset-inline-start:0;
+  display:block;height:2px;width:var(--v,0%);
+  background:var(--accent);opacity:.75;border-radius:0 2px 2px 0;
+}
+.bt-block{margin-block-start:18px}
+.bt-block .bt-sub{margin-block-start:0}
+.bt-kv{margin-block-end:12px}
+
+/* The book of trades. Eight columns of figures is not read line by
+   line, so the rows carry their own outcome on the leading edge and
+   the numbers line up under each other. */
+.bt-trades tbody tr{border-inline-start:2px solid transparent}
+.bt-trades tbody tr.is-win{border-inline-start-color:rgb(43 212 125 / .5)}
+.bt-trades tbody tr.is-loss{border-inline-start-color:rgb(244 89 108 / .5)}
+.bt-trades tbody tr:nth-child(even){background:rgb(var(--wash) / .03)}
+.bt-trades tbody tr:hover{background:rgb(var(--wash) / .07)}
+.bt-trades td.mono,.bt-trades th{font-variant-numeric:tabular-nums}

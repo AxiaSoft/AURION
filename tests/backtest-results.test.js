@@ -34,8 +34,12 @@ const stub = `
 `;
 const fn = new Function(stub + grab('btWhen') + '\n' + grab('btPips') + '\n' +
   grab('btSide') + '\n' + grab('btWhy') + '\n' +
+  /* btStatTile is how every figure on a finished run is now written -
+     one tile shape for all of them instead of two look-alike
+     label-and-value grids - so the harness has to carry it too. */
+  grab('btStatTile') + '\n' +
   grab('renderBacktestExtra') +
-  '\nreturn {btWhen, btPips, btSide, btWhy, renderBacktestExtra};')();
+  '\nreturn {btWhen, btPips, btSide, btWhy, btStatTile, renderBacktestExtra};')();
 
 let fails = 0;
 const ok = (c, m) => { if (!c) { fails++; console.log('FAIL ' + m); } else console.log('ok   ' + m); };

@@ -16291,6 +16291,34 @@ function btShortfallNote(bt) {
   }))}</p>`;
 }
 
+/* One way of stating a figure, used everywhere a finished run states one.
+ *
+ * The result was reported as untidy, and the untidiness was not
+ * decoration: a finished run put six figures in a two-column
+ * label-then-value list at the top of the card and four more in a
+ * second, identical-looking list further down, with the equity curve
+ * between them. Ten numbers, two grids, no hierarchy - nothing on the
+ * card said which of them was the answer to "did this strategy make
+ * money", and the net figure sat fifth, in the same type as the
+ * Sharpe ratio.
+ *
+ * So: the net result is a headline, and everything else is a tile of
+ * the same shape, in one grid, that the eye can sweep across. A tile
+ * may carry a meter when the number has a natural scale - a win rate
+ * is a proportion, and "48%" and "52%" are a sentence apart in type
+ * but opposite sides of a line in a bar.
+ */
+function btStatTile(label, value, o) {
+  o = o || {};
+  const bar = Number.isFinite(o.bar)
+    ? `<i class="bt-stat-bar" style="--v:${Math.max(0, Math.min(100, o.bar))}%"></i>` : "";
+  return `<div class="bt-stat">
+    <span class="bt-stat-k">${esc(label)}</span>
+    <b class="bt-stat-v mono${o.cls ? " " + o.cls : ""}">${value}</b>
+    ${bar}
+  </div>`;
+}
+
 function renderBacktestCard(bt) {
   bt = bt || S.backtest || {};
   if (bt.running) return "";
@@ -16306,14 +16334,26 @@ function renderBacktestCard(bt) {
   const stopped = bt.cancelled
     ? `<p class="sub bt-cancelled">${icon("close")} ${esc(I18N.t("bt.cancelled_note"))}</p>`
     : "";
-  return stopped + btShortfallNote(bt) + `<div class="tape-banner is-backtest" style="margin:12px 0 10px">${I18N.t("tape.showing_backtest")} · ${esc(bt.symbol || "")} ${esc(bt.timeframe || "")} · ${esc(strategyLabel(bt.strategy))}</div>
-    <div class="kv">
-      <span>${I18N.t("history.winrate")}</span><b>${fmt(m.win_rate)}%</b>
-      <span>${I18N.t("history.pf")}</span><b>${fmt(m.profit_factor,2)}</b>
-      <span>${I18N.t("history.sharpe")}</span><b>${fmt(m.sharpe,2)}</b>
-      <span>${I18N.t("history.rr")}</span><b>${fmt(m.avg_rr,2)}</b>
-      <span>${I18N.t("history.net")}</span><b class="${clsPnl(m.net)}">${fmt(m.net)}</b>
-      <span>${I18N.t("history.trades")}</span><b>${fmt(m.trades || (bt.trades || []).length, 0)}</b>
+  const win = Number(m.win_rate);
+  return stopped + btShortfallNote(bt) + `<header class="bt-head">
+      <div class="bt-head-id">
+        <span class="bt-tag is-sym">${esc(bt.symbol || "\u2014")}</span>
+        <span class="bt-tag">${esc(bt.timeframe || "")}</span>
+        <span class="bt-tag">${esc(strategyLabel(bt.strategy))}</span>
+      </div>
+      <!-- The answer, at the size of an answer. -->
+      <div class="bt-hero ${clsPnl(m.net)}">
+        <span class="bt-hero-k">${esc(I18N.t("history.net"))}</span>
+        <b class="bt-hero-v mono">${fmt(m.net)}</b>
+      </div>
+    </header>
+    <div class="bt-stats">
+      ${btStatTile(I18N.t("history.winrate"), `${fmt(win)}%`, {
+        bar: Number.isFinite(win) ? Math.max(0, Math.min(100, win)) : null })}
+      ${btStatTile(I18N.t("history.trades"), fmt(m.trades || (bt.trades || []).length, 0))}
+      ${btStatTile(I18N.t("history.pf"), fmt(m.profit_factor, 2))}
+      ${btStatTile(I18N.t("history.sharpe"), fmt(m.sharpe, 2))}
+      ${btStatTile(I18N.t("history.rr"), fmt(m.avg_rr, 2))}
     </div>
     ${btPropVerdict(bt)}
     ${btProvenance(bt)}
@@ -16814,14 +16854,22 @@ function renderBacktestExtra(bt) {
     let peak = curve[0];
     let dd = 0;
     for (const v of curve) { if (v > peak) peak = v; const d = peak - v; if (d > dd) dd = d; }
-    head = `<div class="kv bt-kv">
-      <span>${I18N.t("bt.start")}</span><b class="mono">${fmt(start)}</b>
-      <span>${I18N.t("bt.final")}</span><b class="mono ${clsPnl(final - start)}">${fmt(final)}</b>
-      <span>${I18N.t("bt.peak")}</span><b class="mono">${fmt(peak)}</b>
-      <span>${I18N.t("bt.dd")}</span><b class="mono ${dd > 0 ? "down" : ""}">${fmt(dd)}</b>
-    </div>
-    <div class="bt-curve"><canvas id="bt-curve"></canvas></div>
-    <p class="sub">${I18N.t("bt.curve_hint")} ${I18N.t("bt.curve_hover_hint")}</p>`;
+    /* The four equity figures stay with the curve they describe - they
+       are a reading OF it, not more headline statistics - but they are
+       stated in the same tiles as everything else, so the card has one
+       visual vocabulary instead of two label-and-value grids that look
+       alike and mean different things. */
+    head = `<section class="bt-block">
+      <h4 class="bt-sub">${esc(I18N.t("bt.equity_title"))}</h4>
+      <div class="bt-stats bt-kv">
+        ${btStatTile(I18N.t("bt.start"), fmt(start))}
+        ${btStatTile(I18N.t("bt.final"), fmt(final), { cls: clsPnl(final - start) })}
+        ${btStatTile(I18N.t("bt.peak"), fmt(peak))}
+        ${btStatTile(I18N.t("bt.dd"), fmt(dd), { cls: dd > 0 ? "down" : "" })}
+      </div>
+      <div class="bt-curve"><canvas id="bt-curve"></canvas></div>
+      <p class="sub">${I18N.t("bt.curve_hint")} ${I18N.t("bt.curve_hover_hint")}</p>
+    </section>`;
   }
 
   /* Bounds the replay refused, when there were any. The engine omits
@@ -16845,7 +16893,10 @@ function renderBacktestExtra(bt) {
     const total = Number(m.trades || trades.length);
     const rows = trades.slice().reverse().map((t) => {
       const side = String(t.type || "").toLowerCase();
-      return `<tr>
+      /* A row carries its own outcome. Eight columns of mono figures is
+         a table nobody reads top to bottom; the edge mark is what makes
+         a run of losses visible as a run. */
+      return `<tr class="${clsPnl(t.profit) === "up" ? "is-win" : clsPnl(t.profit) === "down" ? "is-loss" : ""}">
         <td class="mono">${esc(btWhen(t.time))}</td>
         <td><span class="pill tiny ${side === "buy" ? "up" : "down"}">${esc(btSide(side))}</span></td>
         <td class="mono">${fmt(t.volume, 2)}</td>
@@ -16856,7 +16907,8 @@ function renderBacktestExtra(bt) {
         <td class="sub">${esc(btWhy(t.exit_reason))}</td>
       </tr>`;
     }).join("");
-    table = `<h4 class="bt-sub">${I18N.t("bt.trades_title")}</h4>
+    table = `<section class="bt-block">
+      <h4 class="bt-sub">${I18N.t("bt.trades_title")}</h4>
       <p class="sub">${esc(I18N.t("bt.showing", { n: trades.length, total }))}</p>
       <div class="table-wrap bt-trades">
         <table>
@@ -16869,7 +16921,8 @@ function renderBacktestExtra(bt) {
           </tr></thead>
           <tbody>${rows}</tbody>
         </table>
-      </div>`;
+      </div>
+    </section>`;
   }
   return head + refused + table;
 }
