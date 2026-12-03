@@ -1751,6 +1751,28 @@ check("every script this prints can actually be run as printed",
   })() === true,
   "powershell -ExecutionPolicy Bypass -File ... , the way every other instruction reads");
 
+// Windows' own file auditing recorded no deletions, Defender was
+// excluded, CFA and ASR were off - and the hollow-package check found
+// nothing either, so numpy's __init__.py was present and non-empty.
+// At that point "something is deleting files" is a guess, and the
+// interpreter is the only witness worth asking.
+check("when a module has no version, the interpreter is asked where it came from",
+  /function Get-ImportDiagnosis/.test(prepareRuntime) &&
+  /importlib\.util|find_spec/.test(prepareRuntime) &&
+  /sys\.path/.test(prepareRuntime),
+  "a stray folder on the path looks exactly like a deleted file, from outside");
+
+check("and it asks about the module that actually failed",
+  /module '\(\[A-Za-z0-9_\\\.\]\+\)' has no attribute/.test(prepareRuntime),
+  "the name is taken from the traceback, not hardcoded to numpy");
+
+// A zero-byte __init__.py is listed by every tool and imports as an
+// empty module: the same symptom, one step harder to see.
+check("an __init__.py of zero bytes counts as hollow",
+  /\$len -ne 0/.test(prepareRuntime) &&
+  /zero bytes is hollow/.test(prepareRuntime),
+  "a half-written file looks present");
+
 const bad = results.filter((r) => !r.ok);
 console.log(`\n${results.length - bad.length}/${results.length} checks passed`);
 process.exit(bad.length ? 1 : 0);

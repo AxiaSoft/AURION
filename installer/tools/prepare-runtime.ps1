@@ -389,8 +389,16 @@ function Get-HollowPackages {
             if ($d.Name -like "*.dist-info" -or $d.Name -like "*.data" -or $d.Name -eq "__pycache__") { continue }
             # A real namespace package ships no __init__.py on purpose, so
             # only count a directory that also still has module files in it.
+            # An __init__.py of zero bytes is hollow too, and harder to
+            # see: the file is listed, every tool says it is there, and
+            # Python imports a module with nothing in it. A half-written
+            # file looks exactly like this.
             $init = Join-Path $d.FullName "__init__.py"
-            if (Test-Path -LiteralPath $init) { continue }
+            if (Test-Path -LiteralPath $init) {
+                $len = -1
+                try { $len = (Get-Item -LiteralPath $init -ErrorAction Stop).Length } catch { }
+                if ($len -ne 0) { continue }
+            }
             $any = @(Get-ChildItem -LiteralPath $d.FullName -Filter "*.py" -ErrorAction SilentlyContinue |
                      Select-Object -First 1)
             $pyd = @(Get-ChildItem -LiteralPath $d.FullName -Filter "*.pyd" -ErrorAction SilentlyContinue |
@@ -399,6 +407,34 @@ function Get-HollowPackages {
         }
     } catch { }
     return $hollow
+}
+
+# Ask the interpreter where it actually got a module from.
+#
+# "module 'numpy' has no attribute '__version__'" with numpy's
+# __init__.py present and non-empty means the name resolved somewhere
+# else entirely - a stray folder called numpy on the path, or a .pth
+# file pointing out of the runtime. Guessing at that from the outside
+# cost several builds; Python can simply be asked.
+function Get-ImportDiagnosis {
+    param([string] $Module = "numpy")
+    $probe = @"
+import sys, importlib.util, os
+print('sys.path:')
+for p in sys.path:
+    print('   ', repr(p))
+spec = importlib.util.find_spec('$Module')
+print('spec     :', spec)
+if spec is not None:
+    print('origin   :', spec.origin)
+    print('locations:', list(spec.submodule_search_locations or []))
+    if spec.origin and os.path.isfile(spec.origin):
+        print('bytes    :', os.path.getsize(spec.origin))
+"@
+    try {
+        $r = Invoke-PythonRaw -Phase "asking where $Module comes from" -Arguments @("-I", "-c", $probe)
+        return $r.Text
+    } catch { return "" }
 }
 
 # Is real-time protection watching the folder we assemble in? The advisory
@@ -763,6 +799,18 @@ if ($code -ne 0) {
     # scanner when the scanner is in fact watching. The old text asserted
     # "it is not Defender" from one machine where that had been checked,
     # and then shipped to machines where it was.
+    # Which module could not produce its version, so the probe asks about
+    # the right one rather than always about numpy.
+    $blamed = "numpy"
+    $m = [regex]::Match($report, "module '([A-Za-z0-9_\.]+)' has no attribute")
+    if ($m.Success) { $blamed = $m.Groups[1].Value }
+    $where = Get-ImportDiagnosis -Module $blamed
+    if ($where) {
+        $advice += ("`n  Where '$blamed' actually came from, asked of the packaged`n" +
+                    "  interpreter itself:`n" +
+                    (($where.Trim() -split "`r?`n" | ForEach-Object { "      $_" }) -join [Environment]::NewLine) + "`n")
+    }
+
     $hollow = @(Get-HollowPackages)
     if ($hollow.Count -gt 0) {
         $advice += ("`n  These packages are present but hollow - the folder is there and its`n" +
