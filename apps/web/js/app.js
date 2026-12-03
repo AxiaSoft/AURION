@@ -18438,6 +18438,46 @@ function positionsListHtml(pos, ord, focus) {
     return (x > 0 ? "+" : "") + fmt(x, 2);
   };
 
+  /**
+   * The mark that says the entry is planted on a chart.
+   *
+   * Asked for: wherever open positions are listed, show that the
+   * entry point has been planted - it is only visible today on the EA
+   * chart, in its own positions section.
+   *
+   * It was visible there by implication and nowhere else: a row for
+   * another symbol gets .is-away, so a row WITHOUT that class had a
+   * line on the chart behind it - a fact stated by the absence of a
+   * marking, on one list, and not stated at all on the other three.
+   *
+   * Said outright now, and said honestly, which is the part that
+   * matters: the entry of a gold trade is drawn on the gold chart and
+   * on no other, because 2 400 is not a price that exists on a
+   * EURUSD scale. So the mark is filled when this row's entry is on
+   * the chart in front of you and hollow when it is on a chart you
+   * would have to go to - and pressing the row goes there, which is
+   * what makes the hollow state an instruction rather than a
+   * complaint.
+   *
+   * Off the chart workspace there is no chart in front of anybody, so
+   * every mark is hollow and every row is a destination. Claiming
+   * otherwise on the Command Centre would be the quiet lie this was
+   * added to remove.
+   */
+  const entryMarkHtml = (r, onChart) => {
+    const sym = String((r && r.symbol) || "");
+    const at = Number(r && (r.price_open !== undefined ? r.price_open : r.price));
+    /* No entry price, no entry mark. A planted marker over a blank is
+       a claim about something that is not there. */
+    if (!Number.isFinite(at) || !(at > 0)) return "";
+    const mine = Boolean(onChart) && sym === String(onChart);
+    const tip = mine
+      ? I18N.t("table.entry_marked")
+      : I18N.t("table.entry_elsewhere", { sym });
+    return `<i class="tvp-pin${mine ? " is-on" : ""}" title="${esc(tip)}"
+       role="img" aria-label="${esc(tip)}"></i>`;
+  };
+
   const row = (r) => {
     const dir = String(r.type || "").toLowerCase().includes("sell") ? "sell" : "buy";
     const pl = Number(r.profit);
@@ -18460,7 +18500,7 @@ function positionsListHtml(pos, ord, focus) {
       ${cell("tvp-sym", esc(String(r.symbol || "")), I18N.t("table.symbol"))}
       ${cell("tvp-dir", `<b>${esc(String(r.type || dir).toUpperCase())}</b>`, I18N.t("table.type"))}
       ${cell("tvp-vol mono", fmt(r.volume, 2), I18N.t("table.volume"))}
-      ${cell("tvp-at mono", price(r.price_open, r.symbol), I18N.t("table.price_open"))}
+      ${cell("tvp-at mono", entryMarkHtml(r, here) + price(r.price_open, r.symbol), I18N.t("table.price_open"))}
       ${cell("tvp-sl mono", r.sl ? price(r.sl, r.symbol) : "—", I18N.t("table.sl"))}
       ${cell("tvp-tp mono", r.tp ? price(r.tp, r.symbol) : "—", I18N.t("table.tp"))}
       ${cell("tvp-pl mono " + clsPnl(pl), money(pl), I18N.t("table.profit"))}
@@ -18478,7 +18518,7 @@ function positionsListHtml(pos, ord, focus) {
       ${cell("tvp-sym", esc(String(r.symbol || "")), I18N.t("table.symbol"))}
       ${cell("tvp-dir", `<b>${esc(String(r.type || "").replace(/_/g, " ").toUpperCase())}</b>`, I18N.t("table.type"))}
       ${cell("tvp-vol mono", fmt(r.volume, 2), I18N.t("table.volume"))}
-      ${cell("tvp-at mono", price(r.price, r.symbol), I18N.t("table.price_open"))}
+      ${cell("tvp-at mono", entryMarkHtml(r, here) + price(r.price, r.symbol), I18N.t("table.price_open"))}
       ${cell("tvp-sl mono", r.sl ? price(r.sl, r.symbol) : "—", I18N.t("table.sl"))}
       ${cell("tvp-tp mono", r.tp ? price(r.tp, r.symbol) : "—", I18N.t("table.tp"))}
       ${cell("tvp-pl tvp-wait", esc(I18N.t("chart.order_waiting")), I18N.t("table.profit"))}
