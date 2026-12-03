@@ -18,6 +18,24 @@ const ROOT = path.join(__dirname, "..");
 const read = (f) => fs.readFileSync(path.join(ROOT, f), "utf8");
 const TOOLS = read("apps/web/js/chart-tools.js");
 const APP = read("apps/web/js/app.js");
+
+/* The painter's own source, brace-matched to its closing brace.
+   This used to be sliced up to whatever function happened to follow
+   it, so every helper later added in between - bindRowJump, and the
+   delegated position-row listener after it - silently became part of
+   what these checks were reading, and one of them declares a local
+   called `row`. The subject is one function; take exactly that
+   function. */
+function painter() {
+  const at = APP.indexOf("function paintChartPositions(");
+  if (at < 0) throw new Error("paintChartPositions has gone");
+  let d = 0;
+  for (let k = APP.indexOf("{", at); k < APP.length; k++) {
+    if (APP[k] === "{") d++;
+    else if (APP[k] === "}") { d--; if (!d) return APP.slice(at, k + 1); }
+  }
+  throw new Error("paintChartPositions is unbalanced");
+}
 const CSS = read("apps/web/css/chart.css");
 /* The one row builder. Every surface that draws an open position goes
    through it: the chart desk's dock, and the three positions cards.
@@ -209,8 +227,7 @@ check("one renderer, one container", () => {
      drifting apart. There is one now, which is a stronger form of the
      same guarantee - but the renderer must not keep writing into the
      one that was removed, or it silently does half its work. */
-  const fn = APP.slice(APP.indexOf("function paintChartPositions("),
-                       APP.indexOf("/** Cancel a resting order"));
+  const fn = painter();
   if (/\$\("tvd-pos"\)/.test(fn)) throw new Error("the renderer still writes into the removed pane");
   if (!/const bottom = \$\("tv-posdock-body"\)/.test(fn)) {
     throw new Error("the bottom dock is not filled");
@@ -249,8 +266,7 @@ check("the repaint is still signature-gated, and the gate still opens", () => {
      letting a painted panel suppress an empty dock. With one
      container the hazard that remains is the gate sticking: going
      empty must clear the signature, or refilling is swallowed. */
-  const fn = APP.slice(APP.indexOf("function paintChartPositions("),
-                       APP.indexOf("/** Cancel a resting order"));
+  const fn = painter();
   if (!/bottom\.dataset\.sig !== sig/.test(fn)) throw new Error("the repaint is not gated at all");
   if (!/bottom\.dataset\.sig = ""/.test(fn)) {
     throw new Error("an empty book leaves a stale signature that swallows the refill");
@@ -264,8 +280,7 @@ check("two counters, because the list can be out of sight two ways", () => {
      went with the tab, which makes the toolbar chip the only sign of
      an open trade while the dock is shut - so it matters more than it
      did, not less. */
-  const fn = APP.slice(APP.indexOf("function paintChartPositions("),
-                       APP.indexOf("/** Cancel a resting order"));
+  const fn = painter();
   ["tv-pos-toggle-n", "tv-posdock-n"].forEach((id) => {
     if (!fn.includes(id)) throw new Error("no counter for " + id);
   });
@@ -277,8 +292,7 @@ check("the running total leaves out orders that have not filled", () => {
   /* A resting order has no profit. Counting it as zero would drag the
      total towards zero and read as a position that is doing nothing,
      rather than one that does not exist yet. */
-  const fn = APP.slice(APP.indexOf("function paintChartPositions("),
-                       APP.indexOf("/** Cancel a resting order"));
+  const fn = painter();
   const sum = fn.slice(fn.indexOf("const sumEl"), fn.indexOf("if (!n)"));
   if (!/pos\.map\(\(r\) => Number\(r\.profit\)\)/.test(sum)) throw new Error("the total is not built from positions");
   if (/ord/.test(sum)) throw new Error("resting orders are counted in the floating total");
@@ -458,8 +472,7 @@ check("the dock can be flattened from the panel that shows the book", () => {
   const btn = /<button[^>]*id="tv-posdock-flat"[\s\S]*?>/.exec(TOOLS);
   if (!btn || !/\bdisabled\b/.test(btn[0])) throw new Error("it starts live, before anything is known");
 
-  const fn = APP.slice(APP.indexOf("function paintChartPositions("),
-                       APP.indexOf("function bindCancelButtons"));
+  const fn = painter();
   if (!/flat\.disabled = pos\.length === 0/.test(fn)) {
     throw new Error("it is not armed and disarmed by what is actually open");
   }

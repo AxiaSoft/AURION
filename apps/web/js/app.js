@@ -5436,6 +5436,23 @@ function show(view, opts) {
   if (view !== "settings") { S._setFocus = ""; S._setFocusFrom = ""; }
   const stage = $("stage");
   if (!stage) return;
+  /* Fullscreen belongs to the EA chart workspace and to nothing else.
+   *
+   * Reported: toggling chart signals on a freemium licence sends the
+   * trader to the upgrade page, and the upgrade page arrived with the
+   * navigation, the header and the view head still hidden - a
+   * full-screen page with no control on it and no way back but a
+   * restart. Every gate does this: licGateToast, the theme lock, the
+   * account chip. They all call show(), and show() never asked whether
+   * the page it was about to mount was entitled to the chart's
+   * fullscreen.
+   *
+   * One guard here covers all of them, including the ones not written
+   * yet, because this is the single door every page comes through.
+   * Leaving the workspace for the workspace - changing symbol inside
+   * it - keeps whatever the trader set. */
+  const toWorkspace = view === "charts" && Boolean(S.chartFocus);
+  if (!toWorkspace) leaveChartFullscreen();
   const prev = S.mountedView;
   const changing = prev !== view;
   if (view === "profile" || view === "execution") view = "command";
@@ -7417,11 +7434,23 @@ function btRobot() {
  * toggle is that a run can be judged by the funded-account rules
  * while the live desk is unarmed, and the reverse. */
 function btProp() {
+  /* A licence the engine will refuse cannot have a ticked box.
+   *
+   * The engine answers a prop run on a freemium licence with
+   * premium_required, so the tick was an offer the product could not
+   * keep: it stayed on across reloads, the reveal opened underneath
+   * it with limits that would never be applied, and the refusal only
+   * arrived after the run was launched. Asked for in those words -
+   * on freemium it should not be possible to turn on at all. */
+  if (!licFeat("prop")) return false;
   if (S._btProp == null) {
     try { S._btProp = localStorage.getItem("aurion.btProp") === "1"; } catch { S._btProp = false; }
   }
   return S._btProp === true;
 }
+
+/** Whether this licence may test by prop rules. One place, three readers. */
+function btPropAllowed() { return licFeat("prop"); }
 
 function setBtProp(on) {
   S._btProp = Boolean(on);
@@ -10724,10 +10753,11 @@ const views = {
              what the whole run MEANS - not "which strategy" but "by
              whose rules" - and because the way to the rules it will
              apply belongs beside the switch that turns them on. -->
-        <div class="bt-prop" id="bt-prop-row">
+        <div class="bt-prop${btPropAllowed() ? "" : " is-locked"}" id="bt-prop-row">
           <label class="chk">
-            <input type="checkbox" id="bt-prop"${btProp() ? " checked" : ""}>
+            <input type="checkbox" id="bt-prop"${btProp() ? " checked" : ""}${btPropAllowed() ? "" : " disabled"}>
             <span>${esc(I18N.t("bt.prop"))}</span>
+            ${btPropAllowed() ? "" : `<span class="pill no bt-prop-lock">${icon("lock")}<span>${esc(I18N.t("lic.premium"))}</span></span>`}
           </label>
           <button class="btn tiny ghost" id="bt-prop-go" type="button">${icon("shield")} ${esc(I18N.t("bt.prop_settings"))}</button>
           <!-- Revealed by the tick, and it slides rather than
@@ -13661,7 +13691,20 @@ function bindView(view) {
       if (hint) hint.classList.toggle("hidden", !S._btRobot);
     };
     const propChk = $("bt-prop");
+    /* A disabled input fires no change event in any engine the desk
+       has to survive, so the click is caught on the label instead -
+       otherwise pressing a locked switch would do nothing at all,
+       which reads as a broken control rather than a locked one. */
+    const propRow = $("bt-prop-row");
+    if (propRow && !btPropAllowed()) {
+      propRow.querySelector(".chk").onclick = (e) => {
+        e.preventDefault();
+        toast(I18N.t("lic.err_locked"));
+        show("upgrade");
+      };
+    }
     if (propChk) propChk.onchange = () => {
+      if (!btPropAllowed()) { propChk.checked = false; return; }
       setBtProp(propChk.checked);
       const rev = $("bt-prop-reveal");
       if (rev) {
@@ -17639,11 +17682,40 @@ const BT_HISTORY_POLL_MS = 5000;
  * the symbol, an invalid strategy, a broker with no history at all -
  * is an answer, and repeating the question would not change it.
  */
+/* Six looks over three seconds. The engine publishes the accepted run
+   synchronously; this only has to outlast the event loop being busy
+   with the first bars of the replay. */
+const BT_ADOPT_TRIES = 6;
+const BT_ADOPT_POLL_MS = 500;
+
 async function postBacktestWhenHistoryIsReady(body) {
   const until = Date.now() + BT_HISTORY_WAIT_MS;
   let waiting = false;
   for (;;) {
     const r = await API.post("/api/backtest", body);
+    /* "engine busy" on the very first run.
+     *
+     * Reported exactly that way: the first backtest answers with an
+     * error, and then the run happens anyway and every later run is
+     * clean. Both halves are true and they are the same event.
+     *
+     * engine_busy is not the engine refusing. It is the desk's own
+     * proxy giving up waiting (backend/src/engine.js: a request that
+     * outran its timeout while the health check still answered). The
+     * first run on a symbol is the slow one, because the engine
+     * fetches the history inside the request before it accepts
+     * anything. The answer is abandoned in flight - but the engine
+     * carries on, accepts the run and starts replaying it. So the
+     * error describes a dead connection, not a dead run, and the
+     * trader is shown a failure for something that is working.
+     *
+     * A POST whose answer never arrived has an unknown outcome, and
+     * the way to resolve an unknown outcome is to ask, not to guess
+     * and not to send it again - sending it again is what produced
+     * the SECOND thing seen here, a backtest_busy refusal from an
+     * engine that had already taken the job. */
+    const adopted = await btAdoptRunAfterTimeout(r, body);
+    if (adopted) { S._btWaitingHistory = false; return adopted; }
     const code = String((r && r.code) || "");
     const filling = Boolean(r) && r.ok === false
       && (r.downloading === true || r.filling === true
@@ -17667,6 +17739,52 @@ async function postBacktestWhenHistoryIsReady(body) {
     btSayWaiting(r);
     await new Promise((done) => setTimeout(done, BT_HISTORY_POLL_MS));
   }
+}
+
+/**
+ * Did the run the desk lost the answer to actually start?
+ *
+ * Returns the accepted run when the engine is replaying the thing that
+ * was just asked for, and null when there is nothing to adopt - in
+ * which case the caller treats the answer exactly as it did before.
+ *
+ * Only for an answer that never arrived (engine_busy / engine_offline
+ * from the proxy, or a backtest_busy refusal, which means a run is
+ * already in flight). A refusal the engine actually composed - no EA,
+ * no history, premium required - is an answer, and answers are not
+ * second-guessed.
+ */
+async function btAdoptRunAfterTimeout(r, body) {
+  const err = String((r && (r.error || r.code)) || "");
+  const lost = r && r.ok === false
+    && (err === "engine_busy" || err === "engine_offline" || err === "backtest_busy");
+  if (!lost) return null;
+  /* The engine accepts the run and publishes it before it replays a
+     bar, but "before" is not "already": give the handover a moment
+     rather than deciding on a single look. */
+  for (let i = 0; i < BT_ADOPT_TRIES; i++) {
+    const st = await API.get("/api/backtest").catch(() => null);
+    const run = (st && (st.data || st.run)) || null;
+    if (run && run.running && !runIsStale(run, body)) {
+      return { ...run, ok: true, accepted: true, adopted: true };
+    }
+    if (i + 1 < BT_ADOPT_TRIES) {
+      await new Promise((done) => setTimeout(done, BT_ADOPT_POLL_MS));
+    }
+  }
+  return null;
+}
+
+/* The run on the engine has to be the run that was asked for. An
+   older replay still finishing - started from the calendar, or from
+   another window on the same desk - would otherwise be adopted as
+   this one and its result shown under this one's title. */
+function runIsStale(run, body) {
+  const want = String((body && body.symbol) || "");
+  const tf = String((body && body.timeframe) || "");
+  if (want && String(run.symbol || "") !== want) return true;
+  if (tf && String(run.timeframe || "") !== tf) return true;
+  return false;
 }
 
 /** Put the downloading message where the run's own progress line goes. */
@@ -18463,8 +18581,27 @@ function paintChartPositions(pos, ord, focus) {
  * own click.
  */
 function bindRowJump(root) {
-  (root || document).querySelectorAll(".tvp-row.is-away[data-sym]").forEach((row) => {
+  /* EVERY row, not only the ones marked as being elsewhere.
+   *
+   * Asked for in those words: wherever an open position is shown,
+   * pressing it should go to that position's chart. It only worked
+   * on the chart dock, because the selector asked for `.is-away` -
+   * a class only applied when the list is given the symbol the chart
+   * is focused on. The Command Centre, the execution page and the
+   * markets book all call positionsListHtml with no focus, so no row
+   * in any of them ever carried it and no row in any of them could
+   * be pressed. The guard against a dead tap belongs at the moment
+   * of the tap, where the current symbol is actually known. */
+  (root || document).querySelectorAll(".tvp-row[data-sym]").forEach((row) => {
     if (row.dataset.jump === "1") return;
+    /* A row for the chart already on screen is left plain. Marking it
+       as a button and then doing nothing when it is pressed is worse
+       than not marking it: the row would announce itself to a screen
+       reader as something to activate and take a tab stop for a
+       destination that is where you already are. Off the workspace
+       there is no focused chart, so every row here is a real
+       destination. */
+    if (S.chartFocus && String(S.chartFocus.symbol || "") === String(row.dataset.sym || "")) return;
     row.dataset.jump = "1";
     row.setAttribute("role", "button");
     row.setAttribute("tabindex", "0");
@@ -18475,12 +18612,42 @@ function bindRowJump(root) {
          from the one place showing the confirmation. */
       if (e && e.target && e.target.closest("button")) return;
       if (!sym) return;
+      /* Already looking at it: a tap that navigates to where you are
+         reads as a dead control, so it does nothing instead. */
+      if (S.chartFocus && String(S.chartFocus.symbol || "") === sym) return;
       openChartDesk(sym, (S.chartFocus && S.chartFocus.timeframe) || S.timeframe || "M15");
     };
     row.onclick = go;
     row.onkeydown = (e) => {
       if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(e); }
     };
+  });
+}
+
+/**
+ * One delegated listener for every position row on the document.
+ *
+ * bindRowJump has to be called by whatever rendered the list, and the
+ * four places that render one did not all call it - which is half of
+ * why the rows outside the chart dock were dead. A delegate on the
+ * document cannot be forgotten by a renderer that does not know it
+ * exists, including the ones not written yet. The per-row pass above
+ * still runs where it is called, for the role and the tab stop; both
+ * routes end in the same navigation and the dataset flag keeps the
+ * direct handler from firing twice.
+ */
+function installPositionRowJump() {
+  if (S._posJumpBound) return;
+  S._posJumpBound = true;
+  document.addEventListener("click", (e) => {
+    const row = e.target && e.target.closest && e.target.closest(".tvp-row[data-sym]");
+    if (!row) return;
+    if (row.dataset.jump === "1") return;   // its own handler has this
+    if (e.target.closest("button")) return;
+    const sym = row.dataset.sym || "";
+    if (!sym) return;
+    if (S.chartFocus && String(S.chartFocus.symbol || "") === sym) return;
+    openChartDesk(sym, (S.chartFocus && S.chartFocus.timeframe) || S.timeframe || "M15");
   });
 }
 
@@ -23016,6 +23183,10 @@ function showSupportLock(st) {
 
 async function boot() {
   bindChrome();
+
+  /* Pressing an open position goes to its chart, on every page that
+     lists one. See installPositionRowJump. */
+  installPositionRowJump();
 
   /* The bell in the header, and the panel it opens. */
   bindNotifPanel();

@@ -116,10 +116,18 @@ check("the head gap is a fraction of the window, not a count of bars", () => {
   }
   /* And it is anchored to the newest bar: the offset is subtracted, so
      the gap is given back bar for bar as the chart is pulled into
-     history. Without this line the gap follows the viewport, which is
-     the fault that was reported. */
-  if (!/want - Math\.max\(0, this\.offset\)/.test(chartsJs)) {
-    throw new Error("the gap is not anchored to the newest bar");
+     history. Without this the gap follows the viewport, which is the
+     fault that was reported.
+
+     Asserted on the method rather than on one line of it. The full
+     width was extracted into headGapWant() when the gap was taught to
+     stop eating candles - the subtraction is still the whole of
+     headGapCells, it just no longer computes `want` in place. Follow
+     the call. */
+  const cells = chartsJs.slice(chartsJs.indexOf("  headGapCells() {"));
+  const body = cells.slice(0, cells.indexOf("\n  }"));
+  if (!/this\.headGapWant\(\) - Math\.max\(0, this\.offset\)/.test(body)) {
+    throw new Error("the gap is not anchored to the newest bar: " + body);
   }
   return "0.15 of the span, minus the offset";
 });

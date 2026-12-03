@@ -1,0 +1,310 @@
+/**
+ * Five reported defects.
+ *
+ *  1. With the head gap on, dragging the chart back by one candle made
+ *     a candle VANISH, and every further bar of drag ate another one
+ *     until the gap was used up.
+ *
+ *  2. Toggling chart signals on a freemium licence sent the trader to
+ *     the upgrade page - full screen, with no navigation, no header
+ *     and no way back. Nothing but the EA chart workspace may be
+ *     fullscreen.
+ *
+ *  3. The FIRST backtest answered "engine busy" and then ran anyway.
+ *     And the prop tick could be turned on under a licence the engine
+ *     refuses prop runs for.
+ *
+ *  5. Logical insets pulled back by physical transforms: the About
+ *     page's accent wash and the magnet button's strength bar were
+ *     centred in English and off to one side in Persian and Arabic.
+ *
+ *  7. A position row only went to its chart on the chart dock.
+ *
+ *     node tests/desk-defects-oct.test.cjs
+ */
+const fs = require("node:fs");
+const path = require("node:path");
+
+const ROOT = path.join(__dirname, "..");
+const APP = fs.readFileSync(path.join(ROOT, "apps/web/js/app.js"), "utf8");
+const CHARTS = fs.readFileSync(path.join(ROOT, "apps/web/js/charts.js"), "utf8");
+const CSS = fs.readFileSync(path.join(ROOT, "apps/web/css/app.css"), "utf8");
+const CHCSS = fs.readFileSync(path.join(ROOT, "apps/web/css/chart.css"), "utf8");
+
+let pass = 0;
+let fail = 0;
+const check = (name, cond, why) => {
+  if (cond) { pass++; console.log("ok    " + name); }
+  else { fail++; console.log("FAIL  " + name + (why ? "  \u2014 " + why : "")); }
+};
+const section = (t) => console.log("\n" + t);
+
+/* The window maths, lifted out of charts.js and run for real. Asserting
+   on the source would only prove the source says something. */
+function makeWindow(bars, span, headGap) {
+  const grab = (name) => {
+    const i = CHARTS.indexOf("  " + name + "(");
+    if (i < 0) throw new Error("missing " + name);
+    let d = 0;
+    for (let k = CHARTS.indexOf("{", i); k < CHARTS.length; k++) {
+      if (CHARTS[k] === "{") d++;
+      else if (CHARTS[k] === "}") { d--; if (!d) return CHARTS.slice(i, k + 1); }
+    }
+    throw new Error("unbalanced " + name);
+  };
+  /* Object-literal methods, so they are comma-separated. */
+  const src = [grab("slice"), grab("headGapWant"), grab("headGapCells"), grab("maxOffset")]
+    .join(",\n");
+  const CandleChart = { HEAD_GAP: 0.15 };
+  const obj = new Function("CandleChart", "all", `
+    const o = { span: 0, offset: 0, headGap: false, rightPad: 0,
+                rows(){ return all; },
+                ${src.replace(/\n/g, "\n                ")} };
+    return o;`)(CandleChart, bars);
+  obj.span = span;
+  obj.headGap = headGap;
+  return obj;
+}
+
+const BARS = Array.from({ length: 300 }, (_, i) => ({ i }));
+
+section("1. the head gap no longer eats candles");
+
+{
+  const c = makeWindow(BARS, 100, true);
+  const gap = c.headGapWant();
+  check("the gap is real to begin with", gap === 15, "got " + gap);
+
+  const at = (off) => { c.offset = off; const s = c.slice(); return { s, pad: c.rightPad }; };
+
+  const a0 = at(0);
+  check("at the live edge the newest bar is on screen, with the gap after it",
+    a0.s.rows[a0.s.rows.length - 1].i === 299 && a0.pad === gap,
+    JSON.stringify({ last: a0.s.rows.length, pad: a0.pad }));
+
+  const a1 = at(1);
+  check("dragging back one bar does NOT lose the newest candle",
+    a1.s.rows[a1.s.rows.length - 1].i === 299,
+    "this is the reported bug: it used to drop to 298 while the gap shrank under it");
+  check("...it moves one cell to the right instead",
+    a1.pad === gap - 1,
+    "pad " + a1.pad);
+  check("...and one more candle of history comes in on the left",
+    a1.s.rows.length === a0.s.rows.length + 1,
+    a0.s.rows.length + " -> " + a1.s.rows.length);
+
+  let lost = 0;
+  for (let k = 1; k <= gap; k++) {
+    const a = at(k);
+    if (a.s.rows[a.s.rows.length - 1].i !== 299) lost++;
+  }
+  check("no candle disappears anywhere while the gap is being crossed",
+    lost === 0,
+    lost + " of " + gap + " steps dropped the head bar");
+
+  const full = at(gap);
+  check("crossing the whole gap leaves the newest bar against the axis",
+    full.pad === 0 && full.s.rows[full.s.rows.length - 1].i === 299);
+
+  const past = at(gap + 1);
+  check("past the gap it is ordinary panning again",
+    past.s.rows[past.s.rows.length - 1].i === 298 && past.pad === 0,
+    "last " + past.s.rows[past.s.rows.length - 1].i);
+
+  /* Every window keeps the same number of cells, which is what stops
+     the candles changing width as you drag. */
+  const widths = new Set();
+  for (let k = 0; k <= gap + 5; k++) { const a = at(k); widths.add(a.s.rows.length + a.pad); }
+  check("the frame always holds the same number of cells, so nothing resizes mid-drag",
+    widths.size === 1 && widths.has(100),
+    [...widths].join(","));
+
+  check("the oldest bar is still reachable with the gap on",
+    (() => {
+      c.offset = c.maxOffset();
+      return c.slice().start === 0;
+    })(),
+    "the first bars of the history were unreachable while the gap was on");
+}
+
+{
+  const c = makeWindow(BARS, 100, false);
+  check("with the gap off nothing changed at all",
+    c.maxOffset() === 200 && (c.offset = 1, c.slice().rows.slice(-1)[0].i === 298));
+}
+
+section("2. only the EA chart workspace may be fullscreen");
+
+check("every page mounts through one guard that drops it",
+  /const toWorkspace = view === "charts" && Boolean\(S\.chartFocus\);\s*\n\s*if \(!toWorkspace\) leaveChartFullscreen\(\);/.test(APP),
+  "the upgrade page arrived with the navigation and the header still hidden");
+
+check("...and the guard runs before the page is painted",
+  (() => {
+    const i = APP.indexOf("function show(view, opts)");
+    const g = APP.indexOf("if (!toWorkspace) leaveChartFullscreen();", i);
+    const p = APP.indexOf("stage.innerHTML = views[view]", i);
+    return g > i && g < p;
+  })());
+
+check("the workspace keeps the fullscreen it was opened with",
+  (() => {
+    const i = APP.indexOf("const toWorkspace =");
+    return /view === "charts" && Boolean\(S\.chartFocus\)/.test(APP.slice(i, i + 120));
+  })(),
+  "changing symbol inside the workspace must not drop out of fullscreen");
+
+check("the gate that caused the report goes through show()",
+  /if \(!licFeat\("chart_signals"\)\) \{ toast\(I18N\.t\("lic\.err_locked"\)\); show\("upgrade"\); return; \}/.test(APP));
+
+check("leaveChartFullscreen still clears all three forms of it",
+  (() => {
+    const i = APP.indexOf("function leaveChartFullscreen()");
+    const b = APP.slice(i, i + 1200);
+    return /AurionChartUI\.setFullscreen\(false\)/.test(b)
+      && /document\.exitFullscreen/.test(b)
+      && /classList\.remove\("chart-full"\)/.test(b);
+  })());
+
+section("3a. the first backtest no longer reports a failure it did not have");
+
+check("an answer the proxy gave up on is resolved by asking, not by guessing",
+  /function btAdoptRunAfterTimeout/.test(APP)
+  && /engine_busy/.test(APP.slice(APP.indexOf("function btAdoptRunAfterTimeout"), APP.indexOf("function btAdoptRunAfterTimeout") + 1400)));
+
+check("...and it is tried before the answer is treated as a refusal",
+  (() => {
+    const i = APP.indexOf("async function postBacktestWhenHistoryIsReady");
+    const b = APP.slice(i, i + 2600);
+    return b.indexOf("btAdoptRunAfterTimeout") < b.indexOf('const code = String((r && r.code)');
+  })());
+
+check("a refusal the engine actually composed is still a refusal",
+  (() => {
+    const i = APP.indexOf("async function btAdoptRunAfterTimeout");
+    const b = APP.slice(i, i + 1600);
+    return /if \(!lost\) return null;/.test(b)
+      && !/no_ea_symbol|premium_required|no_history/.test(b);
+  })(),
+  "no_ea_symbol and premium_required are answers, and answers are not second-guessed");
+
+check("the run adopted has to be the run that was asked for",
+  /function runIsStale/.test(APP)
+  && /if \(want && String\(run\.symbol \|\| ""\) !== want\) return true;/.test(APP),
+  "an older replay would be adopted and its result shown under this one's title");
+
+check("it looks more than once, because the handover takes a moment",
+  /const BT_ADOPT_TRIES = \d+;/.test(APP) && /const BT_ADOPT_POLL_MS = \d+;/.test(APP));
+
+check("nothing re-POSTs the run, which is what produced the second error",
+  (() => {
+    const i = APP.indexOf("async function btAdoptRunAfterTimeout");
+    return !/API\.post\("\/api\/backtest"/.test(APP.slice(i, i + 1600));
+  })());
+
+section("3b. prop cannot be switched on under a freemium licence");
+
+check("the stored preference cannot outrank the licence",
+  (() => {
+    const i = APP.indexOf("function btProp()");
+    const b = APP.slice(i, i + 900);
+    return b.indexOf('if (!licFeat("prop")) return false;') < b.indexOf("localStorage");
+  })(),
+  "a tick left on from a premium trial would survive into freemium");
+
+check("the control is rendered disabled, and says why",
+  /id="bt-prop"\$\{btProp\(\) \? " checked" : ""\}\$\{btPropAllowed\(\) \? "" : " disabled"\}/.test(APP)
+  && /bt-prop-lock/.test(APP));
+
+check("pressing it offers the upgrade instead of doing nothing",
+  (() => {
+    const i = APP.indexOf('const propRow = $("bt-prop-row");');
+    const b = APP.slice(i, i + 500);
+    return /toast\(I18N\.t\("lic\.err_locked"\)\)/.test(b) && /show\("upgrade"\)/.test(b);
+  })(),
+  "a disabled input fires no change event, so the row has to catch the click");
+
+check("and the change handler refuses too, for any other route in",
+  /if \(!btPropAllowed\(\)\) \{ propChk\.checked = false; return; \}/.test(APP));
+
+section("5. centred things are centred in both reading directions");
+
+check("the About page's accent wash no longer mixes a logical inset with a physical shift",
+  (() => {
+    const i = CSS.indexOf(".abx-hero-wash{");
+    /* Comments stripped first: the fix is documented in place and the
+       documentation quotes the broken pair it replaces. A scan that
+       reads its own explanation as the fault is the oldest trap in
+       this test suite. */
+    const b = CSS.slice(i, i + 1400).replace(/\/\*[\s\S]*?\*\//g, "");
+    return /inset-inline:0; margin-inline:auto;/.test(b)
+      && !/translate:-50%/.test(b) && !/inset-inline-start:50%/.test(b);
+  })(),
+  "in Persian the wash was pushed off the panel, which clips it - reported as 'the blue light is missing'");
+
+check("the magnet's strength bar likewise",
+  (() => {
+    const i = CHCSS.indexOf('#tv-magnet[data-level="weak"]::after,');
+    const b = CHCSS.slice(i, i + 1400).replace(/\/\*[\s\S]*?\*\//g, "");
+    return /inset-inline: 0;/.test(b) && /margin-inline: auto;/.test(b)
+      && !/translateX\(-50%\)/.test(b);
+  })(),
+  "it was dead centre in English and off to one side everywhere else");
+
+check("no rule anywhere still pairs inset-inline-start:50% with translateX(-50%)",
+  (() => {
+    const strip = (t) => t.replace(/\/\*[\s\S]*?\*\//g, "");
+    const bad = [strip(CSS), strip(CHCSS)].filter((t) =>
+      /inset-inline-start:\s*50%[^}]*translateX\(-50%\)/.test(t));
+    return bad.length === 0;
+  })(),
+  "this is the third time this exact pairing has been reported; see .cndl::before");
+
+section("7. a position row goes to its chart from anywhere");
+
+check("every row is bound, not only the ones for another symbol",
+  /querySelectorAll\("\.tvp-row\[data-sym\]"\)/.test(APP)
+  && !/querySelectorAll\("\.tvp-row\.is-away\[data-sym\]"\)/.test(APP),
+  "the Command Centre and the execution page pass no focus, so no row there ever carried .is-away");
+
+check("a delegate covers the lists whose renderer never calls the binder",
+  /function installPositionRowJump/.test(APP) && /installPositionRowJump\(\);/.test(APP));
+
+check("...installed once, at boot",
+  (() => {
+    const i = APP.indexOf("async function boot()");
+    return /installPositionRowJump\(\);/.test(APP.slice(i, i + 600))
+      && /if \(S\._posJumpBound\) return;/.test(APP);
+  })());
+
+check("the two routes cannot both fire for one row",
+  (() => {
+    const i = APP.indexOf("function installPositionRowJump");
+    return /if \(row\.dataset\.jump === "1"\) return;/.test(APP.slice(i, i + 900));
+  })());
+
+check("the close and cancel buttons inside a row keep their own click",
+  (() => {
+    const i = APP.indexOf("function installPositionRowJump");
+    return /closest\("button"\)/.test(APP.slice(i, i + 900))
+      && /closest\("button"\)/.test(APP.slice(APP.indexOf("function bindRowJump"), APP.indexOf("function installPositionRowJump")));
+  })());
+
+check("a row for the chart already on screen is left plain, not a button that does nothing",
+  (() => {
+    const i = APP.indexOf("function bindRowJump");
+    const b = APP.slice(i, APP.indexOf("function installPositionRowJump"));
+    /* Before the role and the tab stop are set, or the row announces
+       itself as something to activate and then refuses. */
+    return b.indexOf('String(row.dataset.sym || "")) return;') < b.indexOf('setAttribute("role", "button")');
+  })());
+
+check("...and the delegate refuses it too, for a row some other renderer marked",
+  (APP.match(/if \(S\.chartFocus && String\(S\.chartFocus\.symbol \|\| ""\) === sym\) return;/g) || []).length === 2);
+
+check("a pressable row says so, on every page",
+  /\.tvp-row\[role="button"\]:not\(\.tvp-head\)\{cursor:pointer\}/.test(CHCSS)
+  && !/\.tvp-row\.is-away\[role="button"\]\{cursor:pointer\}/.test(CHCSS));
+
+console.log("\n" + (pass + fail) + " checks, " + pass + " passed, " + fail + " failed");
+process.exit(fail ? 1 : 0);

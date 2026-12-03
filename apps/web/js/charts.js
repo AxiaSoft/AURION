@@ -1567,9 +1567,37 @@ class CandleChart {
   slice() {
     const all = this.rows();
     this.rightPad = Math.max(this.headGapCells(), -this.offset);
-    const end = all.length - Math.max(0, this.offset);
+    /* How many of the newest bars are genuinely off the right-hand
+       edge of the frame.
+     *
+     * This used to be the offset itself, and that is the bug that was
+     * reported: with the head gap on, dragging back by one candle made
+     * a candle VANISH instead of sliding it across the gap, and every
+     * further bar of drag ate another one until the gap was used up.
+     *
+     * Both ends were moving at once. The gap shrinks by a cell per bar
+     * of scrollback - that is what anchors it to the newest bar - so
+     * the newest bar is still inside the frame, one cell further right
+     * than it was. Dropping it from the window as well took it off a
+     * screen it had not left.
+     *
+     * Nothing is hidden until the scrollback has crossed the whole gap.
+     * After that this is the offset again, less the part of it that the
+     * gap already absorbed, and panning is ordinary panning. */
+    const hidden = Math.max(0, Math.max(0, this.offset) - this.headGapWant());
+    const end = all.length - hidden;
     const start = Math.max(0, end - this.span + this.rightPad);
     return { rows: all.slice(start, end), start, end };
+  }
+
+  /**
+   * The gap at its full width, in cells, ignoring where the chart is
+   * scrolled to. The distance the newest bar can travel to the right
+   * before it starts leaving the frame.
+   */
+  headGapWant() {
+    if (!this.headGap) return 0;
+    return Math.max(1, Math.round(this.span * CandleChart.HEAD_GAP));
   }
 
   /**
@@ -1583,9 +1611,7 @@ class CandleChart {
    * all the way across. Pull back one bar, get one bar: nothing jumps.
    */
   headGapCells() {
-    if (!this.headGap) return 0;
-    const want = Math.max(1, Math.round(this.span * CandleChart.HEAD_GAP));
-    return Math.max(0, want - Math.max(0, this.offset));
+    return Math.max(0, this.headGapWant() - Math.max(0, this.offset));
   }
 
   /**
@@ -4287,7 +4313,13 @@ class CandleChart {
    * full of bars. When there is less history than fits on screen there is
    * nowhere to go at all, and both bounds collapse to zero.
    */
-  maxOffset() { return Math.max(0, this.rows().length - this.span); }
+  /* The gap has to be crossed before the window starts moving, so with
+     the gap on the oldest bar is that many bars further away. Leaving
+     this at rows - span left the first few candles of the history
+     permanently unreachable whenever the gap was switched on. */
+  maxOffset() {
+    return Math.max(0, this.rows().length - this.span + this.headGapWant());
+  }
 
   /** The newest bar is the right-hand edge; there is nothing beyond it. */
   minOffset() { return 0; }
