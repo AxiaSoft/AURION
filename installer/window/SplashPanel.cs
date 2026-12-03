@@ -337,11 +337,24 @@ internal sealed class SplashPanel : Panel
             }
             else
             {
-                // Indeterminate: a band that sweeps and eases at both ends, so
-                // it reads as "working" rather than "stuck at some percentage".
+                // Indeterminate: a band that crosses the track one way and
+                // starts again from the beginning.
+                //
+                // This eased with 0.5 - 0.5*cos(2*pi*sweep), which is a
+                // pendulum: it reaches the far end at the halfway point
+                // and spends the whole second half travelling back. On a
+                // progress track that reads as progress being undone, and
+                // it was reported in exactly those words - "a loading bar
+                // that goes backwards". Nothing about stopping, or about
+                // starting, ever moves backwards, so neither does this.
+                //
+                // Eased at the ends only, with a smoothstep over the one
+                // direction of travel, so it still glides rather than
+                // marching at a constant rate.
                 var band = barW * 0.32f;
                 var travel = barW + band;
-                var eased = (float)(0.5 - 0.5 * Math.Cos(_sweep * Math.PI * 2));
+                var t = _sweep;
+                var eased = t * t * (3f - 2f * t);
                 var x = barX - band + travel * eased;
                 var clippedX = Math.Max(barX, x);
                 var clippedW = Math.Min(x + band, barX + barW) - clippedX;

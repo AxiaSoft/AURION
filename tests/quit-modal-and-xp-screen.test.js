@@ -302,8 +302,20 @@ check("...and it only claims that when a live page was really told", () => {
   if (!/if \(core == null\) return false;/.test(body)) {
     throw new Error("a missing WebView still counts as the desk painting itself");
   }
-  if (!/return _view\.Visible;/.test(body)) {
+  /* This pinned `return _view.Visible;`. The requirement it stood for
+     - a hidden view must never count as the desk painting itself - is
+     unchanged, but visibility alone turned out to be too weak: the
+     message is posted asynchronously, so a VISIBLE page that had not
+     yet run a line of its handler also counted, and in that gap
+     nothing anywhere said AURION was stopping. The host now requires
+     both: a visible view, and the desk's own acknowledgement that the
+     curtain is up. Matched on that requirement rather than on the
+     line that used to express it. */
+  if (!/if \(!_view\.Visible\) return false;/.test(body)) {
     throw new Error("a hidden view still counts as the desk painting itself");
+  }
+  if (!/return _deskStoppingShown;/.test(body)) {
+    throw new Error("an unpainted page still counts as the desk painting itself");
   }
   if (!/return false;/.test(body.slice(body.indexOf("catch")))) {
     throw new Error("a throw still counts as the desk painting itself");
