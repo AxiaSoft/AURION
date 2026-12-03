@@ -46,6 +46,10 @@ __all__ = [
     "judge",
     "normalise",
     "drift_in_atr",
+    "PRESETS",
+    "PRESET_ORDER",
+    "preset_of",
+    "apply_preset",
 ]
 
 
@@ -99,6 +103,98 @@ DEFAULTS: dict[str, Any] = {
     "min_score": MIN_SCORE,
     "max_chase_atr": MAX_CHASE_ATR,
 }
+
+
+#: Named settings, because four independent numbers are not a choice.
+#:
+#: Reported: "the signal approval settings are very vague and I, an
+#: unskilled user, cannot work out how to set them." The words on the
+#: card were not the problem - they are accurate. The problem is that
+#: a conviction floor, a bar count and an ATR allowance are three
+#: different units, they interact, and nothing told the reader what any
+#: COMBINATION of them would do. Being asked to choose four numbers is
+#: not being given a choice; it is being given homework.
+#:
+#: So the question is asked once, in the terms a trader actually holds
+#: it in - how selective should the robot be - and these are the
+#: answers. The numbers are still there underneath for anyone who wants
+#: them, and a setting that matches no preset is "custom" rather than
+#: being snapped to one.
+#:
+#: They live here rather than in the desk so that the backtest, the
+#: robot and the card cannot drift apart: the report promises what the
+#: robot does because both read this table.
+PRESETS: dict[str, dict[str, Any]] = {
+    # Fewer trades, and only the ones with a wide margin. Waits for a
+    # second agreeing bar, which costs a bar of lateness - acceptable
+    # here because this is the setting for someone who would rather
+    # miss a trade than take a poor one.
+    "careful": {
+        "min_score": 0.70,
+        "confirm_bars": 2,
+        "max_chase_atr": 0.25,
+        "allow_forming": False,
+    },
+    # The defaults, under a name. Whatever DEFAULTS says, so the two
+    # can never disagree about what "balanced" means.
+    "balanced": {
+        "min_score": MIN_SCORE,
+        "confirm_bars": CONFIRM_BARS,
+        "max_chase_atr": MAX_CHASE_ATR,
+        "allow_forming": False,
+    },
+    # Takes more of what the strategy offers and tolerates a wider
+    # entry. Still refuses an unfinished candle: that is not a
+    # selectivity setting, it is whether the setup exists yet.
+    "quick": {
+        "min_score": 0.40,
+        "confirm_bars": CONFIRM_BARS,
+        "max_chase_atr": 1.00,
+        "allow_forming": False,
+    },
+}
+
+#: The order the desk offers them in: most selective first.
+PRESET_ORDER: tuple[str, ...] = ("careful", "balanced", "quick")
+
+
+def preset_of(cfg: Any) -> str:
+    """Which named setting this configuration IS, or "custom".
+
+    Deliberately an exact match on every rule a preset names. A card
+    that rounded 0.69 to "careful" would be lying about what the robot
+    will do, and the trader who set 0.69 on purpose would watch the
+    desk overwrite their intent the next time they touched anything
+    else on the page.
+    """
+    cur = normalise(cfg)
+    for name in PRESET_ORDER:
+        values = PRESETS[name]
+        if all(_same(cur.get(k), v) for k, v in values.items()):
+            return name
+    return "custom"
+
+
+def apply_preset(cfg: Any, name: Any) -> dict[str, Any]:
+    """A configuration with one preset's rules written over it.
+
+    Anything the preset does not name - `enabled`, above all - is left
+    exactly as the trader had it. Choosing how selective the robot is
+    must not quietly switch approval on or off.
+    """
+    out = normalise(cfg)
+    values = PRESETS.get(str(name or "").strip().lower())
+    if not values:
+        return out
+    return normalise({**out, **values})
+
+
+def _same(a: Any, b: Any) -> bool:
+    if isinstance(b, bool):
+        return bool(a) is b
+    if isinstance(b, int) and not isinstance(b, bool):
+        return _int(a, -1) == b
+    return abs(_num(a, -1.0) - float(b)) < 1e-9
 
 
 class Verdict(dict):

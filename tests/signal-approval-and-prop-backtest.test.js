@@ -150,8 +150,15 @@ ok(/if "conviction" in body:/.test(trader),
   'the approval stage is settable');
 ok(/runtime\.get\("conviction"\)|"conviction"/.test(trader) && /approval\.normalise/.test(trader),
   'and is normalised on the way in, so a hand-written API body cannot install a nonsense rule');
-ok(/"conviction": dict\(self\.conviction\)/.test(trader),
+/* The echo-back used to be exactly `dict(self.conviction)`. It now also
+ * carries the preset NAME, because the card asks "how picky should the
+ * robot be" before it shows any numbers and must not work out the answer
+ * itself. Checked by intent - every normalised value is echoed, plus the
+ * name - rather than by the old literal spelling. */
+ok(/"conviction": \{\*\*dict\(self\.conviction\)/.test(trader),
   'the normalised value is echoed back, so the desk shows what is really in force');
+ok(/"conviction": \{\*\*dict\(self\.conviction\),\s*\n\s*"preset": approval\.preset_of\(self\.conviction\)\}/.test(trader),
+  'and is echoed with the name of the preset it matches, so the card never has to guess');
 for (const id of ['ap-on', 'ap-score', 'ap-bars', 'ap-chase', 'ap-forming']) {
   ok(src.includes(`"${id}"`), `the approval card has a control for ${id}`);
 }

@@ -4264,7 +4264,11 @@ class Trader:
             # travels because the setting is otherwise invisible: a
             # trader who turns the floor up has no way to see it
             # working except by noticing trades that did not happen.
-            "conviction": dict(getattr(self, "conviction", None) or approval.normalise(None)),
+            # The name alongside the numbers. The card asks one question
+            # - how selective should this be - and cannot answer it from
+            # four values without duplicating the table that defines them.
+            "conviction": {**dict(getattr(self, "conviction", None) or approval.normalise(None)),
+                           "preset": approval.preset_of(getattr(self, "conviction", None))},
             "last_approval": dict(getattr(self, "last_approval", {}) or {}),
             "last_block": dict(getattr(self, "last_block", {}) or {}),
             "news_trade": panel("news", self.news_trading_on, False),
@@ -4340,8 +4344,9 @@ class Trader:
                     "smart_filters": bool(getattr(self, "smart_filters", True)),
                     "min_signal_quality": float(getattr(self, "min_signal_quality", 0.55) or 0.55),
                     "news_trade": self.news_trade,
-                    "conviction": dict(getattr(self, "conviction", None)
-                                       or approval.normalise(None)),
+                    "conviction": {**dict(getattr(self, "conviction", None)
+                                          or approval.normalise(None)),
+                                   "preset": approval.preset_of(getattr(self, "conviction", None))},
                     "auto_entry": {
                         "enabled": bool(getattr(self, "auto_entry", False)),
                         "zone_depth": float(getattr(self, "auto_entry_depth", 0.5)),
@@ -4804,7 +4809,17 @@ class Trader:
             # reset the chase allowance to its default.
             raw = body.get("conviction")
             cfg = raw if isinstance(raw, dict) else {"enabled": bool(raw)}
-            self.conviction = approval.normalise({**dict(getattr(self, "conviction", {}) or {}), **cfg})
+            merged = {**dict(getattr(self, "conviction", {}) or {}), **cfg}
+            # A named setting, if the desk sent one. Applied AFTER the
+            # merge so that picking "careful" moves every rule it names
+            # even when the old values are still in the same payload,
+            # and applied through the one table in conviction.py so the
+            # backtest cannot disagree with the robot about what the
+            # name means.
+            preset = cfg.get("preset")
+            if preset:
+                merged = approval.apply_preset(merged, preset)
+            self.conviction = approval.normalise(merged)
         if "prop_enabled" in body:
             if body.get("prop_enabled") and not self.license.feature("prop"):
                 return {"ok": False, "error": "premium_required", "feature": "prop", "upgrade": True}
@@ -4822,7 +4837,8 @@ class Trader:
                 "prop_enabled": self.prop.enabled,
                 # Echoed back normalised, so the desk shows the clamped
                 # value rather than whatever was typed at it.
-                "conviction": dict(self.conviction)}
+                "conviction": {**dict(self.conviction),
+                               "preset": approval.preset_of(self.conviction)}}
 
     async def toggle_strategy(self, name: str, enabled: bool, params: dict[str, Any] | None = None) -> dict[str, Any]:
         name = str(name or "").strip()

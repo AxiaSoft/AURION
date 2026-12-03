@@ -7343,3 +7343,48 @@ html.sup-locked{overflow:hidden}
 .sup-lock-msg.err{color:#ff6b6b;opacity:1}
 /* While the install screen is up, this one has nothing left to say. */
 .sup-lock.is-installing .sup-lock-card{opacity:0}
+
+/* ------------------------------------------------------------------
+   Signal approval: one question before four numbers.
+
+   Reported as "the signal approval settings are very vague and I, an
+   unskilled user, cannot work out how to set them". The sliders are
+   still there - a trader who knows what an ATR allowance is should
+   not have it taken away - but they are now behind a disclosure, and
+   the first thing on the card is a single choice in plain words with
+   a sentence saying what it will actually do.
+------------------------------------------------------------------- */
+.ap-how{margin-block:4px 10px}
+.ap-picks{
+  display:grid;gap:8px;margin-block-start:10px;
+  grid-template-columns:repeat(auto-fit,minmax(150px,1fr));
+}
+.ap-pick{
+  display:flex;flex-direction:column;align-items:flex-start;gap:3px;
+  padding:11px 13px;text-align:start;cursor:pointer;
+  border:1px solid var(--line);border-radius:12px;
+  background:rgb(var(--wash) / .04);color:inherit;
+  transition:border-color .15s ease,background .15s ease,transform .1s ease;
+}
+.ap-pick b{font-size:14px;font-weight:650}
+.ap-pick small{font-size:11.5px;color:var(--muted);line-height:1.45}
+.ap-pick:hover:not(:disabled){background:rgb(var(--wash) / .08)}
+.ap-pick:active:not(:disabled){transform:translateY(1px)}
+.ap-pick.is-on{
+  border-color:var(--accent);
+  background:rgb(var(--wash) / .10);
+  box-shadow:inset 0 0 0 1px var(--accent);
+}
+/* "Your own" is a state the desk reports, never one you pick. */
+.ap-pick:disabled{cursor:default;opacity:.85}
+.ap-effect{
+  margin-block-start:10px;padding-inline-start:10px;
+  border-inline-start:2px solid var(--line);line-height:1.6;
+}
+.ap-adv{margin-block-start:14px}
+.ap-adv>summary{
+  cursor:pointer;font-size:12.5px;color:var(--muted);
+  padding-block:6px;user-select:none;
+}
+.ap-adv>summary:hover{color:inherit}
+.ap-adv[open]>summary{margin-block-end:4px}
