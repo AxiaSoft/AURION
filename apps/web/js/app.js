@@ -5795,6 +5795,9 @@ function patchLive() {
     if (curLbl && S.symbol && curLbl.textContent !== S.symbol) curLbl.textContent = S.symbol;
     const lbl = $("tick-lbl");
     if (lbl) lbl.textContent = tickLabel();
+    const spl = $("tick-spread");
+    if (spl) spl.textContent = spreadLabel();
+    paintOhlcLegend();
     /* One template for the first paint and the refresh. They used to be
        two copies of the same markup and had already begun to disagree.
        The list is only rebuilt when the symbols in it change; the
@@ -10294,7 +10297,23 @@ const views = {
             ${symbolPickerHtml("sym", S.symbol)}
             <select class="ctrl" id="tf" aria-label="${esc(I18N.t("chart.timeframe"))}">${["M1","M5","M15","M30","H1","H4","D1"].map((t)=>`<option ${t===S.timeframe?"selected":""}>${t}</option>`).join("")}</select>
           </div>
-          <span class="legend mono mk-tick" id="tick-lbl">${tickLabel()}</span>
+          <!-- The quote, as a quote.
+               It was one monospace run of gold text reading
+               "EURUSD  1.0850 / 1.0852" - the symbol repeated from the
+               picker two centimetres to its left, the two sides of the
+               market given identical weight and no colour, and the
+               spread, which is what the trade actually costs, left for
+               the trader to subtract by eye. -->
+          <div class="mk-quote">
+            <span class="mk-q">
+              <i class="mk-q-k">${esc(I18N.t("chart.q_bid"))} / ${esc(I18N.t("chart.q_ask"))}</i>
+              <b class="mk-q-v mono" id="tick-lbl">${tickLabel()}</b>
+            </span>
+            <span class="mk-q mk-q-sp">
+              <i class="mk-q-k">${esc(I18N.t("chart.q_spread"))}</i>
+              <b class="mk-q-v mono" id="tick-spread">${spreadLabel()}</b>
+            </span>
+          </div>
           <div class="mk-sig">
             <button type="button" class="btn tiny ${S.signalsEnabled?"on":"ghost"}" id="sig-toggle-m">${S.signalsEnabled?icon("bell")+" "+esc(I18N.t("signal.toggle_on")):icon("bellOff")+" "+esc(I18N.t("signal.toggle_off"))}</button>
             <button type="button" class="btn tiny ghost" id="sig-show-m" aria-pressed="${Boolean(S.showSignals)}"
@@ -10310,7 +10329,15 @@ const views = {
              twice on one page, in two different shapes, with the upper
              copy disagreeing with the lower one the moment you switched
              instrument. One book, one place. -->
-        <div class="chart-box"><canvas id="cv"></canvas>${!eaLive() || !S.candles.length ? emptyCard(I18N.t("markets.empty"), symbols.length ? I18N.t("markets.loading_tf") : I18N.t("exec.no_ea_symbol")) : ""}</div>
+        <div class="chart-box"><canvas id="cv"></canvas>
+          <!-- The bar under the cursor, named. Every professional chart
+               carries this and this one did not: the page could tell
+               you the price of the market to four decimals and nothing
+               at all about the candle you were looking at. Placed over
+               the canvas rather than above it so it costs the chart no
+               height. -->
+          <div class="mk-ohlc" id="mk-ohlc" aria-live="off">${ohlcLegendHtml()}</div>
+          ${!eaLive() || !S.candles.length ? emptyCard(I18N.t("markets.empty"), symbols.length ? I18N.t("markets.loading_tf") : I18N.t("exec.no_ea_symbol")) : ""}</div>
         ${eaLive() ? chartTicketHtml() : ""}
         <!-- Chart signals list removed per user request — signals only on chart canvas itself -->
       </div>
@@ -10664,6 +10691,16 @@ const views = {
       <div class="card" id="bt-card">
         <h3>${icon("flask")} ${I18N.t("history.backtest")}</h3>
         <p class="sub">${I18N.t("history.backtest_hint")}</p>
+        <!-- The form, as the three questions it actually asks.
+             It was one undifferentiated column: a three-up grid, a
+             loose hint, a checkbox with a button beside it, a period
+             block and a button on an inline margin. Nothing said where
+             one decision ended and the next began, so a page whose job
+             is to be configured read as a pile of controls. The steps
+             are numbered because they are answered in order and the
+             last one is the only one that costs minutes to get wrong. -->
+        <section class="bt-step">
+        <h4 class="bt-step-h"><i>1</i>${esc(I18N.t("bt.step_what"))}</h4>
         <div class="ct-grid ct-grid-3">
           <div class="field"><span>${I18N.t("markets.symbol")}</span>${symbolFieldHtml("bt-sym", S.symbol)}</div>
           <label class="field"><span>${I18N.t("markets.timeframe")}</span>
@@ -10680,6 +10717,9 @@ const views = {
           </label>
         </div>
         <p class="sub bt-robot-hint${btRobot() ? "" : " hidden"}" id="bt-robot-hint">${esc(I18N.t("bt.robot_hint"))}</p>
+        </section>
+        <section class="bt-step">
+        <h4 class="bt-step-h"><i>2</i>${esc(I18N.t("bt.step_rules"))}</h4>
         <!-- Prop mode. Its own row under the form because it changes
              what the whole run MEANS - not "which strategy" but "by
              whose rules" - and because the way to the rules it will
@@ -10713,8 +10753,15 @@ const views = {
             </div>
           </div>
         </div>
+        </section>
+        <section class="bt-step">
+        <h4 class="bt-step-h"><i>3</i>${esc(I18N.t("bt.step_when"))}</h4>
         ${backtestPeriodHtml()}
-        <div class="row" style="margin-top:10px">
+        </section>
+        <!-- One action bar, not a button on an inline margin. It is the
+             only thing on the card that starts work, and the cancel and
+             the progress belong beside it rather than underneath. -->
+        <div class="bt-run">
           <button class="btn" id="h-bt" type="button"${running || !items.length ? " disabled" : ""}>${running ? I18N.t("history.backtest_running") : I18N.t("history.backtest_run")}</button>
           <!-- A long replay asks the AI for a read on every bar, so it can
                run for minutes. Before this button the only way out was to
@@ -12027,13 +12074,107 @@ function paintLivePrice(symbol) {
       const text = tickLabel();
       if (lbl.textContent !== text) lbl.textContent = text;
     }
+    const sp = $("tick-spread");
+    if (sp) {
+      const text = spreadLabel();
+      if (sp.textContent !== text) sp.textContent = text;
+    }
   }
 }
 
 function tickLabel() {
   const t = S.snap?.ticks?.[S.symbol];
   if (!t) return "";
-  return `${S.symbol}  ${price(t.bid, S.symbol)} / ${price(t.ask, S.symbol)}`;
+  /* No symbol. It was printed here and it is already on the picker
+     immediately to the left of this readout - the same word twice in
+     one toolbar, costing the quote the room it needed. */
+  return `${price(t.bid, S.symbol)} / ${price(t.ask, S.symbol)}`;
+}
+
+/**
+ * What the trade costs, stated rather than implied.
+ *
+ * The toolbar gave bid and ask and left the difference to be worked
+ * out by eye, from two numbers that differ in their last digit. The
+ * spread is the single number that decides whether a scalp is worth
+ * taking, and on a widening it is the first thing to look at.
+ *
+ * In points, because that is the unit a trader thinks in and the unit
+ * the broker quotes its limits in - not in the price's own decimals,
+ * where every pair reads 0.0002 and gold reads 0.35 and the two
+ * cannot be compared.
+ */
+function spreadLabel() {
+  const t = S.snap?.ticks?.[S.symbol];
+  if (!t) return "";
+  const bid = Number(t.bid);
+  const ask = Number(t.ask);
+  if (!Number.isFinite(bid) || !Number.isFinite(ask) || !(bid > 0) || !(ask > 0)) return "";
+  const dp = priceDp(S.symbol, bid);
+  const points = (ask - bid) * Math.pow(10, dp);
+  if (!Number.isFinite(points)) return "";
+  return `${points.toFixed(points < 10 ? 1 : 0)}p`;
+}
+
+/**
+ * The candle at the head of the chart, written out.
+ *
+ * Asked for as a modern, professional chart page. This is the piece
+ * that was missing rather than merely dated: the page could tell you
+ * the market price to four decimals and nothing whatever about the
+ * BAR - no open, no high, no low, no close, and no change against the
+ * one before it. Every terminal a trader has used puts that line in
+ * the top corner of the chart, and reading it off the candles by eye
+ * is not a substitute.
+ *
+ * Built from S.candles, which is the same series the canvas draws, so
+ * the legend cannot disagree with the chart under it.
+ */
+function ohlcLegendHtml() {
+  const bars = Array.isArray(S.candles) ? S.candles : [];
+  if (!bars.length) return "";
+  const b = bars[bars.length - 1] || {};
+  const num = (...v) => {
+    for (const x of v) {
+      if (x === undefined || x === null || x === "") continue;
+      const n = Number(x);
+      if (Number.isFinite(n)) return n;
+    }
+    return NaN;
+  };
+  const o = num(b.open, b.o);
+  const h = num(b.high, b.h);
+  const l = num(b.low, b.l);
+  const c = num(b.close, b.c);
+  if (![o, h, l, c].every(Number.isFinite)) return "";
+  const prev = bars.length > 1 ? num(bars[bars.length - 2].close, bars[bars.length - 2].c) : NaN;
+  /* Against the previous CLOSE, not against this bar's own open: the
+     open is already on the line, and "change" on a chart has meant
+     close-to-close for as long as there have been charts. With no
+     previous bar to compare against, the bar's own open is the honest
+     fallback and the figure is still true. */
+  const base = Number.isFinite(prev) ? prev : o;
+  const diff = c - base;
+  const pct = base ? (diff / Math.abs(base)) * 100 : 0;
+  const dir = c > o ? "up" : c < o ? "down" : "";
+  const cell = (k, v) => `<span class="mk-ohlc-c"><i>${k}</i><b class="mono">${price(v, S.symbol)}</b></span>`;
+  const sign = diff > 0 ? "+" : diff < 0 ? "\u2212" : "";
+  const mag = Math.abs(diff);
+  return `<span class="mk-ohlc-in ${dir}">
+    ${cell("O", o)}${cell("H", h)}${cell("L", l)}${cell("C", c)}
+    <span class="mk-ohlc-c mk-ohlc-d ${clsPnl(diff)}">
+      <b class="mono">${sign}${price(mag, S.symbol)}</b>
+      <b class="mono">(${sign}${Math.abs(pct).toFixed(2)}%)</b>
+    </span>
+  </span>`;
+}
+
+/** Repaint the legend in place. Cheap: it is one innerHTML on one small node. */
+function paintOhlcLegend() {
+  const el = $("mk-ohlc");
+  if (!el) return;
+  const html = ohlcLegendHtml();
+  if (el.innerHTML !== html) el.innerHTML = html;
 }
 async function fillHostTerm() {
   const box = $("term");
@@ -20060,6 +20201,11 @@ async function pickMarket(symbol, timeframe, opts) {
   if (S.view === "markets") {
     const lbl = $("tick-lbl");
     if (lbl) lbl.textContent = tickLabel();
+    const spl = $("tick-spread");
+    if (spl) spl.textContent = spreadLabel();
+    /* A whole new series has just landed, so the legend is describing a
+       candle that is no longer on the chart. */
+    paintOhlcLegend();
     if (S.chart && seriesReady(symbol, timeframe, S.candles)) S.chart.setBars(S.candles);
     if (S.chart && S.signalsEnabled) fetchChartSignals(symbol, timeframe);
     /* The markets canvas is gated too, so the box has to be told the
@@ -20268,6 +20414,10 @@ function onLive(msg) {
            timer, so a burst of bars costs one pass. */
         scheduleSignalFill(S.symbol, S.timeframe);
       }
+      /* The legend reads the same series the canvas does, so it has to
+         be repainted wherever that series changes - otherwise it keeps
+         the close of a candle that has moved on. */
+      paintOhlcLegend();
       if (S.chart) {
         /* The merged bar, not the message: the chart and the desk's own
            series must hold the same candle, down to the wick. */

@@ -1605,7 +1605,10 @@
     "prop_days": "Trading days",
     "prop_at_high": "At the high",
     "pdf_section": "Section {n} of {total}",
-    "equity_title": "Account over the run"
+    "equity_title": "Account over the run",
+    "step_what": "What to test",
+    "step_rules": "By whose rules",
+    "step_when": "Over what period"
   },
   "chart": {
     "regime_hint": "The slider above shows direction and regime per chart — move between charts with the arrows.",
@@ -1883,7 +1886,11 @@
     "search_objects": "Search objects",
     "no_match": "Nothing matches that.",
     "other": "Other",
-    "replay_pick": "Choose a window"
+    "replay_pick": "Choose a window",
+    "q_bid": "Bid",
+    "q_ask": "Ask",
+    "q_spread": "Spread",
+    "ohlc_change": "Change"
   },
   "quit": {
     "menu": "Shut AURION down",
