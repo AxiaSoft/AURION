@@ -18808,7 +18808,15 @@ function bindRowJump(root) {
       /* Already looking at it: a tap that navigates to where you are
          reads as a dead control, so it does nothing instead. */
       if (S.chartFocus && String(S.chartFocus.symbol || "") === sym) return;
-      openChartDesk(sym, (S.chartFocus && S.chartFocus.timeframe) || S.timeframe || "M15");
+      /* Fullscreen, like every other way into the EA chart.
+         A position row is a request to LOOK at a trade - the stop is
+         dragged on the chart, which is the whole reason the row is
+         pressable - and it was the only route that arrived at the
+         workspace with the navigation, the header and the view head
+         still taking a third of the screen. Opening a chart card does
+         this; opening one from a signal does this; this did not. */
+      openChartDesk(sym, (S.chartFocus && S.chartFocus.timeframe) || S.timeframe || "M15",
+        { fullscreen: true });
     };
     row.onclick = go;
     row.onkeydown = (e) => {
@@ -18840,7 +18848,11 @@ function installPositionRowJump() {
     const sym = row.dataset.sym || "";
     if (!sym) return;
     if (S.chartFocus && String(S.chartFocus.symbol || "") === sym) return;
-    openChartDesk(sym, (S.chartFocus && S.chartFocus.timeframe) || S.timeframe || "M15");
+    /* The same bargain as the direct handler above: the EA chart is
+       the one page that fills the screen, and a row pressed to go and
+       look at a trade is asking for exactly that. */
+    openChartDesk(sym, (S.chartFocus && S.chartFocus.timeframe) || S.timeframe || "M15",
+      { fullscreen: true });
   });
 }
 
