@@ -232,12 +232,37 @@ Write-Host ("  {0}" -f $dotnetExe) -ForegroundColor DarkGray
 # do with this repository. Installing an editor should not decide whether
 # the product compiles.
 $env:MSBUILDDISABLEUSEREXTENSIONS = "1"
-$userExt = @(
-    (Join-Path $env:LOCALAPPDATA "Microsoft\MSBuild"),
-    (Join-Path $env:USERPROFILE  "AppData\Local\Microsoft\MSBuild")
-) | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
-if ($userExt) {
-    Write-Host "  building without per-user MSBuild extensions" -ForegroundColor DarkGray
+
+# That setting covers the extension *folders*. It does not cover the other
+# door into a build: MSBuild imports whatever these environment variables
+# name, wherever they point. VS Code's C# Dev Kit sets them in its
+# integrated terminal, so a build launched from the editor imports the
+# editor - and MSBUILDDISABLEUSEREXTENSIONS never sees it. That is why the
+# first attempt at this fix did not work.
+#
+# A release build must not depend on which window it was started from.
+$injectors = @(
+    "CustomBeforeMicrosoftCommonProps",   "CustomAfterMicrosoftCommonProps",
+    "CustomBeforeMicrosoftCommonTargets", "CustomAfterMicrosoftCommonTargets",
+    "CustomBeforeMicrosoftCSharpProps",   "CustomAfterMicrosoftCSharpProps",
+    "CustomBeforeMicrosoftCSharpTargets", "CustomAfterMicrosoftCSharpTargets",
+    "MSBuildUserExtensionsPath"
+)
+# Deliberately NOT MSBuildExtensionsPath and friends: those are how MSBuild
+# finds its own targets, and clearing them to fix an editor would break the
+# SDK. Only the Custom* hooks, which exist for nothing but injection.
+$cleared = @()
+foreach ($name in $injectors) {
+    $value = [Environment]::GetEnvironmentVariable($name)
+    if ($value) {
+        $cleared += $name
+        Set-Item -Path ("Env:" + $name) -Value "" -ErrorAction SilentlyContinue
+        Remove-Item -Path ("Env:" + $name) -ErrorAction SilentlyContinue
+    }
+}
+if ($cleared.Count -gt 0) {
+    Write-Host ("  ignoring {0} MSBuild import(s) set by this terminal: {1}" -f `
+                $cleared.Count, ($cleared -join ", ")) -ForegroundColor DarkGray
 }
 
 # npm is needed by stage.ps1 to restore the desk's production dependencies.
@@ -608,11 +633,20 @@ if ($LASTEXITCODE -ne 0) {
     # MSB4062 survives MSBUILDDISABLEUSEREXTENSIONS when the import comes
     # from a Directory.Build.props in a parent folder rather than the
     # per-user extension path, so name the cure rather than the symptom.
-    throw ("Building the desk window (AURION.exe) failed.`n" +
-           "  If the error above is MSB4062 naming a task under .vscode\extensions,`n" +
-           "  an editor extension is being imported into this build. It is not part`n" +
-           "  of AURION. Close VS Code and run this build from a plain PowerShell`n" +
-           "  window, or remove the C# Dev Kit extension's MSBuild folder.")
+    $msg = "Building the desk window (AURION.exe) failed."
+    if ($cleared.Count -gt 0) {
+        $msg += ("`n  This terminal set " + ($cleared -join ", ") + ", which import extra" +
+                 "`n  MSBuild files into every build started from it. They were ignored," +
+                 "`n  so if the error above still names a task under .vscode\extensions," +
+                 "`n  the import is coming from the project tree, not the environment.")
+    }
+    $msg += ("`n  If the error above is MSB4062 naming a task under .vscode\extensions," +
+             "`n  an editor extension is being imported into this build. It is not part" +
+             "`n  of AURION. Run the build from a plain PowerShell window (Start menu >" +
+             "`n  Windows PowerShell), not the terminal inside VS Code, or remove the" +
+             "`n  extension:" +
+             "`n      code --uninstall-extension ms-dotnettools.csdevkit")
+    throw $msg
 }
 
 $windowExe = Join-Path $stageApp "AURION.exe"
