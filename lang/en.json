@@ -1932,7 +1932,10 @@
     "vp_fit": "Height follows the bars",
     "vp_devpoc": "Developing point of control",
     "vp_devva": "Developing value area",
-    "vp_box": "Shade behind the rows"
+    "vp_box": "Shade behind the rows",
+    "watchlist": "Watchlist",
+    "watch_empty": "No live symbols yet. Attach an expert in MetaTrader and its instrument appears here.",
+    "clock_utc": "Market clock, UTC"
   },
   "quit": {
     "menu": "Shut AURION down",

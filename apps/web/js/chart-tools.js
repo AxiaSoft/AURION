@@ -557,6 +557,18 @@
         <b>${esc(o.symbol)}</b>
         ${svg(I.chevron, "tv-sym-caret")}
       </button>
+      <!-- The price, in the header.
+           A chart page that does not state the last price makes the
+           trader read it off the axis, and the axis is wherever the
+           crosshair last left it. Last, then the change on the day as
+           a signed chip: the two facts every chart site leads with,
+           and the two this header was missing. Empty until the first
+           tick lands, rather than seeded with a zero that would be
+           read as a price. -->
+      <div class="tv-quote" id="tv-quote" hidden>
+        <b class="mono tv-quote-last" id="tv-quote-last"></b>
+        <span class="tv-quote-chg mono" id="tv-quote-chg"></span>
+      </div>
       <div class="tv-seg" role="group" aria-label="${esc(tt("markets.timeframe", "Timeframe"))}">${tfs}</div>
       <button type="button" class="tv-btn" data-menu="tf" aria-haspopup="true">${svg(I.clock)}<span class="tvb-label" id="tv-tf-more">${esc(tt("chart.more_tf", "More"))}</span></button>
       <!-- No period strip here. Dragging the chart is the whole of
@@ -663,6 +675,11 @@
        the two are the panel's "state of the world" half; Objects and
        Properties are the editing half. */
     const tabs = [
+      /* The watchlist first. It is the only pane that answers "what
+         else is moving" - everything else in this panel is about the
+         chart already on screen - and it is how a trader changes
+         chart without going back to the grid or opening a menu. */
+      ["watch", tt("chart.watchlist", "Watchlist"), "tvd-watch"],
       ["activity", tt("chart.activity", "Activity"), "tvd-activity"],
       ["objects", tt("chart.objects", "Objects"), "tvd-objects"],
       ["props", tt("chart.properties", "Properties"), "tvd-props"],
@@ -750,6 +767,7 @@
            only where that element lives has moved. -->
       ${pane("activity", "tvd-activity", "", `<div class="tv-hint" id="tv-hint" hidden></div>
         <p class="tvd-empty" id="tvd-activity-idle">${esc(tt("chart.activity_idle", "Nothing running. Downloads and strategy analysis are reported here."))}</p>`)}
+      ${pane("watch", "tvd-watch", "tvd-watch-pane", `<div class="tvw" id="tv-watch"></div>`)}
       ${pane("objects", "tvd-objects")}
       ${pane("props", "tvd-props")}
       <!-- The order ticket, and nothing else. It used to be preceded
@@ -857,6 +875,12 @@
         <span id="tv-status-hint" class="sub">${esc(tt("chart.hint_nav", "Scroll to zoom · drag to pan · ctrl + right-drag stretches the candles"))}</span>
         <span class="tv-spacer"></span>
         <span class="mono" id="tick-lbl"></span>
+        <span class="tv-div"></span>
+        <!-- The clock, in UTC, because a session opens at a UTC hour
+             and no two traders reading this desk are in the same
+             place. The broker's server time is a third thing again,
+             so the zone is written out rather than implied. -->
+        <span class="tv-clock mono" id="tv-clock" title="${esc(tt("chart.clock_utc", "Market clock, UTC"))}"></span>
       </footer>
     </div>`;
   }
@@ -3010,7 +3034,85 @@
 
     loadDockState();
     markTool();
+    startClock();
+    paintWatch();
     refresh();
+  }
+
+  /* ------------------------------------------------------------ clock --
+   *
+   * One interval for the workspace, started by bind() and stopped by
+   * the next bind or by the halt the desk already calls on unmount.
+   * A chart page that keeps a second clock running per mount is a
+   * chart page that ticks four times a second after an hour of use.
+   */
+  function startClock() {
+    stopClock();
+    const paint = () => {
+      const el = $("tv-clock");
+      if (!el) { stopClock(); return; }
+      const d = new Date();
+      const p = (n) => String(n).padStart(2, "0");
+      // Written out of the UTC parts rather than through toLocaleTimeString:
+      // the desk runs in three locales and two calendars, and a clock that
+      // is labelled UTC has to BE UTC in all of them.
+      el.textContent = `${p(d.getUTCHours())}:${p(d.getUTCMinutes())}:${p(d.getUTCSeconds())} UTC`;
+    };
+    paint();
+    ui.clockTimer = setInterval(paint, 1000);
+  }
+  function stopClock() {
+    if (ui.clockTimer) clearInterval(ui.clockTimer);
+    ui.clockTimer = 0;
+  }
+
+  /* -------------------------------------------------------- watchlist --
+   *
+   * The rows are rendered by the desk, which owns the ticks, and
+   * handed over as HTML through UI.watchlist(). This side owns only
+   * where they go and what a press on one means - switch the chart -
+   * so the panel cannot drift from the quote source the rest of the
+   * desk reads.
+   */
+  function paintWatch(html) {
+    const box = $("tv-watch");
+    if (!box) return;
+    if (typeof html === "string") ui.watchHtml = html;
+    const body = ui.watchHtml || "";
+    box.innerHTML = body
+      || `<p class="tvd-empty">${esc(tt("chart.watch_empty", "No live symbols yet. Attach an expert in MetaTrader and its instrument appears here."))}</p>`;
+    box.querySelectorAll("[data-wl]").forEach((row) => {
+      row.onclick = () => {
+        const sym = row.dataset.wl;
+        if (!sym || sym === (ui.ctx && ui.ctx.symbol)) return;
+        if (ui.ctx && typeof ui.ctx.onSymbol === "function") ui.ctx.onSymbol(sym);
+      };
+    });
+  }
+
+  /**
+   * The last price and the change, in the header.
+   *
+   * Hidden rather than dashed while there is no tick: a chart whose
+   * header says "—" looks broken, and one with no price block at all
+   * looks like a chart that has not been quoted yet, which is what it
+   * is.
+   */
+  function paintQuote(q) {
+    const box = $("tv-quote");
+    if (!box) return;
+    const last = q && Number(q.last);
+    if (!Number.isFinite(last)) { box.hidden = true; return; }
+    box.hidden = false;
+    const lastEl = $("tv-quote-last");
+    if (lastEl) lastEl.textContent = q.lastText || String(last);
+    const chg = $("tv-quote-chg");
+    if (!chg) return;
+    const pct = Number(q.pct);
+    if (!Number.isFinite(pct)) { chg.textContent = ""; chg.className = "tv-quote-chg mono"; return; }
+    const sign = pct > 0 ? "+" : "";
+    chg.textContent = `${sign}${pct.toFixed(2)}%`;
+    chg.className = "tv-quote-chg mono " + (pct > 0 ? "up" : pct < 0 ? "down" : "flat");
   }
 
   function loadDockState() {
@@ -3047,6 +3149,10 @@
    */
   function sweepFloating() {
     closeMenu();
+    // The clock too: it is a second-by-second timer on a workspace
+    // that is being taken down, which is exactly the kind of thing
+    // that survives a view change and ticks for the rest of a session.
+    stopClock();
     const modal = $("tvr-modal");
     if (modal) modal.remove();
   }
@@ -3058,6 +3164,8 @@
        setInterval that outlives its chart is a chart being stepped
        in the background for the rest of the session. */
     replayHalt, renderReplay,
+    /* Fed by the desk, which owns the ticks and the precision. */
+    watchlist: paintWatch, quote: paintQuote, stopClock,
     /* Exported so the tab strip's keyboard map can be exercised against
        a rendered panel without standing up a whole chart engine. */
     dockKey,

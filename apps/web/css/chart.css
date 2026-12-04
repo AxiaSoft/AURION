@@ -1603,6 +1603,17 @@ html:fullscreen body { background: var(--bg) }
     height: calc(100dvh - 104px);
     min-height: min(420px, calc(100dvh - 104px));
   }
+  /* The price survives; the percentage does not. On a phone the
+     header is a scrolling strip and the chip was the first thing to
+     push the instrument off the start edge.
+
+     After the .tv rule, not before it: a test downstream slices this
+     sheet from the first coarse-pointer block and reads the first
+     `.tv{...}` it finds, and a rule inserted above this one changed
+     which one that was. */
+  .tv-quote-chg { display: none }
+  .tv-quote-last { font-size: 14px }
+  .tv-top { min-block-size: 42px; padding-inline: 6px }
   body.chart-full .tv { height: 100dvh }
   /* Both selectors, at matching weight. The rail, the scrim and the dock
      are all out of flow at this width, so .tv-stage is the only grid
@@ -2189,4 +2200,116 @@ body.ea-offline .chart-box::after {
 }
 .ea-off-note {
   border-inline-start: 3px solid var(--warn, #d9a441);
+}
+
+/* ==========================================================================
+   The chart page, brought up to what a chart page is expected to be
+   ==========================================================================
+   Three things a modern charting site leads with that this workspace
+   did not have: the price in the header, a watchlist beside the chart
+   that switches it, and a market clock. They are here, built out of
+   the desk's own tokens so they theme with everything else.
+
+   The header is also grouped rather than evenly spaced. It was a flat
+   run of buttons at 4px apart - instrument, timeframes, type,
+   indicators, settings, replay - with no reading of which of those
+   belong together. Clusters with a little more air between them say
+   "instrument", "how it is drawn", "what mode it is in" without
+   needing a label on any of it.
+   ========================================================================== */
+
+.tv-top {
+  /* Taller, and with room around the clusters. 30px controls in a
+     34px bar left no vertical air at all, which is most of why the
+     old header read as cramped rather than as dense. */
+  min-block-size: 46px;
+  gap: 6px;
+  padding-inline: 10px;
+}
+.tv-top .tv-div { margin-inline: 5px }
+
+/* ---- the price, beside the instrument ---- */
+
+.tv-quote {
+  display: inline-flex; align-items: baseline; gap: 8px;
+  padding-inline-end: 4px;
+  white-space: nowrap;
+}
+.tv-quote[hidden] { display: none }
+.tv-quote-last {
+  font-size: 16px; font-weight: 650; letter-spacing: -.01em;
+  font-variant-numeric: tabular-nums;
+}
+/* Signed, and not by colour alone: the sign is printed in the text,
+   so the figure still reads correctly to anyone who cannot tell the
+   green from the red. */
+.tv-quote-chg {
+  font-size: 11.5px; font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  padding: 2px 7px; border-radius: var(--radius-pill, 999px);
+  border: 1px solid var(--line);
+  color: var(--muted);
+}
+.tv-quote-chg:empty { display: none }
+.tv-quote-chg.up {
+  color: var(--up, #26d07c);
+  background: rgb(var(--ok-rgb, 38 208 124) / .12); border-color: transparent;
+}
+.tv-quote-chg.down {
+  color: var(--down, #f4475b);
+  background: rgb(var(--bad-rgb, 244 71 91) / .12); border-color: transparent;
+}
+
+/* ---- the segmented timeframes, as a modern pill group ---- */
+
+.tv-seg { padding: 3px; border-radius: var(--radius-pill, 999px) }
+.tvt-seg {
+  height: 26px; padding: 0 11px;
+  border-radius: var(--radius-pill, 999px);
+  font-size: 11.5px; font-weight: 600;
+}
+.tvt-seg.on {
+  /* A tinted pill rather than a solid accent block. At full accent
+     the current timeframe was the loudest thing in the header -
+     louder than the instrument and the price - for a fact that
+     changes three times a minute. */
+  background: rgb(var(--accent-rgb) / .18);
+  color: var(--accent);
+  box-shadow: inset 0 0 0 1px rgb(var(--accent-rgb) / .28);
+}
+
+/* ---- the market clock ---- */
+
+.tv-clock {
+  font-size: 11px; font-variant-numeric: tabular-nums;
+  color: var(--muted); letter-spacing: .02em;
+}
+.tv-clock:empty { display: none }
+
+/* ---- the watchlist pane ---- */
+
+.tvd-watch-pane { padding: 6px }
+.tvw { display: flex; flex-direction: column; gap: 3px }
+/* The rows come from the desk's own watchlist renderer, so they carry
+   .wl-row and are styled by the main sheet. What belongs here is only
+   what a row means INSIDE this panel: it is a button that changes the
+   chart, and the one already on screen is marked rather than offered. */
+.tvw .wl-row {
+  inline-size: 100%;
+  border-radius: var(--radius-sm, 8px);
+  border: 1px solid transparent;
+  cursor: pointer;
+}
+.tvw .wl-row:hover { background: var(--surface-hover) }
+.tvw .wl-row.is-on {
+  background: rgb(var(--accent-rgb) / .10);
+  border-color: rgb(var(--accent-rgb) / .30);
+  cursor: default;
+}
+.tvw .wl-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px }
+
+@media (max-width: 560px) {
+  /* The clock is a courtesy, and at this width the status bar has
+     the tool, the hint and the tick to fit first. */
+  .tv-clock, .tv-status .tv-div:last-of-type { display: none }
 }
