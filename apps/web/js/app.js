@@ -8443,10 +8443,44 @@ function approvalPresetHtml(c, floor, bars, chase) {
   </div>`;
 }
 
+/* Where the approval settings actually live in a snapshot.
+ *
+ * Reported: "the signal approval settings are not applied - on
+ * refresh they go back to their own settings." They WERE applied.
+ * The engine saved them, clamped them and traded by them; the card
+ * simply could not find them again.
+ *
+ * The engine ships this block inside `strategy` (it is built in
+ * _sync_book_meta alongside auto_trade and the open-trade caps, and
+ * the snapshot carries it as `strategy.conviction`), and the card was
+ * reading `snap.conviction` at the top level, where nothing has ever
+ * put it. So every render from the server fell through to the ?? 55%
+ * / 1 bar / 0.50 ATR defaults written into this file.
+ *
+ * It looked like it worked because the save handler assigned the
+ * reply to that same wrong place: the card agreed with itself until
+ * the page was reloaded and the snapshot had the last word. The same
+ * fault hid the verdict line - last_approval travels in the same
+ * block - so the one piece of evidence that approval was running at
+ * all was also invisible.
+ *
+ * Both places are read, newest first, so this is correct whether the
+ * engine moves the block to the top level later or not. */
+function convictionOf(snap) {
+  const s = snap || {};
+  const st = s.strategy || {};
+  return st.conviction || s.conviction || {};
+}
+function lastApprovalOf(snap) {
+  const s = snap || {};
+  const st = s.strategy || {};
+  return st.last_approval || s.last_approval || null;
+}
+
 function approvalCardHtml() {
-  const c = (S.snap && S.snap.conviction) || {};
+  const c = convictionOf(S.snap);
   const on = c.enabled !== false;
-  const last = (S.snap && S.snap.last_approval) || null;
+  const last = lastApprovalOf(S.snap);
   const floor = Number(c.min_score ?? 0.55);
   const bars = Number(c.confirm_bars ?? 1);
   const chase = Number(c.max_chase_atr ?? 0.5);
@@ -14698,8 +14732,13 @@ function bindApprovalPanel() {
     const body = read();
     const r = await API.post("/api/auto", { conviction: body });
     if (!r || r.ok === false) { toast(errText(r)); return; }
+    /* Written back where the snapshot keeps it, so the next render -
+       which may be a poll landing a second later, not a reload - does
+       not paint the old values over the new ones. */
     S.snap = S.snap || {};
-    S.snap.conviction = r.conviction || body;
+    if (r.strategy) S.snap.strategy = r.strategy;
+    S.snap.strategy = S.snap.strategy || {};
+    S.snap.strategy.conviction = r.conviction || body;
     /* The engine has the last word on what these numbers are called:
        it owns the table, and it clamps. */
     markPicks(String((r.conviction || {}).preset || presetOf(body)));
