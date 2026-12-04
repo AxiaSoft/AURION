@@ -616,5 +616,84 @@ for (const key of ["r_unknown"]) {
     PACKS.filter(([, p]) => !(p.gate && p.gate[key])).map(([c]) => c).join(","));
 }
 
+/* ====================================================================
+   An active licence closes every key field there is.
+   ==================================================================== */
+section("A key cannot be entered over a licence that is already running");
+
+const HTML = fs.readFileSync(path.join(ROOT, "apps/web/index.html"), "utf8");
+
+check("there is ONE answer to 'is a licence running'",
+  (() => {
+    const b = APP.slice(APP.indexOf("function licenceIsLive("),
+                        APP.indexOf("\n}", APP.indexOf("function licenceIsLive(")));
+    /* premium is the engine's own word and already accounts for the
+       term, so an expired licence reopens the field. */
+    return /if \(lic\.premium === false\) return false;/.test(b)
+      && /lic\.premium \|\| lic\.paid \|\| lic\.developer/.test(b);
+  })(),
+  "three copies of this question is three chances for one screen to stay open");
+
+check("...and ONE thing that closes a field with it",
+  /function paintLicenceLock\(keyId, goId, noteId, lic\) \{/.test(APP));
+
+for (const [where, key, go, note] of [
+  ["the System card", "lic-key", "lic-go", "lic-lock-note"],
+  ["the upgrade page", "up-key", "up-go", "up-lock-note"],
+]) {
+  check(where + " renders the field shut, not merely shuts it afterwards",
+    (() => {
+      const flag = key === "lic-key" ? "live" : "premium";
+      const re = new RegExp(`id="${key}"[^>]*\\$\\{${flag} \\? "disabled " : ""\\}`);
+      const btn = new RegExp(`id="${go}" type="button"\\$\\{${flag} \\? " disabled" : ""\\}`);
+      return re.test(APP) && btn.test(APP) && APP.includes(`id="${note}"`);
+    })(),
+    "a field that is live for one frame is a field a fast hand can use");
+}
+
+check("the start-up gate closes its field too",
+  /paintLicenceLock\("gate-key", "gate-go", "gate-lock-note", Lic\)/.test(APP)
+  && /id="gate-lock-note"/.test(HTML),
+  "the gate is where someone lands after activating in another window");
+
+check("...and the gate is judged on ITS licence, not on a desk snapshot",
+  /paintLicenceLock\([^)]*, Lic\)/.test(APP)
+  && /const live = licenceIsLive\(lic\);/.test(APP),
+  "the desk is not up yet when that screen is showing");
+
+check("a licence arriving through the snapshot closes the fields without a re-render",
+  (() => {
+    const b = APP.slice(APP.indexOf("function patchLive() {"),
+                        APP.indexOf("function patchLive() {") + 1200);
+    return /paintLicenceLock\("lic-key", "lic-go", "lic-lock-note"\)/.test(b)
+      && /paintLicenceLock\("up-key", "up-go", "up-lock-note"\)/.test(b);
+  })(),
+  "a key activated in another window must not leave a live Activate button here");
+
+check("the field is emptied when it is closed",
+  /if \(live && key\.value\) key\.value = "";/.test(APP));
+
+for (const [name, fn] of [
+  ["the System card", 'if (licGo) licGo.onclick = async () => {'],
+  ["the upgrade page", "async function upgradeActivate() {"],
+  ["the gate", "async function gateActivate() {"],
+]) {
+  check(name + "'s handler refuses as well as looking refused",
+    (() => {
+      const at = APP.indexOf(fn);
+      return at > 0 && /if \(licenceIsLive\(/.test(APP.slice(at, at + 420));
+    })(),
+    "a disabled attribute can be removed; a guard cannot");
+}
+
+check("the locked note is drawn as good news, not as an error",
+  /\.lic-locked\{[\s\S]{0,160}color:var\(--accent-readable, var\(--accent\)\)/.test(CSS)
+  && /\.lic-locked\[hidden\]\{display:none\}/.test(CSS),
+  "an active licence is the outcome you wanted - in red it reads as a refusal");
+
+check("license.already_active in all three packs",
+  PACKS.every(([, p]) => p.license && p.license.already_active),
+  PACKS.filter(([, p]) => !(p.license && p.license.already_active)).map(([c]) => c).join(","));
+
 console.log("\n" + (pass + fail) + " checks, " + pass + " passed, " + fail + " failed");
 process.exit(fail ? 1 : 0);

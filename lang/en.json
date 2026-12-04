@@ -968,6 +968,7 @@
     "title": "Axiasoft license",
     "key": "Product key",
     "activate": "Activate key",
+    "already_active": "A licence is already active on this machine — the key field reopens when it expires.",
     "trial": "Trial — 10 robot trades",
     "remaining": "Robot trades left",
     "expires": "Expires",

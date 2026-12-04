@@ -1283,6 +1283,25 @@ html[dir="rtl"] .shutdown-veil .sd-bar i{animation-name:sdSweepRtl}
   .shutdown-veil .sd-mark{animation:none}
   .shutdown-veil .sd-bar i{animation:none;inline-size:100%}
 }
+/* A key field that is shut, and the line that says why.
+ *
+ * Shut, not hidden: a control that disappears leaves the trader
+ * looking for where activation went, and one that is visibly closed
+ * has already answered them. The note carries the accent rather than
+ * the error colour, because an active licence is the good outcome -
+ * drawn in red it would read as a refusal. */
+.lic-locked{
+  color:var(--accent-readable, var(--accent));
+  display:flex;align-items:center;gap:7px;
+  margin-block-start:8px;
+}
+.lic-locked::before{
+  content:"";flex:none;inline-size:6px;block-size:6px;border-radius:50%;
+  background:currentColor;
+}
+.lic-locked[hidden]{display:none}
+input.is-locked{cursor:not-allowed}
+
 .nav-acc{display:inline-block;font-size:11px;padding:4px 12px;border-radius:999px;border:1px solid var(--line);color:var(--muted);letter-spacing:.3px}
 .nav-acc.prem{color:var(--on-accent);background:linear-gradient(135deg,var(--cyan),#25b39b);border-color:transparent;font-weight:700}
 .nav-acc.free{color:var(--gold);border-color:rgba(232,192,122,.35)}
