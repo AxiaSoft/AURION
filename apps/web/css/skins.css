@@ -696,6 +696,147 @@ html[data-theme="light"] :is(.sym-panel, .dd-menu, .st-drop, .notify-card, .moda
   border-color:rgba(20,28,45,.10);
 }
 
+/* ---- Notices: frosted, and legible ----------------------------------
+ *
+ * Reported: "these notices are very see-through, blur them, and when
+ * liquid glass is off make them uniform with their text properly
+ * readable."
+ *
+ * They were the one family of surfaces left out of the tier above.
+ * A .tape-banner was a 10%-alpha wash with coloured text on top, so
+ * over the command centre's chart strip the words sat on whatever
+ * candles happened to be behind them. Three things fix it together
+ * and none of them alone: an opaque base under the tint, a real
+ * blur, and a text colour that does not rely on the tint for
+ * contrast.
+ *
+ * The base goes UNDER the state colour rather than replacing it, so
+ * a red banner is still red - it is simply red on a plate instead of
+ * red on a chart. That is why it is a layered background and not a
+ * flat one: the state rules further down restate `background` and
+ * would otherwise erase the plate they are painted on.
+ *
+ * Blur is safe here: these sit in normal flow, not in a sticky
+ * scroller, so they cannot repeat the compositing fault that the
+ * settings jumper had. */
+.tape-banner,
+.sup-bar{
+  background:
+    linear-gradient(0deg, rgb(var(--wash) / .05), rgb(var(--wash) / .05)),
+    rgb(var(--s6) / .92);
+  backdrop-filter:blur(calc(var(--blur, 18px) * 16 / 18)) saturate(140%);
+  -webkit-backdrop-filter:blur(calc(var(--blur, 18px) * 16 / 18)) saturate(140%);
+}
+html[data-theme="light"] :is(.tape-banner, .sup-bar){
+  background:
+    linear-gradient(0deg, rgba(20,28,45,.03), rgba(20,28,45,.03)),
+    rgb(var(--s8) / .95);
+}
+/* The state tint, OVER the plate rather than instead of it. The colour
+   is the same one the flat rules used; what changed is that there is
+   now something opaque beneath it. */
+.tape-banner.is-closed,
+.tape-banner.is-support.is-urgent{
+  background:
+    linear-gradient(0deg, rgba(255,107,138,.14), rgba(255,107,138,.14)),
+    rgb(var(--s6) / .94);
+}
+.tape-banner.is-news,
+.tape-banner.is-support{
+  background:
+    linear-gradient(0deg, rgba(232,192,122,.14), rgba(232,192,122,.14)),
+    rgb(var(--s6) / .94);
+}
+.tape-banner.is-backtest{
+  background:
+    linear-gradient(0deg, rgb(var(--accent-3-rgb) / .16), rgb(var(--accent-3-rgb) / .16)),
+    rgb(var(--s6) / .94);
+}
+html[data-theme="light"] :is(.tape-banner.is-closed, .tape-banner.is-support.is-urgent){
+  background:
+    linear-gradient(0deg, rgba(255,107,138,.12), rgba(255,107,138,.12)),
+    rgb(var(--s8) / .96);
+}
+html[data-theme="light"] :is(.tape-banner.is-news, .tape-banner.is-support){
+  background:
+    linear-gradient(0deg, rgba(186,134,22,.12), rgba(186,134,22,.12)),
+    rgb(var(--s8) / .96);
+}
+html[data-theme="light"] .tape-banner.is-backtest{
+  background:
+    linear-gradient(0deg, rgb(var(--accent-3-rgb) / .14), rgb(var(--accent-3-rgb) / .14)),
+    rgb(var(--s8) / .96);
+}
+
+/* No blur available: go solid. Stated as a flat colour under the same
+   tint, so an unblurred banner is the same banner and not a different
+   design - which is what "uniform" was asking for. */
+html[data-skin][data-theme][data-glass="off"] :is(.tape-banner, .sup-bar),
+html[data-skin][data-theme][data-perf="fast"] :is(.tape-banner, .sup-bar){
+  background:
+    linear-gradient(0deg, rgb(var(--wash) / .05), rgb(var(--wash) / .05)),
+    rgb(var(--s6));
+}
+html[data-skin][data-theme][data-glass="off"] :is(.tape-banner.is-closed, .tape-banner.is-support.is-urgent),
+html[data-skin][data-theme][data-perf="fast"] :is(.tape-banner.is-closed, .tape-banner.is-support.is-urgent){
+  background:
+    linear-gradient(0deg, rgba(255,107,138,.14), rgba(255,107,138,.14)),
+    rgb(var(--s6));
+}
+html[data-skin][data-theme][data-glass="off"] :is(.tape-banner.is-news, .tape-banner.is-support),
+html[data-skin][data-theme][data-perf="fast"] :is(.tape-banner.is-news, .tape-banner.is-support){
+  background:
+    linear-gradient(0deg, rgba(232,192,122,.14), rgba(232,192,122,.14)),
+    rgb(var(--s6));
+}
+html[data-skin][data-theme][data-glass="off"] .tape-banner.is-backtest,
+html[data-skin][data-theme][data-perf="fast"] .tape-banner.is-backtest{
+  background:
+    linear-gradient(0deg, rgb(var(--accent-3-rgb) / .16), rgb(var(--accent-3-rgb) / .16)),
+    rgb(var(--s6));
+}
+html[data-skin][data-theme="light"][data-glass="off"] :is(.tape-banner, .sup-bar),
+html[data-skin][data-theme="light"][data-perf="fast"] :is(.tape-banner, .sup-bar){
+  background:#ffffff;
+}
+html[data-skin][data-theme="light"][data-glass="off"] :is(.tape-banner.is-closed, .tape-banner.is-support.is-urgent),
+html[data-skin][data-theme="light"][data-perf="fast"] :is(.tape-banner.is-closed, .tape-banner.is-support.is-urgent){
+  background:
+    linear-gradient(0deg, rgba(255,107,138,.12), rgba(255,107,138,.12)),
+    #ffffff;
+}
+html[data-skin][data-theme="light"][data-glass="off"] :is(.tape-banner.is-news, .tape-banner.is-support),
+html[data-skin][data-theme="light"][data-perf="fast"] :is(.tape-banner.is-news, .tape-banner.is-support){
+  background:
+    linear-gradient(0deg, rgba(186,134,22,.12), rgba(186,134,22,.12)),
+    #ffffff;
+}
+
+/* Legibility, which is the half of the report that a background alone
+   does not answer.
+ *
+ * A banner used to be ONE colour - the state's - for its whole text,
+ * at the body weight, on a 10% wash. Even over a plate that is a thin
+ * read. So the state colour now marks the banner (its icon, its
+ * border, its lead word) and the sentence itself is drawn in the
+ * desk's ordinary ink, which is the colour every other paragraph on
+ * the page is already proved readable in. */
+.tape-banner{ color:var(--ink); font-weight:500 }
+/* Stated at the same specificity as the flat rules in app.css, and
+   later, because a one-class rule cannot beat a two-class one however
+   many sheets along it sits. */
+.tape-banner.is-closed,
+.tape-banner.is-news,
+.tape-banner.is-support{ color:var(--ink) }
+.tape-banner.is-idle{ color:var(--muted) }
+.tape-banner-ic{ display:inline-grid; place-items:center; flex:none }
+.tape-banner-ic svg{ width:17px; height:17px }
+.tape-banner.is-closed .tape-banner-ic{ color:var(--rose) }
+.tape-banner.is-news .tape-banner-ic,
+.tape-banner.is-support .tape-banner-ic{ color:var(--gold) }
+.tape-banner.is-support.is-urgent .tape-banner-ic{ color:var(--rose) }
+.tape-banner.is-support.is-urgent b{ color:var(--rose) }
+
 /* No blur available: go solid. */
 html[data-skin][data-theme][data-glass="off"] :is(.sym-panel, .dd-menu, .st-drop, .notify-card,
                            .modal-card, .hdr-drawer, .sym-list, .nav, .top),

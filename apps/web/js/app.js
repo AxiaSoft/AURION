@@ -10419,6 +10419,7 @@ const views = {
 
     return `<div class="cmd ccx">
       ${tapeBanner()}
+      ${supportBanner()}
       ${marketBanner()}
       ${gateHtml()}
       ${wizard}
@@ -12094,6 +12095,78 @@ function marketBanner() {
   return `<div class="tape-banner is-closed">${esc(
     I18N.t("status.market_weekend", { day: I18N.t(`calendar.weekday_${m.weekday_key}`) }),
   )}</div>`;
+}
+
+/* The end-of-support countdown, on the command centre.
+ *
+ * Asked for in these words: a notice on the command-centre page like
+ * the red one that says the market is shut at the weekend, counting
+ * the five days down to the end of this build's support - and gone
+ * once the desk has been updated.
+ *
+ * Why it belongs beside the weekend banner rather than only in the
+ * bar at the foot of the screen: both answer "why is my desk about to
+ * behave differently", both are facts about today rather than about
+ * the product, and the bar is dismissible by design. This one is not
+ * - it is the page's own state, re-rendered from the same snapshot as
+ * everything else around it, so it cannot be walked past and it
+ * cannot be stale.
+ *
+ * It disappears by itself. supportLive() returns nothing to count
+ * when `update_available` goes false, which is exactly what the
+ * server reports once this installation is the latest one.
+ */
+function supportBanner() {
+  const st = supportLive(null);
+  if (!st || !st.update_available || !st.deadline) return "";
+  if (st.expired) return "";          // the lock screen is up; see showSupportLock
+  /* Red in the last day, amber before it. The weekend banner is red
+     because the market is already shut; a countdown that is still
+     running has not happened yet, and spending the loudest colour on
+     day five leaves nothing to say on day one. */
+  const urgent = Number.isFinite(Number(st.hours_left)) && Number(st.hours_left) <= 24;
+  return `<div class="tape-banner is-support${urgent ? " is-urgent" : ""}" id="cmd-sup-banner" role="status">
+    <span class="tape-banner-ic" aria-hidden="true">${icon("hourglass")}</span>
+    <span class="tape-banner-txt">
+      <b>${esc(supportLeftText(st))}</b>
+      <span>${esc(I18N.t("sup.warn_body", { date: supportMoment(st.deadline) }))}</span>
+    </span>
+    <button type="button" class="btn tiny" data-sup-go="1">${esc(I18N.t("sup.warn_action"))}</button>
+  </div>`;
+}
+
+/**
+ * Keep that banner counting without re-rendering the page under it.
+ *
+ * The command centre is rebuilt on a snapshot, which is often; the
+ * countdown moves on a clock, which is every minute. Repainting the
+ * one line in place means the minute tick does not have to throw away
+ * a page the trader may be reading - and it means the banner is right
+ * between two snapshots instead of however stale the last one was.
+ */
+function paintSupportBanner() {
+  const el = document.getElementById("cmd-sup-banner");
+  const html = supportBanner();
+  if (!html) { if (el) el.remove(); return; }
+  if (!el) return;                    // the page will draw it on its next render
+  const next = document.createElement("div");
+  next.innerHTML = html;
+  const fresh = next.firstElementChild;
+  if (!fresh) return;
+  el.className = fresh.className;
+  el.innerHTML = fresh.innerHTML;
+  /* The button is inside the markup just replaced, so its handler
+     went with it. Re-bound here rather than delegated from document,
+     because a delegated listener outlives the page and this one must
+     not fire for a banner that has been removed. */
+  const go = el.querySelector("[data-sup-go]");
+  if (go) go.onclick = openUpdateSection;
+}
+
+/** The one place the desk is sent to install from. */
+function openUpdateSection() {
+  show("settings");
+  setTimeout(() => showSetTab("set-update"), 60);
 }
 
 function tapeBanner() {
@@ -14291,6 +14364,12 @@ function bindView(view) {
     if (keyIn) keyIn.addEventListener("keydown", (e) => { if (e.key === "Enter") upgradeActivate(); });
   }
   bindUpgradeLinks($("stage"));
+  /* The countdown banner's one action. Bound here with every other
+     page handler rather than inside supportBanner(), because the
+     banner is re-rendered from a snapshot and a handler attached at
+     build time would be thrown away on the next one. */
+  const supGo = $("stage")?.querySelector("[data-sup-go]");
+  if (supGo) supGo.onclick = openUpdateSection;
   if (view === "profile") bindProfile();
 }
 
@@ -23222,6 +23301,7 @@ function startSupportTicker() {
       return;
     }
     paintSupportBar(live);
+    paintSupportBanner();
     paintSupportPolicyLine();
   }, 60000);
 }
@@ -23252,6 +23332,7 @@ function applySupportState(st) {
     try { maybeShowUpdateNotice(); } catch (e) { /* never break the poll */ }
   }
   paintSupportBar(live);
+  paintSupportBanner();
   paintSupportPolicyLine();
   if (live.deadline) startSupportTicker(); else stopSupportTicker();
 }
@@ -23325,6 +23406,27 @@ function updateNagDeadlineHtml(st) {
 }
 
 /**
+ * The grace period as a row of pips: how much of it is gone.
+ *
+ * A deadline sentence answers "when"; this answers "how much is
+ * left", which is the question somebody actually asks of a countdown
+ * and the one a date does not answer at a glance. Empty when there is
+ * no deadline to divide, because a row of five full pips beside "no
+ * date known" would be a picture of a guarantee nobody gave.
+ */
+function updateNagPipsHtml(st) {
+  const total = Math.max(1, Math.round(supportGraceDays()));
+  if (!st || !st.deadline) return "";
+  const left = Math.max(0, Math.min(total, Math.ceil(Number(st.days_left) || 0)));
+  const pips = [];
+  for (let i = 0; i < total; i++) {
+    pips.push(`<i class="${i < left ? "on" : ""}"></i>`);
+  }
+  return `<div class="upd-nag-pips" role="img"
+    aria-label="${esc(I18N.t("sup.warn_days", { n: fmtNum(left, 0) }))}">${pips.join("")}</div>`;
+}
+
+/**
  * Show the notice, if there is something to show and it has not been
  * shown yet this launch.
  *
@@ -23337,28 +23439,52 @@ async function maybeShowUpdateNotice() {
   /* The lock screen is its own, louder, version of this conversation.
      Two modals about the same deadline is one too many. */
   if (document.getElementById("sup-lock")) return false;
-  /* Nothing to install from here without the right to install it, and
-     unlike the lock screen an unknown role is a reason to stay quiet:
-     this dialog is advice, not a way out of anything, so the one that
-     appears before the profile has loaded is better not shown. The
-     update state endpoint is owner-only anyway and would 403. */
-  if (!(S.user && (S.user.is_owner || S.user.role === "owner" || S.user.role === "admin"))) return false;
+  /* One dialog at a time, and never over one the trader opened. */
+  if (document.getElementById("upd-nag")) return false;
 
+  /* Who may install, and who merely needs to know.
+   *
+   * This used to return early for anybody who was not the owner, so a
+   * trader on a desk that locks on Thursday was told nothing at all -
+   * and the owner-only state endpoint it then called would 403 for
+   * them anyway, which is the same silence twice. Installing is
+   * owner-only; being warned is not. A trader gets the same facts and
+   * is told who to ask instead of a button that would be refused. */
+  const canInstall = Boolean(S.user
+    && (S.user.is_owner || S.user.role === "owner" || S.user.role === "admin"));
+
+  /* Two sources, and the cheaper one is the one that always answers.
+   *
+   * The snapshot already carries the support status for every role,
+   * every poll, at no cost. /api/system/update/state is richer - the
+   * version on offer and its stamp - and is owner-only, so for a
+   * trader it 403s and for an offline desk it fails. Asking the
+   * detailed one and giving up when it does not answer is why a desk
+   * that KNEW it was five days from locking still said nothing. */
+  const sup = supportLive(null);
   let latest = null;
   let state = null;
-  try {
-    const st = await API.get("/api/system/update/state");
-    if (!st || !st.ok || !st.data || !st.data.update_available || !st.data.latest) return false;
-    latest = st.data.latest;
-    state = st.data;
-  } catch { return false; }
+  if (canInstall) {
+    try {
+      const st = await API.get("/api/system/update/state");
+      if (st && st.ok && st.data && st.data.update_available && st.data.latest) {
+        latest = st.data.latest;
+        state = st.data;
+      }
+    } catch { /* fall through to what the snapshot already said */ }
+  }
+  if (!latest) {
+    if (!sup || !sup.update_available) return false;
+    /* What the support status knows about the build on offer. Less
+       than the state endpoint, and enough to name it. */
+    latest = { version: sup.latest_version || "", published_at: sup.published_at || "" };
+  }
 
   /* Read AFTER the state is known, because the question is "has this
      build been announced", not "has anything been announced". */
   const key = updateNagKey(latest);
   if (updateNagShown(key)) return false;
 
-  const sup = supportLive(null);
   markUpdateNagShown(key);
 
   let host = document.getElementById("upd-nag");
@@ -23389,7 +23515,13 @@ async function maybeShowUpdateNotice() {
              <dd><bdi class="mono">${esc(updateStamp(latest))}</bdi></dd></div>
       </dl>
       ${updateNagDeadlineHtml(sup)}
+      <!-- The five days, drawn rather than described.
+           A sentence saying "three of five days remain" is read; a row
+           of five pips with two spent is seen, and the thing being
+           announced here is a quantity of time running out. -->
+      ${updateNagPipsHtml(sup)}
       <p class="upd-nag-warn">${icon("hourglass")} ${esc(I18N.t("upd.nag_warn", { n: fmtNum(supportGraceDays(), 0) }))}</p>
+      ${canInstall ? "" : `<p class="upd-nag-ask">${esc(I18N.t("upd.nag_ask_owner"))}</p>`}
       <div class="modal-actions">
         <button type="button" class="btn ghost" id="upd-nag-later">${esc(I18N.t("upd.nag_later"))}</button>
         <!-- Opens the update page rather than installing from here.
@@ -23398,8 +23530,14 @@ async function maybeShowUpdateNotice() {
              the install will replace, and it has carried its own
              install button in every state since the offer card was
              shared. A modal is the wrong place to begin something that
-             rewrites the installation and restarts it. -->
-        <button type="button" class="btn" id="upd-nag-go">${icon("download")} ${esc(I18N.t("upd.nag_open"))}</button>
+             rewrites the installation and restarts it.
+
+             Absent entirely for somebody who cannot install: a button
+             that answers 403 teaches the trader that the desk is
+             broken, when the only thing they lack is a permission. -->
+        ${canInstall
+          ? `<button type="button" class="btn" id="upd-nag-go">${icon("download")} ${esc(I18N.t("upd.nag_open"))}</button>`
+          : ""}
       </div>
     </div>`;
   host.hidden = false;
@@ -23412,6 +23550,7 @@ async function maybeShowUpdateNotice() {
     document.body.classList.remove("modal-open");
     host.innerHTML = "";
     document.removeEventListener("keydown", onKey, true);
+    if (S._updNagTick) { clearInterval(S._updNagTick); S._updNagTick = null; }
   };
   const onKey = (e) => {
     if (e.key !== "Escape") return;
@@ -23428,9 +23567,21 @@ async function maybeShowUpdateNotice() {
     /* Straight to the update section, which is where the offer, its
        size, its notes and its install button already are. */
     close();
-    show("settings");
-    setTimeout(() => showSetTab("set-update"), 60);
+    openUpdateSection();
   };
+  /* The dialog can be open for a while - it is modal and the trader
+     may be mid-thought - and a countdown that froze at the moment it
+     appeared would be the one thing in it that is wrong. Dropped when
+     the dialog closes, so nothing ticks over an empty screen. */
+  const tick = setInterval(() => {
+    const dl = document.querySelector("#upd-nag .upd-nag-dl");
+    const live = supportLive(null);
+    if (!dl || !live) return;
+    dl.outerHTML = updateNagDeadlineHtml(live);
+    const pips = document.querySelector("#upd-nag .upd-nag-pips");
+    if (pips) pips.outerHTML = updateNagPipsHtml(live);
+  }, 60000);
+  S._updNagTick = tick;
   void state;
   return true;
 }
@@ -23465,7 +23616,7 @@ function paintSupportBar(st) {
   bar.classList.toggle("is-urgent", urgent);
   bar.innerHTML = html;
   const go = bar.querySelector("#sup-bar-go");
-  if (go) go.onclick = () => { show("settings"); setTimeout(() => showSetTab("set-update"), 60); };
+  if (go) go.onclick = openUpdateSection;
   const x = bar.querySelector("#sup-bar-x");
   if (x) x.onclick = () => { S._supBarOff = true; bar.remove(); };
 }

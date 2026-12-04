@@ -1436,7 +1436,8 @@
     "nag_now": "Update now",
     "auto_hint": "When this is off AURION still checks for updates and tells you — it just will not install one without being asked.",
     "nag_title_deadline": "Update AURION — this version stops working in {n} days",
-    "nag_open": "Go to updates"
+    "nag_open": "Go to updates",
+    "nag_ask_owner": "Only the desk's owner can install this update. Ask them to run it before the deadline above."
   },
   "sup": {
     "warn_days": "{n} days until this version's support ends",
