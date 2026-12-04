@@ -216,6 +216,257 @@
     });
   }
 
+  /* ============================================================
+     The second shelf of indicators
+     ============================================================
+     Everything above is what the desk shipped with. What follows is
+     the set a trader arriving from any public charting site expects
+     to find and did not: a trend cloud, a trailing stop, a strength
+     index, two volume-flow measures and the usual oscillators.
+
+     All of them are written the same way as the first shelf - arrays
+     the length of `rows`, null where there is not enough history, no
+     exceptions thrown on a short series - because the drawing code
+     downstream trusts that shape and nothing else.
+     ============================================================ */
+
+  /** Hull moving average: fast, and far less laggy than an EMA. */
+  function hma(values, period) {
+    const half = wma(values, Math.max(1, Math.round(period / 2)));
+    const full = wma(values, period);
+    const raw = half.map((v, i) => (v === null || full[i] === null ? null : 2 * v - full[i]));
+    return wma(raw, Math.max(1, Math.round(Math.sqrt(period))));
+  }
+
+  /** Volume-weighted moving average. Where the volume was, weighted. */
+  function vwma(rows, period) {
+    const out = new Array(rows.length).fill(null);
+    for (let i = period - 1; i < rows.length; i++) {
+      let pv = 0, v = 0;
+      for (let j = 0; j < period; j++) {
+        const r = rows[i - j];
+        const vol = r.v > 0 ? r.v : 1;
+        pv += r.c * vol; v += vol;
+      }
+      out[i] = v ? pv / v : null;
+    }
+    return out;
+  }
+
+  /**
+   * Ichimoku Kinko Hyo.
+   *
+   * Two of its five lines are drawn in the FUTURE and one in the past -
+   * that displacement is the indicator, not a decoration - so the two
+   * spans are returned already shifted forward by `span` bars and the
+   * lagging line already shifted back. Callers draw them against the
+   * same index as everything else and the offsets come out right.
+   */
+  function ichimoku(rows, conv, base, spanB, disp) {
+    const mid = (period, i) => {
+      if (i < period - 1) return null;
+      let hi = -Infinity, lo = Infinity;
+      for (let j = 0; j < period; j++) { hi = Math.max(hi, rows[i - j].h); lo = Math.min(lo, rows[i - j].l); }
+      return (hi + lo) / 2;
+    };
+    const n = rows.length;
+    const tenkan = new Array(n).fill(null);
+    const kijun = new Array(n).fill(null);
+    const a = new Array(n).fill(null);
+    const b = new Array(n).fill(null);
+    const chikou = new Array(n).fill(null);
+    for (let i = 0; i < n; i++) {
+      tenkan[i] = mid(conv, i);
+      kijun[i] = mid(base, i);
+    }
+    for (let i = 0; i < n; i++) {
+      const at = i - disp;
+      if (at >= 0 && tenkan[at] !== null && kijun[at] !== null) a[i] = (tenkan[at] + kijun[at]) / 2;
+      if (at >= 0) b[i] = mid(spanB, at);
+      if (i + disp < n) chikou[i] = rows[i + disp].c;
+    }
+    return { tenkan, kijun, spanA: a, spanB: b, chikou };
+  }
+
+  /**
+   * Parabolic SAR, Wilder's own recursion.
+   *
+   * The acceleration steps up only when the trend makes a NEW extreme,
+   * and the stop is never allowed inside the last two bars' range -
+   * both rules are what stops it whipsawing, and both are the ones
+   * most reimplementations quietly drop.
+   */
+  function psar(rows, step, maxStep) {
+    const n = rows.length;
+    const out = new Array(n).fill(null);
+    if (n < 2) return out;
+    let up = rows[1].c >= rows[0].c;
+    let sar = up ? rows[0].l : rows[0].h;
+    let ep = up ? rows[0].h : rows[0].l;
+    let af = step;
+    for (let i = 1; i < n; i++) {
+      sar = sar + af * (ep - sar);
+      if (up) {
+        sar = Math.min(sar, rows[i - 1].l, rows[Math.max(0, i - 2)].l);
+        if (rows[i].l < sar) { up = false; sar = ep; ep = rows[i].l; af = step; }
+        else if (rows[i].h > ep) { ep = rows[i].h; af = Math.min(maxStep, af + step); }
+      } else {
+        sar = Math.max(sar, rows[i - 1].h, rows[Math.max(0, i - 2)].h);
+        if (rows[i].h > sar) { up = true; sar = ep; ep = rows[i].h; af = step; }
+        else if (rows[i].l < ep) { ep = rows[i].l; af = Math.min(maxStep, af + step); }
+      }
+      out[i] = sar;
+    }
+    return out;
+  }
+
+  /** Average directional index, with the two directional lines. */
+  function adx(rows, period) {
+    const n = rows.length;
+    const plus = new Array(n).fill(null), minus = new Array(n).fill(null);
+    for (let i = 1; i < n; i++) {
+      const upMove = rows[i].h - rows[i - 1].h;
+      const downMove = rows[i - 1].l - rows[i].l;
+      plus[i] = (upMove > downMove && upMove > 0) ? upMove : 0;
+      minus[i] = (downMove > upMove && downMove > 0) ? downMove : 0;
+    }
+    const tr = rma(trueRange(rows), period);
+    const p = rma(plus, period), m = rma(minus, period);
+    const pdi = p.map((v, i) => (v === null || !tr[i] ? null : (v / tr[i]) * 100));
+    const mdi = m.map((v, i) => (v === null || !tr[i] ? null : (v / tr[i]) * 100));
+    const dx = pdi.map((v, i) => {
+      if (v === null || mdi[i] === null) return null;
+      const sum = v + mdi[i];
+      return sum ? (Math.abs(v - mdi[i]) / sum) * 100 : 0;
+    });
+    return { adx: rma(dx, period), plus: pdi, minus: mdi };
+  }
+
+  /** Commodity channel index, on the typical price. */
+  function cci(rows, period) {
+    const tp = hlc3(rows);
+    const avg = sma(tp, period);
+    const out = new Array(rows.length).fill(null);
+    for (let i = period - 1; i < rows.length; i++) {
+      if (avg[i] === null) continue;
+      let dev = 0;
+      for (let j = 0; j < period; j++) dev += Math.abs(tp[i - j] - avg[i]);
+      const mad = dev / period;
+      out[i] = mad ? (tp[i] - avg[i]) / (0.015 * mad) : 0;
+    }
+    return out;
+  }
+
+  /** Williams %R: the stochastic read from the top of the range down. */
+  function williams(rows, period) {
+    const out = new Array(rows.length).fill(null);
+    for (let i = period - 1; i < rows.length; i++) {
+      let hi = -Infinity, lo = Infinity;
+      for (let j = 0; j < period; j++) { hi = Math.max(hi, rows[i - j].h); lo = Math.min(lo, rows[i - j].l); }
+      out[i] = hi === lo ? -50 : ((hi - rows[i].c) / (hi - lo)) * -100;
+    }
+    return out;
+  }
+
+  /** On-balance volume. A running total signed by the bar's direction. */
+  function obv(rows) {
+    let total = 0;
+    return rows.map((r, i) => {
+      if (i === 0) return 0;
+      const v = r.v > 0 ? r.v : 0;
+      if (r.c > rows[i - 1].c) total += v;
+      else if (r.c < rows[i - 1].c) total -= v;
+      return total;
+    });
+  }
+
+  /** Money flow index: the RSI of money flow rather than of price. */
+  function mfi(rows, period) {
+    const tp = hlc3(rows);
+    const out = new Array(rows.length).fill(null);
+    for (let i = period; i < rows.length; i++) {
+      let pos = 0, neg = 0;
+      for (let j = 0; j < period; j++) {
+        const at = i - j;
+        const flow = tp[at] * (rows[at].v > 0 ? rows[at].v : 1);
+        if (tp[at] > tp[at - 1]) pos += flow;
+        else if (tp[at] < tp[at - 1]) neg += flow;
+      }
+      out[i] = neg === 0 ? 100 : 100 - 100 / (1 + pos / neg);
+    }
+    return out;
+  }
+
+  /** Chaikin money flow: where in its range each bar closed, volume-weighted. */
+  function cmf(rows, period) {
+    const out = new Array(rows.length).fill(null);
+    for (let i = period - 1; i < rows.length; i++) {
+      let mf = 0, vol = 0;
+      for (let j = 0; j < period; j++) {
+        const r = rows[i - j];
+        const span = r.h - r.l;
+        const v = r.v > 0 ? r.v : 1;
+        mf += (span ? ((r.c - r.l) - (r.h - r.c)) / span : 0) * v;
+        vol += v;
+      }
+      out[i] = vol ? mf / vol : null;
+    }
+    return out;
+  }
+
+  /** Keltner channels: an EMA with ATR bands, not standard-deviation ones. */
+  function keltner(rows, period, mult) {
+    const mid = ema(closes(rows), period);
+    const range = atr(rows, period);
+    return {
+      mid,
+      upper: mid.map((m, i) => (m === null || range[i] === null ? null : m + range[i] * mult)),
+      lower: mid.map((m, i) => (m === null || range[i] === null ? null : m - range[i] * mult)),
+    };
+  }
+
+  /**
+   * Supertrend: an ATR band that only ever moves in the trend's favour,
+   * and flips when price closes through it. Returned with the direction,
+   * so the line can be drawn in the colour of the side it is on.
+   */
+  function supertrend(rows, period, mult) {
+    const n = rows.length;
+    const range = atr(rows, period);
+    const line = new Array(n).fill(null);
+    const dir = new Array(n).fill(null);
+    let upper = null, lower = null, trendUp = true;
+    for (let i = 0; i < n; i++) {
+      if (range[i] === null) continue;
+      const mid = (rows[i].h + rows[i].l) / 2;
+      let u = mid + mult * range[i];
+      let l = mid - mult * range[i];
+      // The band ratchets: it may tighten towards price but never widen
+      // away from it while the trend holds. Without this the stop walks
+      // backwards on a quiet bar and stops being a stop.
+      if (upper !== null && rows[i - 1] && rows[i - 1].c <= upper) u = Math.min(u, upper);
+      if (lower !== null && rows[i - 1] && rows[i - 1].c >= lower) l = Math.max(l, lower);
+      if (upper !== null) trendUp = rows[i].c > upper ? true : (rows[i].c < lower ? false : trendUp);
+      upper = u; lower = l;
+      line[i] = trendUp ? l : u;
+      dir[i] = trendUp ? 1 : -1;
+    }
+    return { line, dir };
+  }
+
+  /** Rate of change, as a percentage of the bar `period` ago. */
+  function roc(rows, period) {
+    const c = closes(rows);
+    return c.map((v, i) => (i < period || !c[i - period] ? null : ((v - c[i - period]) / c[i - period]) * 100));
+  }
+
+  /** Awesome oscillator: the gap between a fast and a slow median average. */
+  function awesome(rows, fast, slow) {
+    const med = rows.map((r) => (r.h + r.l) / 2);
+    const f = sma(med, fast), s = sma(med, slow);
+    return f.map((v, i) => (v === null || s[i] === null ? null : v - s[i]));
+  }
+
   /* -------------------------------------------------------------- series -- */
 
   /**
@@ -415,6 +666,123 @@
       plots: [{ key: "line", kind: "line", color: "gold" }],
       calc: (rows, p) => ({ line: atr(rows, p.period) }),
     },
+    /* ---- the second shelf ------------------------------------- */
+    {
+      id: "hma", group: "ma", pane: "main", short: "HMA",
+      params: { period: 21 },
+      plots: [{ key: "line", kind: "line", color: "accent" }],
+      calc: (rows, p) => ({ line: hma(closes(rows), p.period) }),
+    },
+    {
+      id: "vwma", group: "ma", pane: "main", short: "VWMA",
+      params: { period: 20 },
+      plots: [{ key: "line", kind: "line", color: "violet" }],
+      calc: (rows, p) => ({ line: vwma(rows, p.period) }),
+    },
+    {
+      id: "ichimoku", group: "ma", pane: "main", short: "Ichimoku",
+      params: { conv: 9, base: 26, spanB: 52, disp: 26 },
+      plots: [
+        { key: "tenkan", kind: "line", color: "accent" },
+        { key: "kijun", kind: "line", color: "violet" },
+        { key: "spanA", kind: "line", color: "up" },
+        { key: "spanB", kind: "line", color: "down" },
+        /* The lagging span is computed above but deliberately not
+           plotted. It is the close drawn 26 bars BEHIND, so its last
+           26 values do not exist yet - at the live edge, which is
+           where this desk spends its life, it is a line that stops
+           short of the newest candle and reads as a broken
+           indicator. The cloud and the two averages are what the
+           indicator is traded on; the lag is available to anything
+           that wants it. */
+      ],
+      // The cloud is the point of it: the band between the two spans,
+      // shaded, is what the indicator is read for.
+      band: ["spanA", "spanB"],
+      calc: (rows, p) => ichimoku(rows, p.conv, p.base, p.spanB, p.disp),
+    },
+    {
+      id: "psar", group: "volatility", pane: "main", short: "PSAR",
+      params: { step: 0.02, max: 0.2 },
+      plots: [{ key: "dots", kind: "dots", color: "gold" }],
+      calc: (rows, p) => ({ dots: psar(rows, p.step, p.max) }),
+    },
+    {
+      id: "supertrend", group: "volatility", pane: "main", short: "ST",
+      params: { period: 10, mult: 3 },
+      plots: [{ key: "line", kind: "line", color: "directional" }],
+      calc: (rows, p) => supertrend(rows, p.period, p.mult),
+    },
+    {
+      id: "keltner", group: "volatility", pane: "main", short: "KC",
+      params: { period: 20, mult: 2 },
+      plots: [
+        { key: "upper", kind: "line", color: "accent" },
+        { key: "mid", kind: "line", color: "muted", dash: true },
+        { key: "lower", kind: "line", color: "accent" },
+      ],
+      band: ["upper", "lower"],
+      calc: (rows, p) => keltner(rows, p.period, p.mult),
+    },
+    {
+      id: "adx", group: "momentum", pane: "sub", short: "ADX", height: 0.18,
+      params: { period: 14 },
+      range: [0, 100], guides: [20, 40],
+      plots: [
+        { key: "adx", kind: "line", color: "accent" },
+        { key: "plus", kind: "line", color: "up" },
+        { key: "minus", kind: "line", color: "down" },
+      ],
+      calc: (rows, p) => adx(rows, p.period),
+    },
+    {
+      id: "cci", group: "momentum", pane: "sub", short: "CCI", height: 0.18,
+      params: { period: 20 },
+      guides: [-100, 0, 100],
+      plots: [{ key: "line", kind: "line", color: "violet" }],
+      calc: (rows, p) => ({ line: cci(rows, p.period) }),
+    },
+    {
+      id: "williams", group: "momentum", pane: "sub", short: "%R", height: 0.18,
+      params: { period: 14 },
+      range: [-100, 0], guides: [-80, -20],
+      plots: [{ key: "line", kind: "line", color: "gold" }],
+      calc: (rows, p) => ({ line: williams(rows, p.period) }),
+    },
+    {
+      id: "roc", group: "momentum", pane: "sub", short: "ROC", height: 0.16,
+      params: { period: 9 },
+      guides: [0],
+      plots: [{ key: "line", kind: "line", color: "accent" }],
+      calc: (rows, p) => ({ line: roc(rows, p.period) }),
+    },
+    {
+      id: "ao", group: "momentum", pane: "sub", short: "AO", height: 0.16,
+      params: { fast: 5, slow: 34 },
+      guides: [0],
+      plots: [{ key: "hist", kind: "histogram", color: "signed" }],
+      calc: (rows, p) => ({ hist: awesome(rows, p.fast, p.slow) }),
+    },
+    {
+      id: "obv", group: "volume", pane: "sub", short: "OBV", height: 0.16,
+      params: {},
+      plots: [{ key: "line", kind: "line", color: "accent" }],
+      calc: (rows) => ({ line: obv(rows) }),
+    },
+    {
+      id: "mfi", group: "volume", pane: "sub", short: "MFI", height: 0.18,
+      params: { period: 14 },
+      range: [0, 100], guides: [20, 80],
+      plots: [{ key: "line", kind: "line", color: "violet" }],
+      calc: (rows, p) => ({ line: mfi(rows, p.period) }),
+    },
+    {
+      id: "cmf", group: "volume", pane: "sub", short: "CMF", height: 0.16,
+      params: { period: 20 },
+      guides: [0],
+      plots: [{ key: "line", kind: "line", color: "gold" }],
+      calc: (rows, p) => ({ line: cmf(rows, p.period) }),
+    },
   ];
 
   const BY_ID = {};
@@ -436,6 +804,8 @@
   const API = {
     sma, ema, wma, rma, stdev, atr, rsi, macd, bollinger, donchian,
     stochastic, vwap, trueRange, heikin, renko, lineBreak, regression,
+    hma, vwma, ichimoku, psar, adx, cci, williams, obv, mfi, cmf,
+    keltner, supertrend, roc, awesome,
     closes, highs, lows, hlc3,
     INDICATORS, INDICATOR_BY_ID: BY_ID, SERIES_TYPES,
   };

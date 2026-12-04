@@ -5354,11 +5354,37 @@ html.ovr-open{overflow:hidden}
    removes the ring on failure and the glyph stays, which is why they
    are two elements and not one. */
 .upd-install-spin{
-  position:absolute;inset:-5px;border-radius:inherit;
-  border:2px solid transparent;
+  position:absolute;
+  /* A CIRCLE, and this is the bug that was reported as "something
+     spinning around the icon has ruined it".
+
+     The ring used to take border-radius:inherit from the mark, which
+     is a 52px rounded SQUARE. Rotating a rounded square whose top
+     edge alone is coloured does not read as a spinner: the coloured
+     stretch changes length as it travels - long down the flats,
+     pinched at the corners - and the whole outline wobbles, because
+     a rounded rectangle is not symmetric under rotation. A circle
+     is, so the arc keeps one length the whole way round.
+
+     Sized off the mark rather than inset by a few pixels, so the
+     ring is concentric with it instead of tracing a square at an
+     offset. */
+  inset:50%;
+  inline-size:66px;block-size:66px;
+  margin:-33px 0 0 -33px;
+  border-radius:50%;
+  /* The rest of the ring is drawn, faintly. A single arc on nothing
+     looks like a rendering fault; an arc travelling around a track
+     looks like progress. */
+  border:2px solid rgb(var(--ovr-tone-rgb, 62 224 196) / .18);
   border-top-color:var(--ovr-tone, #3ee0c4);
   animation:updSpin .9s linear infinite;
 }
+/* inset + margin places it from the start edge, which is the one
+   placement in this sheet that cannot be written logically: a
+   rotating circle has no leading edge to mirror, and inset-inline
+   would move it in RTL for no reason. */
+html[dir="rtl"] .upd-install-spin{margin:-33px -33px 0 0}
 @keyframes updSpin{to{transform:rotate(360deg)}}
 /* A spinner that cannot stop is a worse signal than no spinner, so the
    motion is dropped rather than slowed when motion is unwelcome. */
@@ -8182,3 +8208,117 @@ body.ea-offline .chc-state.is-on .chc-dot{animation:none}
 /* The positions heading carries its own summary chip, between the
    title and the close-all button. */
 .pos-head .sx-chip{ flex:none; margin-inline-end:4px }
+
+/* ==========================================================================
+   Prop challenge stages
+   ==========================================================================
+   A ladder, in the settings and again in a backtest result. Same
+   markup both times, because it is the same fact: how far through the
+   challenge this account - or this replay - got.
+   ========================================================================== */
+
+.pst-card .pst-rows{display:grid;gap:10px;margin-block:12px}
+.pst-on{margin-block-end:4px}
+.pst-row{
+  display:grid;align-items:center;gap:8px;
+  grid-template-columns:auto minmax(0,1fr) auto auto;
+  padding:10px 12px;border-radius:var(--radius-md, 14px);
+  border:1px solid var(--line, rgba(232,236,244,.12));
+  background:rgb(var(--wash) / .045);
+}
+/* The number of the stage, or the verdict on it. One element that
+   changes its contents rather than three that take turns being
+   hidden: the row has a fixed first column either way, so the names
+   beside them stay on one line down the ladder. */
+.pst-dot{
+  inline-size:26px;block-size:26px;flex:none;
+  display:grid;place-items:center;border-radius:50%;
+  border:1px solid var(--line, rgba(232,236,244,.12));
+  background:rgb(var(--s9, 22 26 38) / .7);
+  font-size:12px;font-weight:700;font-variant-numeric:tabular-nums;
+  color:var(--muted, #8b93a7);
+}
+.pst-dot svg{inline-size:14px;block-size:14px}
+.pst-row.is-passed .pst-dot{
+  color:var(--ok, #3cc896);
+  border-color:rgb(var(--ok-rgb, 60 200 150) / .5);
+  background:rgb(var(--ok-rgb, 60 200 150) / .16);
+}
+.pst-row.is-failed .pst-dot{
+  color:var(--bad, #ff6b8a);
+  border-color:rgb(var(--bad-rgb, 255 107 138) / .5);
+  background:rgb(var(--bad-rgb, 255 107 138) / .16);
+}
+.pst-row.is-running .pst-dot{
+  color:var(--accent, #7c6cff);
+  border-color:rgb(var(--accent-rgb, 124 108 255) / .5);
+}
+.pst-name{min-inline-size:0}
+.pst-label{min-inline-size:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pst-num{font-size:12.5px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.pst-target{display:inline-flex;align-items:center;gap:4px}
+.pst-target input{inline-size:84px;text-align:end}
+.pst-target i{font-style:normal;color:var(--muted, #8b93a7);font-size:12px}
+/* The bar spans the row under everything else, so a glance down the
+   ladder reads as one chart rather than as four separate meters. */
+.pst-bar{
+  grid-column:1 / -1;block-size:6px;border-radius:999px;overflow:hidden;
+  background:rgb(var(--wash) / .10);
+}
+.pst-bar > i{
+  display:block;block-size:100%;inline-size:var(--w, 0%);
+  border-radius:inherit;background:var(--accent, #7c6cff);
+  transition:inline-size .4s var(--ease-1, ease);
+}
+.pst-row.is-passed .pst-bar > i{background:var(--ok, #3cc896)}
+.pst-row.is-failed .pst-bar > i{background:var(--bad, #ff6b8a)}
+.pst-acts{display:flex;gap:8px;flex-wrap:wrap}
+.pst-foot{margin-block-start:10px}
+/* In a backtest result the row is a reading, not a form. */
+.pst-row.is-read{grid-template-columns:auto minmax(0,1fr) auto}
+.pst-ladder{margin-block:14px}
+.pst-ladder h5{margin:0 0 8px;font-size:12.5px;color:var(--muted, #8b93a7);font-weight:600}
+.pst-ladder .pst-rows{display:grid;gap:8px}
+
+/* ---- the verdict takeover ----------------------------------------
+   Built on the .ovr shell the update and the lock already use, so a
+   celebration and a lock cannot drift into two different dialogs. */
+.pst-ovr{--ovr-tone:var(--ok, #3cc896);--ovr-tone-rgb:60 200 150}
+.pst-ovr.is-bad{--ovr-tone:var(--bad, #ff6b8a);--ovr-tone-rgb:255 107 138}
+.pst-card-ovr{text-align:center}
+.pst-face{
+  margin:0 auto 10px;inline-size:64px;block-size:64px;
+  display:grid;place-items:center;border-radius:50%;
+  color:var(--ovr-tone, #3cc896);
+  background:rgb(var(--ovr-tone-rgb, 60 200 150) / .14);
+  border:1px solid rgb(var(--ovr-tone-rgb, 60 200 150) / .34);
+}
+.pst-face svg{inline-size:34px;block-size:34px}
+.pst-say{margin:0 0 16px;color:var(--muted, #8b93a7);font-size:13.5px;line-height:1.7}
+
+/* Confetti, as twenty-four spans. A particle canvas on a desk that
+   never reloads is a render loop waiting to be forgotten about; this
+   stops when the element is removed, which it always is. */
+.pst-confetti{position:absolute;inset:0;overflow:hidden;pointer-events:none}
+.pst-confetti > i{
+  position:absolute;inset-block-start:-12px;
+  inset-inline-start:calc(var(--i) * 4.1%);
+  inline-size:8px;block-size:12px;border-radius:2px;
+  background:var(--accent, #7c6cff);
+  opacity:0;
+  animation:pstFall 2.6s cubic-bezier(.3,.7,.4,1) calc(var(--i) * .07s) 2;
+}
+.pst-confetti > i:nth-child(3n){background:var(--ok, #3cc896)}
+.pst-confetti > i:nth-child(3n+1){background:var(--gold, #e8c07a)}
+.pst-confetti > i:nth-child(4n){inline-size:6px;block-size:6px;border-radius:50%}
+@keyframes pstFall{
+  0%{opacity:0;transform:translateY(0) rotate(0)}
+  10%{opacity:1}
+  100%{opacity:0;transform:translateY(92vh) rotate(540deg)}
+}
+/* Nobody is made to watch it. The dialog still says what happened -
+   the confetti was never the message. */
+@media (prefers-reduced-motion:reduce){
+  .pst-confetti{display:none}
+  .pst-bar > i{transition:none}
+}
