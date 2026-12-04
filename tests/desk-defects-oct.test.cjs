@@ -518,6 +518,32 @@ check("the desktop treatment is not scoped to .set-rail",
     return i > 0 && k > i && !b.replace(/\/\*[\s\S]*?\*\//g, "").includes(".set-rail");
   })());
 
+check("the settings rail does not depend on a backdrop it cannot get",
+  (() => {
+    /* The panel read as black until the pointer crossed it. The
+       cascade is identical at rest and on hover - resolved
+       declaration by declaration across every skin, theme, glass and
+       perf setting - so it was never a hover rule: it is a sticky,
+       scrollable, backdrop-filtered layer the desk's WebView paints
+       empty until something invalidates it. */
+    const i = CSS.indexOf(".set-rail .set-jump{");
+    const b = CSS.slice(i, CSS.indexOf("\n}", i));
+    return i > 0 && /backdrop-filter:none/.test(b)
+      && !/backdrop-filter:blur/.test(b);
+  })(),
+  "a translucent surface that needs the backdrop to be right cannot be relied on here");
+
+check("...and an opaque layer is painted under whatever the skin puts on top",
+  (() => {
+    const i = CSS.indexOf(".set-rail .set-jump::before{");
+    const b = CSS.slice(i, CSS.indexOf("\n}", i));
+    return i > 0 && /z-index:-1/.test(b) && /background:rgb\(var\(--s2\)\)/.test(b)
+      && /border-radius:inherit/.test(b)
+      /* RTL: never a physical side. */
+      && /inset-inline:/.test(b) && !/\b(left|right)\s*:/.test(b)
+      && /isolation:isolate/.test(CSS.slice(CSS.indexOf(".set-rail .set-jump{"), i));
+  })());
+
 check("the rail's desktop geometry is geometry, not paint",
   (() => {
     const i = CSS.indexOf("  /* ---- and the panel itself ----");

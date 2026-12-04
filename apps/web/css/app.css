@@ -3576,12 +3576,43 @@ html[data-glass="off"] *{
 .set-desk.set-rail{
   display:grid;grid-template-columns:232px minmax(0,1fr);gap:18px;max-width:1240px;align-items:start;
 }
+/* NO backdrop-filter on this panel, and an opaque layer under it.
+ *
+ * Reported three times as "the panel is black, then it takes its real
+ * colour when I hover it". Nothing in the cascade explains that: the
+ * winning background, border, box-shadow, filter and opacity for this
+ * element are identical at rest and on hover, in every skin, theme,
+ * glass and perf combination - that was resolved declaration by
+ * declaration, the way a browser does it, not by reading the source.
+ *
+ * So it is not the cascade, it is compositing. This is a sticky,
+ * scrollable element with a backdrop-filter inside a scrolling page:
+ * the desk's WebView gives it its own layer, fails to fill that layer
+ * from what is behind it, and paints the unfilled layer black until
+ * something invalidates it - which is exactly what moving the pointer
+ * over it does. A translucent surface that needs the backdrop to be
+ * correct is the part that cannot be relied on here.
+ *
+ * The fix removes the dependency rather than chasing the repaint: no
+ * backdrop blur, and an opaque base painted on the panel's own
+ * ::before, under whatever translucent gradient the skin puts on top.
+ * The skin keeps ownership of the colour; it simply no longer has a
+ * hole behind it. */
 .set-rail .set-jump{
   position:sticky;top:8px;z-index:6;display:flex;flex-direction:column;gap:2px;flex-wrap:nowrap;
   padding:8px;margin:0;border:1px solid var(--line);border-radius:18px;
   background:linear-gradient(180deg, rgb(var(--s4) / .92), rgb(var(--s2) / .88));
-  backdrop-filter:blur(calc(var(--blur, 18px) * 14 / 18));-webkit-backdrop-filter:blur(calc(var(--blur, 18px) * 14 / 18));
   max-height:calc(100vh - var(--top) - 24px);overflow-y:auto;scrollbar-width:thin;
+  isolation:isolate;
+  /* Stated, not merely omitted: a skin sheet loads after this one. */
+  backdrop-filter:none;-webkit-backdrop-filter:none;
+}
+.set-rail .set-jump::before{
+  content:"";position:absolute;z-index:-1;
+  inset-block:0;inset-inline:0;
+  border-radius:inherit;
+  background:rgb(var(--s2));
+  pointer-events:none;
 }
 /* The jumper's search. It sits above the first group heading and
    scrolls with the rail rather than pinning, because the rail is

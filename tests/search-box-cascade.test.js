@@ -415,7 +415,14 @@ check("nothing that paints an entry is scoped to the rail any more", () => {
      its sticky positioning. Anything else there is invisible on a
      phone. */
   const app = fs.readFileSync(path.join(WEB, "css/app.css"), "utf8");
-  const ALLOWED = [".set-desk.set-rail", ".set-rail .set-jump{"];
+  /* The rail's own surface and shape may be rail-scoped - that is the
+     one thing the sheet must NOT inherit, since on a phone the same
+     markup is a full-width bottom sheet with its own background. The
+     ::before underlay is part of that surface: it exists because a
+     sticky backdrop-filtered panel paints black in the desk WebView
+     until a repaint, and the sheet is neither sticky nor blurred. */
+  const ALLOWED = [".set-desk.set-rail", ".set-rail .set-jump{",
+                   ".set-rail .set-jump::before{"];
   const offenders = [];
   /* Not [^@{}\n] for the first character: that consumes the leading
      dot, so `.set-rail ...{` at column 0 - which is how every one of
