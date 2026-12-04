@@ -253,7 +253,18 @@ section("6. the command centre below the account card");
     "the identity line under the account type is where the broker is now named");
 
   check("the risk panel is still only drawn when prop is on",
-    /\$\{propOn \? `<hr class="ccx-sep" \/>\s*<section class="card ccx-risk sx-card">/.test(fn),
+    (() => {
+      /* The guard, not the whitespace between it and the section.
+         The markup it wraps now carries a comment explaining whose
+         rules those two bars belong to, and a regex that required
+         the section tag to be the next thing after the `<hr>` failed
+         on the comment while the guard itself was untouched. */
+      const at = fn.indexOf("${propOn ?");
+      if (at < 0) return false;
+      const head = fn.slice(at, at + 1400);
+      return /<hr class="ccx-sep" \/>/.test(head)
+        && /<section class="card ccx-risk sx-card">/.test(head);
+    })(),
     "two bars at 0% would be reporting a measurement nobody took");
 
   check("everything the command centre is bound to is still there",

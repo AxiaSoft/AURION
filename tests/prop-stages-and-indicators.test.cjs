@@ -173,7 +173,7 @@ check("the two new plot kinds are drawn rather than ignored",
 
 check("a fractional parameter gets a field that accepts fractions",
   /const fractional = Number\.isFinite\(v\) && !Number\.isInteger\(v\);/.test(TOOLS)
-  && /min="\$\{fractional \? "0\.001" : "1"\}"/.test(TOOLS),
+  && /const lo = bound \? bound\[0\] : \(fractional \? 0\.001 : 1\);/.test(TOOLS),
   "min=1 step=1 rejected both of parabolic SAR's own numbers");
 
 check("every new indicator is named in all three packs",
@@ -303,7 +303,13 @@ check("the Persian pack is translated, not copied",
 section("The same ladder, replayed");
 
 check("a prop backtest draws the stages with a bar each",
-  /function btPropStages\(bt, pr\)/.test(APP) && /\$\{btPropStages\(bt, pr\)\}/.test(APP));
+  /function btPropStages\(bt, pr\)/.test(APP)
+  && /propLadderHtml\(Number\(pr\.total_move_pct\), Boolean\(pr\.locked\)\)/.test(APP),
+  /* The ladder moved into the prop panel itself, which is what both a
+     running replay and a finished report draw - see
+     tests/prop-ladder-live-and-sessions.test.cjs. Mounted only in the
+     report, as it was when this check was written, it could never be
+     live, which is what the trader reported. */);
 
 check("the gain is spent down the ladder, not compared to every rung at once",
   (() => {

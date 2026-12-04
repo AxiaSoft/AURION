@@ -614,6 +614,29 @@
       calc: (rows, p) => donchian(rows, p.period),
     },
     {
+      /* Trading sessions. `zones` rather than lines, and `bounds`
+         because an hour is the one parameter on this desk whose
+         legal floor is 0 - the generic field would have refused
+         midnight. */
+      id: "sessions", group: "sessions", pane: "main", short: "SESS",
+      params: {
+        asia_open: 0, asia_close: 9,
+        london_open: 7, london_close: 16,
+        ny_open: 12, ny_close: 21,
+      },
+      bounds: {
+        asia_open: [0, 24], asia_close: [0, 24],
+        london_open: [0, 24], london_close: [0, 24],
+        ny_open: [0, 24], ny_close: [0, 24],
+      },
+      plots: [
+        { key: "asia", kind: "zone", color: "violet" },
+        { key: "london", kind: "zone", color: "accent2" },
+        { key: "newyork", kind: "zone", color: "gold" },
+      ],
+      calc: (rows, p) => sessions(rows, p),
+    },
+    {
       id: "vwap", group: "volume", pane: "main", short: "VWAP",
       params: {},
       plots: [{ key: "line", kind: "line", color: "gold" }],
@@ -788,6 +811,65 @@
   const BY_ID = {};
   INDICATORS.forEach((i) => { BY_ID[i.id] = i; });
 
+  /* ============================================================
+     Trading sessions
+     ============================================================
+     Not an indicator in the sense the rest of this file uses the
+     word - it computes nothing from price. It says WHEN, and on a
+     24-hour market that is the fact most often missing from a
+     chart: the same candle means a different thing at 03:00 UTC
+     with Tokyo alone open than it does at 14:00 with London and New
+     York both in.
+
+     Three bands, each a plain on/off array the length of `rows`,
+     painted behind the candles. They are kept separate rather than
+     resolved into one "current session" because the sessions
+     genuinely overlap - London and New York share four hours, and
+     those four hours are the busiest of the day. Overlaid, two
+     translucent bands make that window visibly darker, which is the
+     honest picture; a single winner-takes-all band would hide it.
+
+     The hours are parameters because they are not universal. A
+     broker's server clock, summer time and a trader's own idea of
+     where a session starts all move them, so the defaults below are
+     the usual UTC windows and every one of them can be changed.
+     ============================================================ */
+
+  /** The UTC hour of a bar, as a fraction, or null if it has no clock. */
+  function utcHour(row) {
+    const t = row && row.t;
+    if (!t) return null;
+    const d = t instanceof Date ? t : new Date(t);
+    const ms = d.getTime();
+    if (!Number.isFinite(ms)) return null;
+    return d.getUTCHours() + d.getUTCMinutes() / 60;
+  }
+
+  /**
+   * Is this hour inside [open, close)?
+   *
+   * Written to handle a window that wraps midnight, because one of
+   * them always does: Sydney and Tokyo straddle 00:00 UTC, and a
+   * naive `h >= open && h < close` draws no band at all for them.
+   */
+  function inWindow(h, open, close) {
+    if (h === null) return false;
+    const a = ((Number(open) % 24) + 24) % 24;
+    const b = ((Number(close) % 24) + 24) % 24;
+    if (a === b) return false;          /* a zero-length session is off */
+    return a < b ? (h >= a && h < b) : (h >= a || h < b);
+  }
+
+  function sessions(rows, p) {
+    p = p || {};
+    const band = (open, close) => rows.map((r) => (inWindow(utcHour(r), open, close) ? 1 : 0));
+    return {
+      asia: band(p.asia_open, p.asia_close),
+      london: band(p.london_open, p.london_close),
+      newyork: band(p.ny_open, p.ny_close),
+    };
+  }
+
   /** The chart types the engine can genuinely draw from OHLCV. */
   const SERIES_TYPES = [
     { id: "candles", geometry: "candle" },
@@ -805,7 +887,7 @@
     sma, ema, wma, rma, stdev, atr, rsi, macd, bollinger, donchian,
     stochastic, vwap, trueRange, heikin, renko, lineBreak, regression,
     hma, vwma, ichimoku, psar, adx, cci, williams, obv, mfi, cmf,
-    keltner, supertrend, roc, awesome,
+    keltner, supertrend, roc, awesome, sessions, inWindow, utcHour,
     closes, highs, lows, hlc3,
     INDICATORS, INDICATOR_BY_ID: BY_ID, SERIES_TYPES,
   };

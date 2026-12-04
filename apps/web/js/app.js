@@ -10825,13 +10825,30 @@ const views = {
            gap alone does not say where one ends - especially between
            two that are both grids of figures. -->
       ${propOn ? `<hr class="ccx-sep" />
+      <!-- The prop account, and it is only ever drawn when one is in
+           force - see the propOn guard above.
+
+           It used to be headed "Loss and lot limits" with the general
+           protection blurb under it, which are the title and subtitle
+           of the RISK SETTINGS section. They were borrowed, and they
+           were wrong twice over: nothing here is about lot size, and
+           these two figures are not the desk's own guard rails but
+           the firm's rules, measured against the firm's caps. A
+           heading that names the wrong owner makes a trader read the
+           numbers as something they chose rather than as something
+           they are being held to. -->
       <section class="card ccx-risk sx-card">
-        ${setHeadHtml({ icon: "shield", title: I18N.t("risk.sec_limits"),
-                        sub: I18N.t("settings.grp_protect_sub") })}
+        ${setHeadHtml({ icon: "shield", title: I18N.t("command.prop_rules"),
+                        sub: I18N.t("command.prop_rules_sub") })}
         <div class="ccx-panel">
           ${risk("command.daily_pl", prop.daily_pl_pct, prof.max_daily_loss_pct, true)}
           ${risk("command.drawdown", prop.drawdown_pct, prof.max_drawdown_pct)}
         </div>
+        <!-- And the challenge itself, where the rules it is run under
+             are. A trader following a ladder was shown how close they
+             were to breaking the account on this page and had to open
+             the settings to see how close they were to passing it. -->
+        ${commandPropLadder()}
       </section>` : ""}
 
       <hr class="ccx-sep" />
@@ -16147,6 +16164,35 @@ function bindBacktestPeriod() {
  * a flat, green "at the high" when there is not, which is the true
  * statement rather than a symmetrical-looking one.
  */
+/**
+ * The challenge ladder on the command centre.
+ *
+ * Measured against the live account, not against a backtest: the same
+ * reading the prop settings page shows, in the place the trader
+ * actually watches during the day. Silent unless they are tracking a
+ * challenge, because a ladder with no stages in it is a heading with
+ * nothing underneath.
+ */
+function commandPropLadder() {
+  const lib = typeof AurionPropStages !== "undefined" ? AurionPropStages : null;
+  if (!lib) return "";
+  const now = propStagesNow();
+  if (!now || !now.known || !now.stages.length) return "";
+  /* Drawn from the engine's own evaluation rather than from
+     propLadderHtml, and the difference matters. That function walks
+     ONE cumulative gain down the ladder, which is right for a
+     backtest - a single run produces a single profit figure. A live
+     account has banked its earlier stages and re-based: the figure
+     it reports is the gain on the CURRENT stage, measured from the
+     balance that passed the last one. Feeding that to the walker
+     would spend this stage's progress on the first rung and show a
+     funded account sitting at the bottom of its own ladder. */
+  const rows = now.stages.map((sg) =>
+    propLadderRowHtml(sg.i, sg.name, sg.target,
+      (Number(sg.pct) || 0) / 100 * (Number(sg.target) || 0), sg.state)).join("");
+  return `<div class="ccx-stages">${propLadderShellHtml(rows)}</div>`;
+}
+
 function btPropSigned(pr, key) {
   const n = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
   if (key === "daily_loss") {
@@ -16200,12 +16246,18 @@ function btPropGauges(pr) {
       <p class="sub">${esc(I18N.t("bt.prop_worst", { n: fmt(worst, 2) }))}</p>
     </div>`;
   };
+  /* The challenge ladder, in the SAME panel as the gauges.
+     It was built only into the finished report, which is why it was
+     not live: the run shows this panel and the report shows this
+     panel, so putting it here is what makes one ladder answer for
+     both without a second copy to keep in step. */
   return `<div class="bt-prop-live" id="bt-prop-live">
     <h4>${icon("shield")} ${esc(I18N.t("bt.prop_result"))}${pr.profile ? ` · ${esc(String(pr.profile))}` : ""}</h4>
     <div class="bt-gauges">
       ${gauge("daily_loss", I18N.t("bt.prop_daily"))}
       ${gauge("drawdown", I18N.t("bt.prop_dd"))}
     </div>
+    ${propLadderHtml(Number(pr.total_move_pct), Boolean(pr.locked))}
     ${pr.locked ? `<p class="bt-prop-dead">${esc(propReasonText(pr.lock_code, pr.lock_args, pr.lock_reason))}</p>` : ""}
   </div>`;
 }
@@ -16361,10 +16413,67 @@ function paintBacktestLive(box, bt, running) {
  * read out of the corner of an eye. Only the width, the figure and
  * the state class are written; the CSS transition does the rest.
  */
+/**
+ * Move the ladder between snapshots.
+ *
+ * The rows are written once and only their widths, their state and
+ * their numbers are rewritten afterwards - the same rule the gauges
+ * beside them follow. Rebuilding the markup twice a second would
+ * restart the width transition on every snapshot, so a bar that is
+ * filling smoothly would instead flick, and a screen reader reading
+ * the ladder would be interrupted by its own list being replaced.
+ *
+ * If the number of stages has changed - the trader edited them in
+ * another tab - the panel is rebuilt once and then left alone.
+ */
+function paintPropLadder(host, gain, dead) {
+  const ladder = host.querySelector(".pst-ladder");
+  if (!ladder) return;
+  if (!Number.isFinite(gain)) return;
+  const st = propStagesState();
+  const rows = ladder.querySelectorAll(".pst-row");
+  if (rows.length !== st.stages.length) {
+    const next = propLadderHtml(gain, dead);
+    if (next) ladder.outerHTML = next;
+    return;
+  }
+  let left = gain;
+  st.stages.forEach((sg, i) => {
+    const row = rows[i];
+    if (!row) return;
+    const target = Number(sg.target) || 0;
+    const got = Math.max(0, Math.min(target, left));
+    left -= got;
+    const pct = target > 0 ? (got / target) * 100 : 0;
+    const passed = target > 0 && got >= target - 1e-9;
+    const state = passed ? "passed" : (dead ? "failed" : (pct > 0 ? "running" : "ahead"));
+    ["passed", "running", "ahead", "failed"].forEach((s) => row.classList.toggle("is-" + s, s === state));
+    const bar = row.querySelector(".pst-bar > i");
+    if (bar) bar.style.setProperty("--w", pct + "%");
+    const num = row.querySelector(".pst-num");
+    if (num) num.textContent = `${fmt(got, 2)}% / ${fmt(target, 2)}%`;
+    /* The mark in the first column is the one thing here that is
+       markup rather than text, and it only changes when the state
+       does - which is once per stage, per run. */
+    const dot = row.querySelector(".pst-dot");
+    if (dot && dot.dataset.state !== state) {
+      dot.dataset.state = state;
+      dot.innerHTML = state === "passed" ? icon("check")
+        : state === "failed" ? icon("close") : `<b>${i + 1}</b>`;
+    }
+    const bbar = row.querySelector(".pst-bar");
+    if (bbar) {
+      bbar.setAttribute("aria-label",
+        `${sg.name || I18N.t("prop.stage_n", { n: i + 1 })} ${fmt(pct, 0)}%`);
+    }
+  });
+}
+
 function paintPropGauges(box, pr) {
   const host = box.querySelector("#bt-prop-live");
   if (!host) return;
   if (!pr || !pr.applied) return;
+  paintPropLadder(host, Number(pr.total_move_pct), Boolean(pr.locked));
   const keys = ["daily_loss", "drawdown"];
   host.querySelectorAll(".bt-gauge").forEach((el, i) => {
     const key = keys[i];
@@ -17724,44 +17833,85 @@ function propRefusalLabel(code) {
  * against a number the engine did not report would be decoration.
  */
 function btPropStages(bt, pr) {
+  const gain = btGainPct(bt, pr);
+  if (gain === null) return "";
+  return propLadderHtml(gain, Boolean(pr && pr.locked));
+}
+
+/**
+ * Walk the ladder with one gain figure and draw it.
+ *
+ * Split out of btPropStages so the live replay and the finished
+ * report draw from the same function rather than from two that drift:
+ * the only difference between them is where the gain came from.
+ */
+function propLadderHtml(gain, dead) {
   const lib = typeof AurionPropStages !== "undefined" ? AurionPropStages : null;
   if (!lib) return "";
   const st = propStagesState();
   if (!st.enabled || !st.stages.length) return "";
-  const gain = btGainPct(bt, pr);
-  if (gain === null) return "";
-  const dead = Boolean(pr && pr.locked);
+  /* A ladder measured against a number the engine did not report
+     would be decoration, so a run that has not sent its first
+     snapshot draws nothing rather than a row of empty bars. */
+  if (!Number.isFinite(gain)) return "";
   let left = gain;
   const rows = st.stages.map((sg, i) => {
     const target = Number(sg.target) || 0;
     const got = Math.max(0, Math.min(target, left));
     left -= got;
-    const pct = target > 0 ? (got / target) * 100 : 0;
     const passed = target > 0 && got >= target - 1e-9;
     /* A breach kills the stage that was running when it happened and
        leaves the ones already banked alone - which is exactly what a
        firm does. */
-    const state = passed ? "passed" : (dead ? "failed" : (pct > 0 ? "running" : "ahead"));
-    return `<div class="pst-row is-${state} is-read" data-stage="${i}">
-      <span class="pst-dot" aria-hidden="true">${state === "passed" ? icon("check")
-        : state === "failed" ? icon("close") : `<b>${i + 1}</b>`}</span>
-      <span class="pst-label">${esc(sg.name || I18N.t("prop.stage_n", { n: i + 1 }))}</span>
-      <b class="mono pst-num">${fmt(Math.min(target, Math.max(0, got)), 2)}% / ${fmt(target, 2)}%</b>
-      <div class="pst-bar" role="img"
-           aria-label="${esc(sg.name || I18N.t("prop.stage_n", { n: i + 1 }))} ${fmt(pct, 0)}%">
-        <i style="--w:${pct}%"></i>
-      </div>
-    </div>`;
+    const state = passed ? "passed" : (dead ? "failed" : (got > 0 ? "running" : "ahead"));
+    return propLadderRowHtml(i, sg.name, target, got, state);
   }).join("");
+  return propLadderShellHtml(rows);
+}
+
+/**
+ * One rung. Shared by all three places a ladder is drawn - the live
+ * replay, the finished report and the command centre - because they
+ * differ only in where the progress figure comes from, and three
+ * copies of this markup would be three copies to keep in step with
+ * the repaint path that updates it.
+ */
+function propLadderRowHtml(i, name, target, got, state) {
+  const label = name || I18N.t("prop.stage_n", { n: i + 1 });
+  const pct = target > 0 ? Math.max(0, Math.min(100, (got / target) * 100)) : 0;
+  return `<div class="pst-row is-${state} is-read" data-stage="${i}">
+    <span class="pst-dot" data-state="${state}" aria-hidden="true">${state === "passed" ? icon("check")
+      : state === "failed" ? icon("close") : `<b>${i + 1}</b>`}</span>
+    <span class="pst-label">${esc(label)}</span>
+    <b class="mono pst-num">${fmt(Math.min(target, Math.max(0, got)), 2)}% / ${fmt(target, 2)}%</b>
+    <div class="pst-bar" role="img" aria-label="${esc(label)} ${fmt(pct, 0)}%">
+      <i style="--w:${pct}%"></i>
+    </div>
+  </div>`;
+}
+
+function propLadderShellHtml(rows) {
   return `<div class="pst-ladder">
     <h5>${esc(I18N.t("prop.stages"))}</h5>
     <div class="pst-rows">${rows}</div>
   </div>`;
 }
 
-/** The run's gain as a percentage, from whichever field reports it. */
+/**
+ * The run's gain as a percentage, from whichever field reports it.
+ *
+ * `total_move_pct` first, and that is the fix for a ladder that did
+ * not move while the run was going. It is the prop engine's own
+ * figure - equity against the balance the run started with, measured
+ * on every bar - and it is in BOTH the live snapshot and the summary,
+ * so one source answers for the replay and for the report. The list
+ * below it was written for the report alone: `metrics.net` does not
+ * exist until the run finishes, so a ladder reading it had nothing to
+ * draw until there was nothing left to watch.
+ */
 function btGainPct(bt, pr) {
-  for (const v of [pr && pr.profit_pct, pr && pr.gain_pct, bt && bt.profit_pct]) {
+  for (const v of [pr && pr.total_move_pct, pr && pr.profit_pct,
+    pr && pr.gain_pct, bt && bt.profit_pct]) {
     const n = Number(v);
     if (Number.isFinite(n)) return n;
   }
@@ -17799,7 +17949,6 @@ function btPropVerdict(bt) {
     ${stop ? `<p class="bt-prop-stop">${icon("close")} ${esc(I18N.t("bt.prop_halted", {
       why: propReasonText(stop.code, stop.args, stop.why), at: String(stop.at || ""),
     }))}</p>` : ""}
-    ${btPropStages(bt, pr)}
     ${btPropGauges(pr)}
     ${dead && pr.lock_reason ? `<p class="sub">${esc(propReasonText(pr.lock_code, pr.lock_args, pr.lock_reason))}${pr.locked_at ? ` · ${esc(String(pr.locked_at))}` : ""}</p>` : ""}
     ${passed && pr.target_hit_at ? `<p class="sub">${esc(I18N.t("bt.prop_target_at"))} ${esc(String(pr.target_hit_at))}</p>` : ""}

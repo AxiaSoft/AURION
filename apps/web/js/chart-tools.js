@@ -363,10 +363,13 @@
     { id: "momentum", label: "Momentum & oscillators" },
     { id: "volatility", label: "Volatility" },
     { id: "volume", label: "Volume" },
+    { id: "sessions", label: "Sessions" },
   ];
 
   /** Human names for indicators, kept here so the maths file stays pure. */
   const INDICATOR_TEXT = {
+    sessions: ["Trading sessions",
+      "Shades the Asian, London and New York hours behind price. Where two overlap the band is darker - that window is the busiest of the day."],
     sma: ["Simple moving average", "The mean close over N bars."],
     ema: ["Exponential moving average", "Weighted towards the most recent bars."],
     wma: ["Weighted moving average", "Linear weights, newest bar heaviest."],
@@ -1110,9 +1113,18 @@
       const params = Object.keys(ind.params || {}).map((k) => {
         const v = Number(ind.params[k]);
         const fractional = Number.isFinite(v) && !Number.isInteger(v);
+        /* An indicator may declare the range a parameter is legal in,
+           and the session bands are why. Every other parameter here
+           is a bar count whose floor is 1, so the floor was hardcoded
+           - and an hour's floor is 0. With min="1" the field refused
+           midnight, which is both a real session boundary and the
+           default for one of them. */
+        const bound = (def.bounds || {})[k];
+        const lo = bound ? bound[0] : (fractional ? 0.001 : 1);
+        const hi = bound ? bound[1] : null;
         return `<label class="tvi-param"><span>${esc(tt("chart.ind_p." + k, k))}</span>
           <input type="number" data-ind-param="${ind.id}" data-key="${esc(k)}" value="${esc(ind.params[k])}"
-            min="${fractional ? "0.001" : "1"}" step="${fractional ? "0.01" : "1"}" /></label>`;
+            min="${lo}"${hi === null ? "" : ` max="${hi}"`} step="${fractional ? "0.01" : "1"}" /></label>`;
       }).join("");
       return `<div class="tvi-active" data-ind="${ind.id}">
         <div class="tvi-head">
@@ -2927,10 +2939,20 @@
           if (ind) {
             const raw = Number(p.value);
             const was = Number(ind.params && ind.params[p.dataset.key]);
-            const floor = Number.isFinite(was) && !Number.isInteger(was) ? 0.001 : 1;
-            c.updateIndicator(ind.id, {
-              params: { [p.dataset.key]: Number.isFinite(raw) && raw > 0 ? raw : floor },
-            });
+            /* Clamped to whatever the indicator says is legal, which
+               for a session hour includes zero. `raw > 0` was the
+               rule before, and under it midnight fell back to 1 -
+               every attempt to set a band to start at 00:00 UTC
+               silently moved it to 01:00. */
+            const def = (global.AurionSeries || {}).INDICATOR_BY_ID || {};
+            const bound = ((def[ind.type] || {}).bounds || {})[p.dataset.key];
+            const floor = bound ? bound[0]
+              : (Number.isFinite(was) && !Number.isInteger(was) ? 0.001 : 1);
+            const ceil = bound ? bound[1] : Infinity;
+            const next = Number.isFinite(raw)
+              ? Math.min(ceil, Math.max(floor, raw))
+              : floor;
+            c.updateIndicator(ind.id, { params: { [p.dataset.key]: next } });
           }
         }
         /* Scrubbing. Dragging the slider pauses, because a clock
