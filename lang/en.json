@@ -1979,7 +1979,14 @@
       "disp": "Displacement",
       "step": "Step",
       "max": "Maximum step"
-    }
+    },
+    "layouts": "Layouts",
+    "layout_save": "Save this layout",
+    "layout_name": "Layout name",
+    "layout_saved": "Saved",
+    "layout_none": "Nothing saved yet.",
+    "layout_n_ind": "{n} indicators",
+    "layout_hint": "The interval, the candle type, the indicators and the scales. Drawings stay with their instrument."
   },
   "quit": {
     "menu": "Shut AURION down",
