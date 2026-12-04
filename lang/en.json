@@ -191,7 +191,9 @@
     "latency": "Bridge latency",
     "connect_hint": "Attach AurionBridge to the chart you want here. AURION never invents candles, fills or equity. This banner leaves as soon as the EA is online, and returns when the last EA is removed.",
     "hero": "The desk is waiting for AurionBridge on a live chart",
-    "ready": "Desk ready"
+    "ready": "Desk ready",
+    "prop_rules": "Prop firm rules",
+    "prop_rules_sub": "How close this account is to the two limits the firm can fail it on, and how far through the challenge it has got."
   },
   "markets": {
     "title": "Live markets",
@@ -1844,7 +1846,8 @@
       "ma": "Moving averages",
       "momentum": "Momentum & oscillators",
       "volatility": "Volatility",
-      "volume": "Volume"
+      "volume": "Volume",
+      "sessions": "Sessions"
     },
     "ind": {
       "sma": "Simple moving average",
@@ -1871,7 +1874,8 @@
       "ao": "Awesome oscillator",
       "obv": "On-balance volume",
       "mfi": "Money flow index",
-      "cmf": "Chaikin money flow"
+      "cmf": "Chaikin money flow",
+      "sessions": "Trading sessions"
     },
     "ind_d": {
       "sma": "The mean close over N bars.",
@@ -1898,7 +1902,8 @@
       "ao": "The gap between a fast and a slow median average.",
       "obv": "A running total of volume, signed by the bar's direction.",
       "mfi": "The RSI of money flow rather than of price.",
-      "cmf": "Where in its range each bar closed, weighted by volume."
+      "cmf": "Where in its range each bar closed, weighted by volume.",
+      "sessions": "Shades the Asian, London and New York hours behind price. Where two overlap the band is darker - that window is the busiest of the day."
     },
     "to_latest": "Go to the latest candle",
     "head_gap": "Room at the live edge",
@@ -1978,7 +1983,13 @@
       "spanB": "Span B",
       "disp": "Displacement",
       "step": "Step",
-      "max": "Maximum step"
+      "max": "Maximum step",
+      "asia_open": "Asia opens (UTC)",
+      "asia_close": "Asia closes (UTC)",
+      "london_open": "London opens (UTC)",
+      "london_close": "London closes (UTC)",
+      "ny_open": "New York opens (UTC)",
+      "ny_close": "New York closes (UTC)"
     },
     "layouts": "Layouts",
     "layout_save": "Save this layout",

@@ -205,6 +205,10 @@ function chartTheme() {
   const bad = pick("--bad", "#f4475b");
   const gold = pick("--gold", "#e8c07a");
   const violet = pick("--violet", "#7c6cff");
+  /* The desk's own accent, for the one place that needs a THIRD
+     neutral colour - three session bands - and must not borrow a
+     price colour to get it. */
+  const accent = pick("--accent", "#3ee0c4");
   const light = (typeof document !== "undefined" && document.documentElement && document.documentElement.dataset.theme) === "light";
   const T = {
     grid: pick("--chart-grid", "rgba(255,255,255,0.045)"),
@@ -213,7 +217,7 @@ function chartTheme() {
     text: pick("--chart-text", "#e8edf7"),
     muted: pick("--chart-muted", "#8b93a7"),
     panel: pick("--chart-panel", "rgba(10,12,18,.9)"),
-    up, down, gold, violet, ok, bad,
+    up, down, gold, violet, accent, ok, bad,
     upT: tri(up, "38,208,124"),
     downT: tri(down, "244,71,91"),
     okT: tri(ok, "38,208,124"),
@@ -2345,6 +2349,11 @@ class CandleChart {
     ctx.beginPath();
     ctx.rect(L.plotL, L.plotT, L.plotR - L.plotL, L.plotB - L.plotT);
     ctx.clip();
+    /* Session shading goes down BEFORE the candles. Painted with the
+       other main-pane indicators it would be a translucent sheet
+       lying over the price it is meant to be the background of -
+       and over the drawings, and over the position lines. */
+    this.paintZoneIndicators(L);
     this.paintSeries(L);
     this.paintMainIndicators(L);
     this.drawings.forEach((d) => { if (d.visible !== false) this.paintShape(L, d, false); });
@@ -2581,7 +2590,52 @@ class CandleChart {
       case "down": return T.down;
       case "muted": return T.muted;
       case "accent": return T.violet;
+      /* A second accent, so three session bands are three colours.
+         T.up is a price colour and a band drawn in it would say
+         "this session is bullish", which it does not. */
+      case "accent2": return T.accent || T.violet;
       default: return T.gold;
+    }
+  }
+
+  /**
+   * Vertical bands behind the chart, for indicators that mark a span
+   * of time rather than a level - trading sessions being the one
+   * that exists.
+   *
+   * Runs of consecutive bars are filled as a single rectangle rather
+   * than bar by bar: at the alpha these use, abutting translucent
+   * rectangles leave a visible seam at every edge where the
+   * compositor rounds, so a nine-hour session drawn per-bar reads as
+   * a striped block.
+   */
+  paintZoneIndicators(L) {
+    const ctx = this.ctx;
+    for (const ind of this.indicators) {
+      const def = this.indicatorDef(ind.type);
+      if (!def || def.pane !== "main" || ind.visible === false) continue;
+      const zones = def.plots.filter((p) => p.kind === "zone");
+      if (!zones.length) continue;
+      const out = this.indicatorValues(ind, L.rows, L.start);
+      ctx.save();
+      for (const plot of zones) {
+        const on = out[plot.key];
+        if (!Array.isArray(on)) continue;
+        ctx.fillStyle = this.plotColor(plot.color, ind);
+        ctx.globalAlpha = 0.10;
+        let from = -1;
+        for (let i = 0; i <= on.length; i++) {
+          const lit = i < on.length && Boolean(on[i]);
+          if (lit && from < 0) from = i;
+          if (!lit && from >= 0) {
+            const x0 = L.xOf(from) - L.bw / 2;
+            const x1 = L.xOf(i - 1) + L.bw / 2;
+            ctx.fillRect(x0, L.plotT, Math.max(1, x1 - x0), L.plotB - L.plotT);
+            from = -1;
+          }
+        }
+      }
+      ctx.restore();
     }
   }
 
@@ -2594,6 +2648,8 @@ class CandleChart {
         this.paintBand(L, out[def.band[0]], out[def.band[1]], this.plotColor(def.plots[0].color, ind));
       }
       def.plots.forEach((plot) => {
+        /* Already painted, behind the candles. */
+        if (plot.kind === "zone") return;
         /* Dots, not a line. Parabolic SAR is a sequence of stops, one
            per bar, and joining them draws a line through the flip -
            a diagonal across the chart where the indicator actually

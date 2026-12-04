@@ -8322,3 +8322,9 @@ body.ea-offline .chc-state.is-on .chc-dot{animation:none}
   .pst-confetti{display:none}
   .pst-bar > i{transition:none}
 }
+
+/* The challenge ladder on the command centre. It sits under the two
+   gauges in the same card, so it needs the rule between them that the
+   card's other groups get - not a heading floating on the same field. */
+.ccx-stages { border-block-start: 1px solid var(--line); margin-block-start: 12px; padding-block-start: 4px }
+.ccx-stages .pst-ladder { margin-block-end: 0 }
