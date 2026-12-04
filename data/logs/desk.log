@@ -5,3 +5,5 @@
 {"ts":"2026-08-20T04:52:23.677Z","msg":"AURION desk on 0.0.0.0:8080"}
 {"ts":"2026-08-21T00:35:56.998Z","msg":"AURION desk on 0.0.0.0:8080"}
 {"ts":"2026-09-25T04:22:14.569Z","msg":"AURION desk on 0.0.0.0:8080"}
+[2026-12-04T20:10:58.135Z] supervisor: the engine is not answering but still holds port 34621 - it is busy, not gone; not starting a second one
+[2026-12-04T20:11:18.167Z] supervisor: the engine has not answered 3 checks in a row - starting it (attempt 1 of 5)

@@ -141,6 +141,13 @@
        longest in the middle where the point of control sits. Drawn as
        four rules rather than filled boxes so it reads at 20px. */
     vprofile: "M4 4v16|M5 6h6|M5 9.5h12|M5 13h9|M5 16.5h4|M19 9.5h2",
+    /* Layouts. A workspace seen from above - the chart with its panel -
+       rather than the bookmark ribbon other sites use, because a layout
+       is not a saved page; it is a saved arrangement. */
+    layout: "M4 5h16v14H4z|M14 5v14|M4 12h10",
+    /* Putting the current arrangement away: a disk, drawn as the shape
+       it is rather than as the floppy nobody under thirty has held. */
+    save: "M5 5h11l3 3v11H5z|M8 5v5h7V5|M8 19v-5h8v5",
   };
 
   function svg(path, cls) {
@@ -595,6 +602,16 @@
       <button type="button" class="tv-btn" data-menu="type" aria-haspopup="true">${svg(I.chart)}<span class="tvb-label" id="tv-type-label">Candles</span></button>
       <button type="button" class="tv-btn" data-menu="indicators" aria-haspopup="true">${svg(I.indicators)}<span class="tvb-label">${esc(tt("chart.indicators", "Indicators"))}</span></button>
       <button type="button" class="tv-btn" data-menu="settings" aria-haspopup="true">${svg(I.settings)}<span class="tvb-label">${esc(tt("chart.settings", "Settings"))}</span></button>
+      <!-- Layouts.
+
+           The one thing every public chart site has in this bar that
+           this desk did not. A trader who had built a setup - the
+           cloud, a log scale, the 4h - rebuilt it by hand on every
+           instrument, because the workspace was stored as exactly one
+           state that the next change overwrote. This is the same
+           information with a name on it, and room for more than one. -->
+      <button type="button" class="tv-btn" data-menu="layout" aria-haspopup="true"
+              title="${esc(tt("chart.layouts", "Layouts"))}">${svg(I.layout)}<span class="tvb-label" id="tv-layout-label">${esc(tt("chart.layouts", "Layouts"))}</span></button>
       <!-- Replay, in the header and in red.
 
            It used to be a tab in the side panel, which put the one
@@ -1162,6 +1179,124 @@
       ${toggleRow("snaptime", tt("chart.snap_time", "Snap to bar"), c.snapTime, tt("chart.snap_hint", "Anchors land on a bar, never between two"))}
       <div class="tvm-sec">${esc(tt("chart.trading", "Trading"))}</div>
       ${toggleRow("signals", tt("chart.signals", "Strategy signals"), c.showSignals)}`;
+  }
+
+  /* ============================================================ layouts == */
+
+  const LS_LAYOUTS = "aurion.chart.layouts";
+
+  function layoutsRead() {
+    const lib = global.AurionChartLayouts;
+    if (!lib) return [];
+    try { return lib.list(JSON.parse(localStorage.getItem(LS_LAYOUTS) || "[]")); }
+    catch (e) { return []; }
+  }
+
+  function layoutsWrite(next) {
+    try { localStorage.setItem(LS_LAYOUTS, JSON.stringify(next)); } catch (e) { /* private mode */ }
+    return next;
+  }
+
+  /**
+   * The layouts menu.
+   *
+   * Save sits at the top because it is what the trader came for the
+   * first several times they open this; the list below it is empty
+   * until then, and an empty menu whose only action is at the bottom
+   * reads as a menu that is broken.
+   */
+  function menuLayouts() {
+    const lib = global.AurionChartLayouts;
+    if (!lib) return "";
+    const saved = layoutsRead();
+    const c = ui.chart || {};
+    const rows = saved.map((l) => {
+      const d = lib.describe(l);
+      const here = lib.matches(l, c, ui.ctx || {});
+      const facts = [d.symbol, d.timeframe,
+        d.indicators ? tt("chart.layout_n_ind", "{n} indicators").replace("{n}", d.indicators) : ""]
+        .filter(Boolean).join(" · ");
+      return `<div class="tvl-row${here ? " on" : ""}" data-layout="${esc(l.id)}">
+        <button type="button" class="tvl-open" data-layout-load="${esc(l.id)}">
+          <span class="tvm-text"><b>${esc(l.name)}</b><small>${esc(facts)}</small></span>
+          ${here ? svg(I.tick, "tvm-tick") : ""}
+        </button>
+        <button type="button" class="tv-icon tiny danger" data-layout-del="${esc(l.id)}"
+          title="${esc(tt("common.delete", "Remove"))}"
+          aria-label="${esc(tt("common.delete", "Remove"))} ${esc(l.name)}">${svg(I.trash)}</button>
+      </div>`;
+    }).join("");
+    const suggestion = lib.autoName(lib.snapshot(c, ui.ctx || {}, ""));
+    return `<div class="tvm-sec">${esc(tt("chart.layout_save", "Save this layout"))}</div>
+      <div class="tvl-save">
+        <input type="text" id="tv-layout-name" class="tvl-name" maxlength="${lib.NAME_MAX}"
+               autocomplete="off" placeholder="${esc(suggestion)}"
+               aria-label="${esc(tt("chart.layout_name", "Layout name"))}" />
+        <button type="button" class="tv-btn primary" id="tv-layout-save">${svg(I.save)}<span class="tvb-label">${esc(tt("common.save", "Save"))}</span></button>
+      </div>
+      <p class="tvm-note">${esc(tt("chart.layout_hint", "The interval, the candle type, the indicators and the scales. Drawings stay with their instrument."))}</p>
+      ${saved.length ? `<div class="tvm-sec">${esc(tt("chart.layout_saved", "Saved"))}</div>${rows}`
+        : `<p class="tvm-note">${esc(tt("chart.layout_none", "Nothing saved yet."))}</p>`}`;
+  }
+
+  /**
+   * Put a saved layout back on the chart.
+   *
+   * The indicators are cleared and rebuilt rather than diffed: a diff
+   * would have to decide what "the same indicator with different
+   * parameters" means, and getting that wrong leaves the chart holding
+   * something the trader did not save and cannot see the origin of.
+   *
+   * The symbol and the interval are handed back to the desk, not set
+   * here - both of them re-chart, which is the desk's job.
+   */
+  function applyLayout(l) {
+    const lib = global.AurionChartLayouts;
+    const c = ui.chart;
+    if (!lib || !c || !l) return;
+    l = lib.normalise(l);
+    c.setType(l.type);
+    c.setGrid(l.grid);
+    c.setCrosshair(l.crosshair);
+    c.setMagnet(l.magnet);
+    c.setSnapTime(l.snapTime);
+    c.setAutoScale(l.scale.auto);
+    c.setLogScale(l.scale.log);
+    c.setPercentScale(l.scale.percent);
+    c.setInvertScale(l.scale.invert);
+    (c.indicators || []).slice().forEach((ind) => c.removeIndicator(ind.id));
+    l.indicators.forEach((ind) => {
+      const added = c.addIndicator(ind.type, ind.params);
+      if (added && ind.visible === false) c.updateIndicator(added.id, { visible: false });
+    });
+    const lbl = $("tv-type-label");
+    const def = CHART_TYPES.find((x) => x.id === c.type);
+    if (lbl && def) lbl.textContent = nameOf("type", def);
+    const name = $("tv-layout-label");
+    if (name) name.textContent = l.name;
+    if (l.timeframe && l.timeframe !== ui.ctx.timeframe && ui.ctx.onTimeframe) ui.ctx.onTimeframe(l.timeframe);
+    else if (l.symbol && l.symbol !== ui.ctx.symbol && ui.ctx.onSymbol) ui.ctx.onSymbol(l.symbol);
+    markTool();
+  }
+
+  /**
+   * Save what is on screen under the name in the box.
+   *
+   * An empty box saves under the instrument and interval rather than
+   * refusing: the trader has already decided to save, and making them
+   * think of a name first is a dialog standing between them and the
+   * thing they asked for.
+   */
+  function saveLayoutFromMenu(menu) {
+    const lib = global.AurionChartLayouts;
+    if (!lib || !ui.chart) return;
+    const field = menu.querySelector("#tv-layout-name");
+    const name = field ? field.value : "";
+    const entry = lib.snapshot(ui.chart, ui.ctx || {}, name);
+    layoutsWrite(lib.save(layoutsRead(), entry));
+    const lbl = $("tv-layout-label");
+    if (lbl) lbl.textContent = entry.name;
+    menu.innerHTML = menuLayouts();
   }
 
   /* =============================================================== rail == */
@@ -2532,6 +2667,15 @@
           }
         }
         if (name === "settings") openMenu(menu, name, menuSettings());
+        if (name === "layout") {
+          const el = openMenu(menu, name, menuLayouts());
+          const field = el.querySelector("#tv-layout-name");
+          /* Enter saves. A one-field form that only submits by mouse is
+             a form people fill in and then walk away from. */
+          if (field) field.onkeydown = (ev) => {
+            if (ev.key === "Enter") { ev.preventDefault(); saveLayoutFromMenu(el); }
+          };
+        }
         return;
       }
       if (e.target.closest("#tv-back")) {
@@ -2645,7 +2789,23 @@
         const cross = e.target.closest("[data-cross]");
         if (cross) { c.setCrosshair(cross.dataset.cross); menu.innerHTML = menuSettings(); return; }
         const mag = e.target.closest("[data-magnet]");
-        if (mag) { c.setMagnet(mag.dataset.magnet); markTool(); menu.innerHTML = menuSettings(); }
+        if (mag) { c.setMagnet(mag.dataset.magnet); markTool(); menu.innerHTML = menuSettings(); return; }
+
+        /* ---- layouts ------------------------------------------------ */
+        if (e.target.closest("#tv-layout-save")) { saveLayoutFromMenu(menu); return; }
+        const open = e.target.closest("[data-layout-load]");
+        if (open) {
+          const lib = global.AurionChartLayouts;
+          closeMenu();
+          applyLayout(lib && lib.find(layoutsRead(), open.dataset.layoutLoad));
+          return;
+        }
+        const drop = e.target.closest("[data-layout-del]");
+        if (drop) {
+          const lib = global.AurionChartLayouts;
+          if (lib) layoutsWrite(lib.remove(layoutsRead(), drop.dataset.layoutDel));
+          menu.innerHTML = menuLayouts();
+        }
       });
 
       /* ---- the replay transport ------------------------------------ */

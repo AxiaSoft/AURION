@@ -2331,3 +2331,57 @@ body.ea-offline .chart-box::after {
      the tool, the hint and the tick to fit first. */
   .tv-clock, .tv-status .tv-div:last-of-type { display: none }
 }
+
+/* ==========================================================================
+   Layouts
+   ==========================================================================
+   The saved-workspace menu. A row is two controls - open it, or throw it
+   away - so it is a row with a button in it rather than a button with a
+   button in it, which is invalid markup and unreachable by keyboard.
+   ========================================================================== */
+
+.tvl-save { display: flex; gap: 6px; padding: 6px 8px; align-items: center }
+.tvl-name {
+  flex: 1 1 auto; min-inline-size: 0;
+  height: 32px; padding: 0 10px;
+  border-radius: var(--radius-sm, 8px);
+  border: 1px solid var(--line);
+  background: var(--surface-2, rgb(255 255 255 / .03));
+  color: var(--ink); font: inherit; font-size: 12.5px;
+}
+.tvl-name:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px }
+.tv-btn.primary {
+  background: rgb(var(--accent-rgb) / .16);
+  border-color: rgb(var(--accent-rgb) / .34);
+  color: var(--accent);
+}
+.tv-btn.primary:hover { background: rgb(var(--accent-rgb) / .24) }
+
+.tvl-row {
+  display: flex; align-items: center; gap: 2px;
+  padding-inline: 4px;
+  border-radius: var(--radius-sm, 8px);
+}
+.tvl-row:hover { background: var(--surface-hover) }
+/* The open layout is marked, not hidden: re-applying it is how a trader
+   gets back to it after wandering off, which is most of what this list is
+   for. */
+.tvl-row.on { background: rgb(var(--accent-rgb) / .10) }
+.tvl-open {
+  flex: 1 1 auto; min-inline-size: 0;
+  display: flex; align-items: center; gap: 8px;
+  padding: 8px 6px; background: none; border: 0;
+  color: inherit; font: inherit; text-align: start; cursor: pointer;
+}
+.tvl-open .tvm-text { min-inline-size: 0 }
+.tvl-open .tvm-text b,
+.tvl-open .tvm-text small {
+  display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.tvl-open:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px }
+.tvl-row .tv-icon.tiny { flex: none }
+
+/* The header button wears the name of the layout that is loaded, so the
+   bar says which workspace this is without opening anything. A long name
+   is cut rather than allowed to push the clusters apart. */
+#tv-layout-label { max-inline-size: 13ch; overflow: hidden; text-overflow: ellipsis }
