@@ -20412,6 +20412,11 @@ function paintChartSplit(sp, cells) {
  * the air that land out of order.
  */
 async function loadSplitCell(cv, symbol, timeframe, lastEl) {
+  /* A cell that is replaying is showing history on purpose. Feeding
+     it the live series would silently take the trader back to now in
+     the middle of a replay, which is the one thing a replay must
+     never do. */
+  if (cv._rep) return;
   const key = symbol + "." + timeframe;
   if (cv._splitKey === key && cv._splitChart) { paintSplitTick(cv, symbol, lastEl); return; }
   cv._splitKey = key;
@@ -20419,6 +20424,7 @@ async function loadSplitCell(cv, symbol, timeframe, lastEl) {
   syncChartPrecision(cv._splitChart, symbol);
   const held = cachedCandlesFor(symbol, timeframe);
   if (held && held.length) {
+    cv._splitAll = held;
     cv._splitChart.setBars(held);
     paintSplitTick(cv, symbol, lastEl);
     return;
@@ -20431,6 +20437,7 @@ async function loadSplitCell(cv, symbol, timeframe, lastEl) {
     if (cv._splitKey !== key || !cv.isConnected) return;
     const bars = (c && c.data) || [];
     if (!bars.length) return;
+    cv._splitAll = bars;
     cv._splitChart.setBars(bars);
     paintSplitTick(cv, symbol, lastEl);
   } catch (e) { /* a cell with no bars stays empty rather than lying */ }
@@ -20448,6 +20455,129 @@ function paintSplitTick(cv, symbol, lastEl) {
 }
 
 /** Walk the open cells on every snapshot, so they stay live. */
+/* ===========================================================================
+   Replay, in a companion chart's own footer
+   ---------------------------------------------------------------------------
+   The workspace drives the main chart's replay itself - that engine is
+   part of the chart. A companion cell is a frame this file fills, so
+   this file replays it: the bars it already downloaded are stepped
+   through, oldest to newest, and the cell's footer carries the
+   transport. Nothing is fetched, so arming a replay on four cells at
+   once costs four slices of an array.
+   =========================================================================== */
+
+/** The canvas of one companion cell, or null. */
+function splitCanvas(n) {
+  return document.querySelector(`[data-cell-cv="${n}"]`);
+}
+
+/** Start, stop or drive the replay of one companion cell. */
+function cellReplay(n, cmd, value) {
+  const cv = splitCanvas(n);
+  if (!cv || !cv._splitChart) return;
+  const all = cv._splitAll || [];
+  const foot = document.querySelector(`[data-cell-foot="${n}"]`);
+  const stop = () => {
+    if (cv._rep && cv._rep.timer) clearInterval(cv._rep.timer);
+    cv._rep = null;
+    if (foot) { foot.hidden = true; foot.innerHTML = ""; }
+    if (all.length) cv._splitChart.setBars(all);
+    markCellReplayButton(n, false);
+  };
+  if (cmd === "toggle") {
+    if (cv._rep) { stop(); return; }
+    if (all.length < 30) { toast(I18N.t("chart.replay_nohist")); return; }
+    /* Two thirds of the way in: far enough back to have something to
+       step through, recent enough that the trader recognises where
+       they are. */
+    cv._rep = { at: Math.floor(all.length * 0.66), speed: 1, timer: 0 };
+    markCellReplayButton(n, true);
+    paintCellReplay(n);
+    return;
+  }
+  if (!cv._rep) return;
+  if (cmd === "exit") { stop(); return; }
+  if (cmd === "play") {
+    if (cv._rep.timer) { clearInterval(cv._rep.timer); cv._rep.timer = 0; }
+    else {
+      cv._rep.timer = setInterval(() => {
+        const st = cv._rep;
+        if (!st || !cv.isConnected) { stop(); return; }
+        if (st.at >= all.length - 1) { clearInterval(st.timer); st.timer = 0; paintCellReplay(n); return; }
+        st.at += 1;
+        paintCellReplay(n);
+      }, Math.max(90, Math.round(900 / (cv._rep.speed || 1))));
+    }
+  }
+  if (cmd === "fwd") cv._rep.at = Math.min(all.length - 1, cv._rep.at + 1);
+  if (cmd === "back") cv._rep.at = Math.max(1, cv._rep.at - 1);
+  if (cmd === "rewind") cv._rep.at = Math.max(1, Math.floor(all.length * 0.2));
+  if (cmd === "seek") cv._rep.at = Math.max(1, Math.min(all.length - 1, Number(value) || 1));
+  paintCellReplay(n);
+}
+
+/** The cell's header button, lit while its replay is armed. */
+function markCellReplayButton(n, on) {
+  const btn = document.querySelector(`[data-cell-replay="${n}"]`);
+  if (!btn) return;
+  btn.classList.toggle("on", Boolean(on));
+  btn.setAttribute("aria-pressed", String(Boolean(on)));
+}
+
+/** Draw the replayed window, and the transport under it. */
+function paintCellReplay(n) {
+  const cv = splitCanvas(n);
+  const foot = document.querySelector(`[data-cell-foot="${n}"]`);
+  if (!cv || !cv._rep || !foot) return;
+  const all = cv._splitAll || [];
+  const st = cv._rep;
+  cv._splitChart.setBars(all.slice(0, st.at + 1));
+  const bar = all[st.at] || {};
+  const when = String(bar.time || bar.t || "").replace("T", " ");
+  const playing = Boolean(st.timer);
+  const key = (cmd, label, path, cls) =>
+    `<button type="button" class="tvr-btn${cls ? " " + cls : ""}" data-cell-rep="${n}" data-cell-cmd="${cmd}"
+       title="${esc(label)}" aria-label="${esc(label)}">${chartIcon(path)}</button>`;
+  const I = (typeof AurionChartUI !== "undefined" && AurionChartUI.ICONS) || {};
+  foot.hidden = false;
+  foot.innerHTML = `<div class="tvr-live tvr-strip">
+      <div class="tvr-keys">
+        ${key("rewind", I18N.t("chart.replay_rewind"), I.rewind)}
+        ${key("back", I18N.t("chart.replay_back"), I.stepBack)}
+        ${key("play", playing ? I18N.t("chart.replay_pause") : I18N.t("chart.replay_play"), playing ? I.pause : I.play, "is-main")}
+        ${key("fwd", I18N.t("chart.replay_fwd"), I.stepFwd)}
+      </div>
+      <input type="range" class="tvr-seek" data-cell-seek="${n}" min="1" max="${Math.max(1, all.length - 1)}"
+             value="${st.at}" aria-label="${esc(I18N.t("chart.replay_seek"))}">
+      <b class="mono tvr-at-s">${esc(when)}</b>
+      <button type="button" class="tvr-exit" data-cell-rep="${n}" data-cell-cmd="exit">${esc(I18N.t("chart.replay_exit"))}</button>
+    </div>`;
+}
+
+/** One icon, drawn the way the workspace draws them. */
+function chartIcon(path) {
+  if (typeof AurionChartUI === "undefined" || !AurionChartUI.svg) return "";
+  return AurionChartUI.svg(path);
+}
+
+/* One listener for every companion transport, delegated off the stage
+   because the footers are written and rewritten under it. */
+function bindCellReplay() {
+  const stage = $("tv-stage");
+  if (!stage || stage._repBound) return;
+  stage._repBound = true;
+  stage.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-cell-rep]");
+    if (!b) return;
+    cellReplay(Number(b.dataset.cellRep), b.dataset.cellCmd);
+  });
+  stage.addEventListener("input", (e) => {
+    const r = e.target.closest("[data-cell-seek]");
+    if (!r) return;
+    cellReplay(Number(r.dataset.cellSeek), "seek", r.value);
+  });
+}
+
 function syncChartSplit() {
   const st = S._split;
   if (!st || !Array.isArray(st.cells)) return;
@@ -20525,7 +20655,10 @@ function bindChartDesk() {
          The workspace builds the frames; this fills them, because
          only the desk knows how to get bars for an instrument and
          what the tick stream is. */
-      onSplit: (sp, cells) => paintChartSplit(sp, cells),
+      onSplit: (sp, cells) => { paintChartSplit(sp, cells); bindCellReplay(); },
+      /* A companion cell's replay. The workspace owns the button and
+         the footer; the bars are here, so the stepping is here. */
+      onCellReplay: (n, cmd) => cellReplay(n, cmd),
       // Strategy signals are premium and they come from the engine, so the
       // switch in the chart's settings menu is answered here rather than in
       // the interface layer.

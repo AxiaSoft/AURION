@@ -158,6 +158,16 @@
     /* Putting the current arrangement away: a disk, drawn as the shape
        it is rather than as the floppy nobody under thirty has held. */
     save: "M5 5h11l3 3v11H5z|M8 5v5h7V5|M8 19v-5h8v5",
+    /* The panel that holds what used to crowd the header: three
+       sliders, which is what every chart site draws for "how this
+       chart is set up". */
+    sliders: "M4 7h10|M18 7h2|M4 12h4|M12 12h8|M4 17h12|M20 17h0",
+    /* One cell filling the stage, and the way back out of it. */
+    expand: "M4 10V4h6|M20 14v6h-6|M4 4l6 6|M20 20l-6-6",
+    shrink: "M10 4v6H4|M14 20v-6h6|M10 10L4 4|M14 14l6 6",
+    /* Renaming a saved layout: a pencil, smaller than the drawing
+       one so it reads as an edit rather than as a tool. */
+    rename: "M4 20h4L18.5 9.5l-4-4L4 16v4|M14 6l4 4",
   };
 
   function svg(path, cls) {
@@ -575,100 +585,112 @@
     </button>`;
   }
 
+  /* ---------------------------------------------------------------
+     One chart, with its own header and its own footer.
+
+     Reported: "the charts that come beside the main chart look
+     different from the main one, I want them to look the same", and
+     "the instrument and interval pickers in the header should come
+     onto the main chart the way the other charts have them".
+
+     So there is one shape and the main chart wears it too. #tv-chartbox
+     is still never rebuilt - it is the canvas the tools, the drawings
+     and the order ticket all point at - it is simply wrapped in the
+     same cell chrome everything else on the stage uses.
+     --------------------------------------------------------------- */
+
+  /** The selects, the price, replay and maximise. The same for every cell. */
+  function cellTopHtml(n, o) {
+    o = o || {};
+    const cur = o.symbol || "";
+    const tfs = TIMEFRAMES.map((t) =>
+      `<option value="${t.id}"${t.id === o.timeframe ? " selected" : ""}>${esc(t.short)}</option>`).join("");
+    /* The instrument opens the searchable list rather than being a
+       <select>: a desk can have dozens of charts attached and a drop
+       list with no search is a list nobody can get to the end of.
+       The chosen value lives on the button, so a cell can be read
+       without asking the menu what it last did. */
+    return `<header class="tv-cell-top">
+        <button type="button" class="tv-cell-sym" data-cell-sym="${n}" data-value="${esc(cur)}"
+                aria-haspopup="menu" aria-expanded="false"
+                aria-label="${esc(tt("chart.switch_symbol", "Switch instrument"))}"
+                title="${esc(tt("chart.switch_symbol", "Switch instrument"))}">${esc(cur)}${svg(I.chevron, "tv-sym-caret down")}</button>
+        <select class="tv-cell-tf" data-cell-tf="${n}"
+                aria-label="${esc(tt("markets.timeframe", "Timeframe"))}">${tfs}</select>
+        <b class="mono tv-cell-last" data-cell-last="${n}"></b>
+        ${n === 1 ? `<span class="tv-cell-chg mono" id="tv-cell-chg"></span>` : ""}
+        <span class="tv-spacer"></span>
+        <!-- Replay belongs to a chart, not to the workspace: with four
+             of them on the stage there is no such thing as "the"
+             replay. Each cell arms its own, and the transport appears
+             in that cell's footer. -->
+        <button type="button" class="tv-cell-btn" data-cell-replay="${n}"
+                aria-pressed="false"
+                title="${esc(tt("chart.replay", "Replay"))}"
+                aria-label="${esc(tt("chart.replay", "Replay"))}">${svg(I.play)}</button>
+        <button type="button" class="tv-cell-btn" data-cell-max="${n}"
+                aria-pressed="false"
+                title="${esc(tt("chart.cell_max", "Full screen this chart"))}"
+                aria-label="${esc(tt("chart.cell_max", "Full screen this chart"))}">${svg(I.expand)}</button>
+      </header>`;
+  }
+
+  /** The footer a cell's replay transport is drawn into. Empty until armed. */
+  function cellFootHtml(n) {
+    return `<footer class="tv-cell-foot" data-cell-foot="${n}" hidden></footer>`;
+  }
+
   function topHtml(o) {
-    const tfs = QUICK_TF.map((id) => `<button type="button" class="tvt-seg${id === o.timeframe ? " on" : ""}"
-        data-tf="${id}">${esc((TIMEFRAMES.find((t) => t.id === id) || {}).short || id)}</button>`).join("");
+    /* ---------------------------------------------------------------
+       The workspace bar, emptied.
+
+       Reported: "everything that is in the header should be removed
+       and go into the instrument headers; if they do not fit, put
+       them in a panel so they are easy to reach - except opening and
+       closing the side panel and the positions panel."
+
+       So what is left here is the way out, the two panel switches,
+       and ONE button that opens the rest as a panel. The instrument,
+       the interval, the price and replay all moved onto the chart
+       they belong to; how the chart is drawn - type, indicators,
+       settings, layouts, undo, redo, the gap at the live edge - is
+       behind the panel button, because none of it is touched while
+       reading a chart and all of it was competing with the chart for
+       the same strip of screen.
+       --------------------------------------------------------------- */
     return `<header class="tv-top">
       <button type="button" class="tv-icon" id="tv-back" title="${esc(tt("common.back", "Back"))}"
               aria-label="${esc(tt("common.back", "Back"))}">${svg(I.chevron, "flip")}</button>
-      <button type="button" class="tv-sym" data-menu="symbol" aria-haspopup="true"
-              title="${esc(tt("chart.switch_symbol", "Switch instrument"))}">
-        <!-- The instrument, and nothing else.
-
-             It used to carry the timeframe too, which put a second
-             copy of it in the header: the segmented strip and the
-             "More" menu immediately to the right are both the
-             timeframe, and they are the ones you can actually press.
-             A third, unpressable copy inside the instrument button
-             only made the label long enough to look crowded. -->
-        <b>${esc(o.symbol)}</b>
-        ${svg(I.chevron, "tv-sym-caret")}
-      </button>
-      <!-- The price, in the header.
-           A chart page that does not state the last price makes the
-           trader read it off the axis, and the axis is wherever the
-           crosshair last left it. Last, then the change on the day as
-           a signed chip: the two facts every chart site leads with,
-           and the two this header was missing. Empty until the first
-           tick lands, rather than seeded with a zero that would be
-           read as a price. -->
-      <div class="tv-quote" id="tv-quote" hidden>
-        <b class="mono tv-quote-last" id="tv-quote-last"></b>
-        <span class="tv-quote-chg mono" id="tv-quote-chg"></span>
-      </div>
-      <div class="tv-seg" role="group" aria-label="${esc(tt("markets.timeframe", "Timeframe"))}">${tfs}</div>
-      <button type="button" class="tv-btn" data-menu="tf" aria-haspopup="true">${svg(I.clock)}<span class="tvb-label" id="tv-tf-more">${esc(tt("chart.more_tf", "More"))}</span></button>
-      <!-- No period strip here. Dragging the chart is the whole of
-           "show me further back" now, and reaching the oldest bar
-           fetches the next window by itself. -->
-      <span class="tv-div"></span>
-      <button type="button" class="tv-btn" data-menu="type" aria-haspopup="true">${svg(I.chart)}<span class="tvb-label" id="tv-type-label">Candles</span></button>
-      <button type="button" class="tv-btn" data-menu="indicators" aria-haspopup="true">${svg(I.indicators)}<span class="tvb-label">${esc(tt("chart.indicators", "Indicators"))}</span></button>
-      <button type="button" class="tv-btn" data-menu="settings" aria-haspopup="true">${svg(I.settings)}<span class="tvb-label">${esc(tt("chart.settings", "Settings"))}</span></button>
-      <!-- Layouts.
-
-           The one thing every public chart site has in this bar that
-           this desk did not. A trader who had built a setup - the
-           cloud, a log scale, the 4h - rebuilt it by hand on every
-           instrument, because the workspace was stored as exactly one
-           state that the next change overwrote. This is the same
-           information with a name on it, and room for more than one. -->
-      <button type="button" class="tv-btn" data-menu="layout" aria-haspopup="true"
-              title="${esc(tt("chart.layouts", "Layouts"))}">${svg(I.layout)}<span class="tvb-label" id="tv-layout-label">${esc(tt("chart.layouts", "Layouts"))}</span></button>
-      <!-- Replay, in the header and in red.
-
-           It used to be a tab in the side panel, which put the one
-           control that changes what the whole workspace IS three
-           steps away - open the panel, find the tab, fill the form -
-           and left it sitting in the strip as a permanent tab whose
-           contents were a form for most of the chart's life. Asked
-           for directly: take replay out of the side panel, put it in
-           the chart header in red with a play icon, and open a modal
-           to pick the dates.
-
-           Red because this is a mode, not a view. Everything else in
-           this header changes how the chart is drawn; this one makes
-           it stop being a chart of now, and that deserves to look
-           different from its neighbours. It stays red and pressed
-           while a replay is running, so the state is readable from
-           the header without opening anything. -->
-      <button type="button" class="tv-btn tv-replay" id="tv-replay" aria-haspopup="dialog"
-              aria-pressed="false" title="${esc(tt("chart.replay", "Replay"))}">${svg(I.play)}<span class="tvb-label">${esc(tt("chart.replay", "Replay"))}</span></button>
       <span class="tv-spacer"></span>
-      <button type="button" class="tv-icon" id="tv-undo" title="${esc(tt("draw.undo", "Undo"))} (Ctrl+Z)" disabled>${svg(I.undo)}</button>
-      <button type="button" class="tv-icon" id="tv-redo" title="${esc(tt("chart.redo", "Redo"))} (Ctrl+Shift+Z)" disabled>${svg(I.redo)}</button>
+      <!-- The panel. One button, and everything that used to crowd
+           this bar is inside it, still as the same menus. -->
+      <button type="button" class="tv-btn tv-kit-btn" id="tv-kit" aria-haspopup="true" aria-expanded="false"
+              aria-controls="tv-kit-pop"
+              title="${esc(tt("chart.chart_tools", "Chart tools"))}">${svg(I.sliders)}<span class="tvb-label">${esc(tt("chart.chart_tools", "Chart tools"))}</span></button>
       <span class="tv-div"></span>
-      <!-- Room at the live edge, as one switch rather than a slider.
-
-           It was a labelled range from 0 to 60 bars sitting on the
-           chart itself, which asked the trader to pick a number in a
-           unit that changes meaning every time they zoom. There is one
-           sensible amount and this turns it on: 15% of the window,
-           held against the newest candle. -->
-      <button type="button" class="tv-icon" id="tv-headgap"
-              title="${esc(tt("chart.head_gap", "Room at the live edge"))}"
-              aria-label="${esc(tt("chart.head_gap", "Room at the live edge"))}"
-              aria-pressed="false">${svg(I.headgap)}</button>
       <button type="button" class="tv-icon" id="tv-pos-toggle" title="${esc(tt("chart.positions_dock", "Open positions"))}"
               aria-pressed="false" aria-controls="tv-posdock">${svg(I.posdock)}<span class="tv-icon-n" id="tv-pos-toggle-n" hidden></span></button>
       <button type="button" class="tv-icon" id="tv-dock-toggle" title="${esc(tt("chart.panel", "Side panel"))}" aria-pressed="true">${svg(I.panel)}</button>
-    </header>`;
-    /* No fullscreen toggle here any more.
-       The chart is opened fullscreen from the grid and the back button
-       beside the instrument is the way out, so a second control that
-       only ever un-did the state the page had just been opened in was
-       one button too many -- and the easiest one to hit by accident on
-       a phone, where it sat directly under the thumb. */
+    </header>
+    <!-- Out of the bar, so nothing in it can be pushed off the edge at
+         a narrow width. It is a panel of the same buttons that were in
+         the header, each one still opening its own menu. -->
+    <div class="tv-kit" id="tv-kit-pop" hidden role="group"
+         aria-label="${esc(tt("chart.chart_tools", "Chart tools"))}">
+      <button type="button" class="tv-btn" data-menu="type" aria-haspopup="true">${svg(I.chart)}<span class="tvb-label" id="tv-type-label">Candles</span></button>
+      <button type="button" class="tv-btn" data-menu="indicators" aria-haspopup="true">${svg(I.indicators)}<span class="tvb-label">${esc(tt("chart.indicators", "Indicators"))}</span></button>
+      <button type="button" class="tv-btn" data-menu="settings" aria-haspopup="true">${svg(I.settings)}<span class="tvb-label">${esc(tt("chart.settings", "Settings"))}</span></button>
+      <button type="button" class="tv-btn" data-menu="layout" aria-haspopup="true"
+              title="${esc(tt("chart.layouts", "Layouts"))}">${svg(I.layout)}<span class="tvb-label" id="tv-layout-label">${esc(tt("chart.layouts", "Layouts"))}</span></button>
+      <div class="tv-kit-row">
+        <button type="button" class="tv-icon" id="tv-undo" title="${esc(tt("draw.undo", "Undo"))} (Ctrl+Z)" disabled>${svg(I.undo)}</button>
+        <button type="button" class="tv-icon" id="tv-redo" title="${esc(tt("chart.redo", "Redo"))} (Ctrl+Shift+Z)" disabled>${svg(I.redo)}</button>
+        <button type="button" class="tv-icon" id="tv-headgap"
+                title="${esc(tt("chart.head_gap", "Room at the live edge"))}"
+                aria-label="${esc(tt("chart.head_gap", "Room at the live edge"))}"
+                aria-pressed="false">${svg(I.headgap)}</button>
+      </div>
+    </div>`;
   }
 
   function dockHtml(o) {
@@ -751,7 +773,10 @@
        The markup is emitted once and the strip is re-pointed by
        replaySession() rather than rebuilt, so entering replay cannot
        disturb the drawing state the other panes are holding. */
-    tabs.push(["replay", tt("chart.replay", "Replay"), "tvd-replay", "play"]);
+    /* No Replay tab. The transport lives in the footer of the chart
+       it belongs to now - asked for in those words - and with four
+       charts possible on one stage a single tab could not have said
+       which of them it was driving. */
 
     /* Icons, not words.
      *
@@ -807,7 +832,7 @@
         </div>
         <button type="button" class="tvd-close" id="tv-dock-close" aria-label="${esc(tt("common.close", "Close"))}">${svg(I.close)}</button>
       </div>
-      ${pane("replay", "tvd-replay")}
+
       <!-- Activity: what the desk is doing to this chart, and where
            it got to.
 
@@ -877,6 +902,8 @@
              the desk when a split is chosen; see tv-grid in
              chart.css and paintChartSplit in app.js. -->
         <div class="tv-stage" id="tv-stage" data-split="1">
+         <div class="tv-cell tv-cell-main" data-cell="1">
+          ${cellTopHtml(1, o)}
           <div class="chart-box" id="tv-chartbox">
             <canvas id="cv-desk"></canvas>
             <div class="tv-style" id="tv-style" hidden></div>
@@ -893,6 +920,8 @@
                 title="${esc(tt("chart.to_latest", "Go to the latest candle"))}">${svg(I.toEnd)}</button>
             </div>
           </div>
+          ${cellFootHtml(1)}
+         </div>
         </div>
         <!-- Open positions, under the chart and only under the chart.
 
@@ -955,6 +984,12 @@
   global.AurionChartUI = {
     GROUPS, TOOL_BY_ID, CHART_TYPES, TIMEFRAMES, INDICATOR_GROUPS, INDICATOR_TEXT, ICONS: I,
     html, svg, esc, tt, nameOf, indicatorText, state: ui,
+    /* The second half of this file builds companion cells, and a cell
+       is a cell: the same header and the same footer as the main
+       chart, from the same two builders, so the trader cannot find a
+       difference between the chart they opened and the ones beside
+       it. */
+    cellTopHtml, cellFootHtml,
   };
 })(typeof window !== "undefined" ? window : this);
 
@@ -1295,11 +1330,25 @@
       const facts = [d.symbol, d.timeframe,
         d.indicators ? tt("chart.layout_n_ind", "{n} indicators").replace("{n}", d.indicators) : ""]
         .filter(Boolean).join(" · ");
+      /* The tick is .tvl-tick, not .tvm-tick.
+         Reported: "when I save a layout a huge tick appears and my
+         layout is not shown." It was shown - behind a 24px SVG with
+         no size rule of its own, because the only rule that sizes
+         that class is written for .tvm-row and this is a .tvl-row.
+         An unsized inline SVG takes the width of its box, so the mark
+         meaning "this is the layout you are on" grew to fill the
+         menu and covered the name it was marking. */
       return `<div class="tvl-row${here ? " on" : ""}" data-layout="${esc(l.id)}">
         <button type="button" class="tvl-open" data-layout-load="${esc(l.id)}">
+          ${here ? svg(I.tick, "tvl-tick") : `<span class="tvl-dot"></span>`}
           <span class="tvm-text"><b>${esc(l.name)}</b><small>${esc(facts)}</small></span>
-          ${here ? svg(I.tick, "tvm-tick") : ""}
         </button>
+        <button type="button" class="tv-icon tiny" data-layout-rename="${esc(l.id)}"
+          title="${esc(tt("chart.layout_rename", "Rename"))}"
+          aria-label="${esc(tt("chart.layout_rename", "Rename"))} ${esc(l.name)}">${svg(I.rename)}</button>
+        <button type="button" class="tv-icon tiny" data-layout-update="${esc(l.id)}"
+          title="${esc(tt("chart.layout_update", "Save this chart over it"))}"
+          aria-label="${esc(tt("chart.layout_update", "Save this chart over it"))} ${esc(l.name)}">${svg(I.save)}</button>
         <button type="button" class="tv-icon tiny danger" data-layout-del="${esc(l.id)}"
           title="${esc(tt("common.delete", "Remove"))}"
           aria-label="${esc(tt("common.delete", "Remove"))} ${esc(l.name)}">${svg(I.trash)}</button>
@@ -1332,8 +1381,7 @@
                autocomplete="off" placeholder="${esc(suggestion)}"
                aria-label="${esc(tt("chart.layout_name", "Layout name"))}" />
         <button type="button" class="tv-btn primary" id="tv-layout-save"
-                aria-label="${esc(tt("common.save", "Save"))}"
-                title="${esc(tt("common.save", "Save"))}">${svg(I.save)}</button>
+                title="${esc(tt("common.save", "Save"))}">${svg(I.save)}<span class="tvb-label">${esc(tt("common.save", "Save"))}</span></button>
       </div>
       <p class="tvm-note">${esc(tt("chart.layout_hint", "The interval, the candle type, the indicators and the scales. Drawings stay with their instrument."))}</p>
       ${saved.length ? `<div class="tvm-sec">${esc(tt("chart.layout_saved", "Saved"))}</div>${rows}`
@@ -1411,9 +1459,14 @@
     stage.style.setProperty("--tv-cols", String(sp.cols));
     stage.style.setProperty("--tv-rows", String(sp.rows));
 
-    const have = stage.querySelectorAll(".tv-cell").length;
-    for (let i = have; i < sp.cells - 1; i++) stage.appendChild(cellEl(i + 1));
-    stage.querySelectorAll(".tv-cell").forEach((el, i) => {
+    /* The companions only. The main cell is a .tv-cell too now - it
+       wears the same chrome as the rest, which is the whole point -
+       so every count and every sweep here has to say so, or cell one
+       would be hidden the moment the stage went back to a single
+       chart. */
+    const have = stage.querySelectorAll(".tv-cell:not(.tv-cell-main)").length;
+    for (let i = have; i < sp.cells - 1; i++) stage.appendChild(cellEl(i + 2));
+    stage.querySelectorAll(".tv-cell:not(.tv-cell-main)").forEach((el, i) => {
       /* Hidden rather than removed, so a trader flipping between two
          and four does not lose the instruments they chose for cells
          three and four on the way past. */
@@ -1423,35 +1476,160 @@
     if (ui.chart && typeof ui.chart.resize === "function") ui.chart.resize();
   }
 
+  /** One interval coarser than this one, or the same at the top. */
+  function nextTimeframe(id) {
+    const at = TIMEFRAMES.findIndex((t) => t.id === id);
+    if (at < 0) return id || "M15";
+    return (TIMEFRAMES[at + 1] || TIMEFRAMES[at]).id;
+  }
+
+  const cellTopHtml = (n, o) => global.AurionChartUI.cellTopHtml(n, o);
+  const cellFootHtml = (n) => global.AurionChartUI.cellFootHtml(n);
+
   function cellEl(n) {
     const el = document.createElement("div");
     el.className = "tv-cell";
     el.dataset.cell = String(n);
-    const syms = (ui.ctx && ui.ctx.symbols) || [];
-    const opts = syms.map((s) => `<option value="${esc(s.symbol)}">${esc(s.symbol)}</option>`).join("");
-    const tfs = TIMEFRAMES.map((t) => `<option value="${t.id}">${esc(t.short)}</option>`).join("");
-    el.innerHTML = `<header class="tv-cell-top">
-        <select class="tv-cell-sym" data-cell-sym="${n}"
-                aria-label="${esc(tt("chart.switch_symbol", "Switch instrument"))}">${opts}</select>
-        <select class="tv-cell-tf" data-cell-tf="${n}"
-                aria-label="${esc(tt("markets.timeframe", "Timeframe"))}">${tfs}</select>
-        <span class="tv-spacer"></span>
-        <b class="mono tv-cell-last" data-cell-last="${n}"></b>
-      </header>
-      <div class="tv-cell-box"><canvas data-cell-cv="${n}"></canvas></div>`;
+    el.innerHTML = cellTopHtml(n, {
+      /* A companion opens on the instrument the workspace is on, one
+         interval up: two views of the same market is the arrangement
+         traders reach for first, and an empty frame asking to be
+         configured is not. */
+      symbol: (ui.ctx && ui.ctx.symbol) || "",
+      timeframe: nextTimeframe((ui.ctx && ui.ctx.timeframe) || ""),
+    })
+      + `<div class="tv-cell-box"><canvas data-cell-cv="${n}"></canvas></div>`
+      + cellFootHtml(n);
     return el;
   }
 
   /** What each companion cell is currently set to, for the desk. */
   function cellStates(stage) {
-    return [...stage.querySelectorAll(".tv-cell")].map((el) => ({
+    return [...stage.querySelectorAll(".tv-cell:not(.tv-cell-main)")].map((el) => ({
       n: Number(el.dataset.cell),
       on: !el.hidden,
-      symbol: el.querySelector("[data-cell-sym]")?.value || "",
+      symbol: el.querySelector("[data-cell-sym]")?.dataset.value || "",
       timeframe: el.querySelector("[data-cell-tf]")?.value || "",
       canvas: el.querySelector("[data-cell-cv]"),
       last: el.querySelector("[data-cell-last]"),
     }));
+  }
+
+  /* ---------------------------------------------------------------
+     One chart, filling the stage.
+
+     Asked for: "add a way, in the multi-chart arrangement, to put one
+     chart full screen and bring it back again, for all of the charts."
+     It is a state on the stage rather than the browser's fullscreen:
+     the trader wants THIS frame to have the room, with the rail, the
+     panel and the positions dock all still there, which element
+     fullscreen would take away.
+
+     Pressing the same button again restores the arrangement, and so
+     does Escape; the split itself is untouched, so what comes back is
+     exactly what was there before.
+     --------------------------------------------------------------- */
+  function maximiseCell(n) {
+    const stage = $("tv-stage");
+    if (!stage) return;
+    const want = stage.dataset.max === String(n) ? 0 : n;
+    if (want) stage.dataset.max = String(want);
+    else delete stage.dataset.max;
+    stage.querySelectorAll(".tv-cell").forEach((el) => {
+      const on = want && Number(el.dataset.cell) === want;
+      el.classList.toggle("is-max", Boolean(on));
+      const btn = el.querySelector("[data-cell-max]");
+      if (btn) {
+        btn.setAttribute("aria-pressed", on ? "true" : "false");
+        btn.innerHTML = svg(on ? I.shrink : I.expand);
+        const label = tt(on ? "chart.cell_min" : "chart.cell_max",
+          on ? "Back to the arrangement" : "Full screen this chart");
+        btn.title = label;
+        btn.setAttribute("aria-label", label);
+      }
+    });
+    /* Every canvas on the stage has just changed size. */
+    if (ui.chart && typeof ui.chart.resize === "function") ui.chart.resize();
+    if (ui.ctx && ui.ctx.onSplit) ui.ctx.onSplit(SPLIT_BY_ID[splitRead()], cellStates(stage));
+  }
+
+  /**
+   * Replay, per chart, from the chart's own header.
+   *
+   * Reported: "instead of showing replay inside Trade, show it in the
+   * footer of each of the charts, even when there is only one chart."
+   *
+   * Cell one is the workspace's own chart, so it drives the replay
+   * engine that is already here. A companion is a frame the desk
+   * fills, so its transport is handed to the desk through
+   * ctx.onCellReplay - this file does not know where its bars came
+   * from and must not guess.
+   */
+  function toggleCellReplay(n) {
+    if (n === 1) {
+      const c = ui.chart;
+      if (c && c.replay) {
+        replayHalt();
+        c.stopReplay();
+        replaySession(false);
+        return;
+      }
+      openReplayModal();
+      return;
+    }
+    if (ui.ctx && typeof ui.ctx.onCellReplay === "function") ui.ctx.onCellReplay(n, "toggle");
+  }
+
+  /**
+   * The instrument list, opened from one cell's header.
+   *
+   * The same searchable menu the workspace has always used, anchored
+   * to the button that asked for it and told which cell it is
+   * choosing for. Cell one re-charts the desk; a companion only
+   * changes its own frame.
+   */
+  function openCellSymbols(btn) {
+    const n = Number(btn.dataset.cellSym);
+    const draw = (q) => {
+      const el = openMenu(btn, "cell-sym-" + n, menuSymbols(q || ""));
+      const field = el.querySelector("#tv-sym-q");
+      if (field) {
+        field.focus();
+        field.setSelectionRange(field.value.length, field.value.length);
+        field.oninput = () => draw(field.value);
+      }
+      el.addEventListener("click", (e) => {
+        const row = e.target.closest("[data-pick-sym]");
+        if (!row) return;
+        e.stopPropagation();
+        closeMenu();
+        pickCellSymbol(n, row.dataset.pickSym);
+      });
+      return el;
+    };
+    draw("");
+  }
+
+  function pickCellSymbol(n, symbol) {
+    if (!symbol) return;
+    const btn = document.querySelector(`[data-cell-sym="${n}"]`);
+    if (btn) {
+      btn.dataset.value = symbol;
+      btn.childNodes[0] ? (btn.childNodes[0].nodeValue = symbol) : (btn.textContent = symbol);
+    }
+    if (n === 1) {
+      /* Re-charting the instrument already shown would tear the
+         workspace down and rebuild it for no visible change. */
+      if (symbol !== ui.ctx.symbol && ui.ctx.onSymbol) ui.ctx.onSymbol(symbol);
+      return;
+    }
+    const stage = $("tv-stage");
+    if (stage && ui.ctx.onSplit) ui.ctx.onSplit(SPLIT_BY_ID[splitRead()], cellStates(stage));
+  }
+
+  /** The footer of one cell, and whether it is showing anything. */
+  function cellFoot(n) {
+    return document.querySelector(`[data-cell-foot="${n}"]`);
   }
 
   function saveLayoutFromMenu(menu) {
@@ -2195,24 +2373,23 @@
    * edit intact when the replay ends.
    */
   function replaySession(on) {
-    const tabR = $("tvd-tab-replay");
-    const tabT = $("tvd-tab-trade");
-    if (tabR) tabR.hidden = !on;
-    if (tabT) tabT.hidden = Boolean(on);
-    const btn = $("tv-replay");
-    if (btn) btn.setAttribute("aria-pressed", String(Boolean(on)));
+    const btn = document.querySelector('[data-cell-replay="1"]');
+    if (btn) {
+      btn.setAttribute("aria-pressed", String(Boolean(on)));
+      btn.classList.toggle("on", Boolean(on));
+    }
     const tv = $("tv");
     if (tv) tv.classList.toggle("is-replay", Boolean(on));
-    if (on) { renderReplay(); showDock("replay"); return; }
-    /* Leaving. Whatever tab is showing, it must not be the one that
-       has just been hidden - a selected tab with display:none is a
-       panel that looks empty and cannot be fixed by clicking. */
-    if (ui.dockTab === "replay") showDock($("tvd-tab-trade") ? "trade" : "objects");
+    const foot = cellFoot(1);
+    if (foot) foot.hidden = !on;
+    if (on) { renderReplay(); return; }
+    if (foot) foot.innerHTML = "";
   }
 
   function renderReplay() {
-    const host = $("tvd-replay");
+    const host = cellFoot(1);
     if (!host) return;
+    host.hidden = false;
     const c = ui.chart;
     const st = c && typeof c.replayState === "function" ? c.replayState() : null;
 
@@ -2805,9 +2982,36 @@
       if (b) pickTool(b.dataset.tool);
     };
 
+    /* ---- the chart-tools panel ---------------------------------------- */
+    /* One button in the bar, everything else behind it. The panel is
+       closed by choosing something in it, by pressing the button
+       again, and by a click anywhere else - the last of those is what
+       stops it sitting open over the chart after the trader has moved
+       on. */
+    const kitBtn = $("tv-kit");
+    const kitPop = $("tv-kit-pop");
+    function showKit(on) {
+      if (!kitPop || !kitBtn) return;
+      kitPop.hidden = !on;
+      kitBtn.setAttribute("aria-expanded", on ? "true" : "false");
+      kitBtn.classList.toggle("on", Boolean(on));
+    }
+    ui.showKit = showKit;
+    if (kitBtn) kitBtn.onclick = (e) => { e.stopPropagation(); showKit(kitPop && kitPop.hidden); };
+    document.addEventListener("click", (e) => {
+      if (!kitPop || kitPop.hidden) return;
+      if (e.target.closest && (e.target.closest("#tv-kit-pop") || e.target.closest("#tv-kit"))) return;
+      /* A menu opened FROM the panel is parented to <body>, so a click
+         in it is not a click in the panel - and closing the panel
+         underneath an open menu would leave the menu anchored to
+         nothing. */
+      if (e.target.closest && e.target.closest(".tv-menu")) return;
+      showKit(false);
+    });
+
     /* ---- top bar ------------------------------------------------------- */
     const top = document.querySelector(".tv-top");
-    if (top) top.onclick = (e) => {
+    const onTopClick = (e) => {
       const tf = e.target.closest("[data-tf]");
       if (tf) { if (ctx.onTimeframe) ctx.onTimeframe(tf.dataset.tf); return; }
       const menu = e.target.closest("[data-menu]");
@@ -2869,6 +3073,11 @@
         return;
       }
     };
+    if (top) top.onclick = onTopClick;
+    /* The panel's buttons are the header's buttons, moved. One handler
+       serves both so a menu cannot behave differently depending on
+       which strip it was opened from. */
+    if (kitPop) kitPop.onclick = onTopClick;
 
     /* ---- overlays: the FAB and the two scrims --------------------------
      *
@@ -2967,6 +3176,44 @@
           const lib = global.AurionChartLayouts;
           closeMenu();
           applyLayout(lib && lib.find(layoutsRead(), open.dataset.layoutLoad));
+          return;
+        }
+        const rename = e.target.closest("[data-layout-rename]");
+        if (rename) {
+          const lib = global.AurionChartLayouts;
+          const id = rename.dataset.layoutRename;
+          const row = rename.closest(".tvl-row");
+          const cur = lib && lib.find(layoutsRead(), id);
+          if (!lib || !cur || !row) return;
+          /* Edited in the row, not in a prompt: the browser's own
+             dialog steals the window and looks like it belongs to
+             another application. Enter keeps it, Escape leaves it. */
+          row.innerHTML = `<input type="text" class="tvl-name tvl-rename" maxlength="${lib.NAME_MAX}"
+            value="${esc(cur.name)}" aria-label="${esc(tt("chart.layout_name", "Layout name"))}">`;
+          const field = row.querySelector(".tvl-rename");
+          const done = (keep) => {
+            if (keep) layoutsWrite(lib.rename(layoutsRead(), id, field.value));
+            menu.innerHTML = menuLayouts();
+          };
+          field.focus();
+          field.select();
+          field.onkeydown = (ev) => {
+            if (ev.key === "Enter") { ev.preventDefault(); done(true); }
+            if (ev.key === "Escape") { ev.preventDefault(); done(false); }
+          };
+          field.onblur = () => done(true);
+          return;
+        }
+        const over = e.target.closest("[data-layout-update]");
+        if (over) {
+          const lib = global.AurionChartLayouts;
+          const cur = lib && lib.find(layoutsRead(), over.dataset.layoutUpdate);
+          if (lib && cur && ui.chart) {
+            const next = lib.snapshot(ui.chart, ui.ctx || {}, cur.name);
+            next.id = cur.id;
+            layoutsWrite(lib.save(layoutsRead(), next));
+          }
+          menu.innerHTML = menuLayouts();
           return;
         }
         const drop = e.target.closest("[data-layout-del]");
@@ -3415,8 +3662,24 @@
          morning. */
       applySplit(splitRead());
       stage.addEventListener("change", (e) => {
-        if (!e.target.closest("[data-cell-sym], [data-cell-tf]")) return;
+        const tf = e.target.closest("[data-cell-tf]");
+        if (!tf) return;
+        /* Cell one IS the workspace. Its interval is the one that used
+           to live in the header, so changing it re-charts the desk
+           rather than filling a companion frame. */
+        if (e.target.closest(".tv-cell-main")) {
+          if (ctx.onTimeframe) ctx.onTimeframe(tf.value);
+          return;
+        }
         if (ui.ctx.onSplit) ui.ctx.onSplit(SPLIT_BY_ID[splitRead()], cellStates(stage));
+      });
+      stage.addEventListener("click", (e) => {
+        const max = e.target.closest("[data-cell-max]");
+        if (max) { maximiseCell(Number(max.dataset.cellMax)); return; }
+        const rep = e.target.closest("[data-cell-replay]");
+        if (rep) { toggleCellReplay(Number(rep.dataset.cellReplay)); return; }
+        const sym = e.target.closest("[data-cell-sym]");
+        if (sym) { openCellSymbols(sym); return; }
       });
     }
 
@@ -3487,20 +3750,25 @@
    * is.
    */
   function paintQuote(q) {
-    const box = $("tv-quote");
-    if (!box) return;
+    /* In the main chart's own header, beside its instrument, because
+       that is where the price of THAT chart belongs once there can be
+       four of them on the stage. The companions are painted by the
+       desk through the same [data-cell-last] hook. */
+    const lastEl = document.querySelector('[data-cell-last="1"]');
+    const chg = $("tv-cell-chg");
     const last = q && Number(q.last);
-    if (!Number.isFinite(last)) { box.hidden = true; return; }
-    box.hidden = false;
-    const lastEl = $("tv-quote-last");
+    if (!Number.isFinite(last)) {
+      if (lastEl) lastEl.textContent = "";
+      if (chg) { chg.textContent = ""; chg.className = "tv-cell-chg mono"; }
+      return;
+    }
     if (lastEl) lastEl.textContent = q.lastText || String(last);
-    const chg = $("tv-quote-chg");
     if (!chg) return;
     const pct = Number(q.pct);
-    if (!Number.isFinite(pct)) { chg.textContent = ""; chg.className = "tv-quote-chg mono"; return; }
+    if (!Number.isFinite(pct)) { chg.textContent = ""; chg.className = "tv-cell-chg mono"; return; }
     const sign = pct > 0 ? "+" : "";
     chg.textContent = `${sign}${pct.toFixed(2)}%`;
-    chg.className = "tv-quote-chg mono " + (pct > 0 ? "up" : pct < 0 ? "down" : "flat");
+    chg.className = "tv-cell-chg mono " + (pct > 0 ? "up" : pct < 0 ? "down" : "flat");
   }
 
   function loadDockState() {

@@ -114,9 +114,17 @@ check("the canvas the desk expects is still called cv-desk", has('id="cv-desk"')
 check("the order ticket is carried into the dock", has("id='ticket'"));
 check("every rail group is rendered",
   UI.GROUPS.every((g) => has('data-group="' + g.id + '"')));
-check("the timeframe strip is rendered", has('data-tf="M15"'));
-check("the four menus are present",
-  ["tf", "type", "indicators", "settings"].every((m) => has('data-menu="' + m + '"')));
+// The interval is chosen on the chart it belongs to now - every cell
+// carries its own instrument and interval in its own header - so there
+// is no strip of intervals in the page header and no "tf" menu behind
+// it. Asked for in those words, and unavoidable once four charts can
+// share the stage: one strip could not have said which chart it meant.
+check("every chart picks its own interval, in its own header",
+  has("data-cell-tf") && has("data-cell-sym") && !has('data-tf="M15"'));
+check("the menus that are left are the ones about the whole workspace",
+  ["type", "indicators", "settings", "layout"].every((m) => has('data-menu="' + m + '"')));
+check("...and they live behind one button rather than across the bar",
+  has('id="tv-kit"') && has('id="tv-kit-pop"'));
 check("navigation controls are present",
   ["tv-zin", "tv-zout", "tv-auto", "tv-fit"].every((id) => has('id="' + id + '"')));
 check("undo and redo are in the bar", has('id="tv-undo"') && has('id="tv-redo"'));

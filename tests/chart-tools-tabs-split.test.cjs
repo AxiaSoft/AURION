@@ -47,18 +47,22 @@ check("the rule that drew it names the transport it was written for",
   "it was a bare .tvr-btn 550 lines below the rail's own rule, so it won by source "
   + "order - the box around every tool was the replay transport's chrome, leaking");
 
+/* The palette floats over the chart now - the panel it used to sit
+   in was the "container" the trader asked to be rid of - so each
+   button carries its own faint plate instead of a border. That is
+   still "no border, just lighten it a little"; the plate is what
+   keeps it legible with candles moving underneath. */
 check("a tool at rest has no border at all",
   (() => {
-    const r = rule(".tv-rail .tvr-btn");
-    return r && /border: 0/.test(r) && /background: transparent/.test(r);
+    const r = rule(".tv .tv-rail .tvr-btn");
+    return r && !/border: 1px/.test(r) && /backdrop-filter/.test(r);
   })());
 
 check("...and is lit by a lighter patch instead, on hover and when armed",
   (() => {
-    const hover = rule(".tv-rail .tvr-btn:hover");
-    const on = rule(".tv-rail .tvr-btn.on");
-    return hover && /background: rgb\(255 255 255 \/ \.07\)/.test(hover)
-      && on && /accent-rgb/.test(on) && /box-shadow: none/.test(on);
+    const hover = rule(".tv .tv-rail .tvr-btn:hover");
+    const on = rule(".tv .tv-rail .tvr-btn.on");
+    return hover && /background: rgb\(var\(--s8\)/.test(hover) && on && /accent-rgb/.test(on);
   })(),
   "asked for exactly: no border, just lighten the button a little so it can be seen");
 
@@ -71,16 +75,18 @@ check("a tab carries an icon",
   /svg\(I\[ico\] \|\| I\.panel, "tvd-tab-i"\)/.test(TOOLS)
   && /\["watch", tt\("chart\.watchlist", "Watchlist"\), "tvd-watch", "eye"\]/.test(TOOLS));
 
-check("every tab has one, including the ticket and the replay",
+check("every tab has one, including the ticket",
   (() => {
-    /* The four in the array, plus the ticket and the replay, which
-       are pushed on afterwards and so are not inside it. */
+    /* The four in the array, plus the ticket, which is pushed on
+       afterwards and so is not inside it. */
     const at = TOOLS.indexOf("const tabs = [");
+    /* Replay is no longer one of them: it is armed on each chart and
+       drawn in that chart's footer. */
     const body = TOOLS.slice(at, at + 3000);
     const rows = [...body.matchAll(/\["(\w+)", tt\([^;]*?\), "tvd-[\w-]+", "(\w+)"\]/g)];
     const ids = rows.map((m) => m[1]);
-    return ["watch", "activity", "objects", "props", "trade", "replay"]
-      .every((id) => ids.includes(id));
+    return ["watch", "activity", "objects", "props", "trade"]
+      .every((id) => ids.includes(id)) && !ids.includes("replay");
   })());
 
 check("the word is kept as the name, not thrown away",
@@ -138,7 +144,10 @@ check("the first cell is never rebuilt",
   (() => {
     const at = TOOLS.indexOf("function applySplit(id)");
     const body = TOOLS.slice(at, at + 1400);
-    return /stage\.querySelectorAll\("\.tv-cell"\)/.test(body)
+    /* The main chart is a cell too now, so "the companions" is
+       written as :not(.tv-cell-main) - and that is also what keeps
+       the first cell out of every sweep. */
+    return /stage\.querySelectorAll\("\.tv-cell:not\(\.tv-cell-main\)"\)/.test(body)
       && !/tv-chartbox/.test(body);
   })(),
   "it holds the drawings, the tools and the order ticket - tearing it down to move a wall "
@@ -152,20 +161,24 @@ check("the arrangement is remembered",
   /write\(LS_SPLIT, sp\.id\)/.test(TOOLS) && /applySplit\(splitRead\(\)\);/.test(TOOLS),
   "a workspace that forgets how many charts were on it is one you set up every morning");
 
+/* Every cell picks its own, the main chart included - one builder
+   makes all of their headers, which is what finally made the
+   companions look like the chart they sit beside. The instrument
+   opens the searchable list rather than a drop-down of everything. */
 check("a companion cell picks its own instrument and interval",
   /data-cell-sym=/.test(TOOLS) && /data-cell-tf=/.test(TOOLS)
-  && /<select class="tv-cell-sym"/.test(TOOLS));
+  && /<button type="button" class="tv-cell-sym"/.test(TOOLS));
 
 check("those pickers are named for anyone not looking at them",
   (() => {
-    const at = TOOLS.indexOf("function cellEl(n)");
-    const body = TOOLS.slice(at, at + 1400);
+    const at = TOOLS.indexOf("function cellTopHtml(n, o)");
+    const body = TOOLS.slice(at, at + 1800);
     return (body.match(/aria-label=/g) || []).length >= 2;
   })());
 
 check("the frames are built by the workspace and FILLED by the desk",
   /ui\.ctx\.onSplit\(sp, cellStates\(stage\)\)/.test(TOOLS)
-  && /onSplit: \(sp, cells\) => paintChartSplit\(sp, cells\)/.test(APP),
+  && /onSplit: \(sp, cells\) => \{ paintChartSplit\(sp, cells\)/.test(APP),
   "only the desk knows how to get bars for an instrument and what the tick stream is");
 
 check("a companion gets its own chart, and never touches the main one",
@@ -197,7 +210,7 @@ check("a cell with no bars stays empty rather than lying",
 check("the split is offered first in the menu called Layouts",
   (() => {
     const at = TOOLS.indexOf("function menuLayouts()");
-    const body = TOOLS.slice(at, at + 2600);
+    const body = TOOLS.slice(at, at + 3600);
     return body.indexOf("chart.split") < body.indexOf("chart.layout_save");
   })(),
   "a trader opening 'Layouts' means what every chart site means by it: more than one chart");
@@ -235,10 +248,15 @@ check("it still shows that it is checked, and still takes focus visibly",
   /\.tv-dock input\[type="checkbox"\]:checked/.test(CSS)
   && /\.tv-dock input\[type="checkbox"\]:focus-visible/.test(CSS));
 
-check("the save row is a field and an icon, not a field and a caption",
-  /\.tvl-save \.tv-btn\.primary \{[^}]*inline-size: 36px/.test(CSS)
-  && /id="tv-layout-save"\s*\n?\s*aria-label=/.test(TOOLS),
-  "at this menu's width the labelled button made the field read as an oversized empty control");
+/* Reversed, on the trader's report: "the square save button in the
+   multi-chart menu does not match the others." It was the one 36px
+   square among buttons that are all a height and a label, and it
+   read as a different kind of control. It wears its word again, and
+   the field shares the row with it. */
+check("the save button is shaped like every other button in this menu",
+  /\.tvl-save \.tv-btn\.primary \{[^}]*inline-size: auto/.test(CSS)
+  && !/\.tvl-save \.tv-btn\.primary \{[^}]*inline-size: 36px/.test(CSS)
+  && /id="tv-layout-save"[\s\S]{0,200}tvb-label/.test(TOOLS));
 
 console.log("\nHousekeeping");
 

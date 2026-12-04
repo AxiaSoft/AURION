@@ -36,18 +36,22 @@ const section = (t) => console.log("\n" + t);
 /* ───────────────────────── the price ──────────────────────────── */
 section("The header states the price");
 
-check("there is a quote block beside the instrument",
-  /id="tv-quote"/.test(TOOLS)
-  && /id="tv-quote-last"/.test(TOOLS)
-  && /id="tv-quote-chg"/.test(TOOLS),
+/* The price now sits in the header of the chart it is the price of.
+   That became the only honest place for it once the stage could hold
+   four charts: a price beside the back button belongs to none of
+   them in particular. Each cell has its own [data-cell-last], and the
+   main one also carries the day's change. */
+check("the price is in the header of the chart it belongs to",
+  /data-cell-last="\$\{n\}"/.test(TOOLS) && /id="tv-cell-chg"/.test(TOOLS),
   "the trader had to read the last price off an axis the crosshair had moved");
 
-check("it starts hidden rather than showing a zero",
-  /<div class="tv-quote" id="tv-quote" hidden>/.test(TOOLS),
+check("it shows nothing rather than a zero until there is a price",
+  /class="tv-cell-chg mono" id="tv-cell-chg"></.test(TOOLS) &&
+  /\.tv-cell-chg:empty\s*\{\s*display:\s*none/.test(CSS),
   "a seeded zero in a price field is read as a price");
 
-check("no tick and no bars means the block goes away, not a dash",
-  /if \(!Number\.isFinite\(last\)\) \{ box\.hidden = true; return; \}/.test(TOOLS));
+check("no tick and no bars means the price is cleared, not dashed",
+  /if \(lastEl\) lastEl\.textContent = "";[\s\S]{0,200}chg\.textContent = ""/.test(TOOLS));
 
 check("the price comes from the tick before the candle",
   (() => {

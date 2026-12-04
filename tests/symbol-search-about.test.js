@@ -178,11 +178,19 @@ check("detaching ONE chart of several also leaves fullscreen", () => {
    ====================================================================== */
 
 check("the workspace symbol caption is a real control, not a label", () => {
-  if (!/<button[^>]*class="tv-sym"[^>]*data-menu="symbol"/.test(chartJs.replace(/\s+/g, " "))) {
-    throw new Error(".tv-sym is not a button opening the symbol menu");
+  /* The caption moved out of the page header and onto each chart -
+     one per cell, because with four charts on the stage a single
+     caption cannot say which chart it names. It is still a button
+     onto the same searchable list, not a label. */
+  const flat = chartJs.replace(/\s+/g, " ");
+  if (!/<button[^>]*class="tv-cell-sym"[^>]*data-cell-sym=/.test(flat)) {
+    throw new Error("the chart's instrument caption is not a button");
   }
-  if (!/aria-haspopup/.test(/class="tv-sym[\s\S]{0,400}/.exec(chartJs)[0])) {
+  if (!/data-cell-sym[\s\S]{0,300}aria-haspopup/.test(flat)) {
     throw new Error("the control does not announce that it opens a menu");
+  }
+  if (!/function openCellSymbols/.test(chartJs) || !/menuSymbols\(/.test(chartJs)) {
+    throw new Error("it does not open the searchable instrument list");
   }
 });
 

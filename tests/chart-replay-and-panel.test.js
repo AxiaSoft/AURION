@@ -162,7 +162,15 @@ if (c) {
 
 /* ============================================ the panel that drives it == */
 
-ok(/\["replay", tt\("chart\.replay"/.test(toolsJs), "the side panel has a Replay tab");
+/* Replay left the side panel: it is armed from each chart's own
+   header and its transport is drawn in that chart's own footer, which
+   is the only arrangement that says which of four charts is being
+   replayed. Asked for in those words, including for the single-chart
+   case. */
+ok(!/\["replay", tt\("chart\.replay"/.test(toolsJs), "the side panel no longer has a Replay tab");
+ok(/data-cell-replay=/.test(toolsJs), "each chart arms its own replay from its own header");
+ok(/function cellFootHtml/.test(toolsJs) && /host = cellFoot\(1\)/.test(toolsJs),
+  "and the transport is drawn into that chart's footer");
 ok(/id="tvr-start"/.test(toolsJs), "with a start button");
 ok(/id: "tvr-from"/.test(toolsJs) && /id: "tvr-to"/.test(toolsJs),
   "and two date fields - the window is chosen before the replay, as asked");
