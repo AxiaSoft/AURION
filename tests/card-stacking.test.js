@@ -251,16 +251,23 @@ for (const [label, W] of [["desktop", 1440], ["phone", 390]]) {
 
 /* The two the user actually reported, named, so a regression says which
    page broke rather than only that something did. */
-check("command centre: the account card is not shorter than the risk card beside it", () => {
+/* The account used to be two cards side by side with the risk panel.
+   It is one container now, stacked down the page with the others, so
+   what this guards is that the container and the risk panel below it
+   are not shortened by a stacking margin they were never meant to
+   carry. */
+check("command centre: the account container and the risk panel keep their full height", () => {
   render("command");
-  const pair = stage.querySelector(".ccx-pair");
-  if (!pair) return "no .ccx-pair";
-  if (pair.children.length !== 2) return `expected risk + account, got ${pair.children.length}`;
-  const ai = winner(pair, "align-items", 1440);
-  if (!ai || ai.v !== "stretch") return `.ccx-pair align-items is ${ai && ai.v}`;
-  const account = pair.querySelector(".ccx-ref");
-  const m = winner(account, "margin-block-start", 1440);
-  return (!m || zeroish(m.v)) || `.ccx-ref carries ${m.v} from ${m.sel}`;
+  const acct = stage.querySelector(".ccx-acct");
+  if (!acct) return "no .ccx-acct";
+  if (!acct.querySelector(".ccx-ref-rows")) return "the reference figures are not inside it";
+  for (const sel of [".ccx-acct", ".ccx-risk"]) {
+    const el = stage.querySelector(sel);
+    if (!el) continue;
+    const m = winner(el, "margin-block-start", 1440);
+    if (m && !zeroish(m.v)) return `${sel} carries ${m.v} from ${m.sel}`;
+  }
+  return true;
 });
 
 check("intelligence: the regime card is the same height as the two beside it", () => {

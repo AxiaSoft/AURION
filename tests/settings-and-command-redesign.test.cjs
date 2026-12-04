@@ -231,10 +231,13 @@ section("6. the command centre below the account card");
 
 {
   const fn = member("  command() {");
-  check("the two panels beside the masthead carry the shared head",
-    (fn.match(/setHeadHtml\(/g) || []).length === 3
+  /* The account's reference figures moved INTO the masthead card -
+     all of the account in one container - so the panel that used to
+     sit beside the limits is gone and its head with it. */
+  check("the limits panel and the robots carry the shared head",
+    (fn.match(/setHeadHtml\(/g) || []).length === 2
     && /class="card ccx-risk sx-card"/.test(fn)
-    && /class="card ccx-ref sx-card"/.test(fn));
+    && !/class="card ccx-ref sx-card"/.test(fn));
 
   check("the robots card says how many are running",
     /chipId: "live-st-chip"/.test(fn) && /strategyItems\(\)\.filter/.test(fn),
@@ -244,11 +247,13 @@ section("6. the command centre below the account card");
     /const live = strategyItems\(\)\.filter\(\(x\) => x && x\.enabled\);/.test(fn),
     "two sources would let the count disagree with what is underneath it");
 
-  check("the account panel names the broker it is describing",
-    /acc\.company, acc\.server/.test(fn.slice(fn.indexOf("ccx-ref sx-card"), fn.indexOf("ccx-ref sx-card") + 400)));
+  check("the account container names the broker it is describing",
+    /acc\.company, acc\.server, acc\.margin_mode/.test(
+      fn.slice(fn.indexOf('class="ccx-head"'), fn.indexOf("ccx-rule"))),
+    "the identity line under the account type is where the broker is now named");
 
   check("the risk panel is still only drawn when prop is on",
-    /\$\{propOn \? `<section class="card ccx-risk sx-card">/.test(fn),
+    /\$\{propOn \? `<hr class="ccx-sep" \/>\s*<section class="card ccx-risk sx-card">/.test(fn),
     "two bars at 0% would be reporting a measurement nobody took");
 
   check("everything the command centre is bound to is still there",

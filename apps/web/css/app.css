@@ -1059,8 +1059,11 @@ html[dir="rtl"] .set-h{letter-spacing:0;text-transform:none}
   min-width:0;
   overscroll-behavior:contain;
 }
+/* The mark alone, centred. The word AURION and the tagline that used
+   to sit beside it are gone: the product was named three times in one
+   band, on a panel whose every other row is something to press. */
 .nav-head{
-  display:flex;align-items:center;gap:12px;
+  display:flex;align-items:center;justify-content:center;
   padding:2px 4px 16px;
 }
 /* Unboxed, same reasoning as .auth-logo-slot above. */
@@ -1073,13 +1076,10 @@ html[dir="rtl"] .set-h{letter-spacing:0;text-transform:none}
   filter:drop-shadow(0 8px 22px rgb(0 0 0 / .38));
   border-radius:0;animation:none;
 }
-.nav-brand{min-width:0;display:flex;flex-direction:column;gap:3px}
-.nav-brand b{font-size:15px;letter-spacing:.14em;font-weight:600}
-html[dir="rtl"] .nav-brand b{letter-spacing:.04em}
-.nav-brand .nav-tag{
-  display:block;font-size:11px;color:var(--faint);line-height:1.35;
-  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
-}
+/* .nav-brand and .nav-tag are gone with the markup that used them -
+   the head is the mark alone now. Half a removal is the thing to
+   guard against, so the rules go with it rather than being left to
+   style an element nobody renders. */
 .nav button{
   width:100%;min-height:44px;border:0;border-radius:14px;
   background:transparent;color:var(--muted);
@@ -1106,6 +1106,14 @@ html[dir="rtl"] .nav button:hover{transform:translateX(-2px)}
 /* sidebar footer: account chip + company copyright */
 .nav-foot{padding:12px 10px 14px;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:10px}
 .nav-acc-btn{background:none;border:0;padding:0;cursor:pointer}
+/* Centred, with the mark. The quit button and the plan chip are the
+   only two things on this panel that are not a destination; left
+   aligned in a column of left-aligned destinations, the power button
+   read as a twelfth one. The nav's own button rule sets text-align
+   and justification for the tabs, so both are overridden here rather
+   than loosened there. */
+.nav button.nav-quit{justify-content:center;text-align:center}
+.nav-acc-btn{display:flex;justify-content:center;width:100%}
 
 /* The way out of AURION, in the menu beside the ways around it.
    Tinted rather than loud: it must read as different in kind from the
@@ -2362,7 +2370,6 @@ input[type=range]{width:100%;accent-color:var(--cyan);height:28px;cursor:pointer
 .top-actions .btn.tiny{padding:7px 10px;min-height:32px}
 .nav-logo{width:62px;height:62px}
 .nav-head{padding:2px 4px 12px}
-.nav-brand b{font-size:13px;letter-spacing:.12em}
 .nav button.nav-tab, .nav button{
   border:1px solid transparent;
   background:transparent;
@@ -3591,6 +3598,54 @@ html[dir="rtl"] .sj-grp{letter-spacing:0;text-transform:none;font-size:12px}
   transition:background .18s var(--ease),color .18s var(--ease),border-color .18s var(--ease);
 }
 .set-jump button[data-jump]:hover{background:rgb(var(--wash) / .06);color:var(--ink)}
+
+/* ---- the jumper on a desktop ---------------------------------------
+ *
+ * Asked for: the hover must not darken the row, and the desktop
+ * jumper should look more modern. The phone's bottom sheet is fine
+ * as it is - and it only exists below 1001px, so a desktop media
+ * query is the honest way to say "desktop only" here. Scoping to
+ * .set-rail is NOT: the sheet is portaled out of that ancestor, and
+ * every rule that was written against it went missing on a phone.
+ *
+ * A wash under the row was the wrong instrument anyway. It is a fill
+ * in the same family as the ACTIVE row's fill, so hovering an
+ * inactive entry made it look faintly selected - two states drawn in
+ * one material, separated only by how much of it there is. Nothing
+ * is filled on hover now. What moves is the three things that are
+ * not the background: the label comes up to full ink, the icon tile
+ * takes the accent, and the leading-edge marker appears at a third
+ * of its weight - a preview of the mark the row will carry once it
+ * IS the section you are in.
+ */
+@media (min-width:1001px){
+  .set-jump button[data-jump]:hover{
+    background:transparent;
+    color:var(--ink);
+    border-color:rgb(var(--accent-rgb) / .22);
+  }
+  /* The marker exists on every row, invisible until it is wanted, so
+     it can fade rather than appear - a 3px bar that pops into
+     existence under the pointer reads as a glitch. */
+  .set-jump button[data-jump]::before{
+    content:"";position:absolute;inset-block:9px;inset-inline-start:-1px;
+    width:3px;border-radius:0 999px 999px 0;background:var(--accent);
+    opacity:0;transition:opacity .18s var(--ease);
+  }
+  html[dir="rtl"] .set-jump button[data-jump]::before{border-radius:999px 0 0 999px}
+  .set-jump button[data-jump]:hover::before{opacity:.35}
+  .set-jump button[data-jump].on::before{opacity:1}
+  .set-jump button[data-jump]:hover .sj-ic{
+    background:rgb(var(--accent-rgb) / .14);
+    color:var(--cyan);
+  }
+  /* The description is what a hover is usually asking for: the row is
+     being considered, not yet chosen. */
+  .set-jump button[data-jump]:hover .sj-txt small{color:var(--ink);opacity:.75}
+}
+@media (min-width:1001px) and (prefers-reduced-motion:reduce){
+  .set-jump button[data-jump]::before{transition:none}
+}
 .set-jump button[data-jump]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .set-jump button[data-jump].on{
   background:linear-gradient(135deg, rgb(var(--accent-rgb) / .16), rgb(var(--accent-3-rgb) / .10));
@@ -6748,6 +6803,38 @@ html[dir="rtl"] :is(.ccx-risk,.ccx-ref) > h3{ letter-spacing:0; text-transform:n
 .ccx-ref-row > b{
   font-size:16px; font-weight:650; white-space:nowrap;
   font-variant-numeric:tabular-nums;
+}
+
+/* ---- one account container, and rules between containers ----------
+ *
+ * Everything the desk knows about the account now lives in a single
+ * card: the identity and the two live figures on top, the four
+ * reference figures under a hairline. .ccx-head is no longer a card
+ * itself - it is the top half of one - so it carries no padding,
+ * border or background of its own; .ccx-acct has them.
+ */
+.ccx-acct{ display:flex; flex-direction:column }
+.ccx-acct > .ccx-head{ padding:0; border:0; background:none; box-shadow:none }
+/* The rule INSIDE the container: watched figures above, looked-up
+   figures below. Faded at both ends so it reads as a division of one
+   surface rather than as the edge of two. */
+.ccx-rule{
+  border:0; block-size:1px; inline-size:100%;
+  margin-block:18px; flex:none;
+  background:linear-gradient(var(--ccx-dir, 90deg),
+    transparent, var(--line) 12%, var(--line) 88%, transparent);
+}
+/* The rule BETWEEN containers. Heavier at the centre than .ccx-rule
+   and given the page's own gap on either side, because here it is
+   saying "different subject", not "same subject, second half". */
+.ccx > .ccx-sep{
+  border:0; block-size:1px; inline-size:100%;
+  margin-block:2px; align-self:stretch;
+  background:linear-gradient(var(--ccx-dir, 90deg),
+    transparent, rgb(var(--wash) / .16) 18%, rgb(var(--wash) / .16) 82%, transparent);
+}
+@media (max-width:560px){
+  .ccx-rule{ margin-block:14px }
 }
 
 /* ---- the masthead folds in two steps, not one ----
