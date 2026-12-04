@@ -119,35 +119,20 @@ CT.bind(chart, {});
 
 check("binding a chart does not reveal a replay tab", !tabsNow().includes("replay"));
 
-// ── 3. the modal ─────────────────────────────────────────────────────
+// ── 3. pressing it replays, with nothing to fill in first ───────────
+/* The window picker was deleted: "I do not understand what the
+   choose-a-window button is for, it does the same thing as replay" -
+   and it did, in front of a chart that had already loaded exactly
+   the history the replay would use. */
 const click = (el) => el.dispatchEvent(new w.MouseEvent("click", { bubbles: true }));
 click(w.document.querySelector('[data-cell-replay="1"]'));
-const modal = $("tvr-modal");
-check("pressing it opens a modal", !!modal);
-check("the modal is a modal", !!modal && !!modal.querySelector('[role="dialog"][aria-modal="true"]'));
-check("with a date at each end", !!$("tvr-from") && !!$("tvr-to"));
-check("and a start button", !!$("tvr-start"));
-check("the dates default to the loaded history rather than to blank",
-  !!$("tvr-from").value && !!$("tvr-to").value, `${$("tvr-from").value} → ${$("tvr-to").value}`);
-
-// Cancelling leaves everything as it was.
-click($("tvr-cancel"));
-check("cancelling closes it without starting anything", !$("tvr-modal") && !chart.replay);
-
-// ── 4. starting hands the trade tab's place to replay ────────────────
-click(w.document.querySelector('[data-cell-replay="1"]'));
-$("tvr-from").value = "2024-03-03";
-$("tvr-to").value = "2024-03-06";
-click($("tvr-start"));
-
-check("starting a replay closes the picker", !$("tvr-modal"));
+check("there is no dialog in the way", !$("tvr-modal"));
 check("the chart is in replay", !!chart.replay);
 check("the chart's button now reads as pressed",
   w.document.querySelector('[data-cell-replay="1"]').getAttribute("aria-pressed") === "true");
 /* The ticket stays. It used to be swapped out because replay took
    over the one panel both of them shared; replay has its own footer
-   now, so there is nothing to take over and no reason to take the
-   trade ticket away from someone who is replaying a setup. */
+   now, so there is nothing to take over. */
 check("the trade ticket stays where it is", tabsNow().includes("trade"), tabsNow().join(" "));
 check("the transport is in the chart's footer",
   !w.document.querySelector('[data-cell-foot="1"]').hidden &&
@@ -156,6 +141,8 @@ check("the transport is there to be used", !!$("tvr-seek") && !!$("tvr-stop"));
 for (const k of ["rewind", "back", "play", "fwd"]) {
   check(`the transport has ${k}`, !!w.document.querySelector(`[data-replay="${k}"]`));
 }
+check("it starts inside the history, not at its first candle",
+  chart.replay && chart.replay.at > 0, String(chart.replay && chart.replay.at));
 
 // ── 5. the candles do not change size as the replay runs ─────────────
 const widths = [];
@@ -224,9 +211,9 @@ check("and it pans by the cell rather than by the bar",
 // ── 9. strings ───────────────────────────────────────────────────────
 for (const code of ["fa", "en", "ar"]) {
   const pack = JSON.parse(read(`lang/${code}.json`));
-  const ok = typeof pack.chart?.replay_pick === "string" && pack.chart.replay_pick.length > 0
-    && typeof pack.common?.cancel === "string";
-  check(`the ${code} pack has the picker's labels`, ok);
+  const ok = pack.chart?.replay_pick === undefined
+    && typeof pack.chart?.replay_start === "string";
+  check(`the ${code} pack dropped the picker's label and kept replay's`, ok);
 }
 
 console.log(failed ? `\n${failed} FAILED` : "\nall good");

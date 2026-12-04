@@ -954,23 +954,6 @@ html[dir="rtl"] .tvd-sec { letter-spacing: 0; text-transform: none; font-size: 1
 
 /* ---------------------------------------------------------- replay -- */
 
-.tvr-date { margin-block-end: 8px }
-.tvr-date .dt-field, .tvr-date .dt-btn { inline-size: 100% }
-
-/* Start. The one control on the pane before a replay is running, so
-   it is a full-width primary rather than a chip among chips. */
-.tvr-go {
-  display: flex; align-items: center; justify-content: center; gap: 7px;
-  inline-size: 100%; min-block-size: 38px; margin-block-start: 4px;
-  border: 1px solid var(--border-accent, var(--line));
-  border-radius: var(--radius-m, 10px);
-  background: color-mix(in srgb, var(--accent) 18%, transparent);
-  color: var(--ink); font: inherit; font-size: 12.5px; font-weight: 600;
-  cursor: pointer;
-}
-.tvr-go:hover { background: color-mix(in srgb, var(--accent) 28%, transparent) }
-.tvr-go svg { inline-size: 15px; block-size: 15px }
-
 .tvr-at { display: flex; align-items: baseline; justify-content: space-between; gap: 8px }
 .tvr-at b { font-size: 13px }
 .tvr-at .sub { font-size: 11px; color: var(--faint) }
@@ -1065,49 +1048,6 @@ html[dir="rtl"] .tvd-sec { letter-spacing: 0; text-transform: none; font-size: 1
 }
 .tv-btn.tv-replay[aria-pressed="true"] svg { color: #fff }
 
-/* The window picker.
- *
- * A real modal rather than a dropdown off the button: it carries two
- * date fields with calendars of their own, and a calendar popping out
- * of a popup that closes on any outside click is a control that
- * dismisses itself as you use it. */
-.tvr-modal { position: fixed; inset: 0; z-index: 90; display: grid; place-items: center }
-.tvr-modal-back {
-  position: absolute; inset: 0;
-  background: rgba(0, 0, 0, .46);
-  opacity: 0; transition: opacity .18s ease;
-}
-.tvr-modal.in .tvr-modal-back { opacity: 1 }
-.tvr-modal-box {
-  position: relative;
-  inline-size: min(380px, calc(100vw - 32px));
-  max-block-size: calc(100vh - 48px);
-  overflow: auto;
-  border: 1px solid var(--line);
-  border-radius: 16px;
-  background: var(--surface-1);
-  box-shadow: 0 24px 60px rgba(0, 0, 0, .45);
-  opacity: 0; transform: translateY(8px) scale(.98);
-  transition: opacity .18s ease, transform .18s cubic-bezier(.2, .8, .3, 1);
-}
-.tvr-modal.in .tvr-modal-box { opacity: 1; transform: none }
-.tvr-modal-head {
-  display: flex; align-items: center; gap: 8px;
-  padding: 12px 10px 12px 14px;
-  border-bottom: 1px solid var(--line);
-}
-.tvr-modal-head h3 { margin: 0; font-size: .95rem; flex: 1 }
-.tvr-modal-body { padding: 14px }
-.tvr-modal-body .tvr-date { margin-block-end: 10px }
-.tvr-modal-foot { display: flex; gap: 8px; margin-block-start: 14px }
-.tvr-modal-foot .tvr-go { flex: 1; margin: 0 }
-.tvr-cancel {
-  min-block-size: 36px; padding: 0 14px;
-  border: 1px solid var(--line); border-radius: 10px;
-  background: transparent; color: var(--muted);
-  font: inherit; cursor: pointer;
-}
-.tvr-cancel:hover { color: var(--ink); background: var(--surface-hover) }
 
 /* The open trades, in the side panel. The rows are the chart panel's own,
    so the two never drift apart; only the chrome around them differs. */
@@ -1971,8 +1911,6 @@ html:fullscreen body { background: var(--bg) }
 
 @media (prefers-reduced-motion: reduce) {
   .tv-menu, .tv-flyout, .tv-body, .tv-nav, .tv-switch i { transition: none !important }
-  .tvr-modal-back, .tvr-modal-box { transition: none !important }
-  .tvr-modal-box { transform: none !important }
   .tv, .tv-rail, .tv-toolscrim { transition: none !important }
   /* And the glass. The chrome is frosted with a backdrop-filter - see
      the glass block at the top of this file - which is a composite of
@@ -2945,24 +2883,25 @@ body.ea-offline .chart-box::after {
    761 rather than 760 - both match at exactly 760 and the later rule
    would silently win. */
 @media (min-width: 761px) {
-.tv-body { grid-template-columns: 0 1fr var(--tv-dock) }
-.tv.no-dock .tv-body { grid-template-columns: 0 1fr 0 }
-.tv-stage { padding-inline-start: 56px }
+/* A column of its own, not a layer over the chart.
+   Reported after the first attempt: "now its buttons are in the way
+   of the chart and of the positions panel." Floating it did take the
+   container away, but it also put opaque buttons on top of candles
+   and on top of the positions list underneath. A column keeps the
+   palette out of everything's way; what the trader asked to lose was
+   the panel, the border and the frame, and those are gone. */
 /* Written as .tv .tv-rail rather than .tv-rail: the phone sheet owns
    the bare class, and a second bare rule for the same element - with
    its own position, size and transform - would be a second definition
    of the same control that a reader has to diff by eye. */
 .tv .tv-rail {
-  position: absolute;
+  position: relative;
   z-index: 14;
-  inset-inline-start: 6px;
-  inset-block-start: 50%;
-  transform: translateY(-50%);
-  inline-size: 44px;
-  max-block-size: calc(100% - 16px);
+  inline-size: auto;
   display: flex; flex-direction: column; align-items: center;
   gap: 3px;
-  padding: 6px 3px;
+  padding: 6px 4px;
+  justify-content: flex-start;
   /* No container. */
   background: none;
   backdrop-filter: none; -webkit-backdrop-filter: none;
@@ -2975,15 +2914,13 @@ body.ea-offline .chart-box::after {
 html[data-glass="off"] .tv-rail { background: none }
 .tv .tv-rail::-webkit-scrollbar { width: 0 }
 .tvr-group { inline-size: 38px }
-/* Each button carries its own faint plate, which is what lets the
-   strip float over a moving chart and still be legible. */
+/* The buttons are the only thing drawn in this column: no plate at
+   rest, a light one under the pointer, the accent when armed. */
 .tv .tv-rail .tvr-btn {
   inline-size: 38px; block-size: 36px;
   border-radius: 11px;
-  background: rgb(var(--s6) / .55);
-  backdrop-filter: blur(10px) saturate(130%);
-  -webkit-backdrop-filter: blur(10px) saturate(130%);
-  box-shadow: 0 1px 2px rgb(0 0 0 / .18);
+  background: transparent;
+  box-shadow: none;
 }
 .tv .tv-rail .tvr-btn:hover { background: rgb(var(--s8) / .92); color: var(--ink) }
 .tv .tv-rail .tvr-btn.on {
@@ -3129,3 +3066,71 @@ html[data-glass="off"] .tv-rail { background: none }
   font: inherit; font-size: 11px; cursor: pointer;
 }
 .tv-cell-last { font-size: 12px }
+
+/* ==========================================================================
+   ONE CHART OR FOUR, AND NO DIFFERENCE BETWEEN THEM
+   ==========================================================================
+   Reported, after the first pass:
+
+     - the palette's buttons are in the way of the chart and of the
+       positions panel  (fixed above: it is a column again);
+     - "I said the chart windows must be one thing - not one of them
+        different from the others in any respect";
+     - with a single chart it should simply fill the stage and the
+       full-screen button should go; with two or more, any one of
+       them can be made full screen and brought back;
+     - with a single chart the header should be as it was;
+     - clicking a pane should select it, and the chart tools should
+       then apply to the pane I selected.
+   ========================================================================== */
+
+/* ---- one chart: the header is the page's header again ---------------- */
+
+.tv-solo { display: contents }
+/* Inside the bar the cell header is just a row of controls: no plate,
+   no rule under it, nothing that reads as a second bar. */
+.tv-cell-top.is-solo {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+  background: none;
+  border: 0;
+  padding: 0;
+}
+/* ...and the chart below it has no header of its own to show. */
+.tv-stage[data-split="1"] .tv-cell-top:not(.is-solo) { display: none }
+
+/* One chart fills the stage on its own, so there is nothing to make
+   full screen and the switch is not offered. */
+.tv-stage[data-split="1"] [data-cell-max] { display: none }
+
+/* ---- several charts: every pane identical ---------------------------- */
+
+/* The round zoom/fit cluster belongs to the workspace chart, which in
+   a split would make one pane look unlike the other three. The same
+   gestures still work on every pane. */
+.tv-stage:not([data-split="1"]) .tv-nav { display: none }
+.tv-stage:not([data-split="1"]) .tv-cell-main .chart-box { border-radius: 0 }
+/* Same frame, same header, same footer - whichever cell it is. */
+.tv-stage:not([data-split="1"]) .tv-cell,
+.tv-stage:not([data-split="1"]) .tv-cell-main {
+  border: 1px solid var(--line);
+  border-radius: var(--tvx-r-lg, 14px);
+  overflow: hidden;
+}
+
+/* ---- the selected pane ------------------------------------------------ */
+
+/* A ring, not a glow: it has to be legible against candles of either
+   colour, and it must not move anything - a selected pane that grows
+   by a pixel shifts the three beside it. */
+.tv-stage:not([data-split="1"]) .tv-cell.is-sel {
+  border-color: rgb(var(--accent-rgb) / .9);
+  box-shadow: 0 0 0 1px rgb(var(--accent-rgb) / .5) inset;
+}
+.tv-stage:not([data-split="1"]) .tv-cell.is-sel .tv-cell-top {
+  background: rgb(var(--accent-rgb) / .1);
+}
+
+/* An instrument already on the stage is shown as taken rather than
+   hidden: a trader looking for it needs to see where it went. */
+.tvm-row.is-busy { opacity: .45; cursor: not-allowed }

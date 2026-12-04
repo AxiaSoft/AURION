@@ -610,7 +610,7 @@
        list with no search is a list nobody can get to the end of.
        The chosen value lives on the button, so a cell can be read
        without asking the menu what it last did. */
-    return `<header class="tv-cell-top">
+    return `<header class="tv-cell-top" data-cell-top="${n}">
         <button type="button" class="tv-cell-sym" data-cell-sym="${n}" data-value="${esc(cur)}"
                 aria-haspopup="menu" aria-expanded="false"
                 aria-label="${esc(tt("chart.switch_symbol", "Switch instrument"))}"
@@ -618,7 +618,7 @@
         <select class="tv-cell-tf" data-cell-tf="${n}"
                 aria-label="${esc(tt("markets.timeframe", "Timeframe"))}">${tfs}</select>
         <b class="mono tv-cell-last" data-cell-last="${n}"></b>
-        ${n === 1 ? `<span class="tv-cell-chg mono" id="tv-cell-chg"></span>` : ""}
+        <span class="tv-cell-chg mono" data-cell-chg="${n}"></span>
         <span class="tv-spacer"></span>
         <!-- Replay belongs to a chart, not to the workspace: with four
              of them on the stage there is no such thing as "the"
@@ -661,6 +661,14 @@
     return `<header class="tv-top">
       <button type="button" class="tv-icon" id="tv-back" title="${esc(tt("common.back", "Back"))}"
               aria-label="${esc(tt("common.back", "Back"))}">${svg(I.chevron, "flip")}</button>
+      <!-- With one chart on the stage there is no question which chart
+           the instrument, the interval, the price and replay belong
+           to, and a header strip inside a chart that fills the screen
+           is a second bar under the first. So the main chart's own
+           header MOVES here - the same element, with the same
+           handlers, not a copy - and moves back into the chart the
+           moment the stage holds more than one. -->
+      <div class="tv-solo" id="tv-solo"></div>
       <span class="tv-spacer"></span>
       <!-- The panel. One button, and everything that used to crowd
            this bar is inside it, still as the same menus. -->
@@ -1137,19 +1145,35 @@
    * the terminal is actually sending bars for -- offering anything else
    * would be offering a chart that cannot be drawn.
    */
-  function menuSymbols(query) {
+  /**
+   * The instrument list.
+   *
+   * `cur` is what this chart is showing; `taken` is what the OTHER
+   * charts on the stage are showing. Asked for: "make it so the same
+   * instrument cannot be seen in two panes." A pane showing what the
+   * pane beside it already shows is a split that has thrown away one
+   * of its halves, so those rows are offered as already-in-use
+   * rather than silently missing - a trader looking for EURUSD needs
+   * to see that it is on screen, not that it has vanished.
+   */
+  function menuSymbols(query, cur, taken) {
     const all = (ui.ctx && ui.ctx.symbols) || [];
     const q = String(query || "").trim().toUpperCase();
     const hits = q
       ? all.filter((s) => String(s.symbol || "").toUpperCase().includes(q) ||
                           String(s.label || "").toUpperCase().includes(q))
       : all;
-    const cur = ui.ctx && ui.ctx.symbol;
-    const rows = hits.map((s) => `<button type="button" class="tvm-row${s.symbol === cur ? " on" : ""}"
-        data-pick-sym="${esc(s.symbol)}">
+    if (cur === undefined) cur = ui.ctx && ui.ctx.symbol;
+    const used = taken instanceof Set ? taken : new Set();
+    const rows = hits.map((s) => {
+      const here = s.symbol === cur;
+      const busy = !here && used.has(s.symbol);
+      return `<button type="button" class="tvm-row${here ? " on" : ""}${busy ? " is-busy" : ""}"
+        data-pick-sym="${esc(s.symbol)}"${busy ? " disabled" : ""}>
         <span class="tvm-key">${esc(s.symbol)}</span>
-        <span>${esc(s.timeframe || "")}</span>
-        ${s.symbol === cur ? svg(I.tick, "tvm-tick") : ""}</button>`).join("");
+        <span>${busy ? esc(tt("chart.sym_busy", "already on the stage")) : esc(s.timeframe || "")}</span>
+        ${here ? svg(I.tick, "tvm-tick") : ""}</button>`;
+    }).join("");
     return `<div class="tvm-search dsk-search sm">${svg(I.search)}
         <input class="dsk-search-i" type="search" id="tv-sym-q" value="${esc(query || "")}" autocomplete="off"
                placeholder="${esc(tt("chart.search_sym", "Search instrument"))}" />
@@ -1158,7 +1182,8 @@
   }
 
   function menuTypes() {
-    return CHART_TYPES.map((t) => `<button type="button" class="tvm-row${t.id === ui.chart.type ? " on" : ""}" data-pick-type="${t.id}">
+    const sel = targetChart() || ui.chart;
+    return CHART_TYPES.map((t) => `<button type="button" class="tvm-row${t.id === sel.type ? " on" : ""}" data-pick-type="${t.id}">
       ${svg(I[t.icon], "tvm-ico")}<span>${esc(nameOf("type", t))}</span>
       ${t.id === ui.chart.type ? svg(I.tick, "tvm-tick") : ""}</button>`).join("");
   }
@@ -1167,7 +1192,7 @@
     const lib = global.AurionSeries;
     if (!lib) return "";
     const q = String(query || "").trim().toLowerCase();
-    const active = ui.chart.indicators.map((ind) => {
+    const active = ((targetChart() || ui.chart).indicators || []).map((ind) => {
       const def = lib.INDICATOR_BY_ID[ind.type] || {};
       const text = indicatorText(ind.type);
       /* The field follows the value, not the other way round.
@@ -1237,7 +1262,9 @@
   }
 
   function menuSettings() {
-    const c = ui.chart;
+    /* Read from the pane the trader selected, so the switches show
+       what that chart is doing rather than what cell one is. */
+    const c = targetChart() || ui.chart;
     return `<div class="tvm-sec">${esc(tt("chart.appearance", "Appearance"))}</div>
       ${toggleRow("grid", tt("chart.grid", "Grid"), c.grid)}
       <div class="tvm-sec">${esc(tt("chart.crosshair", "Crosshair"))}</div>
@@ -1472,11 +1499,97 @@
          three and four on the way past. */
       el.hidden = i + 1 >= sp.cells;
     });
+    /* One chart fills the stage on its own, so "full screen this
+       chart" has nothing to say - and leaving a maximised cell behind
+       on the way down to a single chart would hide the chart that is
+       left. */
+    if (sp.cells === 1 && stage.dataset.max) maximiseCell(Number(stage.dataset.max));
+    placeMainHeader(sp.cells);
+    selectCell(sp.cells === 1 ? 1 : (Number(stage.dataset.sel) || 1));
     if (ui.ctx && ui.ctx.onSplit) ui.ctx.onSplit(sp, cellStates(stage));
     if (ui.chart && typeof ui.chart.resize === "function") ui.chart.resize();
   }
 
+  /**
+   * Where the main chart's header lives: the bar, or the chart.
+   *
+   * Reported: "when there is a single chart the header should be as
+   * it was." With one chart the page header and the chart header are
+   * two strips saying things about the same chart, and the instrument
+   * in the lower one cannot be referring to anything else. So the
+   * element is MOVED - not duplicated, not rebuilt - into the bar,
+   * and moved back into its cell as soon as there is a second chart
+   * for it to be distinguished from.
+   */
+  function placeMainHeader(cells) {
+    const head = document.querySelector('[data-cell-top="1"]');
+    const slot = $("tv-solo");
+    const cell = document.querySelector(".tv-cell-main");
+    if (!head || !slot || !cell) return;
+    const solo = Number(cells) <= 1;
+    if (solo && head.parentElement !== slot) slot.appendChild(head);
+    if (!solo && head.parentElement !== cell) cell.insertBefore(head, cell.firstChild);
+    head.classList.toggle("is-solo", solo);
+  }
+
+  /**
+   * Which chart the tools are pointed at.
+   *
+   * Asked for: "in the multi-chart arrangement make the chart I click
+   * on the selected one, and let me apply settings to the one I
+   * selected." A split where every menu silently drove the first
+   * chart made the other three read-only pictures.
+   *
+   * The selection is the stage's own state, so the CSS can ring the
+   * chosen pane without anything else having to know, and it always
+   * resolves to cell one when there is only one chart to choose.
+   */
+  function selectCell(n) {
+    const stage = $("tv-stage");
+    if (!stage) return;
+    const cells = [...stage.querySelectorAll(".tv-cell")].filter((el) => !el.hidden);
+    const want = cells.some((el) => Number(el.dataset.cell) === Number(n)) ? Number(n) : 1;
+    stage.dataset.sel = String(want);
+    ui.sel = want;
+    cells.forEach((el) => el.classList.toggle("is-sel", Number(el.dataset.cell) === want));
+    stage.querySelectorAll(".tv-cell[hidden]").forEach((el) => el.classList.remove("is-sel"));
+  }
+
+  /**
+   * The chart object the menus act on: the selected one.
+   *
+   * Cell one is the workspace's own chart; a companion is a plain
+   * chart the desk mounted on that cell's canvas. Both answer the
+   * same drawing calls, which is what makes "apply this to the pane I
+   * picked" a one-line idea rather than a second code path.
+   */
+  function targetChart() {
+    const n = Number((($("tv-stage") || {}).dataset || {}).sel) || 1;
+    if (n === 1) return ui.chart;
+    const cv = document.querySelector(`[data-cell-cv="${n}"]`);
+    return (cv && cv._splitChart) || ui.chart;
+  }
+  ui.targetChart = targetChart;
+
   /** One interval coarser than this one, or the same at the top. */
+  /** The instruments already on the stage, main chart included. */
+  function stageSymbols() {
+    const on = new Set();
+    document.querySelectorAll("[data-cell-sym]").forEach((b) => {
+      if (b.closest(".tv-cell[hidden]")) return;
+      if (b.dataset.value) on.add(b.dataset.value);
+    });
+    return on;
+  }
+
+  /** The first attached instrument no pane is showing yet. */
+  function freeSymbol() {
+    const used = stageSymbols();
+    const all = (ui.ctx && ui.ctx.symbols) || [];
+    const free = all.find((s) => s.symbol && !used.has(s.symbol));
+    return (free && free.symbol) || (ui.ctx && ui.ctx.symbol) || "";
+  }
+
   function nextTimeframe(id) {
     const at = TIMEFRAMES.findIndex((t) => t.id === id);
     if (at < 0) return id || "M15";
@@ -1491,11 +1604,13 @@
     el.className = "tv-cell";
     el.dataset.cell = String(n);
     el.innerHTML = cellTopHtml(n, {
-      /* A companion opens on the instrument the workspace is on, one
-         interval up: two views of the same market is the arrangement
-         traders reach for first, and an empty frame asking to be
-         configured is not. */
-      symbol: (ui.ctx && ui.ctx.symbol) || "",
+      /* A companion opens on an instrument no other pane is showing.
+         Asked for: "make it so the same instrument cannot be seen in
+         two panes." Two frames of the same market side by side is a
+         split that has thrown away one of its halves - and if the
+         desk has only one instrument attached, that one is used and
+         the trader can see why. */
+      symbol: freeSymbol(),
       timeframe: nextTimeframe((ui.ctx && ui.ctx.timeframe) || ""),
     })
       + `<div class="tv-cell-box"><canvas data-cell-cv="${n}"></canvas></div>`
@@ -1574,7 +1689,7 @@
         replaySession(false);
         return;
       }
-      openReplayModal();
+      startMainReplay();
       return;
     }
     if (ui.ctx && typeof ui.ctx.onCellReplay === "function") ui.ctx.onCellReplay(n, "toggle");
@@ -1590,8 +1705,13 @@
    */
   function openCellSymbols(btn) {
     const n = Number(btn.dataset.cellSym);
+    const mine = btn.dataset.value || "";
+    const taken = new Set([...document.querySelectorAll("[data-cell-sym]")]
+      .filter((b) => b !== btn && !b.closest(".tv-cell[hidden]"))
+      .map((b) => b.dataset.value)
+      .filter(Boolean));
     const draw = (q) => {
-      const el = openMenu(btn, "cell-sym-" + n, menuSymbols(q || ""));
+      const el = openMenu(btn, "cell-sym-" + n, menuSymbols(q || "", mine, taken));
       const field = el.querySelector("#tv-sym-q");
       if (field) {
         field.focus();
@@ -1612,6 +1732,13 @@
 
   function pickCellSymbol(n, symbol) {
     if (!symbol) return;
+    /* Already on the stage, in another pane. The row is disabled, so
+       this is the belt to that brace - a keyboard activation or a
+       stale menu must not be able to put one market in two frames. */
+    const other = [...document.querySelectorAll("[data-cell-sym]")]
+      .find((b) => Number(b.dataset.cellSym) !== n && b.dataset.value === symbol
+        && !b.closest(".tv-cell[hidden]"));
+    if (other) return;
     const btn = document.querySelector(`[data-cell-sym="${n}"]`);
     if (btn) {
       btn.dataset.value = symbol;
@@ -2280,7 +2407,7 @@
    */
   const replayUI = { timer: 0, speed: 1 };
 
-  /** The bar stamps the loaded history actually spans, as ISO dates. */
+  /** The first and last day the chart actually holds. */
   function replayBounds() {
     const c = ui.chart;
     const all = (c && (c._all || c.bars)) || [];
@@ -2294,84 +2421,17 @@
       title="${esc(label)}" aria-label="${esc(label)}">${svg(path)}</button>`;
   }
 
-  /* ---- the date picker, as a modal off the header button ----------
-   *
-   * The window is chosen in a dialog over the chart rather than in a
-   * pane beside it, because picking it is a one-off: two dates and a
-   * press, and then the control a trader wants in front of them for
-   * the rest of the session is the transport, not the form. Asked for
-   * directly - pressing the replay button should bring up a modal to
-   * set the dates.
-   *
-   * The field ids are the same ones the panel used, so the start
-   * handler below reads them from here without knowing which surface
-   * it was opened from.
-   */
-  function closeReplayModal() {
-    const m = $("tvr-modal");
-    if (!m) return;
-    m.remove();
-    const btn = $("tv-replay");
-    if (btn) { try { btn.focus({ preventScroll: true }); } catch (e) { btn.focus(); } }
-  }
-
-  function openReplayModal() {
-    closeReplayModal();
+  function startMainReplay() {
+    const c = ui.chart;
+    if (!c) return;
     const b = replayBounds();
-    const body = !b.min
-      ? `<p class="tvd-empty">${esc(tt("chart.replay_nohist",
-          "No history loaded yet. Scroll back on the chart to download some, then come here."))}</p>`
-      : (() => {
-        const from = replayUI.from || b.min;
-        const to = replayUI.to || b.max;
-        return `
-          <p class="tvd-note">${esc(tt("chart.replay_hint",
-            "Pick a window of history and step through it candle by candle, trading it as if it were live."))}</p>
-          <label class="tvo-row tvr-date"><span>${esc(tt("bt.from", "From"))}</span>
-            ${AurionWhen.dateField({ id: "tvr-from", value: from, min: b.min, max: to || b.max, label: tt("bt.from", "From") })}
-          </label>
-          <label class="tvo-row tvr-date"><span>${esc(tt("bt.to", "To"))}</span>
-            ${AurionWhen.dateField({ id: "tvr-to", value: to, min: from || b.min, max: b.max, label: tt("bt.to", "To") })}
-          </label>
-          <p class="tvd-note sub" id="tvr-span">${esc(tt("chart.replay_loaded", "Loaded history: {from} to {to}")
-            .replace("{from}", b.min).replace("{to}", b.max))}</p>
-          <p class="tvd-note sub" id="tvr-msg" hidden></p>
-          <div class="tvr-modal-foot">
-            <button type="button" class="tvr-cancel" id="tvr-cancel" data-replay-close="1">${esc(tt("common.cancel", "Cancel"))}</button>
-            <button type="button" class="tvr-go" id="tvr-start">${svg(I.play)}<span>${esc(tt("chart.replay_start", "Start replay"))}</span></button>
-          </div>`;
-      })();
-
-    const el = document.createElement("div");
-    el.className = "tvr-modal";
-    el.id = "tvr-modal";
-    el.innerHTML = `<div class="tvr-modal-back" data-replay-close="1"></div>
-      <div class="tvr-modal-box" role="dialog" aria-modal="true" aria-labelledby="tvr-modal-h">
-        <header class="tvr-modal-head">
-          <h3 id="tvr-modal-h">${esc(tt("chart.replay", "Replay"))}</h3>
-          <button type="button" class="tv-icon" data-replay-close="1"
-                  aria-label="${esc(tt("common.close", "Close"))}">${svg(I.close)}</button>
-        </header>
-        <div class="tvr-modal-body">${body}</div>
-      </div>`;
-    /* Inside an element-level fullscreen only that element's subtree is
-       painted, so a dialog parented to <body> would not be on screen. */
-    const fs = document.fullscreenElement;
-    ((fs && fs !== document.documentElement && fs !== document.body) ? fs : document.body).appendChild(el);
-    requestAnimationFrame(() => el.classList.add("in"));
-    const first = el.querySelector("input, button");
-    if (first) { try { first.focus({ preventScroll: true }); } catch (e) { /* */ } }
-    return el;
+    const say = (msg) => { if (ui.ctx && ui.ctx.toast) ui.ctx.toast(msg); };
+    if (!b.min) { say(tt("chart.replay_nohist", "No history loaded yet.")); return; }
+    const n = c.startReplay(b.min, b.max + "T23:59:59");
+    if (!n) { say(tt("chart.replay_empty", "No candles in that window.")); return; }
+    if (typeof c.seekReplay === "function") c.seekReplay(Math.floor(n * 0.66));
+    replaySession(true);
   }
-
-  /**
-   * Hand the Trade tab's place to Replay, and take it back again.
-   *
-   * Only the strip is touched. The panes were all emitted at build
-   * time and keep whatever state they were holding, so a trader who
-   * was half way through editing a trendline's properties finds that
-   * edit intact when the replay ends.
-   */
   function replaySession(on) {
     const btn = document.querySelector('[data-cell-replay="1"]');
     if (btn) {
@@ -2400,15 +2460,12 @@
           "No history loaded yet. Scroll back on the chart to download some, then come here."))}</p>`;
         return;
       }
-      /* No form here any more - the dates are picked in the modal the
-         header button opens. This pane is only on screen while a
-         replay is running, so the only way to reach this branch is
-         for one to have just ended; it offers the way back in rather
-         than a second copy of the picker. */
-      host.innerHTML = `
-        <p class="tvd-note">${esc(tt("chart.replay_hint",
-          "Pick a window of history and step through it candle by candle, trading it as if it were live."))}</p>
-        <button type="button" class="tvr-go" id="tvr-open">${svg(I.play)}<span>${esc(tt("chart.replay_pick", "Choose a window"))}</span></button>`;
+      /* Nothing to offer here. Replay is armed from the button in
+         the chart's own header, and this footer only exists while
+         one is running; the window picker that used to be offered a
+         second time from here was deleted with the dialog. */
+      host.hidden = true;
+      host.innerHTML = "";
       return;
     }
 
@@ -2828,7 +2885,6 @@
       case "Escape":
         /* The replay picker is modal and sits over everything, so it
            is the first thing Escape should take down. */
-        if ($("tvr-modal")) { closeReplayModal(); return; }
         if (ui.menu) { closeMenu(); return; }
         closeFlyout();
         if (c.cancel()) { markTool(); return; }
@@ -2872,7 +2928,6 @@
        mounting another one - a different symbol, a different
        timeframe - leaves it stepping a chart nobody is looking at. */
     replayHalt();
-    closeReplayModal();
     ui.chart = chart;
     ui.ctx = ctx || {};
     ui.root = $("tv");
@@ -3025,18 +3080,6 @@
           const q = el.querySelector("#tv-ind-q");
           if (q) { q.focus(); q.oninput = () => { el.innerHTML = menuIndicators(q.value); el.querySelector("#tv-ind-q").focus(); }; }
         }
-        if (name === "symbol") {
-          const el = openMenu(menu, name, menuSymbols(""));
-          const q = el.querySelector("#tv-sym-q");
-          if (q) {
-            q.focus();
-            q.oninput = () => {
-              el.innerHTML = menuSymbols(q.value);
-              const again = el.querySelector("#tv-sym-q");
-              if (again) { again.focus(); again.setSelectionRange(again.value.length, again.value.length); }
-            };
-          }
-        }
         if (name === "settings") openMenu(menu, name, menuSettings());
         if (name === "layout") {
           const el = openMenu(menu, name, menuLayouts());
@@ -3108,6 +3151,14 @@
         if (!menu.contains(e.target) && !e.target.closest("[data-menu]")) { closeMenu(); return; }
         const c = ui.chart;
         if (!c) return;
+        /* How a chart is DRAWN - its type, its indicators, its scales,
+           its crosshair - is applied to the pane the trader selected,
+           which with one chart on the stage is the only pane there
+           is. Asked for: "let me apply settings to the window I
+           picked." Anything that re-charts the workspace (the
+           instrument, the interval, the signals feed) stays with the
+           workspace, because those fetch. */
+        const tc = targetChart() || c;
 
         const tf = e.target.closest("[data-pick-tf]");
         if (tf) { closeMenu(); if (ui.ctx.onTimeframe) ui.ctx.onTimeframe(tf.dataset.pickTf); return; }
@@ -3124,22 +3175,22 @@
 
         const ty = e.target.closest("[data-pick-type]");
         if (ty) {
-          c.setType(ty.dataset.pickType);
+          tc.setType(ty.dataset.pickType);
           const lbl = $("tv-type-label");
-          const def = CHART_TYPES.find((x) => x.id === c.type);
+          const def = CHART_TYPES.find((x) => x.id === tc.type);
           if (lbl && def) lbl.textContent = nameOf("type", def);
           menu.innerHTML = menuTypes();
           return;
         }
 
         const add = e.target.closest("[data-add-ind]");
-        if (add) { c.addIndicator(add.dataset.addInd); menu.innerHTML = menuIndicators(""); return; }
+        if (add) { tc.addIndicator(add.dataset.addInd); menu.innerHTML = menuIndicators(""); return; }
         const del = e.target.closest("[data-ind-del]");
-        if (del) { c.removeIndicator(del.dataset.indDel); menu.innerHTML = menuIndicators(""); return; }
+        if (del) { tc.removeIndicator(del.dataset.indDel); menu.innerHTML = menuIndicators(""); return; }
         const vis = e.target.closest("[data-ind-vis]");
         if (vis) {
-          const ind = c.indicators.find((i) => i.id === vis.dataset.indVis);
-          if (ind) c.updateIndicator(ind.id, { visible: ind.visible === false });
+          const ind = tc.indicators.find((i) => i.id === vis.dataset.indVis);
+          if (ind) tc.updateIndicator(ind.id, { visible: ind.visible === false });
           menu.innerHTML = menuIndicators("");
           return;
         }
@@ -3148,12 +3199,12 @@
         if (tg) {
           const on = tg.getAttribute("aria-pressed") === "true";
           const what = tg.dataset.toggle;
-          if (what === "grid") c.setGrid(!on);
-          if (what === "auto") c.setAutoScale(!on);
-          if (what === "log") c.setLogScale(!on);
-          if (what === "percent") c.setPercentScale(!on);
-          if (what === "invert") c.setInvertScale(!on);
-          if (what === "snaptime") c.setSnapTime(!on);
+          if (what === "grid") tc.setGrid(!on);
+          if (what === "auto") tc.setAutoScale(!on);
+          if (what === "log") tc.setLogScale(!on);
+          if (what === "percent") tc.setPercentScale(!on);
+          if (what === "invert") tc.setInvertScale(!on);
+          if (what === "snaptime") tc.setSnapTime(!on);
           if (what === "signals") {
             // The desk owns this one: it is licence-gated and it fetches.
             if (ui.ctx.onSignals) ui.ctx.onSignals(!on);
@@ -3163,9 +3214,9 @@
           return;
         }
         const cross = e.target.closest("[data-cross]");
-        if (cross) { c.setCrosshair(cross.dataset.cross); menu.innerHTML = menuSettings(); return; }
+        if (cross) { tc.setCrosshair(cross.dataset.cross); menu.innerHTML = menuSettings(); return; }
         const mag = e.target.closest("[data-magnet]");
-        if (mag) { c.setMagnet(mag.dataset.magnet); markTool(); menu.innerHTML = menuSettings(); return; }
+        if (mag) { tc.setMagnet(mag.dataset.magnet); markTool(); menu.innerHTML = menuSettings(); return; }
 
         /* ---- layouts ------------------------------------------------ */
         const sp = e.target.closest("[data-split]");
@@ -3228,44 +3279,6 @@
       document.addEventListener("click", (e) => {
         const c = ui.chart;
         if (!c) return;
-
-        /* The header button. While a replay is running it is the way
-           back to the transport rather than a second entry point -
-           re-opening the picker over a live replay would offer to
-           start one the trader is already in. */
-        const go = e.target.closest && e.target.closest("#tv-replay");
-        if (go) {
-          if (c.replay) { replaySession(true); return; }
-          openReplayModal();
-          return;
-        }
-        if (e.target.closest && e.target.closest("#tvr-open")) { openReplayModal(); return; }
-        if (e.target.closest && e.target.closest("[data-replay-close]")) { closeReplayModal(); return; }
-
-        const start = e.target.closest && e.target.closest("#tvr-start");
-        if (start) {
-          const from = ($("tvr-from") || {}).value || "";
-          const to = ($("tvr-to") || {}).value || "";
-          /* The whole day, both ends. A date field gives "2024-03-04",
-             and a window read literally from that stops at midnight -
-             so picking a single day replayed one candle, and picking
-             the last day of the history stopped a day short of it. */
-          const n = c.startReplay(from, to ? to + "T23:59:59" : "");
-          replayUI.from = from;
-          replayUI.to = to;
-          if (!n) {
-            const msg = $("tvr-msg");
-            if (msg) {
-              msg.textContent = tt("chart.replay_empty",
-                "No candles in that window. The terminal has not sent them yet.");
-              msg.hidden = false;
-            }
-            return;
-          }
-          closeReplayModal();
-          replaySession(true);
-          return;
-        }
 
         const stop = e.target.closest && e.target.closest("#tvr-stop");
         if (stop) {
@@ -3661,7 +3674,15 @@
          were on it is a workspace that has to be set up every
          morning. */
       applySplit(splitRead());
-      stage.addEventListener("change", (e) => {
+      /* Delegated on the desk, not on the stage.
+
+         With a single chart the main cell's header is MOVED into the
+         top bar - that is what "the header should be as it was"
+         means - and a listener bound to the stage stops seeing it
+         the moment it leaves. That is exactly how the instrument
+         button came to do nothing. The desk contains both places. */
+      const desk = ui.root || stage;
+      desk.addEventListener("change", (e) => {
         const tf = e.target.closest("[data-cell-tf]");
         if (!tf) return;
         /* Cell one IS the workspace. Its interval is the one that used
@@ -3673,13 +3694,21 @@
         }
         if (ui.ctx.onSplit) ui.ctx.onSplit(SPLIT_BY_ID[splitRead()], cellStates(stage));
       });
-      stage.addEventListener("click", (e) => {
+      /* Pointer-down, not click: choosing the pane has to happen
+         before the gesture that follows it - a drag on a companion
+         chart is a pan of THAT chart, and selecting it afterwards
+         would be a frame too late. */
+      desk.addEventListener("pointerdown", (e) => {
+        const cell = e.target.closest(".tv-cell");
+        if (cell) selectCell(Number(cell.dataset.cell));
+      }, true);
+      desk.addEventListener("click", (e) => {
         const max = e.target.closest("[data-cell-max]");
         if (max) { maximiseCell(Number(max.dataset.cellMax)); return; }
         const rep = e.target.closest("[data-cell-replay]");
         if (rep) { toggleCellReplay(Number(rep.dataset.cellReplay)); return; }
         const sym = e.target.closest("[data-cell-sym]");
-        if (sym) { openCellSymbols(sym); return; }
+        if (sym) { e.stopPropagation(); openCellSymbols(sym); return; }
       });
     }
 
@@ -3755,11 +3784,11 @@
        four of them on the stage. The companions are painted by the
        desk through the same [data-cell-last] hook. */
     const lastEl = document.querySelector('[data-cell-last="1"]');
-    const chg = $("tv-cell-chg");
+    const chg = document.querySelector('[data-cell-chg="1"]');
     const last = q && Number(q.last);
     if (!Number.isFinite(last)) {
       if (lastEl) lastEl.textContent = "";
-      if (chg) { chg.textContent = ""; chg.className = "tv-cell-chg mono"; }
+      if (chg) { chg.textContent = ""; chg.className = "tv-cell-chg mono"; chg.dataset.cellChg = "1"; }
       return;
     }
     if (lastEl) lastEl.textContent = q.lastText || String(last);
@@ -3809,8 +3838,6 @@
     // that is being taken down, which is exactly the kind of thing
     // that survives a view change and ticks for the rest of a session.
     stopClock();
-    const modal = $("tvr-modal");
-    if (modal) modal.remove();
   }
 
   /* The split arrangements live in the controller, not in the

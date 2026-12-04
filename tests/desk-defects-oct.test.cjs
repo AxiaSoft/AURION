@@ -181,14 +181,16 @@ check("leaving the workspace sweeps what the chart parented to <body>",
   })(),
   "the settings popover sat on top of the upgrade page, over a chart that was no longer there");
 
-check("...and the sweep takes the settings menu AND the replay dialog",
+check("...and the sweep takes the settings menu and the clock",
   (() => {
     const i = TOOLS.indexOf("function sweepFloating()");
     const b = TOOLS.slice(i, i + 400);
-    return i > 0 && /closeMenu\(\);/.test(b) && /\$\("tvr-modal"\)/.test(b)
-      && /modal\.remove\(\)/.test(b);
+    /* The replay dialog used to be swept here too; it has been
+       deleted, so there is nothing left of it to sweep. */
+    return i > 0 && /closeMenu\(\);/.test(b) && /stopClock\(\);/.test(b)
+      && !/tvr-modal/.test(TOOLS);
   })(),
-  "both are appended to the document, so a stage rebuild does not remove either");
+  "the menu is appended to the document, so a stage rebuild does not remove it");
 
 check("the sweep is published, or the desk cannot call it",
   /bind, refresh, pickTool, setFullscreen, showDock, closeMenu, sweepFloating,/.test(TOOLS));

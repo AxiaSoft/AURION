@@ -195,7 +195,7 @@ check("the workspace symbol caption is a real control, not a label", () => {
 });
 
 check("the symbol menu has a search box and rows that can be picked", () => {
-  const fn = /function menuSymbols\(query\) \{[\s\S]*?\n  \}/.exec(chartJs);
+  const fn = /function menuSymbols\(query, cur, taken\) \{[\s\S]*?\n  \}/.exec(chartJs);
   if (!fn) throw new Error("menuSymbols is missing");
   const body = fn[0];
   if (!/tv-sym-q/.test(body)) throw new Error("no search input");
@@ -207,8 +207,11 @@ check("typing in the symbol search keeps the caret at the end", () => {
   /* The menu is re-rendered on every keystroke, which destroys the
      input. Re-focusing without restoring the selection makes the caret
      jump to the start and the next letter lands backwards. */
-  const wire = /name === "symbol"[\s\S]{0,900}/.exec(chartJs);
-  if (!wire) throw new Error("the symbol menu is never opened from the top bar");
+  /* Opened from the chart's own header now, one per pane, so the
+     wiring to check is openCellSymbols rather than the header menu
+     that no longer exists. */
+  const wire = /function openCellSymbols[\s\S]{0,1200}/.exec(chartJs);
+  if (!wire) throw new Error("the symbol menu is never opened from a chart header");
   if (!/setSelectionRange/.test(wire[0])) {
     throw new Error("focus is restored without the caret position, so typing runs backwards");
   }
