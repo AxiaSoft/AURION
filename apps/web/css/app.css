@@ -1069,11 +1069,48 @@ html[dir="rtl"] .set-h{letter-spacing:0;text-transform:none}
 /* Unboxed, same reasoning as .auth-logo-slot above. */
 .nav-logo{
   width:104px;height:104px;flex:none;
+  /* A light behind the mark.
+     With the wordmark and the tagline gone, the head is one object on
+     a large empty band, and a flat PNG there read as a sticker. The
+     glow is a soft radial bloom BEHIND the artwork - not a box, not a
+     border - so the mark sits in the panel rather than on it. It is
+     centred by inset-inline/margin-inline rather than by a
+     translate off a 50% offset, which is the one centring trick that
+     survives a right-to-left desk unchanged. */
+  position:relative;
+  display:grid;place-items:center;
+  isolation:isolate;
+}
+.nav-logo::before{
+  content:"";position:absolute;z-index:-1;
+  inset-block:-6%;inset-inline:-6%;
+  border-radius:50%;
+  background:
+    radial-gradient(circle at 50% 46%,
+      rgb(var(--accent-rgb) / .30) 0%,
+      rgb(var(--accent-rgb) / .14) 38%,
+      rgb(var(--accent-rgb) / 0) 70%);
+  filter:blur(10px);
+  /* Breathing, slowly, and only when the desk has not asked for
+     stillness. A logo that pulses fast is a notification; this one is
+     just alive. */
+  animation:nav-mark-glow 6.5s var(--ease) infinite;
+  pointer-events:none;
+}
+@keyframes nav-mark-glow{
+  0%,100%{ opacity:.75; transform:scale(.96) }
+  50%    { opacity:1;   transform:scale(1.04) }
+}
+@media (prefers-reduced-motion:reduce){
+  .nav-logo::before{ animation:none; opacity:.85; transform:none }
 }
 .nav .mark{
   display:block;width:100%;height:100%;
   object-fit:contain;object-position:center;
-  filter:drop-shadow(0 8px 22px rgb(0 0 0 / .38));
+  /* The drop shadow grounds it; the accent halo is what the glow adds.
+     Both on the artwork's own alpha, so neither draws a rectangle. */
+  filter:drop-shadow(0 8px 22px rgb(0 0 0 / .38))
+         drop-shadow(0 0 14px rgb(var(--accent-rgb) / .35));
   border-radius:0;animation:none;
 }
 /* .nav-brand and .nav-tag are gone with the markup that used them -
@@ -1113,7 +1150,13 @@ html[dir="rtl"] .nav button:hover{transform:translateX(-2px)}
    and justification for the tabs, so both are overridden here rather
    than loosened there. */
 .nav button.nav-quit{justify-content:center;text-align:center}
-.nav-acc-btn{display:flex;justify-content:center;width:100%}
+/* .nav button, not .nav-acc-btn: the phone's nav block sets
+   justify-content:flex-start on `.nav button`, which outranks a
+   single class - so the plan chip stayed left on a phone while the
+   quit button, matched by `.nav button.nav-quit`, was centred. The
+   two are the same request and must be written at the same weight. */
+.nav button.nav-acc-btn{display:flex;justify-content:center;width:100%}
+.nav button.nav-acc-btn .nav-acc{margin-inline:auto}
 
 /* The way out of AURION, in the menu beside the ways around it.
    Tinted rather than loud: it must read as different in kind from the
@@ -3642,6 +3685,34 @@ html[dir="rtl"] .sj-grp{letter-spacing:0;text-transform:none;font-size:12px}
   /* The description is what a hover is usually asking for: the row is
      being considered, not yet chosen. */
   .set-jump button[data-jump]:hover .sj-txt small{color:var(--ink);opacity:.75}
+
+  /* ---- and the panel itself ----
+   *
+   * The shape, not the paint: the skin owns the jumper's background
+   * and its radius, and two stylesheets cannot both own a surface.
+   * What is left here is the geometry, and the geometry is what made
+   * it look dated - an 8px box wrapped tight around eleven rows that
+   * were themselves 2px apart, so the panel read as one dense slab
+   * with hairlines through it rather than as a list of places to go.
+   *
+   * Scoped to .set-rail because this IS about the rail's own shape -
+   * the one thing the sheet must not inherit, since on a phone the
+   * same markup is a full-width sheet with its own padding.
+   */
+  .set-rail .set-jump{
+    gap:4px;
+    padding:12px 10px;
+    /* Clear of the sticky header rather than tucked under it. */
+    top:12px;
+    max-height:calc(100vh - var(--top) - 32px);
+    /* An inner ring instead of a heavier border: at one pixel the
+       edge of a translucent panel disappears over a light wallpaper,
+       and thickening the border is the wrong answer - it makes the
+       panel look like a form field. */
+    box-shadow:
+      inset 0 1px 0 rgb(var(--wash) / .07),
+      0 18px 40px rgb(0 0 0 / .22);
+  }
 }
 @media (min-width:1001px) and (prefers-reduced-motion:reduce){
   .set-jump button[data-jump]::before{transition:none}

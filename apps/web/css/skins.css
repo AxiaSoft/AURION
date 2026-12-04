@@ -350,7 +350,20 @@ html .cal-cell.pinned:hover{ border-color:var(--accent); transform:none }
   border-color:var(--line);
   transform:none;
 }
-.set-jump button[data-jump]:hover{ background:rgb(var(--wash) / .05); color:var(--ink) }
+/* On a phone the entry still takes a faint fill under the finger -
+   a bottom sheet has no pointer to follow, so the press needs to be
+   visible somewhere. On a desktop NOTHING in the jumper is filled by
+   a hover: the wash is the same material the current entry is drawn
+   in, so hovering an inactive row made it look half-selected, and the
+   whole panel appeared to change colour as the pointer crossed it.
+   app.css states the desktop treatment; this sheet loads after it and
+   would otherwise put the fill straight back. */
+@media (max-width:1000px){
+  .set-jump button[data-jump]:hover{ background:rgb(var(--wash) / .05); color:var(--ink) }
+}
+@media (min-width:1001px){
+  .set-jump button[data-jump]:hover{ background:transparent; color:var(--ink) }
+}
 
 /* Settings pairs. NOT a dense grid: the robot page is authored in deliberate
    pairs - auto trading with news, model with volume, AI gate with the danger
