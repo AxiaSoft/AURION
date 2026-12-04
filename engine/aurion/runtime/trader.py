@@ -7615,6 +7615,23 @@ class Trader:
             barren += 1
             if barren >= self.BACKTEST_BARREN_ROUNDS:
                 break
+            # ...unless the terminal has already said there is no
+            # more. It reports its own depth, and when we are level
+            # with that, the barren round was not a download in
+            # flight - it was the end of the archive. Waiting four
+            # more rounds, three seconds apart, for bars nobody has
+            # is twelve seconds of a trader watching a progress bar
+            # that cannot move. This is the other half of the same
+            # question asked inside pull_candles; both have to ask
+            # it, because this loop sleeps between the asks.
+            try:
+                if not self.bridge._terminal_may_have_more(
+                    symbol, timeframe,
+                    self.bridge.candles_of(symbol, timeframe), asked_from,
+                ):
+                    break
+            except Exception:
+                pass
             # Do not widen the ask on a round that brought nothing -
             # ask the same question again, after giving the terminal
             # time to answer the one it is already working on.
@@ -7750,7 +7767,16 @@ class Trader:
         # a data fault for what is really an unfetched window. Size the
         # ask from the oldest day actually being asked for.
         want = max(want, bars_to_cover(timeframe, body.get("from")))
-        bars = [c.to_dict() for c in self.bridge.candles_of(symbol, timeframe)]
+        # The Candle objects, not their dict form.
+        #
+        # The two questions below are "how many are there" and "when
+        # does the first one start", and both can be asked of the
+        # objects. Building the whole series into dictionaries first -
+        # a quarter of a million of them on six months of M1 - to read
+        # a length and one timestamp is work done before the decision
+        # that says whether the series is even the right one. The
+        # dicts are built once, below, after that decision.
+        held = self.bridge.candles_of(symbol, timeframe)
         # Whether to fetch is a question about DATES, not about counts.
         #
         # This used to be `len(bars) < want` alone, and that comparison
@@ -7767,9 +7793,10 @@ class Trader:
         # reach back to the first day being asked for? If it does not,
         # fetch regardless of how many bars there are.
         asked_from = str(body.get("from") or "").strip()[:10]
-        oldest_held = str((bars[0] or {}).get("time") or "")[:10] if bars else ""
+        oldest_held = str(getattr(held[0], "time", "") or "")[:10] if held else ""
         too_recent = bool(asked_from and oldest_held and asked_from < oldest_held)
-        if len(bars) < want or too_recent:
+        bars: list[dict[str, Any]] = []
+        if len(held) < want or too_recent:
             # Three attempts, not one.
             #
             # Reported: "I tried to backtest M5 on a symbol, the app
@@ -7785,7 +7812,13 @@ class Trader:
             bars = await self._pull_history_in_steps(
                 symbol, timeframe, want, asked_from,
                 budget_s=self.BACKTEST_FETCH_BUDGET_S,
-            ) or bars
+            )
+        if not bars:
+            # Either nothing was fetched because what we hold is
+            # already enough, or the fetch brought nothing. Either
+            # way the held series is the answer, and this is the one
+            # place it becomes dictionaries.
+            bars = [c.to_dict() for c in held]
         if not bars:
             # Still nothing. Say which of the two it is, because they
             # need opposite things from the trader: waiting, or giving

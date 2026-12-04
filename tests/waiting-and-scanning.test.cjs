@@ -397,7 +397,13 @@ const inner = (box) => { const el = veilOn(box); return el ? String(el.innerHTML
 
 /* =============== 4. a timeframe nothing has asked MetaTrader for yet */
 {
-  const bt = TRADER.slice(TRADER.indexOf("async def backtest("), TRADER.indexOf("async def backtest(") + 9000);
+  /* The whole of backtest(), not a fixed number of characters after
+     its signature. That shape breaks every time a comment is added
+     inside the function - which is how this assertion came to be
+     looking for `_filling` 9 000 characters into a 9 900-character
+     body. Run to the next def at the same indentation instead. */
+  const btAt = TRADER.indexOf("    async def backtest(self, body");
+  const bt = TRADER.slice(btAt, TRADER.indexOf("\n    async def ", btAt + 40));
   /* The retry now lives in the stepped fetch the backtest calls: a
      run assembles its window one month at a time, because the
      expert will not serve more than a month per request. The

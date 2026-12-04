@@ -128,6 +128,10 @@ class MT5Bridge:
         #: What was last written to the archive, per series: how many
         #: bars, and the first and last bar time. See archive_candles.
         self._archived_mark: dict[tuple[str, str], tuple[int, str, str]] = {}
+        #: The last wire-format build of each series, by (symbol, tf).
+        #: See _wire_bars: a backtest asks in rounds and most rounds
+        #: bring nothing new.
+        self._wire_cache: dict[tuple[str, str], tuple[tuple[int, str, str], list[dict[str, Any]]]] = {}
         #: Series whose missing tail has already been chased since the
         #: expert last connected. See _tail_already_chased: the hole
         #: this fills is made by AURION being closed, so it is asked
@@ -272,11 +276,7 @@ class MT5Bridge:
         # end - enough to tell a series that grew from one that was
         # handed over again unchanged.
         key = (symbol, self._norm_tf(timeframe))
-        mark = (
-            len(rows),
-            str(getattr(rows[0], "time", "") or ""),
-            str(getattr(rows[-1], "time", "") or ""),
-        )
+        mark = self._series_mark(rows)
         if self._archived_mark.get(key) == mark:
             return
         self._archived_mark[key] = mark
@@ -1294,13 +1294,37 @@ class MT5Bridge:
     #: again immediately.
     _HIST_RETRY_S = 20.0
 
+    #: How much of a CALENDAR window a 24/5 instrument can actually
+    #: fill. Five trading days in seven.
+    #:
+    #: This number is the difference between a backtest that takes ten
+    #: seconds and one that takes three minutes, and it is the second
+    #: half of a trap util/history.py documents and then leaves set:
+    #: the ask is deliberately generous, calendar days divided by the
+    #: bar length, so a COMPLETE answer is always about 5/7 of it.
+    #: Judging the cache against the raw ask therefore declared every
+    #: finished series short, and "short" is what sends the engine to
+    #: the expert and makes it sit out _history_timeout - up to 25
+    #: seconds, three times per round, eighteen rounds - waiting for
+    #: bars it already had.
+    #:
+    #: native.candles already carries the other half of this fix (see
+    #: its "an answer that has stopped growing is a finished answer").
+    #: This is the same realisation on the expert's side of the house.
+    _TRADING_WEEK = 5.0 / 7.0
+
     @classmethod
     def _short_of(cls, rows: list[Any], count: int) -> bool:
-        """Is what we hold materially less than what was asked for?"""
+        """Is what we hold materially less than what CAN be had?
+
+        Not "less than what was asked for": see _TRADING_WEEK. The ask
+        is calendar-sized and the market is not open on a calendar, so
+        the comparison is against the bars the window can contain.
+        """
         want = max(0, int(count or 0))
         if want <= 0:
             return not rows
-        return len(rows) < want * cls._HIST_ENOUGH
+        return len(rows) < want * cls._HIST_ENOUGH * cls._TRADING_WEEK
 
     @staticmethod
     def _merge_series(held: list[Any], fresh: list[Any]) -> list[Any]:
@@ -1334,6 +1358,43 @@ class MT5Bridge:
             return list(fresh)
         if not fresh:
             return list(held)
+        # The two shapes that are almost every real call, spliced
+        # rather than rebuilt.
+        #
+        # Both lists are already in time order, and a fresh answer is
+        # a window taken from the right-hand edge: it either extends
+        # what we hold or it is a re-reading of the end of it. For
+        # those the union is `held up to where fresh starts` followed
+        # by `fresh`, which is two slices - no dictionary of a quarter
+        # of a million rows, no sort.
+        #
+        # This matters because a backtest asks in rounds and most
+        # rounds bring nothing new, so the general path below was
+        # rebuilding and re-sorting the entire series to arrive back
+        # at the series it started with. Measured at 13 ms per round
+        # on three months of M5, 140 ms on six months of M1, on the
+        # event loop, times eighteen rounds.
+        #
+        # The general path is still here and still correct; this only
+        # takes the cases it can prove.
+        f_first = str(getattr(fresh[0], "time", "") or "")
+        f_last = str(getattr(fresh[-1], "time", "") or "")
+        h_last = str(getattr(held[-1], "time", "") or "")
+        if f_first and f_last and h_last and f_last >= h_last:
+            # bisect_left over the time strings: the first held bar
+            # that fresh is going to restate.
+            lo, hi = 0, len(held)
+            while lo < hi:
+                mid = (lo + hi) // 2
+                if str(getattr(held[mid], "time", "") or "") < f_first:
+                    lo = mid + 1
+                else:
+                    hi = mid
+            # Only when the join is clean - no held bar after the cut
+            # that fresh does not cover. held is sorted, so the slice
+            # from the cut is exactly the overlap, and fresh ending at
+            # or after h_last is what makes it a cover.
+            return held[:lo] + list(fresh)
         by_time: dict[str, Any] = {}
         for row in held:
             when = str(getattr(row, "time", "") or "")
@@ -1483,7 +1544,25 @@ class MT5Bridge:
     #: 22 ms of to_dict and 120 ms of JSON, 9.6 MB on the wire.
     _OFFLOAD_BARS = 2000
 
-    async def _wire_bars(self, rows: list[Candle]) -> list[dict[str, Any]]:
+    @staticmethod
+    def _series_mark(rows: list[Any]) -> tuple[int, str, str]:
+        """Enough of a series to tell it from a different one.
+
+        How many bars, and the first and last stamp. A series that
+        grew, shrank or moved changes at least one of the three; a
+        series handed over again unchanged matches all three. Already
+        the identity archive_candles dedupes on - named here so the
+        two cannot drift apart.
+        """
+        return (
+            len(rows),
+            str(getattr(rows[0], "time", "") or "") if rows else "",
+            str(getattr(rows[-1], "time", "") or "") if rows else "",
+        )
+
+    async def _wire_bars(
+        self, rows: list[Candle], key: tuple[str, str] | None = None,
+    ) -> list[dict[str, Any]]:
         """`rows` as plain dicts, off the event loop when that is worth it.
 
         Every path that hands a whole series to the desk goes through
@@ -1492,14 +1571,36 @@ class MT5Bridge:
         reasons a health check missed its five second window while a
         three-month backtest pulled its history.
 
+        `key` names the series, and turns this into a cache. A
+        backtest pulls its window in rounds and most rounds bring
+        nothing new, so the same unchanged series was being rebuilt
+        into the same quarter of a million dictionaries once per
+        round and thrown away. With the key, an unchanged series is
+        converted once.
+
         The list is copied before it leaves: the buffer it comes from
         is appended to by the ingest, and iterating it from a thread
         while that happens is how a RuntimeError ends a download.
+
+        A COPY of the cached list goes back, not the list itself.
+        Callers hand this to the bus and to the archive, and a shared
+        mutable list is a bug waiting for the first caller that sorts
+        it in place.
         """
+        mark = self._series_mark(rows) if key else None
+        if key is not None:
+            hit = self._wire_cache.get(key)
+            if hit and hit[0] == mark:
+                return list(hit[1])
         if len(rows) < self._OFFLOAD_BARS:
-            return [c.to_dict() for c in rows]
-        snapshot = list(rows)
-        return await asyncio.to_thread(lambda: [c.to_dict() for c in snapshot])
+            out = [c.to_dict() for c in rows]
+        else:
+            snapshot = list(rows)
+            out = await asyncio.to_thread(lambda: [c.to_dict() for c in snapshot])
+        if key is not None:
+            # One series per key: this is a memo, not a history.
+            self._wire_cache[key] = (mark, out)
+        return list(out) if key is not None else out
 
     def _partial_interval(self, held: int) -> float:
         """How often a half-finished download may be pushed to the desk.
@@ -1641,6 +1742,44 @@ class MT5Bridge:
             if self._norm_tf(t) == tf and self._same_series(sym, symbol):
                 return dict(info)
         return {}
+
+    def _terminal_may_have_more(
+        self, symbol: str, timeframe: str, rows: list[Any], need_day: str = "",
+    ) -> bool:
+        """Is there anything left for the expert to send us?
+
+        Answered from what the TERMINAL said, not from what we wanted.
+        `hist_depth` is its own report of the series: how many bars it
+        has and the oldest one. Two facts, either of which settles it:
+
+          * we hold at least as many bars as it says exist, or
+          * our oldest bar is no newer than its oldest bar.
+
+        Silence is not an answer. A terminal that has never reported
+        its depth - an old expert, a series never asked about - returns
+        True here, so the only thing this can do is stop a request that
+        provably has nothing to collect.
+        """
+        depth = self.hist_depth(symbol, timeframe)
+        if not depth or not depth.get("at"):
+            return True
+        try:
+            available = int(depth.get("available") or 0)
+        except (TypeError, ValueError):
+            available = 0
+        held = len(rows or ())
+        oldest_there = str(depth.get("oldest") or "")[:10]
+        oldest_here = str(getattr(rows[0], "time", "") or "")[:10] if rows else ""
+        # Asked to reach a particular day, and the terminal's own
+        # oldest bar is newer than it? Then nobody has those bars and
+        # waiting for them is waiting for nothing.
+        if need_day and oldest_there and oldest_there > need_day:
+            return False
+        if available > 0 and held >= available:
+            return False
+        if oldest_there and oldest_here and oldest_here <= oldest_there:
+            return False
+        return True
 
     def _resolve_hist(self, symbol: str, timeframe: str, final: bool = False) -> None:
         """Hand the bars we now hold to whoever is waiting for them.
@@ -2006,6 +2145,22 @@ class MT5Bridge:
         for attempt in range(max(1, int(tries or 1))):
             if not (self._short_of(rows, count) or shallow(rows) or chase_tail):
                 break
+            # Does the terminal actually have more than this?
+            #
+            # It has already told us, in so many words: hist_depth
+            # carries what it said it holds and how far back that
+            # reaches. When we are level with that, asking again
+            # cannot produce a bar - it can only spend
+            # _history_timeout, which on a deep window is 25 seconds,
+            # per attempt, per round. That wait, multiplied out over
+            # the rounds of a three-month pull, IS the reported
+            # "loading the candles is terrifyingly slow".
+            #
+            # Only ever used to STOP asking, never to start: a
+            # terminal that has said nothing is a terminal we must go
+            # and ask.
+            if not chase_tail and not self._terminal_may_have_more(symbol, tf, rows, want_day):
+                break
             chase_tail = False
             if not self.is_ea_symbol(symbol):
                 break
@@ -2038,11 +2193,20 @@ class MT5Bridge:
             after = (len(rows), str(getattr(rows[-1], "time", "")) if rows else "")
             if after != before:
                 changed = True
+            elif attempt + 1 < max(1, int(tries or 1)):
+                # An answer that has stopped growing is a finished
+                # answer - the same rule native.candles applies to the
+                # terminal, applied here to the expert. Without it a
+                # caller that asked for three tries always paid for
+                # three, including the overwhelmingly common case
+                # where the first one already brought everything
+                # there is. Three 25-second waits for one round.
+                break
         # Built once. This used to be two separate list comprehensions
         # over the same bars - the broadcast's copy and the caller's -
         # and on a six-month M5 window that is 52 000 dictionaries
         # built twice for one request.
-        out = await self._wire_bars(rows)
+        out = await self._wire_bars(rows, key=(symbol, tf))
         # Broadcast only what is NEWS.
         #
         # Every call used to push the whole series to every connected
