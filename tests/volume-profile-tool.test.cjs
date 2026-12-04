@@ -1,15 +1,31 @@
 /**
- * The volume profile, in every model of it.
+ * The volume profile: one drawing, drawn by hand, over bars the
+ * trader picked.
  *
- * Asked for in these words: add a volume profile to the EA chart's
- * tools, and add all the models of it. The five that exist are one
- * drawing routine and a table of spans - they differ only in WHICH
- * bars go into the histogram - so most of what is worth pinning here
- * is the arithmetic and the table, not five near-identical paths.
+ * It shipped as the five models a terminal offers - fixed range,
+ * anchored, visible range, session, periodic - and came back:
  *
- * The arithmetic is checked against hand-worked numbers. A profile is
- * a claim about where trade happened, and a histogram that is merely
- * plausible is the one kind of bug a chart cannot show you.
+ *   "the way the volume profiles are drawn is wrong and not good, and
+ *    when I make the chart bigger I see several volume profiles on
+ *    the screen. It should be drawn by hand, it should be resizable,
+ *    and no more than one should appear."
+ *
+ * Three sentences, one mistake. Session and periodic cut the span
+ * into one histogram per day or per week, so zooming out did not make
+ * the profile bigger, it made MORE of them. Visible-range re-read its
+ * span from the viewport, so it moved whenever the chart moved and
+ * could not be placed. The tool was something that happened to the
+ * chart rather than something drawn on it.
+ *
+ * What this file pins is therefore mostly absence - no second block,
+ * no second profile, no span that redraws itself from the viewport -
+ * plus the two things that replaced them: both anchors stay
+ * draggable, and the histogram has a width grip.
+ *
+ * The arithmetic underneath did not change and is still checked
+ * against hand-worked numbers: a profile is a claim about where trade
+ * happened, and a histogram that is merely plausible is the one kind
+ * of bug a chart cannot show you.
  */
 const fs = require("fs");
 const path = require("path");
@@ -29,45 +45,53 @@ function check(what, ok, why) {
 }
 function section(t) { console.log("\n" + t); }
 
-const KINDS = ["vpfixed", "vpanchored", "vpvisible", "vpsession", "vpperiodic"];
+/** The five that were withdrawn. Named here so the test fails loudly
+    if one of them is ever quietly put back. */
+const GONE = ["vpfixed", "vpanchored", "vpvisible", "vpsession", "vpperiodic"];
 
 /* ───────────────────────── the table ──────────────────────────── */
-section("Every model of the profile is on the rail");
+section("One tool, not five");
 
-check("all five models are in the tool table",
-  KINDS.every((k) => new RegExp(`id: "${k}"`).test(TOOLS_SRC)),
-  KINDS.filter((k) => !new RegExp(`id: "${k}"`).test(TOOLS_SRC)).join(", "));
+check("the rail offers a single volume profile",
+  /id: "vprofile", label: "Volume profile", icon: "vprofile", key: "u"/.test(TOOLS_SRC));
 
-check("they are one group, not five loose rows",
-  /id: "volume", label: "Volume profile"/.test(TOOLS_SRC),
-  "the rail remembers the last tool of a group - that is what keeps a "
-  + "five-model family one press away");
+check("the automatic models are gone from the rail",
+  GONE.every((k) => !new RegExp(`id: "${k}"`).test(TOOLS_SRC)),
+  GONE.filter((k) => new RegExp(`id: "${k}"`).test(TOOLS_SRC)).join(", ")
+  + " is still offered - these are the ones that multiplied");
 
-check("the group has its own icon rather than borrowing one",
-  /vprofile: "M4 4v16/.test(TOOLS_SRC));
+check("...and gone from the span table too",
+  CH.VP_KINDS.join() === "vprofile"
+  && GONE.every((k) => !CH.isVolumeProfile(k)),
+  "a kind in the table is a kind that can be painted");
 
-check("every model declares how many anchors it takes",
-  KINDS.every((k) => Number.isFinite(CH.SHAPE_POINTS[k])),
-  "without this the pointer code cannot tell a drag tool from a click tool");
+check("a rail still remembering a withdrawn model falls back to this one",
+  /if \(!want \|\| !g\.tools\.some\(\(t\) => t\.id === want\)\) ui\.lastOfGroup\[g\.id\] = g\.tools\[0\]\.id;/
+    .test(TOOLS_SRC),
+  "the last tool of a group is remembered in localStorage, so every desk "
+  + "that used the session profile would otherwise open with a dead button");
 
-check("fixed range is the only two-anchor model",
-  CH.SHAPE_POINTS.vpfixed === 2
-  && KINDS.filter((k) => k !== "vpfixed").every((k) => CH.SHAPE_POINTS[k] === 1),
-  "anchored starts somewhere and runs to the end; the other three take "
-  + "their span from the viewport");
+check("it is still its own group with its own icon",
+  /id: "volume", label: "Volume profile"/.test(TOOLS_SRC)
+  && /vprofile: "M4 4v16/.test(TOOLS_SRC),
+  "the rail remembers the last tool of a group; losing the group would "
+  + "move the profile somewhere else on the rail for no reason");
 
-check("the span table and the tool table name the same five",
-  CH.VP_KINDS.slice().sort().join() === KINDS.slice().sort().join());
+check("it is drawn by hand, with two anchors",
+  CH.SHAPE_POINTS.vprofile === 2,
+  "one anchor means the far end is chosen by the chart - which is "
+  + "exactly what 'it should be drawn by hand' rejects");
 
-check("only the two repeating models declare a period",
-  CH.VP_SPANS.vpsession.periods === "day"
-  && CH.VP_SPANS.vpperiodic.periods === "auto"
-  && !CH.VP_SPANS.vpfixed.periods && !CH.VP_SPANS.vpanchored.periods
-  && !CH.VP_SPANS.vpvisible.periods);
+check("no anchor count is left behind for a kind that cannot be drawn",
+  GONE.every((k) => CH.SHAPE_POINTS[k] === undefined));
 
-check("isVolumeProfile answers for the family and nothing else",
-  KINDS.every(CH.isVolumeProfile) && !CH.isVolumeProfile("rect")
+check("isVolumeProfile answers for the profile and nothing else",
+  CH.isVolumeProfile("vprofile") && !CH.isVolumeProfile("rect")
   && !CH.isVolumeProfile("") && !CH.isVolumeProfile(undefined));
+
+check("no span in the table can ask to be repeated or to follow the viewport",
+  Object.values(CH.VP_SPANS).every((v) => !v.periods && !v.viewport && !v.toEnd),
+  "those three flags ARE the reported fault, in table form");
 
 /* ───────────────────── the histogram itself ───────────────────── */
 section("The histogram says where trade actually happened");
@@ -175,7 +199,7 @@ check("no profile at all is answered without throwing",
   })());
 
 /* ──────────────────────── which bars ──────────────────────────── */
-section("Each model counts the bars it says it counts");
+section("It covers the bars the trader picked, and only once");
 
 const rows = [];
 for (let d = 1; d <= 3; d++) {
@@ -184,102 +208,187 @@ for (let d = 1; d <= 3; d++) {
   }
 }
 const L = { rows, start: 100, bw: 6, plotL: 0, plotR: 600, xOf: (i) => i * 6 };
-const blocks = (kind, d) =>
-  CH.CandleChart.prototype.vpBlocks.call({}, L, Object.assign({ kind }, d || {}));
+const blocks = (d) =>
+  CH.CandleChart.prototype.vpBlocks.call({}, L, Object.assign({ kind: "vprofile" }, d || {}));
 
-check("visible range takes the whole window, however it was clicked",
+check("it takes exactly the bars between its two anchors",
   (() => {
-    const b = blocks("vpvisible", { a: { gi: 100000 } });
-    return b.length === 1 && b[0].i0 === 0 && b[0].i1 === rows.length - 1;
-  })(),
-  "its anchor is a handle to grab, not a bound");
-
-check("anchored runs from its anchor to the last bar",
-  (() => {
-    const b = blocks("vpanchored", { a: { gi: 104 } });
-    return b.length === 1 && b[0].i0 === 4 && b[0].i1 === rows.length - 1;
-  })());
-
-check("fixed range takes exactly the bars between its two anchors",
-  (() => {
-    const b = blocks("vpfixed", { a: { gi: 103 }, b: { gi: 106 } });
+    const b = blocks({ a: { gi: 103 }, b: { gi: 106 } });
     return b.length === 1 && b[0].i0 === 3 && b[0].i1 === 6;
   })());
 
 check("...in either order, because anchors can be dragged past each other",
   (() => {
-    const b = blocks("vpfixed", { a: { gi: 106 }, b: { gi: 103 } });
+    const b = blocks({ a: { gi: 106 }, b: { gi: 103 } });
     return b.length === 1 && b[0].i0 === 3 && b[0].i1 === 6;
   })());
 
-check("a span that falls off the window is clipped, not drawn off-screen",
+check("a span that runs off the window is clipped, not drawn off-screen",
   (() => {
-    const b = blocks("vpfixed", { a: { gi: 50 }, b: { gi: 10000 } });
+    const b = blocks({ a: { gi: 50 }, b: { gi: 10000 } });
     return b.length === 1 && b[0].i0 === 0 && b[0].i1 === rows.length - 1;
   })());
 
 check("a span entirely before the window draws nothing",
-  blocks("vpfixed", { a: { gi: 10 }, b: { gi: 20 } }).length === 0);
+  blocks({ a: { gi: 10 }, b: { gi: 20 } }).length === 0,
+  "and nothing is a normal answer - the anchors can be dragged off screen");
 
-check("the session model cuts one profile per calendar day",
+check("THE REPORT: three days of bars are one profile, not three",
   (() => {
-    const b = blocks("vpsession", { a: { gi: 100 } });
-    return b.length === 3 && b[0].i0 === 0 && b[0].i1 === 3 && b[2].i1 === 11;
+    const b = blocks({ a: { gi: 100 }, b: { gi: 111 } });
+    return b.length === 1 && b[0].i0 === 0 && b[0].i1 === 11;
   })(),
-  "a session is a day however many bars the broker's day holds - counting "
-  + "bars would redefine it on every timeframe change");
+  "the session model returned one block per calendar day here, which is "
+  + "what filled the screen when the chart was zoomed out");
 
-check("the periodic model groups intraday bars by week",
+check("...and three WEEKS of bars are also one profile",
   (() => {
-    /* 2 and 3 January 2026 are a Friday and a Saturday; 5 January is
-       the Monday after. Two weeks, and the cut has to fall on the
-       Monday - which is why the week key is the Monday's date and not
-       something arithmetic on the day number. */
     const wk = [];
-    for (const day of ["2026-01-02", "2026-01-03", "2026-01-05", "2026-01-06"]) {
+    for (const day of ["2026-01-02", "2026-01-05", "2026-01-12", "2026-01-19"]) {
       for (let h = 0; h < 3; h++) wk.push(bar(1, 2, 1, 2, 1, `${day}T0${h}:00:00`));
     }
     const wl = { rows: wk, start: 0, bw: 6, plotL: 0, plotR: 600, xOf: (i) => i * 6 };
-    const b = CH.CandleChart.prototype.vpBlocks.call({}, wl, { kind: "vpperiodic", a: { gi: 0 } });
-    return b.length === 2 && b[0].i1 === 5 && b[1].i0 === 6;
+    return CH.CandleChart.prototype.vpBlocks
+      .call({}, wl, { kind: "vprofile", a: { gi: 0 }, b: { gi: 11 } }).length === 1;
+  })(),
+  "the periodic model cut on the week, so a long span grew more combs the "
+  + "further out you zoomed");
+
+check("the span never comes from the viewport",
+  (() => {
+    /* Same drawing, two different windows. A profile that re-read the
+       screen would return different bars; a drawn one returns the
+       bars it was drawn over. */
+    const wide = { rows, start: 100, bw: 6, plotL: 0, plotR: 600, xOf: (i) => i * 6 };
+    const narrow = { rows: rows.slice(0, 8), start: 100, bw: 20, plotL: 0, plotR: 600, xOf: (i) => i * 20 };
+    const d = { kind: "vprofile", a: { gi: 102 }, b: { gi: 105 } };
+    const x = CH.CandleChart.prototype.vpBlocks.call({}, wide, d);
+    const y = CH.CandleChart.prototype.vpBlocks.call({}, narrow, d);
+    return x[0].i0 === 2 && x[0].i1 === 5 && y[0].i0 === 2 && y[0].i1 === 5;
+  })(),
+  "this is 'it should be drawn by hand' stated as arithmetic");
+
+check("an old one-anchor profile still draws, to the newest bar",
+  (() => {
+    const b = blocks({ a: { gi: 104 } });
+    return b.length === 1 && b[0].i0 === 4 && b[0].i1 === rows.length - 1;
+  })(),
+  "charts saved under the anchored and visible models have no second "
+  + "anchor; dropping their drawings would be worse than the fault");
+
+/* ─────────────────── one at a time, and movable ───────────────── */
+section("No more than one, and resizable once it is there");
+
+check("adding a profile removes the one already on the chart",
+  (() => {
+    const at = CHARTS_SRC.indexOf("addObject(obj) {");
+    const body = CHARTS_SRC.slice(at, CHARTS_SRC.indexOf("getObject(id)", at));
+    return /if \(isVolumeProfile\(d\.kind\)\) \{\s*\n\s*this\.drawings = this\.drawings\.filter\(\(o\) => !isVolumeProfile\(o\.kind\)\);/
+      .test(body);
+  })(),
+  "two overlapping combs are unreadable, and drawing a second one is "
+  + "what a trader does when they mean 'put it here instead'");
+
+check("...and nothing else is disturbed when it does",
+  (() => {
+    const keep = CH.CandleChart.keepOneProfile([
+      { kind: "trend", id: 1 }, { kind: "vprofile", id: 2 },
+      { kind: "rect", id: 3 }, { kind: "vprofile", id: 4 }, { kind: "hline", id: 5 },
+    ]);
+    return keep.map((d) => d.id).join() === "1,3,4,5";
+  })(),
+  "order preserved, the newest profile kept - restoring a chart must not "
+  + "silently reorder a trader's drawings");
+
+check("a chart saved with five of them opens with one",
+  (() => {
+    const saved = GONE.map((kind, i) => ({ kind, id: i, a: { gi: i } }));
+    const hy = saved.map((d) => CH.CandleChart.prototype.hydrate.call({}, d));
+    const keep = CH.CandleChart.keepOneProfile(hy);
+    return keep.length === 1 && keep[0].kind === "vprofile";
+  })(),
+  "this is the reported screen, reproduced from disk: the thicket has to "
+  + "clear on load, not only on the next drawing");
+
+check("the legacy kinds are migrated rather than dropped",
+  (() => {
+    const out = CH.CandleChart.prototype.hydrate.call({},
+      { kind: "vpsession", a: { gi: 7 }, vpRows: 40 });
+    return out.kind === "vprofile" && out.vpRows === 40 && out.a.gi === 7;
+  })(),
+  "their settings were chosen by the trader and still mean the same thing");
+
+check("hydrate does not mutate the object it was handed",
+  (() => {
+    const src = { kind: "vpfixed", a: { gi: 1 } };
+    CH.CandleChart.prototype.hydrate.call({}, src);
+    return src.kind === "vpfixed";
+  })(),
+  "it runs over the undo stack as well as over disk");
+
+check("both anchors stay draggable, which is how the span is resized",
+  (() => {
+    const keys = CH.CandleChart.prototype.anchorKeys.call({}, { kind: "vprofile" });
+    return keys.join() === "a,b";
   })());
 
-check("...and the same bars by day under the session model",
+check("the histogram has a grip of its own",
+  /return \{ shape: d, index: i, handle: "vpw" \};/.test(CHARTS_SRC)
+  && /this\._vpGrips\[d\.id\] = \{ x: gx, y: gy \};/.test(CHARTS_SRC),
+  "'it should be resizable' needs something to take hold of");
+
+check("the grip is only there when the drawing is selected and unlocked",
+  /if \(this\.selected && this\.selected\.id === d\.id && !d\.locked\) \{/.test(CHARTS_SRC),
+  "a grip on every unselected drawing is clutter on a canvas");
+
+check("the grip is tested before the span that contains it",
   (() => {
-    const b = blocks("vpsession", { a: { gi: 100 } });
-    return b.length === 3;
+    const at = CHARTS_SRC.indexOf("if (isVolumeProfile(kind)) {", CHARTS_SRC.indexOf("shapeAt(L, x, y)"));
+    const body = CHARTS_SRC.slice(at, at + 1200);
+    return body.indexOf('handle: "vpw"') < body.indexOf("handle: null");
   })(),
-  "the two repeating models must not quietly be the same model");
+  "it sits inside the span and would otherwise never be reachable");
 
-check("...and daily bars by month instead",
+check("dragging the grip sets the same number the panel sets",
   (() => {
-    const daily = [];
-    for (const t of ["2026-01-28", "2026-01-29", "2026-01-30",
-                     "2026-02-02", "2026-02-03"]) {
-      daily.push(bar(1, 2, 1, 2, 1, t + "T00:00:00"));
-    }
-    const dl = { rows: daily, start: 0, bw: 6, plotL: 0, plotR: 600, xOf: (i) => i * 6 };
-    const b = CH.CandleChart.prototype.vpBlocks.call({}, dl, { kind: "vpperiodic", a: { gi: 0 } });
-    return b.length === 2;
+    const chart = { draw() {}, selected: null };
+    const d = { kind: "vprofile", a: { gi: 100, gx: 100, p: 1 }, b: { gi: 110, gx: 110, p: 1 } };
+    chart.selected = d;
+    CH.CandleChart.prototype.moveSelected.call(chart,
+      { gi: 100, gx: 100, p: 1 }, { gi: 105, gx: 105, p: 1 }, "vpw");
+    // Half way across a ten-bar span, growing from the left: 50%.
+    return d.vpWidth === 50;
   })(),
-  "a weekly profile on D1 is five bars wide and says nothing");
+  "a width in pixels would mean the histogram changed size on every zoom");
 
-check("a weekend join does not turn an intraday profile into a monthly one",
+check("...clamped, and it never moves the anchors while doing it",
   (() => {
-    /* The bar size is taken from the SMALLEST gap. Sampled from one
-       pair, a Friday-to-Monday join reads as a two-day timeframe. */
-    const wk = [];
-    for (const day of ["2026-01-02", "2026-01-05", "2026-01-06", "2026-01-07"]) {
-      for (let h = 0; h < 3; h++) wk.push(bar(1, 2, 1, 2, 1, `${day}T0${h}:00:00`));
-    }
-    const wl = { rows: wk, start: 0, bw: 6, plotL: 0, plotR: 600, xOf: (i) => i * 6 };
-    return CH.CandleChart.prototype.vpBlocks.call({}, wl, { kind: "vpperiodic", a: { gi: 0 } })
-      .length === 2;
-  })());
+    const chart = { draw() {}, selected: null };
+    const d = { kind: "vprofile", a: { gi: 100, gx: 100, p: 1 }, b: { gi: 110, gx: 110, p: 1 } };
+    chart.selected = d;
+    const grip = (gx) => CH.CandleChart.prototype.moveSelected.call(chart,
+      { gi: 100, gx: 100, p: 1 }, { gi: gx, gx, p: 9 }, "vpw");
+    grip(400); const hi = d.vpWidth;
+    grip(100); const lo = d.vpWidth;
+    return hi === 100 && lo === 5 && d.a.gi === 100 && d.b.gi === 110 && d.a.p === 1;
+  })(),
+  "the grip changes a property; it is not an anchor");
 
-check("the period is measured off the bars, not read from a label",
-  /Measured off the bars rather than read from a timeframe/.test(CHARTS_SRC),
-  "the chart is handed its rows and not always its timeframe string");
+check("a locked profile has no grip to grab",
+  /if \(grip && !d\.locked/.test(CHARTS_SRC));
+
+check("the histogram is measured against the span, not against the chart",
+  /const room = Math\.max\(24, blockR - blockL\);/.test(CHARTS_SRC)
+  && /const baseX = right \? blockR : blockL;/.test(CHARTS_SRC)
+  && !/solo \? \(L\.plotR - L\.plotL\)/.test(CHARTS_SRC),
+  "pinned to the chart edge it sat nowhere near the bars it described, "
+  + "and panning slid the two apart - half of 'the way it is drawn is "
+  + "wrong and not good'");
+
+check("the POC and value-area lines stay inside the span too",
+  /const lineL = blockL;\s*\n\s*const lineR = blockR;/.test(CHARTS_SRC),
+  "a POC drawn to the chart edge reads as a level that holds now, which "
+  + "is a claim this drawing is not making");
 
 /* ──────────────────────── the drawing ─────────────────────────── */
 section("It behaves like the other drawings");
@@ -326,9 +435,13 @@ check("the group is named in every pack",
   LANGS.every(([, p]) => p.chart && p.chart.grp && p.chart.grp.volume),
   LANGS.filter(([, p]) => !(p.chart.grp || {}).volume).map(([c]) => c).join(", "));
 
-check("every model is named in every pack",
-  LANGS.every(([, p]) => KINDS.every((k) => p.chart.tool && p.chart.tool[k])),
-  LANGS.filter(([, p]) => !KINDS.every((k) => (p.chart.tool || {})[k])).map(([c]) => c).join(", "));
+check("the tool is named in every pack",
+  LANGS.every(([, p]) => p.chart.tool && p.chart.tool.vprofile),
+  LANGS.filter(([, p]) => !(p.chart.tool || {}).vprofile).map(([c]) => c).join(", "));
+
+check("the withdrawn models are not left in the packs",
+  LANGS.every(([, p]) => GONE.every((k) => !(p.chart.tool || {})[k])),
+  "a name with nothing behind it is the next translator's puzzle");
 
 check("every panel label is in every pack",
   LANGS.every(([, p]) => ["vp_rows", "vp_va", "vp_width", "vp_side", "vp_split",

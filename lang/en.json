@@ -1815,11 +1815,7 @@
       "brush": "Brush",
       "highlighter": "Highlighter",
       "freearrow": "Freehand arrow",
-      "vpfixed": "Fixed range volume profile",
-      "vpanchored": "Anchored volume profile",
-      "vpvisible": "Visible range volume profile",
-      "vpsession": "Session volume profile",
-      "vpperiodic": "Periodic volume profile"
+      "vprofile": "Volume profile"
     },
     "type": {
       "candles": "Candles",
