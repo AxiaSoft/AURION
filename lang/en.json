@@ -1739,7 +1739,8 @@
       "patterns": "Patterns",
       "measure": "Measure & position",
       "annotate": "Annotations",
-      "brush": "Freehand"
+      "brush": "Freehand",
+      "volume": "Volume profile"
     },
     "tool": {
       "cursor": "Cross cursor",
@@ -1812,7 +1813,12 @@
       "emoji": "Marker",
       "brush": "Brush",
       "highlighter": "Highlighter",
-      "freearrow": "Freehand arrow"
+      "freearrow": "Freehand arrow",
+      "vpfixed": "Fixed range volume profile",
+      "vpanchored": "Anchored volume profile",
+      "vpvisible": "Visible range volume profile",
+      "vpsession": "Session volume profile",
+      "vpperiodic": "Periodic volume profile"
     },
     "type": {
       "candles": "Candles",
@@ -1906,7 +1912,16 @@
     "q_bid": "Bid",
     "q_ask": "Ask",
     "q_spread": "Spread",
-    "ohlc_change": "Change"
+    "ohlc_change": "Change",
+    "vp_rows": "Rows",
+    "vp_va": "Value area",
+    "vp_width": "Histogram width",
+    "vp_side": "Grows from",
+    "vp_split": "Split buying and selling",
+    "vp_poc": "Point of control",
+    "vp_vaband": "Value area high and low",
+    "vp_labels": "Price labels",
+    "vp_note": "Each bar's volume is spread over the prices it traded through. Without tick data that is an estimate, not a tape."
   },
   "quit": {
     "menu": "Shut AURION down",

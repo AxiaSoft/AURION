@@ -137,6 +137,10 @@
     stepFwd: "M5 5l9 7-9 7zM18 5v14",
     stepBack: "M19 5l-9 7 9 7zM6 5v14",
     rewind: "M6 5v14M20 5l-9 7 9 7z",
+    /* A volume profile: horizontal bars growing from the left edge,
+       longest in the middle where the point of control sits. Drawn as
+       four rules rather than filled boxes so it reads at 20px. */
+    vprofile: "M4 4v16|M5 6h6|M5 9.5h12|M5 13h9|M5 16.5h4|M19 9.5h2",
   };
 
   function svg(path, cls) {
@@ -265,6 +269,30 @@
         { id: "pricelabel", label: "Price label", icon: "pricelabel" },
         { id: "flag", label: "Flag", icon: "flag" },
         { id: "emoji", label: "Marker", icon: "emoji" },
+      ],
+    },
+    {
+      /* The volume-profile family.
+       *
+       * Asked for by name, with every model of it. They are one group
+       * because a trader picks BETWEEN them - fixed range or session,
+       * anchored or visible - and never wants two at once; and they
+       * are five rows rather than one tool with a mode because the
+       * rail remembers the last tool used from a group, so the model
+       * a trader actually works in stays one press away.
+       */
+      id: "volume", label: "Volume profile", icon: "vprofile",
+      tools: [
+        { id: "vpfixed", label: "Fixed range volume profile", icon: "vprofile", key: "u",
+          desc: "Drag over the bars to profile" },
+        { id: "vpanchored", label: "Anchored volume profile", icon: "vprofile",
+          desc: "From one bar to the latest" },
+        { id: "vpvisible", label: "Visible range volume profile", icon: "vprofile",
+          desc: "Follows whatever is on screen" },
+        { id: "vpsession", label: "Session volume profile", icon: "vprofile",
+          desc: "One profile per trading day" },
+        { id: "vpperiodic", label: "Periodic volume profile", icon: "vprofile",
+          desc: "One profile per week, or per month on daily bars" },
       ],
     },
     {
@@ -1471,6 +1499,37 @@
           <span class="tvo-add"><input type="number" step="0.001" id="tvo-newlevel" placeholder="1.414" />
           <button type="button" class="tv-chip" id="tvo-addlevel">${svg(I.plus)}</button></span></div>`;
     },
+    /* A volume profile's own settings.
+     *
+     * Row count and the value-area share are the two that change what
+     * the drawing SAYS; the rest change where it sits. They are in
+     * that order for that reason.
+     */
+    profile: (d) => range({
+      label: tt("chart.vp_rows", "Rows"), attr: 'data-prop-num="vpRows"',
+      min: 8, max: 200, step: 1, value: Number(d.vpRows || 24), dp: 0,
+    }) + range({
+      label: tt("chart.vp_va", "Value area"), attr: 'data-prop-num="vpValueArea"',
+      min: 50, max: 95, step: 1, value: Number(d.vpValueArea || 70), dp: 0, unit: "%",
+    }) + range({
+      label: tt("chart.vp_width", "Histogram width"), attr: 'data-prop-num="vpWidth"',
+      min: 5, max: 90, step: 1, value: Number(d.vpWidth || 32), dp: 0, unit: "%",
+    }) + `<div class="tvo-row"><span>${esc(tt("chart.vp_side", "Grows from"))}</span>
+      <span class="tvo-choice">
+        <button type="button" data-prop-off="vpRight" class="${d.vpRight ? "" : "on"}">${esc(tt("chart.left", "Left"))}</button>
+        <button type="button" data-prop-on="vpRight" class="${d.vpRight ? "on" : ""}">${esc(tt("chart.right", "Right"))}</button>
+      </span></div>
+      <label class="tvo-row"><span>${esc(tt("chart.vp_split", "Split buying and selling"))}</span>
+        <input type="checkbox" data-prop-bool="vpSplit" ${d.vpSplit === false ? "" : "checked"} /></label>
+      <label class="tvo-row"><span>${esc(tt("chart.vp_poc", "Point of control"))}</span>
+        <input type="checkbox" data-prop-bool="vpPoc" ${d.vpPoc === false ? "" : "checked"} /></label>
+      <label class="tvo-row"><span>${esc(tt("chart.vp_vaband", "Value area high and low"))}</span>
+        <input type="checkbox" data-prop-bool="vpVa" ${d.vpVa === false ? "" : "checked"} /></label>
+      <label class="tvo-row"><span>${esc(tt("chart.vp_labels", "Price labels"))}</span>
+        <input type="checkbox" data-prop-bool="vpLabels" ${d.vpLabels === false ? "" : "checked"} /></label>
+      <p class="tvo-note">${esc(tt("chart.vp_note",
+        "Each bar's volume is spread over the prices it traded through. Without tick data that is an estimate, not a tape."))}</p>`,
+
     coords: (d) => {
       /* The chart's own precision, not five places. A gold level read
          2447.44681 here while every other price on the desk - the
@@ -1602,6 +1661,7 @@
     if (/^(text|note|label|pricelabel|flag|emoji|callout)$/.test(kind)) {
       return ["color", "text", "font", "opacity"];
     }
+    if (/^vp/.test(kind)) return ["color", "width", "opacity", "profile"];
     if (/^fib/.test(kind)) return base.concat(["fill", "levels"]);
     if (/^(long|short)$/.test(kind)) return ["position", "color", "width", "opacity"];
     if (/^(rect|circle|ellipse|triangle|polygon|rotrect|channel|flatchannel|disjoint|parallel|gannbox|gannsquare|daterange|pricerange|pitchfork|schiff|modschiff)$/.test(kind)) {
@@ -2818,6 +2878,20 @@
         if (tog && chart.selected) {
           const k = tog.dataset.propToggle;
           chart.updateObject(chart.selected.id, { [k]: !chart.selected[k] });
+          return;
+        }
+        /* A pair of buttons that SET a boolean rather than flip it.
+           "Left / Right" is one choice with two states, and a toggle
+           would let both of them look off - a control showing neither
+           answer to a question that always has one. */
+        const setOn = e.target.closest("[data-prop-on]");
+        if (setOn && chart.selected) {
+          chart.updateObject(chart.selected.id, { [setOn.dataset.propOn]: true });
+          return;
+        }
+        const setOff = e.target.closest("[data-prop-off]");
+        if (setOff && chart.selected) {
+          chart.updateObject(chart.selected.id, { [setOff.dataset.propOff]: false });
           return;
         }
         if (e.target.closest("#tvo-addlevel") && chart.selected) {
