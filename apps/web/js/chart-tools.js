@@ -272,27 +272,23 @@
       ],
     },
     {
-      /* The volume-profile family.
+      /* The volume profile. One row, not five.
        *
-       * Asked for by name, with every model of it. They are one group
-       * because a trader picks BETWEEN them - fixed range or session,
-       * anchored or visible - and never wants two at once; and they
-       * are five rows rather than one tool with a mode because the
-       * rail remembers the last tool used from a group, so the model
-       * a trader actually works in stays one press away.
-       */
+       * It shipped as the full terminal set - fixed range, anchored,
+       * visible range, session, periodic - and came back: "the way
+       * they are drawn is wrong, when I make the chart bigger I see
+       * several volume profiles on the screen; it should be drawn by
+       * hand, resizable, and no more than one."
+       *
+       * Session and periodic drew one histogram per day or per week,
+       * so zooming out multiplied them; visible-range re-anchored
+       * itself to the viewport, so it could not be placed at all.
+       * What is left is the one a trader actually draws: pick the
+       * bars, get their profile, move it and resize it afterwards. */
       id: "volume", label: "Volume profile", icon: "vprofile",
       tools: [
-        { id: "vpfixed", label: "Fixed range volume profile", icon: "vprofile", key: "u",
-          desc: "Drag over the bars to profile" },
-        { id: "vpanchored", label: "Anchored volume profile", icon: "vprofile",
-          desc: "From one bar to the latest" },
-        { id: "vpvisible", label: "Visible range volume profile", icon: "vprofile",
-          desc: "Follows whatever is on screen" },
-        { id: "vpsession", label: "Session volume profile", icon: "vprofile",
-          desc: "One profile per trading day" },
-        { id: "vpperiodic", label: "Periodic volume profile", icon: "vprofile",
-          desc: "One profile per week, or per month on daily bars" },
+        { id: "vprofile", label: "Volume profile", icon: "vprofile", key: "u",
+          desc: "Drag across the bars to profile" },
       ],
     },
     {
@@ -484,7 +480,15 @@
 
   function loadLastTools() {
     try { ui.lastOfGroup = JSON.parse(read(LS_GROUP, "{}")) || {}; } catch (e) { ui.lastOfGroup = {}; }
-    GROUPS.forEach((g) => { if (!ui.lastOfGroup[g.id]) ui.lastOfGroup[g.id] = g.tools[0].id; });
+    /* A remembered tool that no longer exists is a dead button on the
+       rail - it draws nothing and the group looks broken. It happens
+       whenever a tool is withdrawn (the four automatic volume
+       profiles were), so the remembered id is checked against the
+       table rather than merely checked for being present. */
+    GROUPS.forEach((g) => {
+      const want = ui.lastOfGroup[g.id];
+      if (!want || !g.tools.some((t) => t.id === want)) ui.lastOfGroup[g.id] = g.tools[0].id;
+    });
   }
 
   /* ================================================================ html == */
@@ -1512,8 +1516,11 @@
       label: tt("chart.vp_va", "Value area"), attr: 'data-prop-num="vpValueArea"',
       min: 50, max: 95, step: 1, value: Number(d.vpValueArea || 70), dp: 0, unit: "%",
     }) + range({
+      /* A share of the span the profile was drawn over, which is also
+         what the grip on the chart sets - the slider and the drag are
+         the same edit, and neither can disagree with the other. */
       label: tt("chart.vp_width", "Histogram width"), attr: 'data-prop-num="vpWidth"',
-      min: 5, max: 90, step: 1, value: Number(d.vpWidth || 32), dp: 0, unit: "%",
+      min: 5, max: 100, step: 1, value: Number(d.vpWidth || 40), dp: 0, unit: "%",
     }) + `<div class="tvo-row"><span>${esc(tt("chart.vp_side", "Grows from"))}</span>
       <span class="tvo-choice">
         <button type="button" data-prop-off="vpRight" class="${d.vpRight ? "" : "on"}">${esc(tt("chart.left", "Left"))}</button>
@@ -1661,6 +1668,8 @@
     if (/^(text|note|label|pricelabel|flag|emoji|callout)$/.test(kind)) {
       return ["color", "text", "font", "opacity"];
     }
+    // "vprofile", and the five legacy kinds a chart saved before the
+    // rewrite may still be holding when its panel is opened.
     if (/^vp/.test(kind)) return ["color", "width", "opacity", "profile"];
     if (/^fib/.test(kind)) return base.concat(["fill", "levels"]);
     if (/^(long|short)$/.test(kind)) return ["position", "color", "width", "opacity"];

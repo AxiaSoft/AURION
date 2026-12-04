@@ -1815,11 +1815,7 @@
       "brush": "فرشاة",
       "highlighter": "قلم تحديد",
       "freearrow": "سهم حر",
-      "vpfixed": "ملف الحجم لنطاق ثابت",
-      "vpanchored": "ملف الحجم المثبَّت",
-      "vpvisible": "ملف الحجم للنطاق المرئي",
-      "vpsession": "ملف حجم الجلسة",
-      "vpperiodic": "ملف الحجم الدوري"
+      "vprofile": "ملف الحجم"
     },
     "type": {
       "candles": "شموع",

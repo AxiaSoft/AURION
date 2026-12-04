@@ -278,12 +278,11 @@ const SHAPE_POINTS = {
   rect: 2, circle: 2, ellipse: 2, measure: 2, pricerange: 2, daterange: 2,
   long: 2, short: 2, fib: 2, fibtime: 2, fibcircle: 2, fibarc: 2, fibspiral: 2,
   gannfan: 2, gannbox: 2, gannsquare: 2, regression: 2,
-  /* Volume profiles. The anchors say WHICH bars are counted and
-     nothing about price: a profile is read off the bars themselves,
-     so dragging one up and down would be a lie about the histogram
-     underneath. See VP_SPANS and paintVolumeProfile. */
-  vpfixed: 2,
-  vpanchored: 1, vpvisible: 1, vpsession: 1, vpperiodic: 1,
+  /* The volume profile. Two anchors, placed by hand, saying WHICH
+     bars are counted; nothing about price, because a profile is read
+     off the bars themselves and dragging one up or down would be a
+     lie about the histogram underneath. See VP_SPANS. */
+  vprofile: 2,
   parallel: 3, channel: 3, flatchannel: 3, pitchfork: 3, schiff: 3, modschiff: 3,
   triangle: 3, rotrect: 3, arc: 3, curve: 3, fibext: 3, fibchannel: 3, fibwedge: 3,
   disjoint: 4, doublecurve: 4, abcd: 4, elliott3: 4,
@@ -320,34 +319,48 @@ const HARMONIC_RULES = {
 const TIME_ONLY = { daterange: true, fibtime: true, vline: true, dateline: true };
 
 /**
- * The volume-profile family, and what each one counts.
+ * The volume profile: one drawing, placed by hand, over the bars the
+ * trader chose.
  *
- * Asked for in these words: a volume profile on the EA chart's tools,
- * with every model of it. They differ in ONE respect - which bars go
- * into the histogram - so they are one drawing routine and a table of
- * spans rather than five near-copies.
+ * It began as five - fixed range, anchored, visible range, session,
+ * periodic - because that is the set a terminal offers. Reported back:
  *
- *   fixed     the bars between two anchors            (TradingView: FRVP)
- *   anchored  one anchor, then everything after it    (AVP)
- *   visible   whatever is on screen, following it     (VPVR)
- *   session   one profile per trading day             (SVP)
- *   periodic  one profile per week, or per month on
- *             the slow timeframes                     (PVP)
+ *   "the way the volume profiles are drawn is wrong and not good, and
+ *    when I make the chart bigger I see several volume profiles on the
+ *    screen. It should be drawn by hand, it should be resizable, and
+ *    no more than one should appear."
  *
- * `periods` means the span is cut into repeating blocks and each
- * block gets its own histogram; the rest draw exactly one.
+ * All three complaints are one mistake. Session and periodic cut their
+ * span into one histogram per day or per week, so zooming out did not
+ * make the profile bigger - it made MORE of them, a thicket of combs
+ * nobody asked for. Visible-range redrew itself from the viewport, so
+ * it moved when the chart moved and could not be positioned at all.
+ * Between them they made the tool something that happens TO the chart
+ * rather than something a trader draws on it.
+ *
+ * So: one model, two anchors, drawn by dragging across the bars to
+ * profile. Both anchors stay draggable afterwards, which is how the
+ * span is resized, and the histogram's own width has a handle of its
+ * own. The automatic models are gone rather than hidden - a drawing
+ * that repositions itself is not a drawing.
+ *
+ * VP_SPANS survives as a one-entry table because the painting code
+ * reads the span from it, and because the next model anybody adds
+ * should have to declare itself here rather than grow a branch.
  */
-/* A volume profile is anchored in TIME only. Its price extent is
-   whatever the bars it covers happen to reach - which is the whole
-   point of it, and why vpBlocks reads `gi` from the anchors and never
-   `p`: an anchor that carried a price would let the trader drag the
-   histogram away from the prices it describes. */
+/* Anchored in TIME only. The price extent is whatever the bars it
+   covers reach - which is the whole point of it, and why vpBlocks
+   reads `gi` from the anchors and never `p`. */
 const VP_SPANS = {
-  vpfixed: { anchors: 2 },
-  vpanchored: { anchors: 1, toEnd: true },
-  vpvisible: { anchors: 1, viewport: true },
-  vpsession: { anchors: 1, viewport: true, periods: "day" },
-  vpperiodic: { anchors: 1, viewport: true, periods: "auto" },
+  vprofile: { anchors: 2 },
+};
+
+/* The five it replaced. Old charts still hold these on disk and they
+   must not become five unreadable drawings; hydrate() turns each one
+   into the hand-drawn profile it was trying to be. */
+const VP_LEGACY = {
+  vpfixed: "vprofile", vpanchored: "vprofile", vpvisible: "vprofile",
+  vpsession: "vprofile", vpperiodic: "vprofile",
 };
 
 const VP_KINDS = Object.keys(VP_SPANS);
@@ -642,7 +655,8 @@ class CandleChart {
     this.key = this.opts.key || "";
     this.analyze = Boolean(this.opts.analyze);
     if (this.key) {
-      this.drawings = CandleChart.load(this.key).map((d) => this.hydrate(d));
+      this.drawings = CandleChart.keepOneProfile(
+        CandleChart.load(this.key).map((d) => this.hydrate(d)));
       this.restoreState();
     }
 
@@ -696,8 +710,38 @@ class CandleChart {
     catch { return []; }
   }
 
+  /**
+   * At most one volume profile in a list of drawings, the newest kept.
+   *
+   * A chart saved under the old tool can hold several - one per
+   * session model, or simply several from before the rule existed -
+   * and restoring it would put the reported thicket straight back on
+   * screen. Everything else is passed through untouched and in order.
+   */
+  static keepOneProfile(list) {
+    const arr = Array.isArray(list) ? list : [];
+    let seen = false;
+    const out = [];
+    for (let i = arr.length - 1; i >= 0; i--) {
+      const d = arr[i];
+      if (d && isVolumeProfile(d.kind)) {
+        if (seen) continue;
+        seen = true;
+      }
+      out.unshift(d);
+    }
+    return out;
+  }
+
   /** Older drawings predate ids and style fields; fill them in on the way in. */
   hydrate(d) {
+    /* The five automatic volume profiles became one hand-drawn one.
+       A chart saved before that holds kinds nothing can paint any
+       more, and silently dropping a trader's drawings is worse than
+       the fault that prompted the change - so each becomes the
+       profile it was approximating, with its second anchor filled in
+       at paint time from the newest bar when it never had one. */
+    if (d && VP_LEGACY[d.kind]) d = { ...d, kind: VP_LEGACY[d.kind] };
     return Object.assign({
       id: shapeId(),
       width: 1.4,
@@ -837,7 +881,9 @@ class CandleChart {
   restore(json) {
     try {
       const next = JSON.parse(json);
-      this.drawings = Array.isArray(next) ? next.map((d) => this.hydrate(d)) : [];
+      this.drawings = Array.isArray(next)
+        ? CandleChart.keepOneProfile(next.map((d) => this.hydrate(d)))
+        : [];
       const keep = this.selected && this.drawings.find((d) => d.id === this.selected.id);
       this.selected = keep || null;
       this.persist();
@@ -888,6 +934,21 @@ class CandleChart {
   addObject(obj) {
     this.snapshot();
     const d = this.hydrate(obj);
+    /* One volume profile at a time, by rule.
+     *
+     * Asked for in exactly those words - "no more than one should
+     * appear" - and it is the right rule for this drawing rather than
+     * a restriction: a profile is a measurement of one chosen range,
+     * two of them overlap into an unreadable mess of combs, and the
+     * way to compare ranges is to move the one you have. Drawing a
+     * new one replaces the old one, which is also what the trader
+     * means when they draw a second.
+     *
+     * Enforced here rather than in the tool, so it holds for a
+     * profile arriving from a restored chart or a pasted drawing too. */
+    if (isVolumeProfile(d.kind)) {
+      this.drawings = this.drawings.filter((o) => !isVolumeProfile(o.kind));
+    }
     this.drawings.push(d);
     this.persist();
     this.draw();
@@ -3561,89 +3622,43 @@ class CandleChart {
   }
 
   /**
-   * Which visible rows a volume profile covers, as blocks.
+   * Which visible rows the profile covers.
    *
-   * One block for every model but the repeating two, which return one
-   * per day or per period. Each block is {i0, i1} in L.rows indices,
-   * already clipped to what is on screen - a profile of bars nobody
-   * can see has nowhere to be drawn.
+   * One block, always - `[{i0, i1}]` in L.rows indices, clipped to
+   * what is on screen - or an empty list when the span has nothing
+   * visible in it.
+   *
+   * It used to return one block PER DAY or per week for the session
+   * and periodic models, and that is the reported fault: zoom out far
+   * enough and the chart filled with histograms. A profile is a
+   * measurement of a range the trader chose; cutting their range up
+   * and drawing the pieces is answering a question nobody asked.
+   *
+   * Still a list, and still called blocks, because the caller paints
+   * whatever comes back and an empty span is a normal outcome - the
+   * anchors can be dragged off screen - that must not be confused
+   * with a block of zero bars.
    */
   vpBlocks(L, d) {
     const spec = VP_SPANS[d.kind];
     if (!spec) return [];
     const last = L.rows.length - 1;
     if (last < 0) return [];
-    let i0 = 0, i1 = last;
-    if (!spec.viewport) {
-      const ga = Number(d.a && d.a.gi);
-      const gb = spec.toEnd ? Infinity : Number(d.b && d.b.gi);
-      if (!Number.isFinite(ga)) return [];
-      i0 = Math.max(0, Math.min(ga, Number.isFinite(gb) ? gb : ga) - L.start);
-      i1 = Number.isFinite(gb)
-        ? Math.min(last, Math.max(ga, gb) - L.start)
-        : last;
-      if (i1 < 0 || i0 > last) return [];
-      i0 = Math.max(0, i0); i1 = Math.min(last, i1);
-    }
+    const ga = Number(d.a && d.a.gi);
+    const gb = Number(d.b && d.b.gi);
+    if (!Number.isFinite(ga)) return [];
+    // A profile saved by one of the automatic models may carry only
+    // one anchor. Treat the missing end as the newest bar, which is
+    // where "anchored" and "visible" were both reading to; the trader
+    // can then drag it, which they never could before.
+    const end2 = Number.isFinite(gb) ? gb : L.start + last;
+    let i0 = Math.min(ga, end2) - L.start;
+    let i1 = Math.max(ga, end2) - L.start;
+    if (i1 < 0 || i0 > last) return [];
+    i0 = Math.max(0, i0);
+    i1 = Math.min(last, i1);
     if (i1 < i0) return [];
-    if (!spec.periods) return [{ i0, i1 }];
-    /* Repeating profiles. The period is read off the bar stamps, not
-       off a bar count: a session is a calendar day however many bars
-       the broker's day happens to contain, and counting bars would
-       silently redefine it on every timeframe change. */
-    /* Is a bar a day or more?
-     *
-     * The SMALLEST gap between consecutive bars, not a sampled one. A
-     * single sample lands on a weekend sooner or later - an M5 chart
-     * read across a Friday-to-Monday join looks like a two-day
-     * timeframe - and then an intraday profile silently becomes a
-     * monthly one. A gap can be stretched by a closed market; it
-     * cannot be shrunk below the bar size. */
-    const slow = (() => {
-      if (spec.periods !== "auto") return false;
-      const stamp = (k) => {
-        const t = String((L.rows[k] && L.rows[k].t) || "");
-        if (!t) return NaN;
-        return Date.parse(t.replace(" ", "T") + (t.length <= 10 ? "T00:00:00Z" : "Z"));
-      };
-      let min = Infinity;
-      for (let k = i0; k < i1; k++) {
-        const a0 = stamp(k), a1 = stamp(k + 1);
-        if (!Number.isFinite(a0) || !Number.isFinite(a1)) continue;
-        const gap = Math.abs(a1 - a0);
-        if (gap > 0 && gap < min) min = gap;
-      }
-      if (!Number.isFinite(min)) return false;
-      return min >= 23 * 3600 * 1000;
-    })();
-    const keyOf = (row) => {
-      const t = String((row && row.t) || "");
-      if (!t) return "";
-      if (spec.periods === "day") return t.slice(0, 10);
-      // "auto": a week on the intraday timeframes, a month once the
-      // bars are daily or slower - otherwise a weekly profile on D1
-      // is five bars and a monthly one on M1 is unreadable.
-      //
-      // Measured off the bars rather than read from a timeframe
-      // string. The chart is handed its rows and not always its
-      // label, and a profile that silently fell back to "weekly"
-      // because a caller spelled the timeframe differently would be
-      // wrong in a way nobody could see.
-      if (slow) return t.slice(0, 7);
-      const dt = new Date(t.replace(" ", "T") + (t.length <= 10 ? "T00:00:00Z" : "Z"));
-      if (!Number.isFinite(dt.getTime())) return t.slice(0, 10);
-      const day = (dt.getUTCDay() + 6) % 7;            // Monday = 0
-      const monday = new Date(dt.getTime() - day * 86400000);
-      return monday.toISOString().slice(0, 10);
-    };
-    const out = [];
-    let start = i0, key = keyOf(L.rows[i0]);
-    for (let i = i0 + 1; i <= i1; i++) {
-      const k = keyOf(L.rows[i]);
-      if (k !== key) { out.push({ i0: start, i1: i - 1 }); start = i; key = k; }
-    }
-    out.push({ i0: start, i1 });
-    return out;
+    return [{ i0, i1 }];
   }
 
   /**
@@ -3655,7 +3670,7 @@ class CandleChart {
    * it is the chart edge the trader chose, because a profile of six
    * months of bars has no meaningful "own" edge to grow from.
    */
-  paintVolumeProfile(L, d, block, color, solo) {
+  paintVolumeProfile(L, d, block, color) {
     const ctx = this.ctx;
     const T = chartTheme();
     const rows = L.rows.slice(block.i0, block.i1 + 1);
@@ -3666,16 +3681,21 @@ class CandleChart {
     const blockL = L.xOf(block.i0) - L.bw / 2;
     const blockR = L.xOf(block.i1) + L.bw / 2;
     const right = Boolean(d.vpRight);
-    const pct = Math.max(5, Math.min(90, Number(d.vpWidth) || 32)) / 100;
-    // Width is a share of the block on a repeating profile and a share
-    // of the plot on a single one. Measured against the plot, a
-    // one-day session profile on a six-month chart would be wider than
-    // the day it belongs to and would cover its neighbours.
-    const room = solo ? (L.plotR - L.plotL) : Math.max(8, blockR - blockL);
+    const pct = Math.max(5, Math.min(100, Number(d.vpWidth) || 40)) / 100;
+    /* The histogram is a share of the span the trader drew, and it
+       grows from that span's own edge.
+       
+       It used to be measured against the whole plot and pinned to the
+       chart's edge whenever there was only one of them, which is why
+       it read as something the chart was doing rather than something
+       drawn on it: the bars sat in the corner, nowhere near the range
+       they described, and panning slid the two apart.
+       
+       Floored at 24px so a profile drawn over a handful of candles is
+       still legible rather than a sliver. */
+    const room = Math.max(24, blockR - blockL);
     const full = room * pct;
-    const baseX = solo
-      ? (right ? L.plotR : L.plotL)
-      : (right ? blockR : blockL);
+    const baseX = right ? blockR : blockL;
     const dir = right ? -1 : 1;
 
     const split = d.vpSplit !== false;
@@ -3715,8 +3735,8 @@ class CandleChart {
        block, not across the chart: a session POC extended to the right
        edge would be read as a level that holds today, which is a claim
        this drawing is not making. */
-    const lineL = solo ? L.plotL : blockL;
-    const lineR = solo ? L.plotR : blockR;
+    const lineL = blockL;
+    const lineR = blockR;
     const line = (price, col, dash, label) => {
       if (!Number.isFinite(price)) return;
       const y = L.yOf(price);
@@ -3734,6 +3754,46 @@ class CandleChart {
     if (d.vpVa !== false) {
       line(va.high, color, [5, 4], "VAH " + this.fmtPrice(va.high));
       line(va.low, color, [5, 4], "VAL " + this.fmtPrice(va.low));
+    }
+
+    /* The span, outlined, and the grip that resizes the histogram.
+     *
+     * Only while the drawing is selected. A profile has no outline of
+     * its own - it is a comb of bars over candles - so without this
+     * there is nothing to tell a trader which bars they picked, and
+     * nothing to take hold of except the two end anchors. "Make it
+     * resizable" needs something to grab. */
+    this._vpGrips = this._vpGrips || {};
+    delete this._vpGrips[d.id];
+    if (this.selected && this.selected.id === d.id && !d.locked) {
+      const topY = L.yOf(prof.hi);
+      const botY = L.yOf(prof.lo);
+      ctx.save();
+      ctx.globalAlpha = 0.5;
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 1;
+      ctx.setLineDash([4, 4]);
+      ctx.strokeRect(Math.min(blockL, blockR), Math.min(topY, botY),
+        Math.abs(blockR - blockL), Math.abs(botY - topY));
+      ctx.restore();
+
+      const gx = baseX + dir * full;
+      const gy = (Math.min(topY, botY) + Math.max(topY, botY)) / 2;
+      ctx.save();
+      ctx.setLineDash([]);
+      ctx.globalAlpha = 1;
+      ctx.strokeStyle = color;
+      ctx.fillStyle = T.bg || "#0e1117";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.rect(gx - 3, gy - 9, 6, 18);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+      // Kept in pixels for the hit test, which works in pixels. It is
+      // recomputed on every paint, so it can never describe a stale
+      // position the way a cached price would.
+      this._vpGrips[d.id] = { x: gx, y: gy };
     }
     ctx.restore();
   }
@@ -3753,8 +3813,7 @@ class CandleChart {
        a normal outcome that must not fall through to a line routine. */
     if (isVolumeProfile(kind)) {
       const blocks = this.vpBlocks(L, d);
-      const solo = blocks.length === 1 && !VP_SPANS[kind].periods;
-      blocks.forEach((bl) => this.paintVolumeProfile(L, d, bl, color, solo));
+      blocks.forEach((bl) => this.paintVolumeProfile(L, d, bl, color));
       // No blocks means the anchor is off screen or the window holds
       // no bars. Nothing is drawn, and the anchor handle the caller
       // paints is what keeps the drawing findable.
@@ -4555,20 +4614,20 @@ class CandleChart {
         continue;
       }
       if (isVolumeProfile(kind)) {
-        /* Grabbed by its anchors or by the time span it covers, at any
-           price. The histogram itself is not a hit target: it is drawn
-           at the edge of the chart on most of the models, so testing
-           its pixels would mean the profile could only be selected by
-           clicking the very bars of the histogram - which are one
-           pixel tall at twenty-four rows. */
-        const spec = VP_SPANS[kind];
+        /* The width grip first, because it sits inside the span and
+           would otherwise be swallowed by it. */
+        const grip = (this._vpGrips || {})[d.id];
+        if (grip && !d.locked
+          && Math.abs(x - grip.x) <= near + 4 && Math.abs(y - grip.y) <= 14) {
+          return { shape: d, index: i, handle: "vpw" };
+        }
+        /* Otherwise grabbed by its anchors or anywhere in the time
+           span it covers, at any price. The histogram's own bars are
+           not a hit target: they are one pixel tall at twenty-four
+           rows, which is not something anyone can click. */
         const x0 = pts[0] ? pts[0].x : null;
         if (x0 === null) continue;
-        const x1 = spec.toEnd ? L.plotR : (pts[1] ? pts[1].x : x0);
-        if (spec.viewport) {
-          if (Math.abs(x - x0) <= near + 8) return { shape: d, index: i, handle: null };
-          continue;
-        }
+        const x1 = pts[1] ? pts[1].x : x0;
         if (x >= Math.min(x0, x1) - near && x <= Math.max(x0, x1) + near) {
           return { shape: d, index: i, handle: null };
         }
@@ -4637,6 +4696,21 @@ class CandleChart {
     };
     // Dragging a position by its entry moves the trade; dragging the stop
     // or the target moves only that leg, which is how the ratio is set.
+    /* The volume profile's width grip. Not an anchor: it changes a
+       property, in the same units the property is kept in - a share
+       of the drawn span - so dragging it and typing the number into
+       the panel are the same edit, and zooming does not move it. */
+    if (handle === "vpw" && isVolumeProfile(d.kind)) {
+      const ag = Number(d.a && (d.a.gx ?? d.a.gi));
+      const bg = Number(d.b && (d.b.gx ?? d.b.gi));
+      if (!Number.isFinite(ag) || !Number.isFinite(bg)) return;
+      const span = Math.max(1, Math.abs(bg - ag));
+      const base = d.vpRight ? Math.max(ag, bg) : Math.min(ag, bg);
+      const want = Math.abs(Number(to.gx ?? to.gi) - base) / span * 100;
+      d.vpWidth = Math.max(5, Math.min(100, Math.round(want)));
+      this.draw();
+      return;
+    }
     if (handle === "a" && (d.kind === "long" || d.kind === "short")) {
       this.anchorKeys(d).forEach((k) => shift(d[k]));
     } else if (handle && d[handle]) shift(d[handle]);
