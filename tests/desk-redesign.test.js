@@ -871,8 +871,12 @@ if (!jsdom) {
          masthead, the two panels, the positions and the strategies,
          and nothing else. */
       const d = frag(T.views.command());
-      const pair = d.querySelector(".ccx-pair");
-      if (pair.children.length !== 2) throw new Error("the panel row has " + pair.children.length + " cards");
+      /* The two-card row is gone: every account figure is in one
+         container now, with the limits panel below it under a rule. */
+      if (!d.querySelector(".ccx-acct .ccx-ref-rows")) {
+        throw new Error("the reference figures are not inside the account container");
+      }
+      if (!d.querySelector(".ccx-risk")) throw new Error("the limits panel is gone");
       for (const gone of [".ccx-rail", ".ccx-book", ".ccx-split", ".ccx-chip"]) {
         if (d.querySelector(gone)) throw new Error(gone + " is still on the page");
       }

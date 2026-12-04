@@ -286,7 +286,10 @@ check("the current entry is marked by shape, not only by tint", () => {
   const app = CSS[0];
   must(/\.set-jump button\[data-jump\]\.on::before/.test(app),
     "there is no marker on the current entry");
-  const i = app.indexOf(".set-jump button[data-jump].on::before");
+  /* The rule that DECLARES the marker, not merely the first mention
+     of the selector - the desktop block tweaks its opacity too. */
+  const i = app.indexOf(".set-jump button[data-jump].on::before{\n  content:");
+  must(i > 0, "the marker's own rule is gone");
   const body = app.slice(i, app.indexOf("}", i));
   must(/inset-inline-start/.test(body), "the marker is placed by a physical side");
   must(!/\b(left|right)\s*:/.test(body), "the marker is placed by a physical side");

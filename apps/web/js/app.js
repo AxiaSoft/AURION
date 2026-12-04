@@ -4433,13 +4433,22 @@ function renderNav() {
   const nav = $("nav");
   const tag = String(I18N.t("brand.tagline")).replace(/"/g, "&quot;");
   const ver = S.version || S.snap?.version || S._gateLic?.version || "1.0.0";
-  nav.innerHTML = `<div class="nav-head"><div class="nav-logo"><img class="mark" src="icons/mark.png?v=desk46" alt="AURION" /></div><div class="nav-brand"><b>AURION</b><span class="nav-tag">${tag}</span></div></div>` +
+  /* The mark, on its own, centred.
+     The head carried the logo, the word AURION beside it and the
+     tagline under that - the product named three times in one 104px
+     band, on a panel whose other eleven rows are the only things
+     anybody presses. The mark says it. */
+  nav.innerHTML = `<div class="nav-head"><div class="nav-logo"><img class="mark" src="icons/mark.png?v=desk46" alt="AURION" title="${tag}" /></div></div>` +
     NAV.map(([id, key, svg]) => {
       const label = I18N.t(key);
       return `<button type="button" data-view="${id}" class="nav-tab ${S.view === id ? "on" : ""}" title="${label.replace(/"/g, "&quot;")}">${svg}<span>${label}</span></button>`;
     }).join("") +
     `<div class="spacer"></div>
     <div class="nav-foot" id="nav-foot">
+      <!-- Centred with the mark above them, by request. These two and
+           the logo are the only things on this panel that are not a
+           destination, and a left-aligned power button in a column of
+           left-aligned destinations reads as a twelfth one. -->
       <button type="button" class="nav-quit" id="nav-quit" title="${esc(I18N.t("quit.title"))}">${icon("power")}<span>${esc(I18N.t("quit.menu"))}</span></button>
       <button type="button" class="nav-acc-btn" id="nav-acc-btn">${navAccountHtml()}</button>
       <div class="nav-brandline nav-brandline-stacked">
@@ -5208,6 +5217,71 @@ function gateSlides() {
  * The chips keep the solid state colour: it was asked for twice, in
  * those words, and a 16% wash was rejected both times.
  */
+/**
+ * One refusal from the engine, in words.
+ *
+ * Reported: the card said "R freemium trade limit", and the trader
+ * asked what the R was. Nothing - it was the key showing through.
+ * The engine refuses a freemium robot entry with the code
+ * `freemium_trade_limit`, there is no `gate.r_freemium_trade_limit`
+ * in any pack, and the miss fell through to a humanised key:
+ * "r_freemium_trade_limit" -> "R freemium trade limit".
+ *
+ * And a string, humanised or not, is not what that trader needed.
+ * The two things worth knowing about a spent allowance are how much
+ * of it is left and when it comes back, and the licence snapshot
+ * already carries both - they are printed on the robot settings page
+ * from the same two fields. So this reason is answered with the
+ * numbers rather than with a label.
+ *
+ * Every other code keeps its pack entry. A code with no entry at all
+ * now says the engine refused and names the code, which is ugly on
+ * purpose: it reads as something missing rather than as a sentence
+ * that happens to begin with a capital R.
+ */
+function gateReasonText(code) {
+  const r = String(code || "");
+  if (r === "freemium_trade_limit") return freemiumLimitText();
+  const key = "gate.r_" + r;
+  /* has(), not a comparison against t()'s answer. t() hands back a
+     HUMANISED key when there is no entry - that is exactly how
+     "r_freemium_trade_limit" became "R freemium trade limit" - so the
+     only honest way to ask whether a pack has the sentence is to ask
+     the pack. */
+  if (I18N.has(key)) return I18N.t(key);
+  return I18N.t("gate.r_unknown", { code: r });
+}
+
+/**
+ * How much of the free robot allowance is left, or when it returns.
+ *
+ * Both facts come off the licence the desk already holds - the same
+ * two fields the robot settings page prints - so this cannot disagree
+ * with what that page says.
+ */
+function freemiumLimitText() {
+  const L = (S.snap && S.snap.license) || S.license || {};
+  const locTag = I18N.lang === "fa" ? "fa-IR-u-ca-persian"
+    : I18N.lang === "ar" ? "ar-SA-u-ca-islamic-umalqura"
+    : "en-GB-u-ca-gregory";
+  const left = L.bot_remaining;
+  /* Spent: the only useful fact is the clock. */
+  if (L.bot_lock_until && (left == null || Number(left) <= 0)) {
+    let t = L.bot_lock_until;
+    try {
+      t = new Date(L.bot_lock_until).toLocaleTimeString(locTag, { hour: "2-digit", minute: "2-digit" });
+    } catch (e) { /* the raw stamp is still better than nothing */ }
+    return I18N.t("lock.auto_wait", { t });
+  }
+  /* Not spent yet: say how many are left, out of how many, and how
+     often the window turns over. */
+  return I18N.t("lock.auto_left", {
+    left: left == null ? "\u2014" : left,
+    limit: L.bot_limit == null ? "\u2014" : L.bot_limit,
+    h: L.bot_window_hours || 5,
+  });
+}
+
 function gateSlideInnerHtml(slide) {
   const g = slide || {};
   const reasons = g.reasons || [];
@@ -5225,7 +5299,7 @@ function gateSlideInnerHtml(slide) {
     ["ai", !reasons.includes("ai_low"), g.ai_gate ? "gate.ai_on" : "gate.ai_off"],
   ];
   const why = reasons.length
-    ? reasons.map((r) => `<li>${I18N.t("gate.r_" + r)}</li>`).join("")
+    ? reasons.map((r) => `<li>${gateReasonText(r)}</li>`).join("")
     : `<li class="is-ready">${I18N.t("gate.ready")}</li>`;
   const title = g.symbol ? (g.timeframe ? g.symbol + " \u00B7 " + g.timeframe : g.symbol) : "";
   return `<div class="gx">
@@ -5453,7 +5527,22 @@ function show(view, opts) {
    * it - keeps whatever the trader set. */
   const toWorkspace = view === "charts" && Boolean(S.chartFocus);
   if (!toWorkspace) {
-    leaveChartFullscreen();
+    const wasFull = leaveChartFullscreen();
+    /* Remember it, so coming BACK comes back the same way.
+     *
+     * Reported: press a premium option on the EA chart, land on the
+     * licence page - correct, that page must not be fullscreen - and
+     * the chart is an ordinary panelled page when you return to it.
+     * Leaving a fullscreen chart for a moment is not the same act as
+     * leaving fullscreen, and the desk was treating them as one.
+     *
+     * Only when the workspace is still open behind us. The Back
+     * button clears S.chartFocus before it gets here, and that IS
+     * leaving fullscreen - the chart has been closed, not stepped
+     * away from. The flag is consumed on the next mount, and every
+     * caller of openChartDesk sets it explicitly, so this cannot
+     * leak into a chart opened some other way. */
+    if (wasFull && S.chartFocus) S.chartFocusFull = true;
     /* And take the chart's floating furniture with it.
      *
      * The settings popover and the replay dialog are parented to
@@ -10329,7 +10418,17 @@ const views = {
            a row of badges. Folding the chart strip in here also means
            the page no longer opens with a card's worth of chrome
            wrapped around six pills. -->
-      <header class="card ccx-head">
+      <!-- EVERYTHING about the account, in ONE container.
+           Asked for in those words. It was two: a masthead carrying
+           who you are trading as, the equity and the open P/L, and a
+           separate panel further down carrying the balance, the
+           margin, the free margin and the leverage. Those eight facts
+           are one subject - they are read together, they come from
+           one message, and splitting them put a card border between
+           the equity and the balance it is derived from. One section
+           now, divided by a rule rather than by a gap. -->
+      <section class="card ccx-acct">
+      <header class="ccx-head">
         <div class="ccx-id">
           <p class="ccx-id-type" id="cmd-acc-type">${accTypeLabel(acc.account_label || acc.account_type || "unknown")}</p>
           <p class="ccx-id-sub sub">${esc([acc.company, acc.server, acc.margin_mode,
@@ -10356,36 +10455,38 @@ const views = {
         </div>
       </header>
 
-      <!-- 2. Risk beside reference.
-
-           Two different jobs, so two panels rather than one strip of
-           six identical boxes. The left-hand pair can end an account
-           and is watched; the right-hand four are looked up. On a
-           desktop they sit side by side, which is the width the old
-           single-column stack was throwing away. -->
-      <div class="ccx-pair${propOn ? "" : " is-solo"}">
-        ${propOn ? `<section class="card ccx-risk sx-card">
-          ${setHeadHtml({ icon: "shield", title: I18N.t("risk.sec_limits"),
-                          sub: I18N.t("settings.grp_protect_sub") })}
-          <div class="ccx-panel">
-            ${risk("command.daily_pl", prop.daily_pl_pct, prof.max_daily_loss_pct, true)}
-            ${risk("command.drawdown", prop.drawdown_pct, prof.max_drawdown_pct)}
-          </div>
-        </section>` : ""}
-        <section class="card ccx-ref sx-card">
-          ${setHeadHtml({ icon: "book", title: I18N.t("command.title_account"),
-                          sub: esc([acc.company, acc.server].filter(Boolean).join(" \u00B7 ")) })}
-          <div class="ccx-panel"><div class="ccx-ref-rows">
-            ${ref("command.balance", acc.balance, cur)}
-            ${ref("command.margin", acc.margin, cur)}
-            ${ref("command.free_margin", acc.margin_free, cur)}
-            <div class="ccx-ref-row">
-              <span>${I18N.t("command.leverage")}</span>
-              <b class="mono" data-metric="command.leverage">${acc.leverage ? "1:" + acc.leverage : "\u2014"}</b>
-            </div>
-          </div></div>
-        </section>
+      <!-- The rule, inside the container. The four reference figures
+           belong to the same account as the two above them; what
+           separates them is that those two are watched and these four
+           are looked up, which is a difference of a hairline, not of
+           a card. -->
+      <hr class="ccx-rule" />
+      <div class="ccx-ref-rows">
+        ${ref("command.balance", acc.balance, cur)}
+        ${ref("command.margin", acc.margin, cur)}
+        ${ref("command.free_margin", acc.margin_free, cur)}
+        <div class="ccx-ref-row">
+          <span>${I18N.t("command.leverage")}</span>
+          <b class="mono" data-metric="command.leverage">${acc.leverage ? "1:" + acc.leverage : "\u2014"}</b>
+        </div>
       </div>
+      </section>
+
+      <!-- A line between containers, by request. The page is five
+           sections of different kinds stacked down a column, and a
+           gap alone does not say where one ends - especially between
+           two that are both grids of figures. -->
+      ${propOn ? `<hr class="ccx-sep" />
+      <section class="card ccx-risk sx-card">
+        ${setHeadHtml({ icon: "shield", title: I18N.t("risk.sec_limits"),
+                        sub: I18N.t("settings.grp_protect_sub") })}
+        <div class="ccx-panel">
+          ${risk("command.daily_pl", prop.daily_pl_pct, prof.max_daily_loss_pct, true)}
+          ${risk("command.drawdown", prop.drawdown_pct, prof.max_drawdown_pct)}
+        </div>
+      </section>` : ""}
+
+      <hr class="ccx-sep" />
 
       <!-- Positions get the full width of the command centre.
            They used to share a two-column row with the account card and an
@@ -10402,6 +10503,8 @@ const views = {
         ${posCardHead(I18N.t("command.positions"))}
         <div id="live-pos">${pos.length ? `<div class="pos-pane">${positionsListHtml(pos, [])}</div>` : emptyMini(I18N.t("status.no_positions"))}</div>
       </div>
+
+      <hr class="ccx-sep" />
 
       <!-- The robots, with their count on the heading. It was a bare
            title over a grid that is empty on a desk with nothing armed

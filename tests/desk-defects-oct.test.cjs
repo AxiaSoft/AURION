@@ -172,8 +172,10 @@ section("2b. the chart's floating menu does not outlive the chart");
 
 check("leaving the workspace sweeps what the chart parented to <body>",
   (() => {
+    /* To the end of the block, not a fixed number of characters:
+       a comment added inside it must not fail this check. */
     const i = APP.indexOf("if (!toWorkspace) {");
-    const b = APP.slice(i, i + 1400);
+    const b = APP.slice(i, APP.indexOf("\n  }", i));
     return i > 0 && /AurionChartUI\.sweepFloating\(\)/.test(b)
       && /leaveChartFullscreen\(\)/.test(b);
   })(),
@@ -410,6 +412,126 @@ for (const key of ["entry_marked", "entry_elsewhere"]) {
   check("table." + key + " in all three packs",
     PACKS.every(([, p]) => p.table && p.table[key]),
     PACKS.filter(([, p]) => !(p.table && p.table[key])).map(([c]) => c).join(","));
+}
+
+/* ====================================================================
+   The command centre, the nav panel and the settings rail.
+   ==================================================================== */
+section("The account, in one container");
+
+check("every account figure lives in ONE card",
+  (() => {
+    const i = APP.indexOf('<section class="card ccx-acct">');
+    const j = APP.indexOf("</section>", i);
+    if (i < 0 || j < 0) return false;
+    const box = APP.slice(i, j);
+    return ['class="ccx-head"', "command.equity", "command.profit",
+            "command.balance", "command.margin", "command.free_margin",
+            "command.leverage"].every((k) => box.includes(k));
+  })(),
+  "the equity and the balance it is derived from were in two different cards");
+
+check("the account card is no longer a card inside a card",
+  /\.ccx-acct > \.ccx-head\{[^}]*padding:0[^}]*border:0/.test(CSS)
+  && !/<header class="card ccx-head">/.test(APP));
+
+check("a hairline divides the two halves of the account card",
+  /<hr class="ccx-rule" \/>/.test(APP) && /\.ccx-rule\{/.test(CSS));
+
+check("the containers of the command centre are separated by a rule",
+  (APP.match(/<hr class="ccx-sep" \/>/g) || []).length >= 3
+  && /\.ccx > \.ccx-sep\{/.test(CSS),
+  (APP.match(/<hr class="ccx-sep" \/>/g) || []).length + " separators");
+
+check("the separators run the right way in an RTL desk",
+  /\.ccx-rule\{[\s\S]{0,220}var\(--ccx-dir/.test(CSS)
+  && /\.ccx > \.ccx-sep\{[\s\S]{0,220}var\(--ccx-dir/.test(CSS),
+  "--ccx-dir is the one place that decides which way a horizontal gradient runs");
+
+section("The navigation panel wears the mark and nothing else");
+
+check("the AURION wordmark and the tagline are gone from the panel head",
+  !/<div class="nav-brand">/.test(APP) && !/class="nav-tag"/.test(APP));
+
+check("...and so are the rules that styled them",
+  !/^\.nav-brand\{/m.test(CSS) && !/\.nav-brand b\{/.test(CSS),
+  "half a removal leaves CSS styling an element nobody renders");
+
+check("the mark is centred, alone, in the head",
+  /nav-innerHTMLplaceholder/.test("") ||
+  (/<div class="nav-head"><div class="nav-logo"><img class="mark"/.test(APP)
+   && /\.nav-head\{[^}]*justify-content:center/.test(CSS)));
+
+check("the tagline survives as the mark's tooltip rather than as a line of text",
+  /<img class="mark"[^>]*title="\$\{tag\}"/.test(APP));
+
+check("the quit button and the plan chip are centred with it",
+  /\.nav button\.nav-quit\{justify-content:center/.test(CSS)
+  && /\.nav-acc-btn\{display:flex;justify-content:center/.test(CSS));
+
+section("The settings rail, on a desktop");
+
+check("hovering a jumper entry no longer darkens it",
+  /@media \(min-width:1001px\)\{[\s\S]*?\.set-jump button\[data-jump\]:hover\{[^}]*background:transparent/.test(CSS),
+  "a wash under the row was the same material the ACTIVE row is drawn in");
+
+check("what changes on hover is the ink, the icon and the edge marker",
+  /\.set-jump button\[data-jump\]:hover::before\{opacity:\.35\}/.test(CSS)
+  && /\.set-jump button\[data-jump\]:hover \.sj-ic\{/.test(CSS));
+
+check("the desktop treatment is not scoped to .set-rail",
+  (() => {
+    /* The sheet is portaled OUT of .set-rail, so anything painting an
+       entry from that ancestor is invisible on a phone - the exact
+       fault tests/search-box-cascade.test.js exists to catch. The
+       media query is what makes this desktop-only. */
+    const i = CSS.indexOf("/* ---- the jumper on a desktop ---");
+    const k = CSS.indexOf("@media (min-width:1001px) and (prefers-reduced-motion:reduce){", i);
+    const b = CSS.slice(i, CSS.indexOf("\n}", k) + 2);
+    /* Comments off first - this one explains why .set-rail is wrong. */
+    return i > 0 && k > i && !b.replace(/\/\*[\s\S]*?\*\//g, "").includes(".set-rail");
+  })());
+
+check("the desktop breakpoint is one the scale already uses",
+  /@media \(min-width:1001px\)/.test(CSS));
+
+section("Coming back to the chart comes back full screen");
+
+check("leaving the workspace remembers that the chart was full",
+  /const wasFull = leaveChartFullscreen\(\);/.test(APP)
+  && /if \(wasFull && S\.chartFocus\) S\.chartFocusFull = true;/.test(APP),
+  "a trip to the licence page returned the trader to a panelled chart");
+
+check("...and leaveChartFullscreen actually reports it",
+  (() => {
+    const i = APP.indexOf("function leaveChartFullscreen()");
+    return /return was;/.test(APP.slice(i, APP.indexOf("\n}", i)));
+  })());
+
+section("The stray R: the freemium trade limit says what it means");
+
+check("an unknown gate code is never humanised into a label",
+  /function gateReasonText\(/.test(APP) && /I18N\.has\(/.test(APP)
+  && !/I18N\.t\("gate\.r_" \+ r\)/.test(APP),
+  "I18N.t turns a missing gate.r_freemium_trade_limit into \"R freemium trade limit\"");
+
+check("the freemium limit reports the reset time or what is left",
+  /function freemiumLimitText\(/.test(APP)
+  && /lock\.auto_wait/.test(APP) && /lock\.auto_left/.test(APP));
+
+check("both figures it needs are actually published by the engine",
+  (() => {
+    const g = fs.readFileSync(path.join(ROOT, "engine/aurion/license/guard.py"), "utf8");
+    const pub = g.slice(g.indexOf("def public("), g.indexOf("def public(") + 2400);
+    return ["bot_limit", "bot_remaining", "bot_lock_until", "bot_window_hours"]
+      .every((k) => pub.includes('"' + k + '"'));
+  })(),
+  "when one side reads a field, check the other side posts it");
+
+for (const key of ["r_unknown"]) {
+  check("gate." + key + " in all three packs",
+    PACKS.every(([, p]) => p.gate && p.gate[key]),
+    PACKS.filter(([, p]) => !(p.gate && p.gate[key])).map(([c]) => c).join(","));
 }
 
 console.log("\n" + (pass + fail) + " checks, " + pass + " passed, " + fail + " failed");

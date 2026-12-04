@@ -943,7 +943,8 @@
     "r_machine_mismatch": "License is bound to another PC.",
     "r_license": "License is not allowing robot entries.",
     "r_slots_full": "Every robot trade slot is in use. Nothing new opens until one closes.",
-    "solo_robot": "the robot, on its own"
+    "solo_robot": "the robot, on its own",
+    "r_unknown": "The engine refused robot entries ({code})."
   },
   "guide": {
     "open": "Full guide",
