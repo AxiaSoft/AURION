@@ -142,13 +142,21 @@ section("The header reads as groups, not as a run of buttons");
 check("the bar has room to breathe",
   /\.tv-top \{[^}]*min-block-size: 46px/.test(CSS));
 
-check("the current timeframe is tinted, not a solid block of accent",
+check("the current timeframe is not a solid block of accent",
   (() => {
-    // The LAST declaration wins in a cascade, so that is the one
-    // this check has to read.
+    /* The LAST declaration wins in a cascade, so that is the one this
+       check has to read.
+
+       What is pinned is the decision, not the colour that happened to
+       implement it: the selected chip must not be a flat fill of the
+       accent. At full accent it was the loudest thing in the header -
+       louder than the instrument and louder than the price - for a
+       fact that changes three times a minute. A tint and a lifted
+       neutral pill in a sunken groove are both acceptable answers;
+       `background: var(--accent)` is not. */
     const all = [...CSS.matchAll(/\.tvt-seg\.on \{([^}]*)\}/g)];
     const last = all[all.length - 1];
-    return last && /rgb\(var\(--accent-rgb\) \/ \.18\)/.test(last[1]);
+    return last && !/background:\s*var\(--accent\)/.test(last[1]);
   })(),
   "at full accent it was louder than the instrument and the price");
 

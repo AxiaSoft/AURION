@@ -7,3 +7,11 @@
 {"ts":"2026-09-25T04:22:14.569Z","msg":"AURION desk on 0.0.0.0:8080"}
 [2026-12-04T20:10:58.135Z] supervisor: the engine is not answering but still holds port 34621 - it is busy, not gone; not starting a second one
 [2026-12-04T20:11:18.167Z] supervisor: the engine has not answered 3 checks in a row - starting it (attempt 1 of 5)
+[2026-12-04T20:18:49.849Z] supervisor: the engine is not answering but still holds port 40325 - it is busy, not gone; not starting a second one
+[2026-12-04T20:19:09.887Z] supervisor: the engine has not answered 3 checks in a row - starting it (attempt 1 of 5)
+[2026-12-04T20:22:19.276Z] supervisor: the engine is not answering but still holds port 44609 - it is busy, not gone; not starting a second one
+[2026-12-04T20:22:39.303Z] supervisor: the engine has not answered 3 checks in a row - starting it (attempt 1 of 5)
+[2026-12-04T20:26:04.449Z] supervisor: the engine is not answering but still holds port 46845 - it is busy, not gone; not starting a second one
+[2026-12-04T20:26:24.477Z] supervisor: the engine has not answered 3 checks in a row - starting it (attempt 1 of 5)
+[2026-12-04T20:30:52.277Z] supervisor: the engine is not answering but still holds port 40689 - it is busy, not gone; not starting a second one
+[2026-12-04T20:31:12.306Z] supervisor: the engine has not answered 3 checks in a row - starting it (attempt 1 of 5)

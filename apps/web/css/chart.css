@@ -1953,7 +1953,8 @@ html:fullscreen body { background: var(--bg) }
      chart repaints on every pointer move. Grounded in the same
      colours the glass-off switch uses, so nothing becomes
      unreadable, only flat. */
-  .tv, .tv-top, .tv-rail, .tv-status, .tv-posdock, .tv-dock {
+  .tv, .tv-top, .tv-rail, .tv-status, .tv-posdock, .tv-dock,
+  .tv-round {
     backdrop-filter: none; -webkit-backdrop-filter: none;
   }
   .tv { background: rgb(var(--s4)) }
@@ -2385,3 +2386,304 @@ body.ea-offline .chart-box::after {
    bar says which workspace this is without opening anything. A long name
    is cut rather than allowed to push the clusters apart. */
 #tv-layout-label { max-inline-size: 13ch; overflow: hidden; text-overflow: ellipsis }
+
+/* ==========================================================================
+   THE CHART WORKSPACE, REBUILT
+   ==========================================================================
+   Asked for directly: replace the chart page design, modern, professional,
+   responsive. This is that layer. It is appended rather than spliced
+   through the sheet above because everything above it is behaviour - what
+   is a column, what is an overlay, what is clipped, which target is 44px -
+   and that behaviour is correct and is held in place by tests. What was
+   wrong was the SURFACE: a flat grey strip of 30px buttons, a flat grey
+   column, a flat grey column again, each one bordered against the next, so
+   the chart was a hole in the middle of a form.
+
+   The idea behind the rebuild, stated once so the rules below are readable
+   as consequences of it rather than as taste:
+
+     The chart is the page. Everything else is a pane FLOATING over it.
+
+   So the chrome stops being panels welded edge to edge with 1px rules
+   between them, and becomes a small number of rounded, lifted surfaces
+   with the chart visible as a dark field around them. Depth replaces
+   borders as the thing that separates one surface from the next, which is
+   how every professional terminal published in the last five years reads,
+   and it is the single change that does the most work here.
+
+   And it scales continuously. The sizes below are clamp() against the
+   viewport, so a 13" laptop and a 32" monitor get the same design at
+   different densities instead of the same pixels at different apparent
+   sizes. The breakpoints that remain are for things that CHANGE - a label
+   that goes away, a cluster that folds - not for things that shrink.
+   ========================================================================== */
+
+.tv {
+  /* One rhythm for the whole workspace. Every control height, gap and
+     radius below is derived from these three, so the density of the
+     page can be changed in one place and nothing falls out of step. */
+  --tvx-ctl: clamp(30px, 2.1vw + 22px, 36px);   /* a button */
+  --tvx-gap: clamp(3px, .35vw + 1px, 7px);
+  --tvx-r: 11px;                                 /* a control */
+  --tvx-r-lg: 16px;                              /* a pane */
+  --tvx-pane: rgb(var(--s6) / .92);
+  --tvx-edge: rgb(255 255 255 / .07);
+  --tvx-lift: 0 1px 0 rgb(255 255 255 / .04) inset,
+              0 10px 30px -12px rgb(0 0 0 / .55);
+}
+
+/* ---- the header -------------------------------------------------------
+   Grouped into pods. A pod is a rounded, slightly sunken tray that holds
+   controls which answer the same question - "which instrument", "how is
+   it drawn", "what mode" - so the bar reads as four decisions rather than
+   as fourteen buttons. The dividers that used to do this job are gone;
+   a 1px line between two buttons says "these are different" much more
+   quietly than putting them in different trays. */
+
+.tv-top {
+  min-block-size: clamp(44px, 3.4vw + 32px, 56px);
+  gap: calc(var(--tvx-gap) + 2px);
+  padding-inline: clamp(8px, 1vw, 16px);
+  border-bottom: 1px solid rgb(var(--s9) / .55);
+  /* The header is the only chrome that is NOT a floating pane: it is the
+     lid of the workspace and it runs edge to edge. Lifting it too would
+     leave a gap at the top of the window with nothing behind it. */
+  box-shadow: 0 1px 0 rgb(255 255 255 / .03) inset, 0 6px 18px -14px rgb(0 0 0 / .7);
+}
+/* The dividers were how the old bar grouped things. The trays do it now,
+   and keeping both gives a line inside a tray. */
+.tv-top .tv-div { display: none }
+
+.tv-btn, .tv-icon {
+  height: var(--tvx-ctl);
+  border-radius: var(--tvx-r);
+  font-size: 12.5px; font-weight: 550;
+  letter-spacing: -.005em;
+}
+.tv-icon { width: var(--tvx-ctl) }
+.tv-btn { padding-inline: clamp(8px, .7vw + 4px, 12px) }
+.tv-btn:hover, .tv-icon:hover:not(:disabled) {
+  background: rgb(255 255 255 / .07);
+}
+.tv-btn[aria-expanded="true"] {
+  background: rgb(var(--accent-rgb) / .15);
+  border-color: rgb(var(--accent-rgb) / .3);
+  color: var(--accent);
+}
+.tv-btn[aria-expanded="true"] svg { color: inherit }
+
+/* The instrument, as the loudest thing in the bar - because it is the
+   one fact that tells you what you are looking at. */
+.tv-sym {
+  min-height: var(--tvx-ctl);
+  padding-inline: clamp(10px, .8vw + 6px, 14px);
+  border-radius: var(--tvx-r);
+  background: rgb(255 255 255 / .05);
+  border-color: var(--tvx-edge);
+}
+.tv-sym b { font-size: clamp(13.5px, .5vw + 11px, 16px); font-weight: 700 }
+.tv-sym:hover, .tv-sym[aria-expanded="true"] {
+  background: rgb(255 255 255 / .09);
+  border-color: rgb(255 255 255 / .14);
+}
+
+/* The interval tray. A sunken strip with a lifted pill on the current
+   one: the selected state is now an object sitting in a groove, which
+   survives a bright room and a dim screen alike - the old 1px tinted
+   outline did not. */
+.tv-seg {
+  padding: 3px;
+  border-radius: calc(var(--tvx-r) + 3px);
+  background: rgb(var(--s9) / .5);
+  box-shadow: inset 0 1px 2px rgb(0 0 0 / .35);
+  gap: 1px;
+}
+.tvt-seg {
+  height: calc(var(--tvx-ctl) - 6px);
+  padding-inline: clamp(8px, .7vw + 4px, 13px);
+  border-radius: calc(var(--tvx-r) - 1px);
+  font-size: 11.5px; font-weight: 650;
+}
+.tvt-seg.on {
+  background: rgb(var(--s4));
+  color: var(--ink);
+  box-shadow: 0 1px 2px rgb(0 0 0 / .4), 0 0 0 1px rgb(255 255 255 / .07);
+}
+
+/* Last price. Big, tabular, and the first thing the eye lands on after
+   the instrument - on a trading page the number IS the content. */
+.tv-quote { gap: 7px; padding-inline-end: 2px }
+.tv-quote-last { font-size: clamp(15px, .7vw + 12px, 19px); font-weight: 700 }
+.tv-quote-chg { padding: 3px 8px; font-size: 11.5px }
+
+/* ---- the chart, as the surface everything else floats on -------------- */
+
+.tv-body { gap: 0 }
+.tv-stage { padding: clamp(0px, .6vw - 3px, 10px) }
+.tv-stage .chart-box {
+  border-radius: var(--tvx-r-lg);
+  overflow: hidden;
+}
+/* Only where there is room to inset it. At a width where the stage has
+   no padding, a radius would round the canvas against the window edge
+   and clip candles for nothing. */
+@media (max-width: 900px) {
+  .tv-stage { padding: 0 }
+  .tv-stage .chart-box { border-radius: 0 }
+}
+
+/* ---- the drawing rail, as a floating tool card ------------------------ */
+
+@media (min-width: 901px) {
+  .tv-rail {
+    margin: clamp(6px, .7vw, 12px) 0 clamp(6px, .7vw, 12px) clamp(6px, .7vw, 12px);
+    border: 1px solid var(--tvx-edge);
+    border-radius: var(--tvx-r-lg);
+    background: var(--tvx-pane);
+    box-shadow: var(--tvx-lift);
+    padding-block: 6px;
+  }
+  html[dir="rtl"] .tv-rail {
+    margin-inline: clamp(6px, .7vw, 12px) 0;
+  }
+  .tvr-btn { border-radius: var(--tvx-r) }
+  .tvr-btn.on {
+    background: rgb(var(--accent-rgb) / .16);
+    color: var(--accent);
+    box-shadow: inset 0 0 0 1px rgb(var(--accent-rgb) / .3);
+  }
+}
+
+/* ---- the side panel, as a card rather than a wall --------------------- */
+
+@media (min-width: 1001px) {
+  .tv-dock {
+    margin: clamp(6px, .7vw, 12px) clamp(6px, .7vw, 12px) clamp(6px, .7vw, 12px) 0;
+    border: 1px solid var(--tvx-edge);
+    border-inline-start: 1px solid var(--tvx-edge);
+    border-radius: var(--tvx-r-lg);
+    background: var(--tvx-pane);
+    box-shadow: var(--tvx-lift);
+    overflow: hidden;
+  }
+  html[dir="rtl"] .tv-dock { margin-inline: 0 clamp(6px, .7vw, 12px) }
+}
+.tvd-tab {
+  border-radius: var(--tvx-r) var(--tvx-r) 0 0;
+  font-weight: 600;
+}
+.tvd-pane { padding-inline: 10px }
+
+/* ---- the positions dock ----------------------------------------------- */
+
+@media (min-width: 901px) {
+  .tv-posdock {
+    margin: 0 clamp(6px, .7vw, 12px) clamp(6px, .7vw, 12px) clamp(6px, .7vw, 12px);
+    border: 1px solid var(--tvx-edge);
+    border-radius: var(--tvx-r-lg);
+    background: var(--tvx-pane);
+    box-shadow: var(--tvx-lift);
+    overflow: hidden;
+  }
+}
+
+/* ---- the navigation cluster ------------------------------------------- */
+
+.tv-round {
+  border-radius: 50%;
+  background: rgb(var(--s6) / .86);
+  border: 1px solid var(--tvx-edge);
+  box-shadow: 0 6px 18px -8px rgb(0 0 0 / .6);
+  backdrop-filter: blur(10px) saturate(130%);
+  -webkit-backdrop-filter: blur(10px) saturate(130%);
+}
+.tv-round:hover { background: rgb(var(--s4)); border-color: rgb(255 255 255 / .16) }
+.tv-latest {
+  background: rgb(var(--accent-rgb) / .9);
+  color: var(--on-accent, #06131a);
+  border-color: transparent;
+}
+
+/* ---- menus ------------------------------------------------------------ */
+
+.tv-menu {
+  border-radius: var(--tvx-r-lg);
+  border: 1px solid var(--tvx-edge);
+  background: rgb(var(--s6) / .97);
+  box-shadow: 0 24px 60px -16px rgb(0 0 0 / .7), 0 0 0 1px rgb(0 0 0 / .4);
+  padding: 6px;
+}
+.tvm-row { border-radius: var(--tvx-r) }
+.tvm-sec {
+  font-size: 10.5px; font-weight: 700;
+  letter-spacing: .07em; text-transform: uppercase;
+  color: var(--muted); opacity: .8;
+  padding: 10px 10px 4px;
+}
+.tvm-row.on { background: rgb(var(--accent-rgb) / .12) }
+
+/* ---- the status bar --------------------------------------------------- */
+
+.tv-status {
+  min-block-size: 28px;
+  font-size: 11px;
+  border-top: 1px solid rgb(var(--s9) / .5);
+  padding-inline: clamp(8px, 1vw, 16px);
+  gap: 10px;
+}
+.tv-status .tv-div { opacity: .5 }
+
+/* ---- responsive: what FOLDS, as opposed to what shrinks ---------------
+   The sizes above already scale with the viewport. These blocks are only
+   for decisions - a label that is no longer worth its width, a cluster
+   that is better as a menu - and each one states which decision it is. */
+
+/* At a laptop width (1200) the header has more controls than it has room for
+   comfortable labels, and the first ones to go are the two whose icons
+   are unambiguous on their own. */
+@media (max-width: 1200px) {
+  #tv-layout-label, #tv-tf-more { display: none }
+  .tv-btn[data-menu="layout"], .tv-btn[data-menu="tf"] { padding-inline: 9px }
+}
+
+/* Below this the quick-interval tray is the widest thing in the bar and
+   the "More" menu beside it offers every interval anyway. Three chips
+   instead of five keeps the instrument, the price and the mode controls
+   on screen without a scroll. */
+@media (max-width: 1100px) {
+  .tv-seg .tvt-seg:nth-child(n + 4) { display: none }
+}
+
+/* Phone. The header becomes two things - what you are looking at, and
+   the way back - with everything else reachable from the trays below.
+   It still scrolls, but it no longer NEEDS to for the instrument and
+   the price to be visible, which is the part that mattered. */
+@media (max-width: 560px) {
+  .tv { --tvx-r: 10px; --tvx-r-lg: 12px }
+  .tv-top { gap: 4px }
+  .tv-seg { display: none }
+  .tv-sym { padding-inline: 10px }
+  .tv-status { font-size: 10.5px }
+}
+
+/* Smallest handsets: the two history buttons go. Undo and redo are a
+   drawing control and drawing on a 360px screen is not what this width
+   is for; the rail's own clear-all is still there. */
+@media (max-width: 380px) {
+  #tv-undo, #tv-redo { display: none }
+}
+
+/* ---- honesty about contrast -------------------------------------------
+   Reduced motion is answered in the single block that already exists
+   further up this sheet - it is there that .tv-round's backdrop-filter
+   is dropped with the rest of the glass, rather than in a second block
+   here, so the sheet keeps one place that answers that question. */
+
+/* In forced colours the whole language above - depth, tint, translucency -
+   is thrown away by the browser, and a set of panes separated by nothing
+   but shadow would merge into one field. Give the borders back. */
+@media (forced-colors: active) {
+  .tv-rail, .tv-dock, .tv-posdock, .tv-menu, .tv-round, .tv-stage .chart-box {
+    border: 1px solid CanvasText;
+  }
+}
