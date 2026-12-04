@@ -238,7 +238,18 @@ check(
 );
 check(
   "a desk with no update to install is not interrupted",
-  /!st\.data\.update_available \|\| !st\.data\.latest\) return false/.test(APP),
+  (() => {
+    /* Two sources now, and NEITHER may interrupt a desk that is up to
+       date. The owner-only state endpoint is consulted first and its
+       answer is only taken when it reports an offer; when it says
+       nothing - a trader's 403, an offline desk - the support status
+       the snapshot already carried decides, and that is where the
+       return lives. */
+    const fn = APP.slice(APP.indexOf("async function maybeShowUpdateNotice"),
+                         APP.indexOf("function paintSupportBar"));
+    return /st\.data\.update_available && st\.data\.latest/.test(fn)
+      && /if \(!sup \|\| !sup\.update_available\) return false;/.test(fn);
+  })(),
   "a modal on every launch regardless is how a notice becomes wallpaper"
 );
 check(
@@ -247,10 +258,24 @@ check(
   "two modals about the same deadline is one too many"
 );
 check(
-  "nor somebody who could not install it anyway",
-  /S\.user\.is_owner \|\| S\.user\.role === "owner"/.test(
-    APP.slice(APP.indexOf("async function maybeShowUpdateNotice"), APP.indexOf("function paintSupportBar"))),
-  "a call to action that answers 403 is worse than silence"
+  "somebody who could not install it is told, but not given the button",
+  (() => {
+    /* This used to assert the opposite - that a non-owner was shown
+       nothing at all - and that was the whole of "the update modal
+       does not come up". Installing is owner-only; being warned that
+       this desk locks on Thursday is not, and a trader who is kept in
+       the dark cannot even go and ask the owner.
+
+       What must still hold is the reason the old rule existed: no
+       call to action that would answer 403. */
+    const fn = APP.slice(APP.indexOf("async function maybeShowUpdateNotice"),
+                         APP.indexOf("function paintSupportBar"));
+    return /S\.user\.is_owner \|\| S\.user\.role === "owner"/.test(fn)
+      && /const canInstall = Boolean\(S\.user/.test(fn)
+      && /\$\{canInstall\s*\n?\s*\? `<button[^`]*id="upd-nag-go"/.test(fn)
+      && /canInstall \? "" : `<p class="upd-nag-ask">/.test(fn);
+  })(),
+  "a call to action that answers 403 is worse than silence - but so is silence"
 );
 check(
   "it states the deadline, not merely the rule",
@@ -290,8 +315,15 @@ check(
   (() => {
     const fn = APP.slice(APP.indexOf("async function maybeShowUpdateNotice"),
                          APP.indexOf("function paintSupportBar"));
-    return /show\("settings"\)/.test(fn)
-      && /showSetTab\("set-update"\)/.test(fn)
+    /* The two lines moved into openUpdateSection(), which the bar, the
+       command-centre banner and this dialog now share - three copies
+       of the same navigation was three places for it to drift. What
+       is tested is unchanged: it NAVIGATES, it does not install. */
+    const nav = APP.slice(APP.indexOf("function openUpdateSection()"),
+                          APP.indexOf("function openUpdateSection()") + 200);
+    return /openUpdateSection\(\);/.test(fn)
+      && /show\("settings"\)/.test(nav)
+      && /showSetTab\("set-update"\)/.test(nav)
       && !/runUpdateInstall/.test(fn);
   })(),
   "the page it opens is where the offer, its notes and its install button already are"
@@ -575,7 +607,9 @@ check(
 );
 check(
   "and the ticker keeps that line current too",
-  /paintSupportBar\(live\);\s*paintSupportPolicyLine\(\);\s*\}, 60000\);/.test(APP)
+  /paintSupportBar\(live\);\s*paintSupportBanner\(\);\s*paintSupportPolicyLine\(\);\s*\}, 60000\);/.test(APP),
+  "the command-centre banner joined the same minute tick - all three "
+  + "surfaces that show this countdown move together or they disagree"
 );
 check(
   "the screen shown after an update installs states the clock",

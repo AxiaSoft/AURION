@@ -3416,6 +3416,35 @@ body.st-page-open{overflow:hidden}
 /* news-blackout notice on the command tab */
 .tape-banner.is-news{border-color:rgba(232,192,122,.5);color:var(--gold);background:rgba(232,192,122,.1)}
 
+/* ---- The end-of-support countdown, on the command centre ----------
+ *
+ * Asked for beside the weekend banner and in its shape, because it
+ * answers the same kind of question: not "what is the product doing"
+ * but "what is about to happen to MY desk". It carries a figure and
+ * an action, so unlike the plain banners it is a row rather than a
+ * sentence.
+ *
+ * Amber while the clock runs, red in the last day. Red from the
+ * start would leave nothing to escalate to - and the weekend banner
+ * is red because the market is ALREADY shut, which is a different
+ * tense from a deadline that has not arrived. */
+.tape-banner.is-support{
+  display:flex;align-items:center;gap:10px;
+  border-color:rgba(232,192,122,.5);
+}
+.tape-banner.is-support.is-urgent{border-color:rgba(255,107,138,.55)}
+.tape-banner-txt{flex:1;min-inline-size:0;display:grid;gap:1px;text-align:start}
+.tape-banner-txt b{font-size:13px}
+.tape-banner-txt span{font-size:11.5px;color:var(--muted);overflow-wrap:anywhere}
+.tape-banner.is-support .btn.tiny{flex:none;min-block-size:34px}
+@media (max-width:560px){
+  /* The action drops under the text rather than squeezing it: a
+     deadline that has to be read in three-character fragments is a
+     deadline nobody reads. */
+  .tape-banner.is-support{flex-wrap:wrap}
+  .tape-banner.is-support .btn.tiny{inline-size:100%}
+}
+
 .cal-ev.i-holiday .cal-ev-imp{color:#c9c2ff;background:rgb(var(--accent-3-rgb) / .14)}
 
 /* ---- Themed slim scrollbars: thin at rest, thicker on hover ---- */
@@ -7547,6 +7576,26 @@ input[type="search"]::-webkit-search-results-decoration{
   margin:0 0 16px;font-size:12px;opacity:.72;text-align:start;
 }
 .upd-nag-warn svg{width:15px;height:15px;flex:none;margin-block-start:1px}
+/* The grace period, drawn. One pip per day; the spent ones go hollow.
+   A quantity of time running out is a thing to SEE - the sentence
+   above it already says the number for anybody who wants it, and the
+   aria-label repeats it for anybody who cannot see either. */
+.upd-nag-pips{
+  display:flex;gap:6px;justify-content:center;margin:0 0 14px;
+}
+.upd-nag-pips i{
+  inline-size:26px;block-size:5px;border-radius:999px;
+  background:rgb(var(--wash) / .14);
+}
+.upd-nag-pips i.on{background:var(--gold)}
+/* Somebody who cannot install is told who can, in place of the button
+   they would otherwise press and be refused. */
+.upd-nag-ask{
+  margin:0 0 14px;padding:9px 11px;border-radius:11px;font-size:12.5px;
+  text-align:start;color:var(--ink);
+  background:rgb(var(--wash) / .06);border:1px solid rgb(var(--wash) / .12);
+}
+.upd-nag-card .modal-actions:empty{display:none}
 .upd-nag-card .modal-actions{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .upd-nag-card .modal-actions .btn{min-block-size:44px}
 /* The build stamp sits under the version it belongs to and must not
