@@ -495,27 +495,47 @@ check("the quit button and the plan chip are centred with it",
 
 section("The settings rail, on a desktop");
 
-check("hovering a jumper entry no longer darkens it",
-  /@media \(min-width:1001px\)\{[\s\S]*?\.set-jump button\[data-jump\]:hover\{[^}]*background:transparent/.test(CSS),
-  "a wash under the row was the same material the ACTIVE row is drawn in");
-
-check("what changes on hover is the ink, the icon and the edge marker",
-  /\.set-jump button\[data-jump\]:hover::before\{opacity:\.35\}/.test(CSS)
-  && /\.set-jump button\[data-jump\]:hover \.sj-ic\{/.test(CSS));
-
-check("the desktop treatment is not scoped to .set-rail",
+check("a jumper entry hovers exactly like a nav entry",
   (() => {
-    /* The sheet is portaled OUT of .set-rail, so anything painting an
-       entry from that ancestor is invisible on a phone - the exact
-       fault tests/search-box-cascade.test.js exists to catch. The
-       media query is what makes this desktop-only. */
-    /* The ENTRY rules only - the block's last section is the rail's
-       own geometry, which is the one thing .set-rail may carry. */
-    const i = CSS.indexOf("/* ---- the jumper on a desktop ---");
-    const k = CSS.indexOf("  /* ---- and the panel itself ----", i);
-    const b = CSS.slice(i, k);
-    /* Comments off first - this one explains why .set-rail is wrong. */
-    return i > 0 && k > i && !b.replace(/\/\*[\s\S]*?\*\//g, "").includes(".set-rail");
+    /* The same wash, the same slide, mirrored the same way. Asked
+       for in those words, so it is compared against the nav's own
+       rule rather than against a remembered value. */
+    const nav = /\.nav button:hover\{background:rgb\(var\(--wash\) \/ \.05\);color:var\(--ink\);transform:translateX\(2px\)\}/.test(CSS);
+    const jump = /\.set-jump button\[data-jump\]:hover\{\s*\n\s*background:rgb\(var\(--wash\) \/ \.05\);\s*\n\s*color:var\(--ink\);\s*\n\s*transform:translateX\(2px\);\s*\n\s*\}/.test(CSS);
+    const rtlNav = /html\[dir="rtl"\] \.nav button:hover\{transform:translateX\(-2px\)\}/.test(CSS);
+    const rtlJump = /html\[dir="rtl"\] \.set-jump button\[data-jump\]:hover\{transform:translateX\(-2px\)\}/.test(CSS);
+    return nav && jump && rtlNav && rtlJump;
+  })());
+
+check("the two are one selector in every skin, not two that must agree",
+  (() => {
+    const sk = fs.readFileSync(path.join(ROOT, "apps/web/css/skins.css"), "utf8");
+    const th = fs.readFileSync(path.join(ROOT, "apps/web/css/themes.css"), "utf8");
+    /* A skin sheet loads after app.css and restates the nav's hover.
+       Listing the jumper beside it is what stops the pair drifting -
+       the whole reason the hover looked different in the first
+       place. */
+    return /\.nav button:hover,\s*\n\.set-jump button\[data-jump\]:hover\{/.test(sk)
+      && /html\[data-skin\] \.nav button:hover,\s*\n\s*html\[data-skin\] \.set-jump button\[data-jump\]:hover\{/.test(th)
+      /* ...and no leftover rule that re-splits them by width. */
+      && !/@media \(min-width:1001px\)\{\s*\n\s*\.set-jump button\[data-jump\]:hover\{ background:transparent/.test(sk);
+  })());
+
+check("the slide stops for anyone who asked for less movement",
+  /@media \(prefers-reduced-motion:reduce\)\{\s*\n\s*\.set-jump button\[data-jump\]:hover\{transform:none\}/.test(CSS)
+  && /transform \.18s var\(--ease\);/.test(CSS),
+  "the transition has to name transform or the nudge is a jump");
+
+check("the row you are already on does not move under the pointer",
+  /\.set-jump button\[data-jump\]\.on:hover\{transform:none\}/.test(CSS),
+  "skins.css makes the same point about .nav button.on");
+
+check("the PANEL still does not react to the pointer at all",
+  (() => {
+    /* The separate, earlier fault. Making the rows respond must not
+       bring the container back with them. */
+    const sk = fs.readFileSync(path.join(ROOT, "apps/web/css/skins.css"), "utf8");
+    return /\.set-jump,\s*\n\.set-jump:hover,\s*\n\.set-jump:focus-within,/.test(sk);
   })());
 
 check("the settings rail does not depend on a backdrop it cannot get",
@@ -553,14 +573,6 @@ check("the rail's desktop geometry is geometry, not paint",
     return i > 0 && !/background:/.test(b) && !/border-radius:/.test(b)
       && /padding:/.test(b) && /gap:/.test(b);
   })());
-
-check("the phone's fill under a pressed entry survives in the skins sheet",
-  (() => {
-    const sk = fs.readFileSync(path.join(ROOT, "apps/web/css/skins.css"), "utf8");
-    return /@media \(max-width:1000px\)\{\s*\n\s*\.set-jump button\[data-jump\]:hover\{ background:rgb\(var\(--wash\)/.test(sk)
-      && /@media \(min-width:1001px\)\{\s*\n\s*\.set-jump button\[data-jump\]:hover\{ background:transparent/.test(sk);
-  })(),
-  "skins.css loads after app.css and was putting the desktop fill straight back");
 
 check("the desktop breakpoint is one the scale already uses",
   /@media \(min-width:1001px\)/.test(CSS));

@@ -3669,54 +3669,51 @@ html[dir="rtl"] .sj-grp{letter-spacing:0;text-transform:none;font-size:12px}
   display:flex;align-items:center;gap:11px;flex:none;width:100%;text-align:start;
   border:1px solid transparent;background:transparent;color:var(--muted);
   border-radius:12px;padding:9px 10px;font-size:13px;line-height:1.25;
-  transition:background .18s var(--ease),color .18s var(--ease),border-color .18s var(--ease);
+  /* transform is in the list because the hover below nudges the row,
+     the way a nav entry does. */
+  transition:background .18s var(--ease),color .18s var(--ease),border-color .18s var(--ease),transform .18s var(--ease);
 }
-.set-jump button[data-jump]:hover{background:rgb(var(--wash) / .06);color:var(--ink)}
 
-/* ---- the jumper on a desktop ---------------------------------------
+/* ---- a jumper entry hovers like a navigation entry -----------------
  *
- * Asked for: the hover must not darken the row, and the desktop
- * jumper should look more modern. The phone's bottom sheet is fine
- * as it is - and it only exists below 1001px, so a desktop media
- * query is the honest way to say "desktop only" here. Scoping to
- * .set-rail is NOT: the sheet is portaled out of that ancestor, and
- * every rule that was written against it went missing on a phone.
+ * Asked for in those words. They are the same kind of thing - a
+ * column of destinations, one of them current - and they were drawn
+ * by two different hands: the nav lifts the label to full ink, lays
+ * the faintest wash under the row and nudges it two pixels in the
+ * reading direction, while this list was doing something of its own.
  *
- * A wash under the row was the wrong instrument anyway. It is a fill
- * in the same family as the ACTIVE row's fill, so hovering an
- * inactive entry made it look faintly selected - two states drawn in
- * one material, separated only by how much of it there is. Nothing
- * is filled on hover now. What moves is the three things that are
- * not the background: the label comes up to full ink, the icon tile
- * takes the accent, and the leading-edge marker appears at a third
- * of its weight - a preview of the mark the row will carry once it
- * IS the section you are in.
+ * So it is the nav's treatment, not an imitation of it: the wash is
+ * the same value, the slide is the same distance and mirrors the
+ * same way, and the two selectors are listed TOGETHER in skins.css
+ * and themes.css, which is what stops the pair drifting apart the
+ * next time a skin restates one of them.
+ *
+ * Not the container. The panel itself still does not react to the
+ * pointer at all - that is a separate fault, fixed separately, and
+ * nothing here touches it.
+ *
+ * At every width, because the nav looks the same at every width. The
+ * phone's bottom sheet is this same markup re-parented, so it gets
+ * the same row treatment rather than a second one.
  */
-@media (min-width:1001px){
-  .set-jump button[data-jump]:hover{
-    background:transparent;
-    color:var(--ink);
-    border-color:rgb(var(--accent-rgb) / .22);
-  }
-  /* The marker exists on every row, invisible until it is wanted, so
-     it can fade rather than appear - a 3px bar that pops into
-     existence under the pointer reads as a glitch. */
-  .set-jump button[data-jump]::before{
-    content:"";position:absolute;inset-block:9px;inset-inline-start:-1px;
-    width:3px;border-radius:0 999px 999px 0;background:var(--accent);
-    opacity:0;transition:opacity .18s var(--ease);
-  }
-  html[dir="rtl"] .set-jump button[data-jump]::before{border-radius:999px 0 0 999px}
-  .set-jump button[data-jump]:hover::before{opacity:.35}
-  .set-jump button[data-jump].on::before{opacity:1}
-  .set-jump button[data-jump]:hover .sj-ic{
-    background:rgb(var(--accent-rgb) / .14);
-    color:var(--cyan);
-  }
-  /* The description is what a hover is usually asking for: the row is
-     being considered, not yet chosen. */
-  .set-jump button[data-jump]:hover .sj-txt small{color:var(--ink);opacity:.75}
+.set-jump button[data-jump]:hover{
+  background:rgb(var(--wash) / .05);
+  color:var(--ink);
+  transform:translateX(2px);
+}
+html[dir="rtl"] .set-jump button[data-jump]:hover{transform:translateX(-2px)}
+/* The slide is movement, so it stops for anyone who asked for less
+   of it. The transition itself lives on the base rule above. */
+@media (prefers-reduced-motion:reduce){
+  .set-jump button[data-jump]:hover{transform:none}
+}
+/* The current entry does not move or repaint under the pointer, for
+   the reason skins.css gives about .nav button.on: the row you are
+   already on flashing a different colour as you read it is the one
+   hover nobody wants. */
+.set-jump button[data-jump].on:hover{transform:none}
 
+@media (min-width:1001px){
   /* ---- and the panel itself ----
    *
    * The shape, not the paint: the skin owns the jumper's background
@@ -3744,9 +3741,6 @@ html[dir="rtl"] .sj-grp{letter-spacing:0;text-transform:none;font-size:12px}
       inset 0 1px 0 rgb(var(--wash) / .07),
       0 18px 40px rgb(0 0 0 / .22);
   }
-}
-@media (min-width:1001px) and (prefers-reduced-motion:reduce){
-  .set-jump button[data-jump]::before{transition:none}
 }
 .set-jump button[data-jump]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .set-jump button[data-jump].on{

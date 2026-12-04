@@ -458,7 +458,10 @@ html[data-skin] .set-rail .set-jump:hover{
 }
 html[data-skin] .nav button,
 html[data-skin] .set-jump button[data-jump]{ border-radius:var(--radius-md) }
-html[data-skin] .nav button:hover{ background:var(--surface-hover) }
+/* Same pairing as in skins.css: the two rows hover alike, so they
+   are one selector rather than two that have to be kept in step. */
+html[data-skin] .nav button:hover,
+html[data-skin] .set-jump button[data-jump]:hover{ background:var(--surface-hover) }
 
 /* ---- elevated: dialogs, menus, toasts, notifications ------------------ */
 html[data-skin] .modal-card,

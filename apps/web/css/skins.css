@@ -62,7 +62,12 @@
 }
 .btn.ghost:active{ background:var(--sk-tint-strong) }
 
-.nav button:hover{ background:var(--sk-tint); color:var(--ink) }
+/* Listed together on purpose: a settings-jumper entry and a nav
+   entry are the same kind of row and were asked to hover the same
+   way, and one selector is how they stay the same. Split into two
+   rules, the next skin restates one and the pair drifts. */
+.nav button:hover,
+.set-jump button[data-jump]:hover{ background:var(--sk-tint); color:var(--ink) }
 .nav button.on{ background:rgb(var(--accent-rgb) / .12) }
 .pill:hover,
 .chip:hover,
@@ -350,20 +355,9 @@ html .cal-cell.pinned:hover{ border-color:var(--accent); transform:none }
   border-color:var(--line);
   transform:none;
 }
-/* On a phone the entry still takes a faint fill under the finger -
-   a bottom sheet has no pointer to follow, so the press needs to be
-   visible somewhere. On a desktop NOTHING in the jumper is filled by
-   a hover: the wash is the same material the current entry is drawn
-   in, so hovering an inactive row made it look half-selected, and the
-   whole panel appeared to change colour as the pointer crossed it.
-   app.css states the desktop treatment; this sheet loads after it and
-   would otherwise put the fill straight back. */
-@media (max-width:1000px){
-  .set-jump button[data-jump]:hover{ background:rgb(var(--wash) / .05); color:var(--ink) }
-}
-@media (min-width:1001px){
-  .set-jump button[data-jump]:hover{ background:transparent; color:var(--ink) }
-}
+/* The entry's hover is stated once, with .nav button above, at every
+   width. It used to be split either side of 1000px; that split was
+   there to hold a treatment the jumper no longer has. */
 
 /* Settings pairs. NOT a dense grid: the robot page is authored in deliberate
    pairs - auto trading with news, model with volume, AI gate with the danger
