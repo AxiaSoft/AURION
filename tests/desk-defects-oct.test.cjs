@@ -465,9 +465,33 @@ check("the mark is centred, alone, in the head",
 check("the tagline survives as the mark's tooltip rather than as a line of text",
   /<img class="mark"[^>]*title="\$\{tag\}"/.test(APP));
 
+check("the mark is lit from behind",
+  (() => {
+    const i = CSS.indexOf(".nav-logo::before{");
+    const b = CSS.slice(i, CSS.indexOf("\n}", i));
+    /* Behind the artwork, round, soft - not a box around it. */
+    return i > 0 && /z-index:-1/.test(b) && /border-radius:50%/.test(b)
+      && /radial-gradient/.test(b) && /filter:blur/.test(b)
+      /* Centred the way an RTL desk survives: inset-inline, never a
+         physical side. */
+      && /inset-inline:/.test(b) && !/\b(left|right)\s*:/.test(b);
+  })());
+
+check("the glow holds still for anyone who asked for less movement",
+  /@media \(prefers-reduced-motion:reduce\)\{\s*\n\s*\.nav-logo::before\{ animation:none/.test(CSS));
+
+check("the plan chip is centred on a PHONE too",
+  (() => {
+    /* The phone block sets justify-content:flex-start on `.nav
+       button`, which outranks a lone `.nav-acc-btn` - the chip stayed
+       left while the quit button, matched at two classes, did not. */
+    const narrow = /\.nav button\{[^}]*justify-content:flex-start/.test(CSS);
+    return narrow && /\.nav button\.nav-acc-btn\{display:flex;justify-content:center/.test(CSS);
+  })());
+
 check("the quit button and the plan chip are centred with it",
   /\.nav button\.nav-quit\{justify-content:center/.test(CSS)
-  && /\.nav-acc-btn\{display:flex;justify-content:center/.test(CSS));
+  && /\.nav button\.nav-acc-btn\{display:flex;justify-content:center/.test(CSS));
 
 section("The settings rail, on a desktop");
 
@@ -485,12 +509,32 @@ check("the desktop treatment is not scoped to .set-rail",
        entry from that ancestor is invisible on a phone - the exact
        fault tests/search-box-cascade.test.js exists to catch. The
        media query is what makes this desktop-only. */
+    /* The ENTRY rules only - the block's last section is the rail's
+       own geometry, which is the one thing .set-rail may carry. */
     const i = CSS.indexOf("/* ---- the jumper on a desktop ---");
-    const k = CSS.indexOf("@media (min-width:1001px) and (prefers-reduced-motion:reduce){", i);
-    const b = CSS.slice(i, CSS.indexOf("\n}", k) + 2);
+    const k = CSS.indexOf("  /* ---- and the panel itself ----", i);
+    const b = CSS.slice(i, k);
     /* Comments off first - this one explains why .set-rail is wrong. */
     return i > 0 && k > i && !b.replace(/\/\*[\s\S]*?\*\//g, "").includes(".set-rail");
   })());
+
+check("the rail's desktop geometry is geometry, not paint",
+  (() => {
+    const i = CSS.indexOf("  /* ---- and the panel itself ----");
+    const b = CSS.slice(i, CSS.indexOf("\n  }", i));
+    /* A skin owns this panel's background and radius; two sheets
+       cannot both own a surface. */
+    return i > 0 && !/background:/.test(b) && !/border-radius:/.test(b)
+      && /padding:/.test(b) && /gap:/.test(b);
+  })());
+
+check("the phone's fill under a pressed entry survives in the skins sheet",
+  (() => {
+    const sk = fs.readFileSync(path.join(ROOT, "apps/web/css/skins.css"), "utf8");
+    return /@media \(max-width:1000px\)\{\s*\n\s*\.set-jump button\[data-jump\]:hover\{ background:rgb\(var\(--wash\)/.test(sk)
+      && /@media \(min-width:1001px\)\{\s*\n\s*\.set-jump button\[data-jump\]:hover\{ background:transparent/.test(sk);
+  })(),
+  "skins.css loads after app.css and was putting the desktop fill straight back");
 
 check("the desktop breakpoint is one the scale already uses",
   /@media \(min-width:1001px\)/.test(CSS));
