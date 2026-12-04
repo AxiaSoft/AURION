@@ -326,7 +326,9 @@ function rest() {
   tipS._btCurveAt = 0;
   tip.btPaintCurveTip({ parentElement: {} });
   const rows3 = el.innerHTML.split("<span>").slice(1);
-  ok(/—/.test(rows3.find((r) => r.startsWith("bt.tip_move")) || ""),
+  /* A plain hyphen now: the em dash was purged from every string the
+     product shows. */
+  ok(/>-</.test(rows3.find((r) => r.startsWith("bt.tip_move")) || ""),
     "the very first point invents a move it never made");
 }
 

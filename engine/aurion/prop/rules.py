@@ -553,7 +553,7 @@ class PropEngine:
                 if pos:
                     age = self._age_minutes(str(pos.get("time") or ""))
                     if age is not None and age < hold:
-                        return {"ok": False, "error": f"min hold {hold:g} min — position is only {age:.1f} min old"}
+                        return {"ok": False, "error": f"min hold {hold:g} min - position is only {age:.1f} min old"}
             return {"ok": True}
         if self.locked:
             return {"ok": False, "error": f"prop lock: {self.lock_reason}"}
@@ -579,7 +579,7 @@ class PropEngine:
                 "ok": False,
                 "error": (
                     f"lot {volume} exceeds the {self.profile.get('id') or 'prop'} prop ceiling of "
-                    f"{self.profile['max_lot']} — raise 'max lot' in Prop risk, "
+                    f"{self.profile['max_lot']} - raise 'max lot' in Prop risk, "
                     f"or switch the prop profile off"
                 ),
             }
@@ -605,7 +605,7 @@ class PropEngine:
                 return {"ok": False, "error": f"wait {gap:.0f} minutes between entries"}
         target = float(self.profile.get("max_daily_profit_pct") or 0)
         if target > 0 and traded and metrics.get("ready") and metrics["daily_pl_pct"] >= target:
-            return {"ok": False, "error": "daily profit target reached — new entries locked"}
+            return {"ok": False, "error": "daily profit target reached - new entries locked"}
         day_cap = int(self.profile.get("max_trades_per_day") or 0)
         if throttle and day_cap > 0 and self.entries_today >= day_cap:
             return {"ok": False, "error": f"max {day_cap} trades per day reached"}

@@ -152,5 +152,5 @@ if __name__ == "__main__":  # keygen:  python -m aurion.license.ed25519
     import os as _os
 
     _seed = _os.urandom(32)
-    print("private seed (KEEP SECRET — keyserver .env AURION_KEY_PRIVATE_HEX):", _seed.hex())
+    print("private seed (KEEP SECRET - keyserver .env AURION_KEY_PRIVATE_HEX):", _seed.hex())
     print("public key   (ships in material.py ED25519_PUBLIC_HEX):           ", publickey(_seed).hex())

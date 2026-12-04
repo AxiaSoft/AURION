@@ -106,10 +106,10 @@ def sanitize_stem(filename: str) -> str:
         stem = stem[:-3]
     if stem.startswith("_") or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", stem or ""):
         raise StrategyValidationError(
-            "illegal filename — use latin letters, digits and underscore (e.g. my_strategy.py)"
+            "illegal filename - use latin letters, digits and underscore (e.g. my_strategy.py)"
         )
     if stem in RESERVED_NAMES:
-        raise StrategyValidationError(f"'{stem}' is a reserved strategy name — pick another file name")
+        raise StrategyValidationError(f"'{stem}' is a reserved strategy name - pick another file name")
     return stem
 
 
@@ -375,7 +375,7 @@ class StrategyLoader:
             if not inherited:
                 found = ", ".join(c.__name__ for c in defined) or "none"
                 raise StrategyValidationError(
-                    "no strategy class found — a class must define on_candle "
+                    "no strategy class found - a class must define on_candle "
                     f"or on_tick (classes in this file: {found})"
                 )
             # Inherits the no-op base methods and overrides neither: it will
@@ -463,7 +463,7 @@ class StrategyLoader:
             raise StrategyValidationError(f"'{path.name}' is a folder, not a strategy file") from None
         except UnicodeDecodeError:
             raise StrategyValidationError(
-                f"'{path.name}' is not UTF-8 text — save it as UTF-8 and upload it again"
+                f"'{path.name}' is not UTF-8 text - save it as UTF-8 and upload it again"
             ) from None
         except OSError as exc:
             raise StrategyValidationError(f"cannot read '{path.name}': {exc}") from exc
@@ -531,7 +531,7 @@ class StrategyLoader:
         """
         known = list(BUILTIN_NAMES) + self.uploaded_names()
         return (
-            f"no strategy called '{name}' — available: {', '.join(known)}"
+            f"no strategy called '{name}' - available: {', '.join(known)}"
             if known
             else f"no strategy called '{name}' and none are installed"
         )
@@ -569,7 +569,7 @@ class StrategyLoader:
             # Without this the message read "no strategy called 'None'",
             # which sends the trader looking for a strategy of that name.
             raise StrategyValidationError(
-                "no strategy was named — pick one from the list: "
+                "no strategy was named - pick one from the list: "
                 + ", ".join(list(BUILTIN_NAMES) + self.uploaded_names())
             )
 

@@ -1160,7 +1160,7 @@ class CandleChart {
 
   deleteSelected() {
     if (!this.selected) return false;
-    // By reference, not by id — the selection is the shape, and it may not
+    // By reference, not by id - the selection is the shape, and it may not
     // have an id yet.
     return this.removeObject(this.selected);
   }
@@ -1353,14 +1353,14 @@ class CandleChart {
    * Reported as "it should signal as the chart moves, not only on
    * finished candles". The confirmed marks are a replay over closed
    * bars, so on M15 a setup born at 10:00:30 stayed invisible until
-   * 10:15 — a quarter of an hour of the one thing the trader is
+   * 10:15 - a quarter of an hour of the one thing the trader is
    * sitting there for.
    *
    * These are drawn hollow and dashed, and they are drawn ONLY on the
    * newest bar: see paintLiveSignals. That rule is what makes them
    * self-clearing. The moment a new candle opens, yesterday's
    * provisional arrow stops being painted without anyone having to
-   * send a message saying so — and if the engine goes quiet, the
+   * send a message saying so - and if the engine goes quiet, the
    * chart cannot be left showing a setup that expired ten bars ago.
    */
   setLiveSignals(signals) {
@@ -3483,7 +3483,7 @@ class CandleChart {
    * than a solid, the lines are dashed, and the entry price is carried
    * across the plot as a dotted guide so the trader can watch price
    * approach it while the bar is alive. A filled arrow identical to
-   * the confirmed ones would be a lie — this setup can disappear
+   * the confirmed ones would be a lie - this setup can disappear
    * before the candle closes, and several of them will.
    *
    * Two rules keep it honest:

@@ -2135,7 +2135,7 @@
     // better to say so than to print a confident ratio for it.
     const wrong = long ? (stop > entry || target < entry) : (stop < entry || target > entry);
     return `<div class="tvo-row"><span>${esc(tt("chart.ratio", "Risk / reward"))}</span>
-        <b class="mono">${risk ? (reward / risk).toFixed(2) : "—"} R</b></div>
+        <b class="mono">${risk ? (reward / risk).toFixed(2) : "-"} R</b></div>
       <div class="tvo-row"><span>${esc(tt("chart.risk", "Risk"))}</span>
         <b class="mono down">${c.fmtPrice(risk)}${entry ? "  " + ((risk / entry) * 100).toFixed(2) + "%" : ""}</b></div>
       <div class="tvo-row"><span>${esc(tt("chart.rewardv", "Reward"))}</span>

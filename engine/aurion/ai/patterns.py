@@ -62,9 +62,9 @@ def detect(rows: list[dict[str, Any]]) -> dict[str, Any]:
     if b["bear"] and c["bear"] and c["c"] < b["c"] and c["o"] < b["o"] and c["body"] > b["body"] * 0.8:
         found.append(("falling_window", "bear", 0.6, "two expanding bear bodies"))
     if c["body"] / c["range"] > 0.82 and c["bull"]:
-        found.append(("bull_marubozu", "bull", 0.58, "almost no wick — committed buying"))
+        found.append(("bull_marubozu", "bull", 0.58, "almost no wick - committed buying"))
     if c["body"] / c["range"] > 0.82 and c["bear"]:
-        found.append(("bear_marubozu", "bear", 0.58, "almost no wick — committed selling"))
+        found.append(("bear_marubozu", "bear", 0.58, "almost no wick - committed selling"))
     if c["h"] < b["h"] and c["l"] > b["l"]:
         found.append(("inside_bar", "neutral", 0.5, "range contracted inside the prior bar"))
     if abs(c["h"] - b["h"]) / max(c["range"], 1e-12) < 0.08 and c["bear"] and b["bull"]:

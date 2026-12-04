@@ -44,7 +44,7 @@ const fn = new Function(stub + grab('btWhen') + '\n' + grab('btPips') + '\n' +
 let fails = 0;
 const ok = (c, m) => { if (!c) { fails++; console.log('FAIL ' + m); } else console.log('ok   ' + m); };
 
-ok(fn.btWhen(null) === '—', 'btWhen handles a missing time');
+ok(fn.btWhen(null) === '-', 'btWhen handles a missing time');
 ok(/\d/.test(fn.btWhen(1735689600)), 'btWhen handles epoch seconds');
 ok(/\d/.test(fn.btWhen('2026-01-02T03:04:00')), 'btWhen handles an ISO string');
 
@@ -78,8 +78,8 @@ ok(run.includes('bt.why_tp') && run.includes('bt.why_sl'),
   'the reason a trade closed is translated too');
 ok(fn.btWhy('a reason of its own') === 'a reason of its own',
   'a strategy that closes with a sentence of its own keeps it');
-ok(fn.btWhy('') === '—', 'and no reason at all is a dash');
-ok(fn.btSide('') === '—', 'a trade with no side is not an empty chip');
+ok(fn.btWhy('') === '-', 'and no reason at all is a dash');
+ok(fn.btSide('') === '-', 'a trade with no side is not an empty chip');
 ok(run.includes('class="mono up">10.00') || run.includes('up">10.00'), 'a winning trade is coloured up');
 ok(run.includes('down">-5.00'), 'a losing trade is coloured down');
 ok(run.includes('"n":2') && run.includes('"total":3'), 'it says how many of the total trades are listed');
@@ -103,9 +103,9 @@ ok(run.includes('-500.0'), 'a losing trade shows negative pips');
    guessed tick size is a wrong number stated with full confidence - so
    when pip_size is absent the engine sends no pips and the desk says
    nothing rather than 0.0, which would read as "it went nowhere". */
-ok(fn.btPips({pips:12.3}, {pip_size:0}) === '—', 'no pips shown when the broker never gave a tick size');
+ok(fn.btPips({pips:12.3}, {pip_size:0}) === '-', 'no pips shown when the broker never gave a tick size');
 ok(fn.btPips({pips:12.3}, {pip_size:0.0001}) === '+12.3', 'a known pip size prints a signed figure');
-ok(fn.btPips({}, {pip_size:0.0001}) === '—', 'a trade with no pip field shows a dash, not zero');
+ok(fn.btPips({}, {pip_size:0.0001}) === '-', 'a trade with no pip field shows a dash, not zero');
 
 /* Bounds the replay refused.
    The engine drops a stop or a target that is on the wrong side of the

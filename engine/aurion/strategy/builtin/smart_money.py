@@ -415,7 +415,7 @@ class SmartMoney(BaseStrategy):
                 f"{state.event or 'structure'} {state.bias}, liquidity swept, "
                 f"{disp.strength:.2f} ATR displacement, price back in "
                 f"{(zone.kind or 'zone') if zone is not None else 'range'} "
-                f"at {close:.5f} for {rr:.2f}R — {why}"
+                f"at {close:.5f} for {rr:.2f}R - {why}"
             ),
             comment="AURION smc",
         )

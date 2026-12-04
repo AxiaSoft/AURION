@@ -117,12 +117,17 @@ section("4a. the robot page is grouped instead of flowed");
     })(),
     "together they are the whole answer to 'how much is at stake'");
 
-  check("...without a line of it changing",
+  /* It was moved without a line of it changing. It has since been
+     rewritten, on the trader's instruction, and the ambiguous
+     per-lot reading and the four stacked notes were deleted with it.
+     What this check is for is unchanged: every id the page binds a
+     handler to has to exist in the markup the page renders. */
+  check("...and every id the card is bound by still exists",
     (() => {
       const m = member("function robotMoneyCardHtml(st, money)");
       return ["set-money", "money-mode-tabs", "st-money-pct", "st-money-cap",
-        "money-scope-tabs", "st-money-save", "st-money-reach", "st-money-off-note"]
-        .every((id) => m.includes(id));
+        "st-money-unit", "st-money-line", "st-money-save"].every((id) => m.includes(id))
+        && !m.includes("money-scope-tabs");
     })(),
     "a redesign that drops an id silently unbinds a handler");
 

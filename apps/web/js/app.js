@@ -1142,7 +1142,7 @@ function priceField(v, symbol) {
  * count of 3 is still "3" and not "3.00".
  */
 function fmt(n, d = 2, min) {
-  if (n === null || n === undefined || n === "" || Number.isNaN(Number(n))) return "—";
+  if (n === null || n === undefined || n === "" || Number.isNaN(Number(n))) return "-";
   const opts = { maximumFractionDigits: d };
   if (Number.isFinite(min)) opts.minimumFractionDigits = Math.min(min, d);
   try {
@@ -3371,7 +3371,7 @@ function pushSignalCard(sig) {
        say so: somebody waiting for a fill that is never coming is worse
        off than somebody who was never told. */
     (sig.armed === false
-      ? `<p class="sub n-only">${esc(I18N.t("signal.not_sent"))}${sig.why ? " — " + esc(String(sig.why)) : ""}</p>`
+      ? `<p class="sub n-only">${esc(I18N.t("signal.not_sent"))}${sig.why ? " - " + esc(String(sig.why)) : ""}</p>`
       : "") +
     `<button type="button" class="btn tiny" data-sig-open="${esc(sig.symbol || "")}"
              data-sig-tf="${esc(sig.timeframe || "")}">${esc(I18N.t("signal.open_ea_chart"))}</button>`;
@@ -4128,13 +4128,13 @@ function enhanceSelects(root) {
     const paint = () => {
       const opts = [...sel.options];
       const cur = opts[sel.selectedIndex];
-      const label = cur ? cur.text : "—";
+      const label = cur ? cur.text : "-";
       btn.innerHTML = `<span class="dd-label">${esc(label)}</span>${icon("chevron")}`;
       menu.innerHTML = opts.map((o, i) =>
         `<button type="button" class="dd-opt${o.selected ? " on" : ""}" role="option"` +
         ` aria-selected="${o.selected ? "true" : "false"}" data-i="${i}"` +
         `${o.disabled ? " disabled" : ""}>${esc(o.text)}</button>`
-      ).join("") || `<button type="button" class="dd-opt" disabled>—</button>`;
+      ).join("") || `<button type="button" class="dd-opt" disabled>-</button>`;
     };
     const close = () => {
       wrap.classList.remove("open");
@@ -5982,7 +5982,7 @@ function patchLive() {
     patchRiskBar("command.drawdown", prop.drawdown_pct, prof.max_drawdown_pct);
     patchMetric("command.margin", acc.margin, acc.currency);
     patchMetric("command.free_margin", acc.margin_free, acc.currency);
-    patchMetric("command.leverage", acc.leverage ? "1:" + acc.leverage : "—", "");
+    patchMetric("command.leverage", acc.leverage ? "1:" + acc.leverage : "-", "");
     const pos = S.snap?.positions || [];
     paintPositions("live-pos", pos, true);
     applyChartLevels();
@@ -6011,7 +6011,7 @@ function patchLive() {
   if (v === "intelligence") {
     // The card that is literally named "live analysis" has to move too.
     patchAnalysisCard();
-    // v54: per-chart intelligence — slider controls which chart's regime+features we show
+    // v54: per-chart intelligence - slider controls which chart's regime+features we show
     const ai = currentAiSlideState() || S.snap?.ai || {};
     paintChartSlider("ai", aiSlideInnerHtml);
     // regime may be string (legacy) or object (v54)
@@ -6023,7 +6023,7 @@ function patchLive() {
     const pattern = $("ai-pattern");
     if (pattern) {
       const pat = ai.pattern_obj || ai.pattern;
-      pattern.textContent = typeof pat === "string" ? pat : (pat?.name || "—");
+      pattern.textContent = typeof pat === "string" ? pat : (pat?.name || "-");
     }
     const samples = $("ai-samples");
     if (samples) samples.textContent = String(ai.samples || 0);
@@ -6264,7 +6264,7 @@ function patchStrategyLive() {
     // was last built.
     if (wl) wl.innerHTML = String(it.wins || 0) + '<i class="sep">/</i>' + String(it.losses || 0);
     if (pf) pf.textContent = it.profit_factor === null || it.profit_factor === undefined
-      ? "—" : fmt(it.profit_factor, 2);
+      ? "-" : fmt(it.profit_factor, 2);
     if (avg) {
       avg.textContent = fmt(it.avg || 0);
       avg.className = "mono " + clsPnl(it.avg);
@@ -6276,7 +6276,7 @@ function patchStrategyLive() {
   const liveSig = $("live-signal");
   if (liveSig && sig) {
     const b = liveSig.querySelector("b");
-    if (b) b.textContent = `${sig.action || "—"} ${sig.symbol || ""}`;
+    if (b) b.textContent = `${sig.action || "-"} ${sig.symbol || ""}`;
   }
 }
 
@@ -6541,7 +6541,7 @@ function headerState() {
     tapeEl.dataset.state = mode;
     tapeEl.textContent = I18N.t(mode === "tester" || mode === "backtest" ? "tape.backtest" : (mode === "live" ? "tape.live" : "tape.idle"));
   }
-  // AI chip removed from header per user request — no st-ai here
+  // AI chip removed from header per user request - no st-ai here
   const eqEl = $("st-eq");
   if (eqEl) {
     eqEl.textContent = mtLive ? `${fmt(acc.equity)} ${acc.currency || ""}`.trim() : "";
@@ -6558,7 +6558,7 @@ function headerState() {
 }
 
 // Mobile pull-down drawer: statuses + equity that the narrow header hides.
-// AI chip removed per user request — only engine/mt5/tape/auto/kill remain.
+// AI chip removed per user request - only engine/mt5/tape/auto/kill remain.
 function hdrDrawerHtml() {
   const snap = S.snap || {};
   const acc = snap.mt5?.account || {};
@@ -6788,8 +6788,8 @@ function paintTicketPrices() {
   const sym = (S.chartFocus && S.chartFocus.symbol) || S.symbol;
   const tick = (S.snap && S.snap.ticks && S.snap.ticks[sym]) || null;
   const bid = $("ct-bid"), ask = $("ct-ask");
-  if (bid) bid.textContent = tick ? price(tick.bid, sym) : "—";
-  if (ask) ask.textContent = tick ? price(tick.ask, sym) : "—";
+  if (bid) bid.textContent = tick ? price(tick.bid, sym) : "-";
+  if (ask) ask.textContent = tick ? price(tick.ask, sym) : "-";
   /* A market order's risk is measured from the live quote, so it moves
      with the quote. Here rather than on a timer of its own: this is
      already the function the tick wakes up. */
@@ -7248,7 +7248,7 @@ function paintTicketRisk() {
   if (need !== null) {
     const cur = String((specFor(symbol) || {}).currency || "");
     parts.push(`<span class="ct-risk-margin"><b>${esc(I18N.t("exec.margin_need", {
-      need: fmtMoney(need, cur), free: free === null ? "—" : fmtMoney(free, cur),
+      need: fmtMoney(need, cur), free: free === null ? "-" : fmtMoney(free, cur),
     }))}</b></span>`);
     if (free !== null && need > free) {
       parts.push(`<span class="ct-risk-warn">${esc(I18N.t("exec.margin_short", {
@@ -7361,7 +7361,7 @@ async function sendDeskOrder(opts) {
     const r = await API.post("/api/order", body);
     const detail = r.error || r.detail || r.message || "";
     const text = r.ok
-      ? (I18N.t("logs.order_sent") + (detail ? " — " + detail : ""))
+      ? (I18N.t("logs.order_sent") + (detail ? " - " + detail : ""))
       : (detail || I18N.t("logs.order_fail"));
     if (msg) msg.textContent = text;
     toast(text);
@@ -7913,7 +7913,7 @@ function strategyLiveCards() {
         <div><span>${I18N.t("strategies.record")}</span>
           <b class="mono" data-st-wl="${esc(it.name)}">${it.wins || 0}<i class="sep">/</i>${it.losses || 0}</b></div>
         <div><span>${I18N.t("strategies.pf")}</span>
-          <b class="mono" data-st-pf="${esc(it.name)}">${it.profit_factor === null || it.profit_factor === undefined ? "—" : fmt(it.profit_factor, 2)}</b></div>
+          <b class="mono" data-st-pf="${esc(it.name)}">${it.profit_factor === null || it.profit_factor === undefined ? "-" : fmt(it.profit_factor, 2)}</b></div>
         <div><span>${I18N.t("strategies.avg")}</span>
           <b class="mono ${clsPnl(it.avg)}" data-st-avg="${esc(it.name)}">${fmt(it.avg || 0)}</b></div>
       </div>
@@ -8278,8 +8278,8 @@ function licenseCardHtml() {
           <p class="sub">${esc(L.plan_label || L.plan || I18N.t("license.trial"))}</p>
         </div>
         <div class="lic-facts">
-          <div><span>${I18N.t("license.expires")}</span><b class="mono">${esc(L.expires || "—")}</b></div>
-          <div><span>${I18N.t("license.remaining")}</span><b class="mono">${remain == null ? "—" : esc(String(remain))}</b></div>
+          <div><span>${I18N.t("license.expires")}</span><b class="mono">${esc(L.expires || "-")}</b></div>
+          <div><span>${I18N.t("license.remaining")}</span><b class="mono">${remain == null ? "-" : esc(String(remain))}</b></div>
         </div>
       </div>
 
@@ -8794,8 +8794,8 @@ function robotPanelHtml() {
       freeAuto = `<p class="sub lock-note">${I18N.t("lock.auto_wait", { t })} <a href="#" data-go-upgrade>${I18N.t("lic.upgrade_cta")}</a></p>`;
     } else {
       freeAuto = `<p class="sub lock-note">${I18N.t("lock.auto_left", {
-        left: L.bot_remaining == null ? "—" : L.bot_remaining,
-        limit: L.bot_limit == null ? "—" : L.bot_limit,
+        left: L.bot_remaining == null ? "-" : L.bot_remaining,
+        limit: L.bot_limit == null ? "-" : L.bot_limit,
         h: L.bot_window_hours || 5,
       })} <a href="#" data-go-upgrade>${I18N.t("lic.upgrade_cta")}</a></p>`;
     }
@@ -8963,35 +8963,38 @@ function robotPanelHtml() {
 }
 
 /**
- * The money card, lifted out whole.
+ * Money management, rewritten.
  *
- * It sat between the risk-free ladder and the danger guard, which is
- * the order a multi-column flow made meaningless anyway. It belongs
- * with the lot size - those two together are the whole answer to "how
- * much is at stake" - so it is named and placed, rather than left
- * where the file happened to grow it. Not one line of its contents
- * changed; every id it carries is bound elsewhere.
+ * Reported: "rewrite the money management in the robot settings from
+ * scratch and delete the settings that are ambiguous."
+ *
+ * What was ambiguous, and is now gone:
+ *
+ *   - the per-trade / per-0.01-lot choice. One number labelled
+ *     "maximum loss" that means two different amounts depending on a
+ *     tab beside it is a number nobody can act on, and the reading
+ *     that scales with size always fails in the expensive direction.
+ *     The cap is per trade, full stop.
+ *   - the four notes stacked under the card - what the scope means,
+ *     what the cap is at the current lot, how far the stop can reach,
+ *     and what zero does. Four sentences about one number is how a
+ *     card stops being read at all. There is one sentence now, and it
+ *     states what WILL happen to the next order.
+ *
+ * What is left is the one question worth asking: how much may a
+ * single trade lose - a share of the account, or a flat amount.
  */
 function robotMoneyCardHtml(st, money) {
+  const auto = moneyMode(money) === "auto";
   return `      <div class="card" id="set-money">
         <h3 class="card-h">${I18N.t("money.title")}</h3>
         <p class="sub">${I18N.t("money.help")}</p>
         <hr class="set-rule" />
-        <!-- Automatic money management.
-             A fixed amount of money, typed once, is the one risk
-             setting guaranteed to be wrong later: the account that was
-             1 000 is 1 600, or it is 700, and the number the trader
-             chose when they set the desk up no longer means what they
-             meant by it. Automatic mode states the rule the way a
-             trader actually holds it in their head - "I risk one
-             percent" - and recomputes the cap from live equity for
-             every ticket. The fixed field stays, because somebody
-             trading a fixed stake wants a fixed stake. -->
         <div class="tabs" id="money-mode-tabs">
-          <button type="button" data-mmode="fixed" class="${moneyMode(money) === "fixed" ? "on" : ""}">${I18N.t("money.mode_fixed")}</button>
-          <button type="button" data-mmode="auto" class="${moneyMode(money) === "auto" ? "on" : ""}">${I18N.t("money.mode_auto")}</button>
+          <button type="button" data-mmode="auto" class="${auto ? "on" : ""}">${I18N.t("money.mode_auto")}</button>
+          <button type="button" data-mmode="fixed" class="${auto ? "" : "on"}">${I18N.t("money.mode_fixed")}</button>
         </div>
-        <div id="money-auto" ${moneyMode(money) === "auto" ? "" : "hidden"}>
+        <div id="money-auto" ${auto ? "" : "hidden"}>
           <label class="field num-field">
             <span>${I18N.t("money.risk_pct")}</span>
             <span class="num-wrap">
@@ -9000,35 +9003,40 @@ function robotMoneyCardHtml(st, money) {
               <b class="num-unit">${I18N.t("money.pct_of_equity")}</b>
             </span>
           </label>
-          <p class="sub" id="st-money-auto-note">${esc(moneyAutoNote(money))}</p>
         </div>
-        <div id="money-fixed" ${moneyMode(money) === "auto" ? "hidden" : ""}>
-        <label class="field num-field">
-          <span>${I18N.t("money.cap")}</span>
-          <span class="num-wrap">
-            <input id="st-money-cap" type="number" step="0.5" min="0" value="${Number(money.max_loss_per_lot ?? 10)}" />
-            <b class="num-unit" id="st-money-unit">${esc(moneyUnit(money))}</b>
-          </span>
-        </label>
-        <!-- What the number counts. Reported from the desk: a manual
-             trade was given a 100 stop while the setting said 10. Both
-             were "right" - the cap was being read per 0.01 lot and the
-             ticket was 0.10 - and that is exactly the defect. A field
-             called "maximum loss" that multiplies by the lot behind
-             the trader's back cannot be acted on, and it always fails
-             in the expensive direction. So the reading is now said out
-             loud and chosen here, and per trade is the default. -->
-        <div class="tabs" id="money-scope-tabs">
-          <button type="button" data-scope="trade" class="${moneyScope(money) === "trade" ? "on" : ""}">${I18N.t("money.scope_trade")}</button>
-          <button type="button" data-scope="lot" class="${moneyScope(money) === "lot" ? "on" : ""}">${I18N.t("money.scope_lot", { lot: fmtLot(moneyRefLot(money)) })}</button>
+        <div id="money-fixed" ${auto ? "hidden" : ""}>
+          <label class="field num-field">
+            <span>${I18N.t("money.cap")}</span>
+            <span class="num-wrap">
+              <input id="st-money-cap" type="number" step="0.5" min="0"
+                     value="${Number(money.max_loss_per_lot ?? 10)}" />
+              <b class="num-unit" id="st-money-unit">${esc(moneyUnit(money))}</b>
+            </span>
+          </label>
         </div>
-        <p class="sub" id="st-money-ref">${esc(moneyScopeNote(money))}</p>
-        </div>
-        <p class="sub" id="st-money-reach">${esc(moneyReach(money))}</p>
-        <p class="sub" id="st-money-at-lot">${esc(moneyAtLot(money))}</p>
+        <!-- One line, not four: what this setting will do to the next
+             order, in the trader's own terms. -->
+        <p class="sub" id="st-money-line">${esc(moneyLine(money))}</p>
+        ${moneyLegacyHtml(money)}
         <button class="btn tiny" id="st-money-save" type="button">${I18N.t("money.save")}</button>
-        <p class="sub" id="st-money-off-note">${I18N.t(moneyMode(money) === "auto" ? "money.auto_always_on" : "money.zero_off")}</p>
       </div>`;
+}
+
+/**
+ * The notice a desk upgraded from the old card sees, once.
+ *
+ * Their saved cap may still be marked as quoted against a 0.01 lot,
+ * which is the reading that has just been removed. Converting it
+ * behind their back would change what the robot risks without anyone
+ * being told, so the desk says what the stored setting means, what
+ * saving will change it to, and leaves the decision to the press of a
+ * button that is already on the card.
+ */
+function moneyLegacyHtml(money) {
+  if (moneyScope(money) !== "lot") return "";
+  return `<p class="sub warn" id="st-money-legacy">${esc(I18N.t("money.legacy_lot", {
+    lot: fmtLot(moneyRefLot(money)),
+  }))}</p>`;
 }
 
 /**
@@ -9141,49 +9149,64 @@ function moneyMode(money) {
   return String((money || {}).mode || "").toLowerCase() === "auto" ? "auto" : "fixed";
 }
 
-/* What automatic mode is doing right now, in one sentence.
- *
- * Three different states, and they must not be collapsed: the normal
- * case (a percentage of a known equity), the prop case (the profile
- * asked for less and won), and the case where the account has not
- * reported equity yet - where the engine is holding the last cap it
- * computed rather than dropping the rule. The last one is the one a
- * trader has to be told about, because a cap that is not being
- * recomputed looks exactly like one that is. */
-function moneyAutoNote(money) {
-  money = money || {};
-  const asked = Number(money.risk_pct || 0);
-  const live = Number(money.risk_pct_effective || asked);
-  const cap = Number(money.max_loss_per_lot || 0);
-  if (money.auto_held) return I18N.t("money.auto_held", { m: fmtMoney(cap, money.currency) });
-  const equity = Number(money.equity || 0);
-  if (!(equity > 0)) return I18N.t("money.auto_no_equity");
-  const base = I18N.t("money.auto_now", {
-    p: fmtNum(live, 2),
-    e: fmtMoney(equity, money.currency),
-    m: fmtMoney(cap, money.currency),
-  });
-  return live + 1e-9 < asked
-    ? base + " " + I18N.t("money.auto_prop", { p: fmtNum(asked, 2) })
-    : base;
-}
-
 function moneyScope(money) {
   return String((money || {}).scope || "").toLowerCase() === "lot" ? "lot" : "trade";
 }
 
+/* Always per trade. The cap used to be readable two ways and the
+   unit beside the field changed with a tab; a number whose meaning
+   moves is a number nobody can act on. */
 function moneyUnit(money) {
-  money = money || {};
-  const cur = money.currency || I18N.t("money.unit");
-  return moneyScope(money) === "lot"
-    ? cur + " " + I18N.t("money.per_lot", { lot: fmtLot(moneyRefLot(money)) })
-    : cur + " " + I18N.t("money.per_trade");
+  const cur = (money || {}).currency || I18N.t("money.unit");
+  return cur + " " + I18N.t("money.per_trade");
 }
 
-function moneyScopeNote(money) {
-  return moneyScope(money) === "lot"
-    ? I18N.t("money.scope_lot_note", { lot: fmtLot(moneyRefLot(money)) })
-    : I18N.t("money.scope_trade_note");
+/**
+ * What this setting will do to the next order, in one sentence.
+ *
+ * It replaces four stacked notes - the scope, the cap at the current
+ * lot, the reach of the stop and what zero means - which between them
+ * said the same thing in four registers and left the trader to work
+ * out which one answered their question. The order here is the order
+ * the question is actually asked in: how much, then how far that
+ * reaches on the symbol in front of them.
+ */
+function moneyLine(money) {
+  money = money || {};
+  const auto = moneyMode(money) === "auto";
+  const cap = Number(money.max_loss_per_lot || 0);
+  let head;
+  if (auto) {
+    if (money.auto_held) head = I18N.t("money.auto_held", { m: fmtMoney(cap, money.currency) });
+    else if (!(Number(money.equity || 0) > 0)) head = I18N.t("money.auto_no_equity");
+    else {
+      const asked = Number(money.risk_pct || 0);
+      const live = Number(money.risk_pct_effective || asked);
+      head = I18N.t("money.auto_now", {
+        p: fmtNum(live, 2),
+        e: fmtMoney(Number(money.equity), money.currency),
+        m: fmtMoney(cap, money.currency),
+      });
+      /* The prop profile can hold the percentage below the one that
+         was typed. Saying only the resolved number would read as the
+         field having ignored what was entered. */
+      if (live + 1e-9 < asked) head += " " + I18N.t("money.auto_prop", { p: fmtNum(asked, 2) });
+    }
+  } else if (!(cap > 0)) {
+    /* Zero is a real choice, not an empty field, so it is said as a
+       state rather than as an instruction nobody asked for. */
+    return I18N.t("money.off");
+  } else {
+    head = I18N.t("money.fixed_now", { m: fmtMoney(cap, money.currency) });
+  }
+  if (!cap) return head;
+  if (!money.priced) return head + " " + I18N.t("money.unpriced");
+  if (money.max_stop_points == null) return head;
+  return head + " " + I18N.t("money.reach", {
+    s: money.symbol || "",
+    p: money.max_stop_points,
+    d: money.max_stop_distance == null ? "" : money.max_stop_distance,
+  });
 }
 
 /**
@@ -9277,7 +9300,6 @@ function fmtLot(v, step) {
  * for the generic fallback.
  */
 function liveMoney(saved) {
-  const picked = document.querySelector("#money-scope-tabs button.on");
   const mode = document.querySelector("#money-mode-tabs button.on");
   const base = {
     ...((S.snap && S.snap.strategy && S.snap.strategy.money) || {}),
@@ -9305,51 +9327,13 @@ function liveMoney(saved) {
   return {
     ...base,
     mode: "fixed",
+    scope: "trade",
     max_loss_per_lot: Number($("st-money-cap")?.value || 0),
-    // The scope the trader is looking at, not the one last saved: the
-    // preview exists to answer "what would this do", and the two differ
-    // for exactly as long as it takes to press Save.
-    ...(picked ? { scope: picked.dataset.scope } : {}),
   };
 }
 
-function moneyAtLot(money) {
-  money = money || {};
-  const cap = Number(money.max_loss_per_lot || 0);
-  if (!(cap > 0)) return "";
-  const ref = moneyRefLot(money);
-  const lot = Number($("st-vol")?.value || deskLot() || 0);
-  if (!(lot > 0)) return "";
-  // Per trade the answer is the cap, flat. Showing cap x lot/ref here
-  // while the engine caps per trade is how a preview becomes a lie.
-  const at = moneyScope(money) === "lot" ? cap * (lot / ref) : cap;
-  /* Written to the broker's own lot precision: on a book that trades
-     in 0.001 lots, a 0.005 size printed to two decimals reads as
-     "0.01" - twice the size actually being sent. */
-  const common = {
-    lot: fmtLot(lot, lotBounds(money.symbol).step),
-    money: fmtMoney(at, money.currency),
-  };
-  if (!money.priced || money.max_stop_points == null) {
-    return I18N.t("money.at_lot_unpriced", common);
-  }
-  return I18N.t("money.at_lot", {
-    ...common,
-    points: money.max_stop_points,
-    s: money.symbol || "",
-  });
-}
-
-function moneyReach(money) {
-  money = money || {};
-  if (!Number(money.max_loss_per_lot)) return I18N.t("money.off");
-  if (!money.priced) return I18N.t("money.unpriced");
-  return I18N.t("money.reach", {
-    s: money.symbol || "",
-    p: money.max_stop_points == null ? "—" : money.max_stop_points,
-    d: money.max_stop_distance == null ? "—" : money.max_stop_distance,
-  });
-}
+/* moneyAtLot and moneyReach were deleted with the notes they fed.
+   The one sentence in moneyLine says the same two things once. */
 
 /**
  * The desk clock.
@@ -9463,13 +9447,13 @@ function expertsCardHtml() {
   const ships = Array.isArray(ea.shipped) ? ea.shipped : [];
   const charts = Array.isArray(ea.charts) ? ea.charts : [];
   const stale = Array.isArray(ea.stale) ? ea.stale : [];
-  const shipped = String(ea.version || "—");
+  const shipped = String(ea.version || "-");
 
   const warn = stale.length ? `<div class="ea-warn" id="ea-warn">
       <b>${I18N.t("ea.outdated_title")}</b>
       <p>${I18N.t("ea.outdated_body", { shipped: esc(shipped) })}</p>
-      <ul>${stale.map((c) => `<li><span class="mono">${esc(c.symbol || "—")} ${esc(c.timeframe || "")}</span>
-        — ${I18N.t("ea.running", { v: esc(c.version || "?") })}</li>`).join("")}</ul>
+      <ul>${stale.map((c) => `<li><span class="mono">${esc(c.symbol || "-")} ${esc(c.timeframe || "")}</span>
+        - ${I18N.t("ea.running", { v: esc(c.version || "?") })}</li>`).join("")}</ul>
     </div>` : "";
 
   const rows = ships.map((x) => {
@@ -9482,7 +9466,7 @@ function expertsCardHtml() {
         <p class="sub">${I18N.t("ea." + String(x.id || "bridge") + "_about")}</p>
       </div>
       <div class="ea-row-end">
-        <b class="mono">v${esc(x.version || "—")}</b>
+        <b class="mono">v${esc(x.version || "-")}</b>
         <button type="button" class="btn tiny ghost" data-ea-save="${esc(String(x.id || ""))}"
           ${bad ? "disabled" : ""}>${I18N.t("ea.save_file")}</button>
       </div>
@@ -9494,7 +9478,7 @@ function expertsCardHtml() {
         const cls = c.state === "ok" ? "ok" : c.state === "newer" ? "" : "no";
         const word = I18N.t("ea.state_" + (c.state === "ok" ? "ok" : c.state === "newer" ? "newer" : c.state === "unknown" ? "unknown" : "old"));
         return `<div class="ea-chart">
-          <span class="mono">${esc(c.symbol || "—")} ${esc(c.timeframe || "")}</span>
+          <span class="mono">${esc(c.symbol || "-")} ${esc(c.timeframe || "")}</span>
           <span class="sub">${esc(c.ea_name || "AurionBridge")}${c.tester ? " · " + I18N.t("ea.tester") : ""}</span>
           <b class="mono">v${esc(c.version || "?")}</b>
           <span class="pill ${cls}">${word}</span>
@@ -10653,7 +10637,7 @@ function analysisCardHtml() {
     const fix = known && I18N.has("blocker." + code + "_fix")
       ? I18N.t("blocker." + code + "_fix")
       : (b.fix || "");
-    return `<li><b>${esc(text)}</b>${fix ? `<span class="sub"> — ${esc(fix)}</span>` : ""}</li>`;
+    return `<li><b>${esc(text)}</b>${fix ? `<span class="sub"> - ${esc(fix)}</span>` : ""}</li>`;
   };
   const lines = (a.console || []).slice(-40).reverse();
 
@@ -10684,8 +10668,8 @@ function analysisCardHtml() {
     </div>
 
     <div class="ai-v-tags">
-      <span class="pill ghost">${I18N.t("ai.an.watching")}: <b class="mono">${esc(a.symbol || "—")} ${esc(a.timeframe || "")}</b></span>
-      <span class="pill ${a.strategy_enabled ? "ok" : "ghost"}">${I18N.t("ai.an.with_strategy")}: <b>${esc(a.strategy || "—")}</b></span>
+      <span class="pill ghost">${I18N.t("ai.an.watching")}: <b class="mono">${esc(a.symbol || "-")} ${esc(a.timeframe || "")}</b></span>
+      <span class="pill ${a.strategy_enabled ? "ok" : "ghost"}">${I18N.t("ai.an.with_strategy")}: <b>${esc(a.strategy || "-")}</b></span>
     </div>
 
     <div class="ai-v-cols">
@@ -10703,7 +10687,7 @@ function analysisCardHtml() {
         <p class="sub">${esc(a.when || "")}</p>
         ${(a.resting || []).length
           ? `<ul class="an-why">${a.resting.map((r) => `<li><b>${esc(String(r.type || "").replace(/_/g, " ").toUpperCase())} ${fmt(r.volume, 2)} @ ${price(r.price, r.symbol || a.symbol)}</b>
-               <span class="sub"> — SL ${r.sl ? price(r.sl, r.symbol || a.symbol) : "—"} / TP ${r.tp ? price(r.tp, r.symbol || a.symbol) : "—"}</span></li>`).join("")}</ul>`
+               <span class="sub"> - SL ${r.sl ? price(r.sl, r.symbol || a.symbol) : "-"} / TP ${r.tp ? price(r.tp, r.symbol || a.symbol) : "-"}</span></li>`).join("")}</ul>`
           : ""}
         ${a.next_eval?.text ? `<p class="sub"><b>${I18N.t("ai.an.next_eval")}:</b> <span class="mono" id="an-next">${esc(a.next_eval.text)}</span></p>` : ""}
       </div>
@@ -11152,7 +11136,7 @@ const views = {
           <div class="mk-ohlc" id="mk-ohlc" aria-live="off">${ohlcLegendHtml()}</div>
           ${!eaLive() || !S.candles.length ? emptyCard(I18N.t("markets.empty"), symbols.length ? I18N.t("markets.loading_tf") : I18N.t("exec.no_ea_symbol")) : ""}</div>
         ${eaLive() ? chartTicketHtml() : ""}
-        <!-- Chart signals list removed per user request — signals only on chart canvas itself -->
+        <!-- Chart signals list removed per user request - signals only on chart canvas itself -->
       </div>
       <div class="card mk-watch">
         <h3>${I18N.t("markets.title")}</h3>
@@ -11198,7 +11182,7 @@ const views = {
     const pat = cur.pattern_obj || cur.pattern;
     const feats = cur.features || {};
     const rgObj = typeof rg === "string" ? { name: rg } : (rg || {});
-    const patName = typeof pat === "string" ? pat : (pat?.name || "—");
+    const patName = typeof pat === "string" ? pat : (pat?.name || "-");
     const patWhy = (pat && typeof pat === "object" ? pat.reason : "") || "";
     const samples = Number(cur.samples || 0);
     const need = Number(cur.need || 0);
@@ -11672,7 +11656,7 @@ const views = {
           <span>${I18N.t("lic.plan")}</span><b>${esc(planLabel(L))}</b>
           <span>${I18N.t("lic.activated")}</span><b>${esc(licDate(L.activated))}</b>
           <span>${I18N.t("lic.expires")}</span><b>${esc(licDate(L.expires))}</b>
-          <span>${I18N.t("upgrade.days")}</span><b class="mono">${days == null ? "—" : fmt(days, 0)}</b>
+          <span>${I18N.t("upgrade.days")}</span><b class="mono">${days == null ? "-" : fmt(days, 0)}</b>
         </div>
         ${total ? `<div class="bar" style="margin-top:12px"><i style="--w:${pct}%"></i></div>` : ""}
       </div>` : ""}
@@ -12426,7 +12410,7 @@ function watchRowsHtml() {
            decimals. It is a distance, not a level: rounded to two it
            reads 0.00 on every FX pair, which is not "two decimals", it
            is no information at all. -->
-      <span class="mono wl-sp">${spread === null ? "—" : fmt(spread, 5)}</span>
+      <span class="mono wl-sp">${spread === null ? "-" : fmt(spread, 5)}</span>
     </button>`;
   }).join("");
 }
@@ -12504,7 +12488,7 @@ function aiOutlookText(st) {
     bull: Number(votes.bull || 0),
     bear: Number(votes.bear || 0),
     pattern: pattern || I18N.t("ai.no_pattern"),
-    regime: regLabel(st.regime_obj || st.regime) === "—" ? I18N.t("ai.unknown_regime") : regLabel(st.regime_obj || st.regime),
+    regime: regLabel(st.regime_obj || st.regime) === "-" ? I18N.t("ai.unknown_regime") : regLabel(st.regime_obj || st.regime),
   });
 }
 
@@ -12605,7 +12589,7 @@ function stepChartSlider(kind, delta, jumpTo, renderInner) {
       const patEl = $("ai-pattern");
       if (patEl) {
         const pat = ai.pattern_obj || ai.pattern;
-        patEl.textContent = typeof pat === "string" ? pat : (pat?.name || "—");
+        patEl.textContent = typeof pat === "string" ? pat : (pat?.name || "-");
       }
       const symEl = $("ai-feat-sym");
       if (symEl) symEl.textContent = ai.symbol || "";
@@ -12667,8 +12651,8 @@ function aiSlideInnerHtml(slide) {
   // v54 merged: direction + regime per chart separate
   const regime = st && (st.regime_obj || st.regime);
   const pattern = st && (st.pattern_obj || st.pattern);
-  const regimeLabel = regime ? regLabel(typeof regime === "string" ? {name: regime} : regime) : "—";
-  const patternLabel = pattern ? (typeof pattern === "string" ? pattern : (pattern.name || "—")) : "—";
+  const regimeLabel = regime ? regLabel(typeof regime === "string" ? {name: regime} : regime) : "-";
+  const patternLabel = pattern ? (typeof pattern === "string" ? pattern : (pattern.name || "-")) : "-";
   const outlookStrength = st ? (st.outlook_strength != null ? Math.round(st.outlook_strength*100) : p) : 0;
   const outlookTxt = st ? aiOutlookText(st) : "";
   return `<div class="ai-hero">
@@ -12688,12 +12672,12 @@ function aiSlideInnerHtml(slide) {
   </div>`;
 }
 function regLabel(r) {
-  if (!r) return "—";
+  if (!r) return "-";
   const n = typeof r === "string" ? r : (r.name || "");
   if (n === "trend_up") return I18N.t("ai.trend_up");
   if (n === "trend_down") return I18N.t("ai.trend_down");
   if (n === "range") return I18N.t("ai.range");
-  if (n === "unknown" || !n) return "—";
+  if (n === "unknown" || !n) return "-";
   return n;
 }
 /* Market-session banner. Answers "why did nothing trade?" before the user has
@@ -12825,7 +12809,7 @@ function tapeBanner() {
   if (mode === "tester" || (bt.mode === "backtest" && bt.ok && S.view === "backtest")) {
     return `<div class="tape-banner is-backtest" id="tape-banner">${I18N.t("tape.showing_backtest")}</div>`;
   }
-  if (mode === "live") return ""; // chart names live inside the outlook slider now — no banner needed
+  if (mode === "live") return ""; // chart names live inside the outlook slider now, no banner needed
   return `<div class="tape-banner is-idle" id="tape-banner">${I18N.t("tape.waiting")}</div>`;
 }
 /* aiBlock() lived here. It rendered a single AI bias with no symbol
@@ -12862,10 +12846,10 @@ const CELL_TIME = ["ts", "ts_open", "time", "time_open", "time_close"];
 
 function cellText(k, v, symbol) {
   if (k === "profit_pct") {
-    return (v === null || v === undefined || Number.isNaN(Number(v))) ? "—" : fmt(v, 2) + "%";
+    return (v === null || v === undefined || Number.isNaN(Number(v))) ? "-" : fmt(v, 2) + "%";
   }
   if (k === "strategy") return strategyLabel(v);
-  if (v === "" || v === null || v === undefined) return "—";
+  if (v === "" || v === null || v === undefined) return "-";
   if (CELL_TIME.includes(k)) return btWhen(v);
   if (k === "volume") return fmt(v, 2);
   if (CELL_PRICE.includes(k)) return price(v, symbol);
@@ -12977,9 +12961,9 @@ function paintPositions(boxId, rows, closable) {
         }
       };
       const pl = Number(r.profit);
-      put(".tvp-pl", Number.isFinite(pl) ? (pl > 0 ? "+" : "") + fmt(pl, 2) : "—", true);
-      put(".tvp-sl", r.sl ? price(r.sl, r.symbol) : "—");
-      put(".tvp-tp", r.tp ? price(r.tp, r.symbol) : "—");
+      put(".tvp-pl", Number.isFinite(pl) ? (pl > 0 ? "+" : "") + fmt(pl, 2) : "-", true);
+      put(".tvp-sl", r.sl ? price(r.sl, r.symbol) : "-");
+      put(".tvp-tp", r.tp ? price(r.tp, r.symbol) : "-");
       put(".tvp-vol", fmt(r.volume, 2));
     });
     return;
@@ -13634,7 +13618,7 @@ async function bindUpdatePanel(){
   try {
     const r = await API.get('/api/system/update/settings');
     if(r.ok && r.data){
-      if(urlDisplay) urlDisplay.textContent = r.data.update_server_url || r.data.source_url || '—';
+      if(urlDisplay) urlDisplay.textContent = r.data.update_server_url || r.data.source_url || '-';
 
       if(autoEl) paintSwitch(autoEl, !!r.data.auto_check_enabled);
     }
@@ -14696,7 +14680,7 @@ function bindView(view) {
         const r = await API.post("/api/order", body);
         const detail = r.error || r.detail || r.message || "";
         const text = r.ok
-          ? (I18N.t("logs.order_sent") + (detail ? " — " + detail : ""))
+          ? (I18N.t("logs.order_sent") + (detail ? " - " + detail : ""))
           : (detail || I18N.t("logs.order_fail"));
         if (msg) msg.textContent = text;
         toast(text);
@@ -15203,7 +15187,7 @@ async function upgradeActivate() {
   if (err) err.textContent = "";
   if (res) {
     res.textContent = I18N.t("lic.activated") + " · " + planLabel(lic) +
-      (lic.days_left != null ? " — " + I18N.t("upgrade.days") + ": " + fmt(lic.days_left, 0) : "");
+      (lic.days_left != null ? " - " + I18N.t("upgrade.days") + ": " + fmt(lic.days_left, 0) : "");
   }
   toast(I18N.t("lic.activated"));
   await refresh(false);
@@ -15718,8 +15702,8 @@ function bindRobotPanel() {
        here, not just a committed save. Same state object as the cap
        field uses - see liveMoney. */
     stVol.addEventListener("input", () => {
-      const at = $("st-money-at-lot");
-      if (at) at.textContent = moneyAtLot(liveMoney());
+      const line = $("st-money-line");
+      if (line) line.textContent = moneyLine(liveMoney());
     });
     /* Saving is deferred a moment, because a stepper is pressed in
        runs: five taps from 0.10 to 0.15 would otherwise be five saves
@@ -15796,22 +15780,15 @@ function bindRobotPanel() {
      what to type. */
   const repaintMoney = (saved) => {
     const live = liveMoney(saved);
-    const at = $("st-money-at-lot");
-    if (at) at.textContent = moneyAtLot(live);
     const unit = $("st-money-unit");
     if (unit) unit.textContent = moneyUnit(live);
-    const note = $("st-money-ref");
-    if (note) note.textContent = moneyScopeNote(live);
-    // Automatic mode: which half of the card is showing, and the
-    // sentence that says what the percentage currently works out to.
+    // Which half of the card is showing, and the one sentence that
+    // says what the fields currently in front of the trader would do.
     const auto = moneyMode(live) === "auto";
     if ($("money-auto")) $("money-auto").hidden = !auto;
     if ($("money-fixed")) $("money-fixed").hidden = auto;
-    if ($("st-money-auto-note")) $("st-money-auto-note").textContent = moneyAutoNote(live);
-    if ($("st-money-reach")) $("st-money-reach").textContent = moneyReach(live);
-    if ($("st-money-off-note")) {
-      $("st-money-off-note").textContent = I18N.t(auto ? "money.auto_always_on" : "money.zero_off");
-    }
+    const line = $("st-money-line");
+    if (line) line.textContent = moneyLine(live);
   };
   const modeTabs = $("money-mode-tabs");
   if (modeTabs) modeTabs.onclick = (e) => {
@@ -15825,17 +15802,6 @@ function bindRobotPanel() {
     moneyPct.addEventListener("input", () => repaintMoney());
     moneyPct.addEventListener("change", () => repaintMoney());
   }
-  /* Changing the scope does not save it - Save does. It repaints,
-     because the number beside the field means something different
-     under each reading and showing the old meaning next to the new
-     choice is how somebody saves the wrong one. */
-  const scopeTabs = $("money-scope-tabs");
-  if (scopeTabs) scopeTabs.onclick = (e) => {
-    const b = e.target.closest("button[data-scope]");
-    if (!b) return;
-    [...scopeTabs.querySelectorAll("button")].forEach((x) => x.classList.toggle("on", x === b));
-    repaintMoney();
-  };
   const moneyCap = $("st-money-cap");
   if (moneyCap) {
     moneyCap.addEventListener("input", () => repaintMoney());
@@ -15844,18 +15810,21 @@ function bindRobotPanel() {
   const moneySave = $("st-money-save");
   if (moneySave) moneySave.onclick = async () => {
     const field = $("st-money-cap");
-    const picked = document.querySelector("#money-scope-tabs button.on");
     const mode = document.querySelector("#money-mode-tabs button.on");
     const auto = Boolean(mode && mode.dataset.mmode === "auto");
     const r = await API.post("/api/money", {
       max_loss_per_lot: +(field?.value || 0),
-      scope: picked ? picked.dataset.scope : "trade",
+      /* Always per trade. The other reading was deleted from the
+         card, so saving is also what converts a desk still carrying
+         the old one - which is why the notice about it says to press
+         this button. */
+      scope: "trade",
       mode: auto ? "auto" : "fixed",
       ...(auto ? { risk_pct: +($("st-money-pct")?.value || 0) } : {}),
     });
     if (!r.ok) { toast(errText(r)); return; }
-    const reach = $("st-money-reach");
-    if (reach) reach.textContent = moneyReach(r.money || {});
+    const legacy = $("st-money-legacy");
+    if (legacy) legacy.remove();
     repaintMoney(r.money || {});
     toast(I18N.t(auto
       ? "money.saved_auto"
@@ -16714,10 +16683,10 @@ function renderBacktestLive(bt) {
 
   // Only state the engine actually reported. A run that has not yet sent
   // its first snapshot shows a dash, never a stand-in number.
-  const eq = Number.isFinite(Number(live.equity)) ? fmt(Number(live.equity)) : "—";
-  const done = Number.isFinite(Number(live.trades_so_far)) ? fmt(Number(live.trades_so_far), 0) : "—";
-  const at = live.at ? esc(String(live.at)) : "—";
-  const side = live.open_side ? esc(String(live.open_side)).toUpperCase() : "—";
+  const eq = Number.isFinite(Number(live.equity)) ? fmt(Number(live.equity)) : "-";
+  const done = Number.isFinite(Number(live.trades_so_far)) ? fmt(Number(live.trades_so_far), 0) : "-";
+  const at = live.at ? esc(String(live.at)) : "-";
+  const side = live.open_side ? esc(String(live.open_side)).toUpperCase() : "-";
 
   return `<div class="bt-live">
     <div class="tape-banner is-backtest" style="margin:0 0 10px">
@@ -16824,10 +16793,10 @@ function paintBacktestLive(box, bt, running) {
     if (prog) prog.setAttribute("aria-valuenow", String(pct));
     const cells = box.querySelectorAll(".bt-kv b");
     if (cells.length >= 4) {
-      cells[0].textContent = Number.isFinite(Number(snap.equity)) ? fmt(Number(snap.equity)) : "—";
-      cells[1].textContent = Number.isFinite(Number(snap.trades_so_far)) ? fmt(Number(snap.trades_so_far), 0) : "—";
-      cells[2].textContent = snap.at ? String(snap.at) : "—";
-      cells[3].textContent = snap.open_side ? String(snap.open_side).toUpperCase() : "—";
+      cells[0].textContent = Number.isFinite(Number(snap.equity)) ? fmt(Number(snap.equity)) : "-";
+      cells[1].textContent = Number.isFinite(Number(snap.trades_so_far)) ? fmt(Number(snap.trades_so_far), 0) : "-";
+      cells[2].textContent = snap.at ? String(snap.at) : "-";
+      cells[3].textContent = snap.open_side ? String(snap.open_side).toUpperCase() : "-";
     }
     paintPropGauges(box, snap.prop);
   }
@@ -17897,12 +17866,12 @@ function renderBacktestCard(bt) {
  */
 function btPdfSide(side, t) {
   const key = String(side || "").toLowerCase();
-  return (key === "buy" || key === "sell") ? t("bt.side_" + key) : (key ? key.toUpperCase() : "—");
+  return (key === "buy" || key === "sell") ? t("bt.side_" + key) : (key ? key.toUpperCase() : "-");
 }
 
 function btPdfWhy(reason, t) {
   const raw = String(reason == null ? "" : reason).trim();
-  if (!raw) return "—";
+  if (!raw) return "-";
   const key = raw.toLowerCase();
   const known = { tp: 1, sl: 1, eod: 1, strategy: 1, signal: 1, cancelled: 1 };
   return known[key] ? t("bt.why_" + key) : raw;
@@ -17927,7 +17896,7 @@ function btPdfWhy(reason, t) {
 function btPdfFormat(code) {
   const locale = { en: "en-GB", fa: "fa-IR", ar: "ar-SA" }[code] || "en-GB";
   const num = (n, d = 2, min) => {
-    if (n === null || n === undefined || n === "" || Number.isNaN(Number(n))) return "—";
+    if (n === null || n === undefined || n === "" || Number.isNaN(Number(n))) return "-";
     const opts = { maximumFractionDigits: d };
     if (Number.isFinite(min)) opts.minimumFractionDigits = Math.min(min, d);
     try { return Number(n).toLocaleString(locale, opts); }
@@ -17943,7 +17912,7 @@ function btPdfFormat(code) {
        message of the figure and must not vary. */
     pct: (n, d = 2) => `${Number(n) > 0 ? "+" : Number(n) < 0 ? "−" : ""}${num(Math.abs(Number(n) || 0), d)}%`,
     when: (v) => {
-      if (v == null || v === "") return "—";
+      if (v == null || v === "") return "-";
       const date = typeof v === "number" ? new Date(v > 1e11 ? v : v * 1000) : new Date(String(v));
       if (!date || isNaN(date.getTime())) return String(v);
       try {
@@ -18042,7 +18011,7 @@ function btPdfData(bt, t, code) {
   const rows = trades.slice().reverse().map((x, i) => {
     const side = String(x.type || "").toLowerCase();
     const pips = Number(bt.pip_size) > 0 && Number.isFinite(Number(x.pips))
-      ? F.pct(x.pips, 1).replace("%", "") : "—";
+      ? F.pct(x.pips, 1).replace("%", "") : "-";
     return {
       band: i % 2 === 1,
       when: F.when(x.time),
@@ -18064,7 +18033,7 @@ function btPdfData(bt, t, code) {
     symbol: sym,
     timeframe: bt.timeframe || "",
     strategy: strategyLabel(bt.strategy),
-    window: d.first_bar && d.last_bar ? `${d.first_bar} → ${d.last_bar}` : "—",
+    window: d.first_bar && d.last_bar ? `${d.first_bar} → ${d.last_bar}` : "-",
     stamp: F.stamp(),
     tiles,
     prop,
@@ -18411,7 +18380,7 @@ function btProvenance(bt) {
   if (!d.first_bar && !d.last_bar && !bt.bars) return "";
   const span = d.first_bar && d.last_bar
     ? `${esc(String(d.first_bar))} → ${esc(String(d.last_bar))}`
-    : "—";
+    : "-";
   return `<p class="sub bt-prov" style="margin-top:10px">
     ${I18N.t("bt.prov_source")} · <b class="mono">${esc(String(d.source || "mt5").toUpperCase())}</b>
     · ${I18N.t("bt.prov_window")} <b class="mono">${span}</b>
@@ -18565,12 +18534,12 @@ function renderBacktestExtra(bt) {
 function btSide(side) {
   const key = String(side || "").toLowerCase();
   if (key === "buy" || key === "sell") return I18N.t("bt.side_" + key);
-  return key ? key.toUpperCase() : "—";
+  return key ? key.toUpperCase() : "-";
 }
 
 function btWhy(reason) {
   const raw = String(reason == null ? "" : reason).trim();
-  if (!raw) return "—";
+  if (!raw) return "-";
   const key = raw.toLowerCase();
   /* A fixed list, not a lookup-and-hope: I18N.t() humanises an unknown
      key rather than failing, so asking it for "bt.why_<sentence>"
@@ -18596,12 +18565,12 @@ function btWhy(reason) {
 function btPips(trade, run) {
   const known = Number((run && run.pip_size) || 0) > 0;
   const value = Number(trade && trade.pips);
-  if (!known || !Number.isFinite(value)) return "—";
+  if (!known || !Number.isFinite(value)) return "-";
   return (value > 0 ? "+" : "") + value.toFixed(1);
 }
 
 function btWhen(v) {
-  if (v == null || v === "") return "—";
+  if (v == null || v === "") return "-";
   let d = null;
   if (typeof v === "number") d = new Date(v > 1e11 ? v : v * 1000);
   else d = new Date(String(v));
@@ -18856,8 +18825,8 @@ function btPaintCurveTip(cv) {
   const signed = (n, d) => (n > 0 ? "+" : "") + fmt(n, d);
   el.innerHTML = `<div class="bt-tip-grid">
     <span>${I18N.t("bt.tip_equity")}</span><b class="mono">${fmt(v)}</b>
-    <span>${I18N.t("bt.tip_move")}</span><b class="mono ${move === null ? "" : clsPnl(move)}">${move === null ? "—" : signed(move)}</b>
-    <span>${I18N.t("bt.tip_frompeak")}</span><b class="mono ${fromPeak < 0 ? "down" : ""}">${fromPeak < 0 ? fmt(fromPeak) : "—"}</b>
+    <span>${I18N.t("bt.tip_move")}</span><b class="mono ${move === null ? "" : clsPnl(move)}">${move === null ? "-" : signed(move)}</b>
+    <span>${I18N.t("bt.tip_frompeak")}</span><b class="mono ${fromPeak < 0 ? "down" : ""}">${fromPeak < 0 ? fmt(fromPeak) : "-"}</b>
     <span>${I18N.t("bt.tip_pnl")}</span><b class="mono ${clsPnl(pnl)}">${signed(pnl)} (${signed(pct, 2)}%)</b>
     <span>${I18N.t("bt.tip_point")}</span><b class="mono">${fmt(at + 1, 0)} / ${fmt(c.curve.length, 0)}</b>
   </div>`;
@@ -19679,7 +19648,7 @@ function positionsListHtml(pos, ord, focus) {
 
   const money = (v) => {
     const x = Number(v);
-    if (!Number.isFinite(x)) return "—";
+    if (!Number.isFinite(x)) return "-";
     return (x > 0 ? "+" : "") + fmt(x, 2);
   };
 
@@ -19746,8 +19715,8 @@ function positionsListHtml(pos, ord, focus) {
       ${cell("tvp-dir", `<b>${esc(String(r.type || dir).toUpperCase())}</b>`, I18N.t("table.type"))}
       ${cell("tvp-vol mono", fmt(r.volume, 2), I18N.t("table.volume"))}
       ${cell("tvp-at mono", entryMarkHtml(r, here) + price(r.price_open, r.symbol), I18N.t("table.price_open"))}
-      ${cell("tvp-sl mono", r.sl ? price(r.sl, r.symbol) : "—", I18N.t("table.sl"))}
-      ${cell("tvp-tp mono", r.tp ? price(r.tp, r.symbol) : "—", I18N.t("table.tp"))}
+      ${cell("tvp-sl mono", r.sl ? price(r.sl, r.symbol) : "-", I18N.t("table.sl"))}
+      ${cell("tvp-tp mono", r.tp ? price(r.tp, r.symbol) : "-", I18N.t("table.tp"))}
       ${cell("tvp-pl mono " + clsPnl(pl), money(pl), I18N.t("table.profit"))}
       <span class="tvp-c tvp-act"><button type="button" class="tv-pos-x" data-close="${esc(String(r.ticket))}"
               data-close-what="${esc(what)}"
@@ -19764,8 +19733,8 @@ function positionsListHtml(pos, ord, focus) {
       ${cell("tvp-dir", `<b>${esc(String(r.type || "").replace(/_/g, " ").toUpperCase())}</b>`, I18N.t("table.type"))}
       ${cell("tvp-vol mono", fmt(r.volume, 2), I18N.t("table.volume"))}
       ${cell("tvp-at mono", entryMarkHtml(r, here) + price(r.price, r.symbol), I18N.t("table.price_open"))}
-      ${cell("tvp-sl mono", r.sl ? price(r.sl, r.symbol) : "—", I18N.t("table.sl"))}
-      ${cell("tvp-tp mono", r.tp ? price(r.tp, r.symbol) : "—", I18N.t("table.tp"))}
+      ${cell("tvp-sl mono", r.sl ? price(r.sl, r.symbol) : "-", I18N.t("table.sl"))}
+      ${cell("tvp-tp mono", r.tp ? price(r.tp, r.symbol) : "-", I18N.t("table.tp"))}
       ${cell("tvp-pl tvp-wait", esc(I18N.t("chart.order_waiting")), I18N.t("table.profit"))}
       <span class="tvp-c tvp-act"><button type="button" class="tv-pos-x" data-cancel="${esc(String(r.ticket))}"
               title="${esc(I18N.t("chart.order_cancel"))}"
@@ -20200,7 +20169,7 @@ async function onChartLevelMove(d) {
     title: I18N.t(isSl ? "chart.lvl_move_sl" : "chart.lvl_move_tp"),
     body: I18N.t("chart.lvl_confirm", {
       symbol: pos.symbol || d.symbol || "",
-      from: d.from ? Number(d.from).toFixed(digits) : "—",
+      from: d.from ? Number(d.from).toFixed(digits) : "-",
       to: shown,
     }),
     ok: I18N.t("common.apply"),
@@ -21209,7 +21178,7 @@ function historyEdgeNote() {
   const held = Number(d.available) || 0;
   if (!held || have < held - 2) return "";   // still filling in
   const when = histDate(d.oldest);
-  const base = I18N.t("charts.hist_edge", { n: fmt(held, 0), tf: f.timeframe, when: when || "—" });
+  const base = I18N.t("charts.hist_edge", { n: fmt(held, 0), tf: f.timeframe, when: when || "-" });
   /* Blame the setting only where the setting can be the cause. These
      five numbers are exactly what MetaTrader's "Max bars in chart"
      offers; any other count came from the broker's archive, and
@@ -21811,8 +21780,8 @@ function signalCoverageNote() {
       && cov.nextTo > cov.nextFrom) {
     return I18N.t("charts.scan_doing", {
       n: fmt(Math.round(cov.nextTo - cov.nextFrom), 0),
-      from: histDate(cov.nextFromTime) || "—",
-      to: histDate(cov.nextToTime) || "—",
+      from: histDate(cov.nextFromTime) || "-",
+      to: histDate(cov.nextToTime) || "-",
       done: fmt(done, 0), total: fmt(total, 0),
     });
   }
@@ -22530,7 +22499,7 @@ function onLive(msg) {
   if (msg.type === "order_result") {
     const r = msg.data || msg;
     const text = r.ok
-      ? (I18N.t("logs.order_sent") + (r.detail ? " — " + r.detail : ""))
+      ? (I18N.t("logs.order_sent") + (r.detail ? " - " + r.detail : ""))
       : (r.error || r.detail || I18N.t("logs.order_fail"));
     pushRobotLocal(r.ok ? "info" : "error", text);
     if ($("ex-msg")) $("ex-msg").textContent = text;
@@ -22914,7 +22883,7 @@ function heroPlanLabel(L) {
   return pl && pl !== prem ? `${prem} · ${pl}` : prem;
 }
 function licDate(iso) {
-  if (!iso) return "—";
+  if (!iso) return "-";
   try {
     const tag = I18N.lang === "fa" ? "fa-IR-u-ca-persian" : I18N.lang === "ar" ? "ar-SA-u-ca-islamic-umalqura" : "en-GB-u-ca-gregory";
     return new Intl.DateTimeFormat(tag, { dateStyle: "medium" }).format(new Date(iso));

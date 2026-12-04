@@ -362,7 +362,7 @@ def mint(plan: str, note: str = "", offline: bool = False) -> str:
     priv = _priv()
     if not priv:
         raise RuntimeError(
-            "Private key not set — set AXIASOFT_KEY_PRIVATE or AURION_KEY_PRIVATE_HEX "
+            "Private key not set - set AXIASOFT_KEY_PRIVATE or AURION_KEY_PRIVATE_HEX "
             "(64 hex chars) in env. Keys can only be minted on the owner signing machine."
         )
     nonce = os.urandom(8).hex().upper()

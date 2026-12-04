@@ -3320,7 +3320,7 @@ class MT5Bridge:
             if self.active_tape() == "tester" and not self.online_agents(include_tester=False):
                 return {
                     "ok": False,
-                    "error": "Only a Strategy Tester chart is attached — the backtest tape is read-only. Attach AurionBridge to a live chart to trade.",
+                    "error": "Only a Strategy Tester chart is attached - the backtest tape is read-only. Attach AurionBridge to a live chart to trade.",
                     "routed": "none",
                     "tape": "tester",
                 }
@@ -3335,7 +3335,7 @@ class MT5Bridge:
             if n_targets <= 0 and self._http_live():
                 n_targets = 1
             if n_targets <= 0:
-                hint = f" attached: {', '.join(attached)}" if attached else " — attach AurionBridge to a chart"
+                hint = f" attached: {', '.join(attached)}" if attached else " - attach AurionBridge to a chart"
                 return {"ok": False, "error": f"no EA attached to {symbol or 'any chart'}{hint}"}
             loop = asyncio.get_running_loop()
             fut: asyncio.Future = loop.create_future()

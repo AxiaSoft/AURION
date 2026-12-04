@@ -101,7 +101,7 @@
         ts: String(row.ts || ""),
         day: String(row.ts || "").slice(0, 10),
         ticket: row.ticket,
-        symbol: String(row.symbol || "—"),
+        symbol: String(row.symbol || "-"),
         strategy: String(row.strategy || t("history.no_strategy", "manual")),
         side: String(row.side || ""),
         volume: num(row.volume),
@@ -156,7 +156,7 @@
   function groupBy(trades, key) {
     const map = new Map();
     for (const trade of trades) {
-      const k = trade[key] || "—";
+      const k = trade[key] || "-";
       const row = map.get(k) || { key: k, net: 0, trades: 0, wins: 0 };
       row.net += trade.net;
       row.trades += 1;
@@ -450,8 +450,8 @@
     return `<div class="pc-stats">
       ${cell(t("history.net", "Net"), money(stats.net), "mono " + sign(stats.net))}
       ${cell(t("history.trades", "Trades"), String(stats.trades), "mono")}
-      ${cell(t("history.winrate", "Win rate"), stats.trades ? stats.winRate.toFixed(1) + "%" : "—", "mono")}
-      ${cell(t("history.pf", "Profit factor"), stats.profitFactor === null ? "—" : stats.profitFactor.toFixed(2), "mono")}
+      ${cell(t("history.winrate", "Win rate"), stats.trades ? stats.winRate.toFixed(1) + "%" : "-", "mono")}
+      ${cell(t("history.pf", "Profit factor"), stats.profitFactor === null ? "-" : stats.profitFactor.toFixed(2), "mono")}
       ${cell(t("pnl.best", "Best"), money(stats.best), "mono t-up")}
       ${cell(t("pnl.worst", "Worst"), money(stats.worst), "mono t-down")}
       ${cell(t("pnl.maxdd", "Max drawdown"), money(stats.maxDrawdown), "mono t-down")}

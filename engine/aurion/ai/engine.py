@@ -341,7 +341,7 @@ class AIEngine:
             reason_parts.append(f"model={prediction['direction']} p={confidence:.2f}")
             reason_parts.append(f"agree={agree:.2f}")
         else:
-            reason_parts.append("learning automatically from live EA candles — no train button needed")
+            reason_parts.append("learning automatically from live EA candles - no train button needed")
             if hint != "neutral":
                 reason_parts.append(f"hint={hint} (untrained)")
         if pattern.get("name"):

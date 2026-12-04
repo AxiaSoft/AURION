@@ -139,7 +139,7 @@ check("a profit factor with no losing trade is left blank, not invented", () => 
   const st = PNL.series([close("2026-10-05 10:00:00", 50)]).stats;
   if (st.profitFactor !== null) throw new Error("expected null, got " + st.profitFactor);
   const html = PNL.summary(st);
-  if (!html.includes("—")) throw new Error("the blank is not rendered as a dash");
+  if (!html.includes("-")) throw new Error("the blank is not rendered as a dash");
   if (/Infinity|NaN/.test(html)) throw new Error("summary printed " + html.match(/Infinity|NaN/)[0]);
   return "null -> —";
 });

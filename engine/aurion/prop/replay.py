@@ -283,7 +283,7 @@ class PropReplay:
                 # is a separate flag from `locked`.
                 self.day_closed = True
                 self.day_closed_why = (
-                    f"daily profit {moved:.2f}% reached the {stop:g}% stop — no more "
+                    f"daily profit {moved:.2f}% reached the {stop:g}% stop - no more "
                     f"entries today"
                 )
                 self.day_closed_args = {"pct": round(moved, 2), "limit": round(stop, 2)}
