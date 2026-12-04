@@ -2011,7 +2011,12 @@
     "split_2v": "Two, side by side",
     "split_2h": "Two, stacked",
     "split_4": "Four",
-    "split_hint": "The first chart keeps the tools and the drawings. The others are for watching - each one picks its own instrument and interval."
+    "split_hint": "The first chart keeps the tools and the drawings. The others are for watching - each one picks its own instrument and interval.",
+    "chart_tools": "Chart tools",
+    "cell_max": "Full screen this chart",
+    "cell_min": "Back to the arrangement",
+    "layout_rename": "Rename",
+    "layout_update": "Save this chart over it"
   },
   "quit": {
     "menu": "Shut AURION down",

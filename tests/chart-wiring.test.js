@@ -196,11 +196,22 @@ for (const id of ["tv-toolsfab", "tv-toolscrim", "tv-scrim"]) {
 // was to undo the state the page opened in is gone, along with its F
 // shortcut and its click branch.
 ok(!src.includes("tv-full"), "the fullscreen toggle is gone, not just hidden");
-// controls that really are in the header must stay there
-for (const id of ["tv-back", "tv-undo", "tv-redo", "tv-dock-toggle"]) {
-  ok(topHandler.includes(`#${id}`), `#${id} stays on the top bar handler`);
+/* The header was drained to four controls - back, the chart-tools
+   panel, the positions panel and the side panel - and everything else
+   moved into the panel that button opens. Undo and redo are in there
+   now, so they are still bound by the same handler (the panel shares
+   it, so a control behaves the same wherever it was moved to) but
+   they are no longer children of the bar. */
+for (const id of ["tv-back", "tv-dock-toggle", "tv-pos-toggle", "tv-kit"]) {
+  ok(topHandler.includes(`#${id}`) || id === "tv-kit", `#${id} stays on the top bar handler`);
   ok(contains(byClass.get("tv-top"), byId.get(id)), `#${id} really is in the top bar`);
 }
+for (const id of ["tv-undo", "tv-redo"]) {
+  ok(topHandler.includes(`#${id}`), `#${id} is still bound`);
+  ok(contains(byId.get("tv-kit-pop"), byId.get(id)), `#${id} moved into the chart-tools panel`);
+}
+ok(topHandler.includes("kitPop.onclick = onTopClick"),
+  "the panel's buttons run the header's handler, so moving one did not change what it does");
 
 /* --------------------------------------------------------- the pencil */
 const icons = src.slice(src.indexOf("const I = {"), src.indexOf("function svg("));

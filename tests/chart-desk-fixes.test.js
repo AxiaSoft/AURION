@@ -485,16 +485,24 @@ check("the button carries the instrument and not the timeframe", () => {
   /* A third copy of the timeframe, inside the instrument button and
      unpressable, beside the segmented strip and the More menu that
      are both the timeframe and both work. */
-  const btn = /<button[^>]*class="tv-sym"[\s\S]*?<\/button>/.exec(toolsJs);
-  if (!btn) throw new Error("the symbol button is gone");
-  if (/tv-tf-label/.test(btn[0])) throw new Error("the timeframe is back inside the symbol button");
-  if (!/o\.symbol/.test(btn[0])) throw new Error("the button no longer shows the instrument");
-  /* And the real timeframe controls are still there. */
-  if (!/data-menu="tf"/.test(toolsJs)) throw new Error("the timeframe menu went with it");
-  if (!/aria-label="\$\{esc\(tt\("markets\.timeframe"/.test(toolsJs)) {
-    throw new Error("the timeframe strip went with it");
+  /* Since the header was drained there is no instrument button in it
+     at all: the instrument and the interval are two selects in the
+     header of the chart they describe, one pair per chart, which is
+     the only arrangement that still says which chart it means when
+     four of them share the stage. The duplicate this check was
+     written against cannot come back, because there is now exactly
+     one place either value is shown. */
+  if (/class="tv-sym"/.test(toolsJs)) throw new Error("the old header instrument button is back");
+  const cellTop = /function cellTopHtml[\s\S]*?\n  }/.exec(toolsJs);
+  if (!cellTop) throw new Error("there is no per-chart header builder");
+  if (!/data-cell-sym/.test(cellTop[0])) throw new Error("the chart's header does not carry its instrument");
+  if (!/data-cell-tf/.test(cellTop[0])) throw new Error("the chart's header does not carry its interval");
+  /* One of each, per chart - the duplication was the original bug. */
+  const once = (re) => (cellTop[0].match(re) || []).length === 1;
+  if (!once(/data-cell-sym/g) || !once(/data-cell-tf/g)) {
+    throw new Error("a chart header shows the same value twice");
   }
-  return "instrument only";
+  return "one instrument and one interval, on the chart itself";
 });
 
 /* ------------------------------------------------------------------ result */

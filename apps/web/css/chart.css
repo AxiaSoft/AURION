@@ -442,7 +442,7 @@ html[data-glass="off"] .tv-dock {
   overflow-y: auto;
   scrollbar-width: thin;
 }
-.tv-rail::-webkit-scrollbar { width: 4px }
+.tv .tv-rail::-webkit-scrollbar { width: 4px }
 /* There is no sheet to dismiss where the rail is a column. */
 .tvr-grab { display: none }
 
@@ -1678,6 +1678,7 @@ html:fullscreen body { background: var(--bg) }
   /* No rail above the stage any more - the tools are a sheet that comes
      up from the bottom, so the chart gets the whole height. */
   .tv-stage { padding-top: 0; grid-column: 1 / -1; grid-row: 1 }
+
   /* And the dock spans everything too. The side panel is an overlay at
      this width rather than a column, so there is nothing beside the
      chart for the dock to keep clear of. */
@@ -2728,15 +2729,15 @@ body.ea-offline .chart-box::after {
    it or the tool is armed. A tool strip reads as a strip when the
    buttons are invisible until they matter. */
 
-.tv-rail .tvr-btn {
+.tv .tv-rail .tvr-btn {
   border: 0;
   border-radius: 10px;
   background: transparent;
   transition: background var(--dur-1, .12s) var(--ease-1), color var(--dur-1, .12s) var(--ease-1);
 }
-.tv-rail .tvr-btn:hover { background: rgb(255 255 255 / .07); color: var(--ink) }
+.tv .tv-rail .tvr-btn:hover { background: rgb(255 255 255 / .07); color: var(--ink) }
 .tv-rail .tvr-btn:active { background: rgb(255 255 255 / .11) }
-.tv-rail .tvr-btn.on {
+.tv .tv-rail .tvr-btn.on {
   background: rgb(var(--accent-rgb) / .16);
   color: var(--accent-readable, var(--accent));
   box-shadow: none;
@@ -2744,7 +2745,7 @@ body.ea-offline .chart-box::after {
 /* The separator was a hairline the same colour as the removed borders,
    so with those gone it was the only line left on the rail and read as
    a leftover. Shorter, dimmer, and centred. */
-.tv-rail .tvr-sep {
+.tv .tv-rail .tvr-sep {
   inline-size: 18px; block-size: 1px; margin-block: 5px;
   background: rgb(255 255 255 / .08);
 }
@@ -2865,7 +2866,9 @@ body.ea-offline .chart-box::after {
 /* The save row is one field and one icon button now. It was a field
    and a labelled button, which at this menu's width made the field
    look like an oversized empty control with a caption beside it. */
-.tvl-save .tv-btn.primary { flex: none; inline-size: 36px; padding: 0; justify-content: center }
+/* The save button is shaped at the foot of this sheet now: it was a
+   36px square among buttons that are not square, which the trader
+   reported as the one control that looked wrong. */
 
 /* ---- 4. form controls inside the workspace ----------------------------
    Checkboxes here were browser default: a grey system box that scales
@@ -2900,3 +2903,229 @@ body.ea-offline .chart-box::after {
   border: 1px solid rgb(255 255 255 / .14); border-radius: 6px;
   background: none; cursor: pointer;
 }
+
+/* ==========================================================================
+   THE TOOLS OUT OF THEIR BOX, AND A CHART PER FRAME
+   ==========================================================================
+   Four reports, in the trader's words:
+
+     - "take the tools menu out of the container, stop it scrolling
+        sideways, change how that menu is shown and make it more
+        modern, do not put them inside a container";
+     - the save-layout button is square while every other button is
+       not, saving shows "a big tick" and no layout, and there is no
+       way to rename or delete one;
+     - the charts beside the main chart look different from it, the
+       instrument and interval pickers should sit on each chart, each
+       chart should have its own replay in its own footer, everything
+       else should leave the header, and any chart should be able to
+       fill the stage and come back;
+     - the ambiguity goes.
+
+   This layer is last on purpose: everything above it is the workspace
+   as it was, and this is what the four reports changed. Read it as the
+   current truth where the two disagree.
+   ========================================================================== */
+
+/* ---- 1. the drawing tools, floating ----------------------------------
+   The rail was a 46px grid column with a border down one side and a
+   frosted panel behind it: a container, in a workspace whose whole
+   point is the chart. It is a floating palette now. No panel, no
+   border, no column - the buttons are the only thing drawn, each one
+   lighting up on its own, and the stage keeps the width that the
+   column used to take out of it.
+
+   It can never scroll sideways: it is a single column with its
+   horizontal overflow clipped, and when it is taller than the stage
+   it scrolls DOWN, which is the direction a column is read in. */
+
+/* Above the phone sheet's breakpoint, and only there: below 760px the
+   tools are a bottom sheet, which is a different control with a
+   different shape, and the two must not try to style each other.
+   761 rather than 760 - both match at exactly 760 and the later rule
+   would silently win. */
+@media (min-width: 761px) {
+.tv-body { grid-template-columns: 0 1fr var(--tv-dock) }
+.tv.no-dock .tv-body { grid-template-columns: 0 1fr 0 }
+.tv-stage { padding-inline-start: 56px }
+/* Written as .tv .tv-rail rather than .tv-rail: the phone sheet owns
+   the bare class, and a second bare rule for the same element - with
+   its own position, size and transform - would be a second definition
+   of the same control that a reader has to diff by eye. */
+.tv .tv-rail {
+  position: absolute;
+  z-index: 14;
+  inset-inline-start: 6px;
+  inset-block-start: 50%;
+  transform: translateY(-50%);
+  inline-size: 44px;
+  max-block-size: calc(100% - 16px);
+  display: flex; flex-direction: column; align-items: center;
+  gap: 3px;
+  padding: 6px 3px;
+  /* No container. */
+  background: none;
+  backdrop-filter: none; -webkit-backdrop-filter: none;
+  border: 0;
+  border-radius: 0;
+  overflow-y: auto;
+  overflow-x: clip;
+  scrollbar-width: none;
+}
+html[data-glass="off"] .tv-rail { background: none }
+.tv .tv-rail::-webkit-scrollbar { width: 0 }
+.tvr-group { inline-size: 38px }
+/* Each button carries its own faint plate, which is what lets the
+   strip float over a moving chart and still be legible. */
+.tv .tv-rail .tvr-btn {
+  inline-size: 38px; block-size: 36px;
+  border-radius: 11px;
+  background: rgb(var(--s6) / .55);
+  backdrop-filter: blur(10px) saturate(130%);
+  -webkit-backdrop-filter: blur(10px) saturate(130%);
+  box-shadow: 0 1px 2px rgb(0 0 0 / .18);
+}
+.tv .tv-rail .tvr-btn:hover { background: rgb(var(--s8) / .92); color: var(--ink) }
+.tv .tv-rail .tvr-btn.on {
+  background: rgb(var(--accent-rgb) / .22);
+  color: var(--accent-readable, var(--accent));
+}
+.tv .tv-rail .tvr-sep { inline-size: 22px; margin-block: 4px; opacity: .6 }
+.tv .tv-rail .tvr-more { inset-inline-end: 1px }
+}
+
+/* ---- 2. the workspace bar, and the panel behind it -------------------- */
+
+.tv-top { overflow: visible }
+.tv-kit-btn.on { background: rgb(var(--accent-rgb) / .16); color: var(--accent) }
+.tv-kit {
+  position: absolute; z-index: 60;
+  inset-block-start: calc(var(--tv-bar, 46px) + 4px);
+  inset-inline-end: 10px;
+  inline-size: min(260px, calc(100vw - 20px));
+  display: flex; flex-direction: column; gap: 3px;
+  padding: 7px;
+  border: 1px solid var(--line);
+  border-radius: var(--tvx-r-lg, 14px);
+  background: var(--tv-veil-deep, rgb(var(--s4) / .96));
+  backdrop-filter: var(--tv-blur);
+  -webkit-backdrop-filter: var(--tv-blur);
+  box-shadow: 0 18px 44px rgb(0 0 0 / .42);
+}
+.tv-kit[hidden] { display: none }
+.tv-kit .tv-btn { justify-content: flex-start; inline-size: 100%; block-size: 36px }
+.tv-kit .tvb-label { display: inline }
+.tv-kit-row { display: flex; gap: 4px; padding-block-start: 4px; border-block-start: 1px solid var(--line) }
+
+/* ---- 3. every chart in the same frame --------------------------------- */
+
+.tv-stage > .tv-cell-main { min-inline-size: 0; min-block-size: 0 }
+.tv-cell-main .chart-box { flex: 1 1 auto; min-block-size: 0; border-radius: 0 }
+.tv-cell {
+  background: rgb(var(--s6) / .35);
+  border-radius: var(--tvx-r-lg, 14px);
+}
+.tv-cell-top {
+  gap: 5px;
+  padding: 5px 7px;
+  background: rgb(var(--s8) / .35);
+}
+.tv-cell-sym { max-inline-size: 42%; font-weight: 700 }
+.tv-cell-chg {
+  font-size: 11px; font-weight: 650;
+  padding: 1px 6px; border-radius: var(--radius-pill, 999px);
+  color: var(--muted);
+}
+.tv-cell-chg:empty { display: none }
+/* The ink is the theme's own up and down colour; the plate behind it
+   is neutral, because there is no themed rgb triple for those two and
+   a hex here would ignore whatever theme the trader chose. */
+.tv-cell-chg.up { color: var(--up); background: rgb(255 255 255 / .06) }
+.tv-cell-chg.down { color: var(--down); background: rgb(255 255 255 / .06) }
+/* The two per-chart actions. Same size as a tool, same lighting, no
+   border - the chrome of this page is one idea now. */
+.tv-cell-btn {
+  flex: none;
+  inline-size: 26px; block-size: 26px;
+  display: grid; place-items: center;
+  border: 0; border-radius: 8px;
+  background: transparent; color: var(--muted);
+  cursor: pointer;
+}
+.tv-cell-btn svg { inline-size: 15px; block-size: 15px }
+.tv-cell-btn:hover { background: rgb(255 255 255 / .09); color: var(--ink) }
+.tv-cell-btn.on { background: rgb(var(--accent-rgb) / .18); color: var(--accent) }
+.tv-cell-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px }
+
+/* One chart filling the stage, and the way back. The split is not
+   changed - the other cells are simply not drawn - so leaving puts
+   the arrangement back exactly as it was. */
+.tv-stage[data-max] { grid-template-columns: 1fr; grid-template-rows: 1fr }
+.tv-stage[data-max] > .tv-cell:not(.is-max) { display: none }
+
+/* ---- the replay transport, in the footer of the chart it drives ---- */
+
+.tv-cell-foot {
+  flex: none;
+  border-block-start: 1px solid rgb(255 255 255 / .07);
+  background: rgb(var(--s8) / .4);
+}
+.tv-cell-foot[hidden] { display: none }
+/* The panel the transport was written for was a column 250px wide.
+   In a footer it is a strip, so it is laid out as one: keys, seek,
+   clock, way out. */
+.tv-cell-foot .tvr-live,
+.tvr-strip {
+  display: flex; align-items: center; gap: 10px;
+  padding: 6px 10px;
+}
+.tv-cell-foot .tvr-at { display: flex; align-items: baseline; gap: 8px; order: 3 }
+.tv-cell-foot .tvr-track { display: none }
+.tv-cell-foot .tvr-seek, .tvr-strip .tvr-seek { flex: 1 1 auto; min-inline-size: 80px; margin: 0 }
+.tv-cell-foot .tvr-keys, .tvr-strip .tvr-keys { flex: none; display: flex; gap: 2px }
+.tv-cell-foot .tvr-speed { flex: none; order: 4 }
+.tv-cell-foot .tvr-exit, .tvr-strip .tvr-exit {
+  flex: none; order: 5; inline-size: auto; margin: 0; padding: 0 10px; block-size: 28px;
+}
+.tvr-at-s { font-size: 11px; color: var(--muted); flex: none }
+
+/* ---- 4. the layouts menu --------------------------------------------- */
+
+/* The tick is sized here, where the row it is actually in can see it.
+   Unsized, it filled the menu and hid the layout it was marking. */
+.tvl-tick { inline-size: 15px; block-size: 15px; flex: none; color: var(--accent-readable, var(--accent)) }
+/* The same width as the tick, so the names line up whether or not a
+   row is the one on screen. */
+.tvl-dot { inline-size: 15px; block-size: 15px; flex: none }
+.tvl-open { gap: 9px }
+/* The save button is a button like the others: an icon and its word,
+   the same height as everything else in this menu, not a square. */
+.tvl-save .tv-btn.primary {
+  flex: none; inline-size: auto; block-size: 32px; padding: 0 12px;
+  justify-content: center; gap: 6px;
+}
+.tvl-save .tv-btn.primary .tvb-label { display: inline }
+.tvl-rename { inline-size: 100%; margin: 4px 0 }
+.tvl-row .tv-icon.tiny { opacity: .65 }
+.tvl-row:hover .tv-icon.tiny, .tvl-row .tv-icon.tiny:focus-visible { opacity: 1 }
+
+/* The instrument caption on a chart: a button that reads as a title. */
+.tv-cell-sym {
+  display: inline-flex; align-items: center; gap: 4px;
+  max-inline-size: 45%;
+  padding: 2px 6px; border: 0; border-radius: 8px;
+  background: transparent; color: var(--ink);
+  font: inherit; font-weight: 700; font-size: 12px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  cursor: pointer;
+}
+.tv-cell-sym:hover { background: rgb(255 255 255 / .09) }
+.tv-cell-sym .tv-sym-caret { inline-size: 12px; block-size: 12px; flex: none; opacity: .6 }
+.tv-cell-sym .tv-sym-caret.down { transform: rotate(90deg) }
+.tv-cell-tf {
+  flex: none; block-size: 24px; padding: 0 4px;
+  border: 0; border-radius: 8px;
+  background: rgb(255 255 255 / .06); color: var(--muted);
+  font: inherit; font-size: 11px; cursor: pointer;
+}
+.tv-cell-last { font-size: 12px }

@@ -76,22 +76,31 @@ const selected = () => {
   return on ? on.dataset.dock : "";
 };
 
-// ── 1. the header button ─────────────────────────────────────────────
-const go = $("tv-replay");
-check("replay is a button in the chart header", !!go && !!go.closest(".tv-top"));
-check("it is the red one", !!go && go.classList.contains("tv-replay"));
+// ── 1. the button, on the chart it replays ───────────────────────────
+/* Replay moved out of the page header and onto each chart: with as
+   many as four charts on the stage, one header button could not say
+   which of them it meant, and the transport could not say which chart
+   it was driving. Each cell arms its own, and the transport is drawn
+   in that cell's own footer - asked for in those words, including for
+   the single-chart case this file exercises. */
+const go = w.document.querySelector('[data-cell-replay="1"]');
+check("replay is a button in the chart's own header", !!go && !!go.closest(".tv-cell-top"));
+check("it belongs to the main chart", !!go && !!go.closest(".tv-cell-main"));
 check("it says it is not running yet", !!go && go.getAttribute("aria-pressed") === "false");
-check("it opens a dialog rather than a menu", !!go && go.getAttribute("aria-haspopup") === "dialog");
+check("there is a footer waiting for its transport",
+  !!w.document.querySelector('[data-cell-foot="1"]'));
+check("which shows nothing until a replay is armed",
+  w.document.querySelector('[data-cell-foot="1"]').hidden);
+check("and the old header button is gone rather than hidden", !$("tv-replay"));
 
 const chartCss = read("apps/web/css/chart.css");
-check("the header button is painted in the bad/red colour",
-  /\.tv-btn\.tv-replay\s*\{[^}]*color:\s*var\(--bad\)/.test(chartCss));
-check("and fills in while a replay is running",
-  /\.tv-btn\.tv-replay\[aria-pressed="true"\]\s*\{[^}]*background:\s*var\(--bad\)/.test(chartCss));
+check("the armed button is lit like every other switch on this page",
+  /\.tv-cell-btn\.on\s*\{[^}]*color:\s*var\(--accent\)/.test(chartCss));
+check("the footer is laid out as a strip rather than as the column it was",
+  /\.tvr-strip\s*\{[^}]*display:\s*flex/.test(chartCss));
 
-// ── 2. replay is not a tab until it is ───────────────────────────────
-check("replay is not one of the panel's tabs at rest",
-  !tabsNow().includes("replay"), tabsNow().join(" "));
+// ── 2. replay is not a tab, and never was one again ──────────────────
+check("replay is not one of the panel's tabs", !tabsNow().includes("replay"), tabsNow().join(" "));
 check("the trade ticket is", tabsNow().includes("trade"));
 
 // ── mount a chart with some history ──────────────────────────────────
@@ -108,11 +117,11 @@ const chart = new CandleChart(cv, {});
 chart.setBars(bars);
 CT.bind(chart, {});
 
-check("binding a chart does not reveal the replay tab", !tabsNow().includes("replay"));
+check("binding a chart does not reveal a replay tab", !tabsNow().includes("replay"));
 
 // ── 3. the modal ─────────────────────────────────────────────────────
 const click = (el) => el.dispatchEvent(new w.MouseEvent("click", { bubbles: true }));
-click($("tv-replay"));
+click(w.document.querySelector('[data-cell-replay="1"]'));
 const modal = $("tvr-modal");
 check("pressing it opens a modal", !!modal);
 check("the modal is a modal", !!modal && !!modal.querySelector('[role="dialog"][aria-modal="true"]'));
@@ -126,18 +135,23 @@ click($("tvr-cancel"));
 check("cancelling closes it without starting anything", !$("tvr-modal") && !chart.replay);
 
 // ── 4. starting hands the trade tab's place to replay ────────────────
-click($("tv-replay"));
+click(w.document.querySelector('[data-cell-replay="1"]'));
 $("tvr-from").value = "2024-03-03";
 $("tvr-to").value = "2024-03-06";
 click($("tvr-start"));
 
 check("starting a replay closes the picker", !$("tvr-modal"));
 check("the chart is in replay", !!chart.replay);
-check("the header button now reads as pressed",
-  $("tv-replay").getAttribute("aria-pressed") === "true");
-check("the trade ticket has stood down", !tabsNow().includes("trade"), tabsNow().join(" "));
-check("replay has taken its place", tabsNow().includes("replay"));
-check("and the panel is showing it", selected() === "replay", selected());
+check("the chart's button now reads as pressed",
+  w.document.querySelector('[data-cell-replay="1"]').getAttribute("aria-pressed") === "true");
+/* The ticket stays. It used to be swapped out because replay took
+   over the one panel both of them shared; replay has its own footer
+   now, so there is nothing to take over and no reason to take the
+   trade ticket away from someone who is replaying a setup. */
+check("the trade ticket stays where it is", tabsNow().includes("trade"), tabsNow().join(" "));
+check("the transport is in the chart's footer",
+  !w.document.querySelector('[data-cell-foot="1"]').hidden &&
+  !!w.document.querySelector('[data-cell-foot="1"] #tvr-seek'));
 check("the transport is there to be used", !!$("tvr-seek") && !!$("tvr-stop"));
 for (const k of ["rewind", "back", "play", "fwd"]) {
   check(`the transport has ${k}`, !!w.document.querySelector(`[data-replay="${k}"]`));
@@ -169,12 +183,14 @@ check("entering replay keeps the zoom the trader was on", chart.span === 120, St
 // ── 6. leaving gives the ticket back ─────────────────────────────────
 click($("tvr-stop"));
 check("leaving ends the replay", !chart.replay);
-check("the trade ticket comes back", tabsNow().includes("trade"));
-check("replay stands down again", !tabsNow().includes("replay"));
-check("and the panel is not left on a hidden tab",
+check("the trade ticket is still there", tabsNow().includes("trade"));
+check("the footer empties and folds away",
+  w.document.querySelector('[data-cell-foot="1"]').hidden &&
+  !w.document.querySelector('[data-cell-foot="1"] #tvr-seek'));
+check("and the chart's button reads as idle again",
+  w.document.querySelector('[data-cell-replay="1"]').getAttribute("aria-pressed") === "false");
+check("the panel is not left on a tab that is not there",
   selected() !== "replay" && tabsNow().includes(selected()), selected());
-check("the header button is not pressed any more",
-  $("tv-replay").getAttribute("aria-pressed") === "false");
 
 // ── 7. a short series is drawn at a normal bar width ─────────────────
 //
