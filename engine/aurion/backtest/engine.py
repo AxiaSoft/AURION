@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 import shutil
 import tempfile
+import time
 from copy import deepcopy
 from itertools import product
 from pathlib import Path
@@ -118,6 +119,24 @@ def sane_bounds(side: str, entry: float, sl: float, tp: float) -> tuple[float, f
 # the desk to draw a chart that is recognisably moving, small enough
 # that the cost per update does not grow with the length of the run.
 _REPLAY_BARS = 160
+
+#: How often the replay reports itself, in seconds of wall clock.
+#:
+#: It used to report every `total // 50` bars - "~2% at a time" - and
+#: that is the whole of "the backtest runs but the candles never
+#: move". Two per cent is a fraction of the WORK, not of the time, and
+#: the robot asks the model for a read on every bar: on a six-month M5
+#: window two per cent is several minutes of silence, during which the
+#: desk has a spinner, a progress bar on 0, and no replay frame at
+#: all. The trader cancels - which is the one thing that does produce
+#: output - and reports that the run only works when stopped.
+#:
+#: A clock is the right unit because what is being fed is a screen. It
+#: also bounds the cost from the other side: on a fast window of a few
+#: thousand bars the old rule fired fifty times no matter how quick
+#: they were, and this fires no more often than twice a second however
+#: many bars pass in between.
+_REPLAY_EVERY_S = 0.5
 
 #: Ceiling on a strategy's declared history window, so a typo in an
 #: uploaded strategy cannot ask for more bars than the run holds. The
@@ -439,7 +458,10 @@ class Backtester:
         # which one they are reading.
         refused: dict[str, int] = {}
         total = max(1, len(bars) - warmup)
-        step = max(1, total // 50)          # ~2% at a time, not per bar
+        # Time, not bar count: see _REPLAY_EVERY_S. Zero means the
+        # first bar of the run reports immediately, so the desk has a
+        # frame to draw before the first bar has even been priced.
+        last_report = 0.0
         # Where the replay actually stopped, and whether it was called
         # off. On a run that finishes these are the last bar and False,
         # which is what every line below already assumed.
@@ -463,7 +485,16 @@ class Backtester:
                     # A broken canceller must not end the run; it just
                     # stops being consulted.
                     should_stop = None
-            if progress is not None and (i - warmup) % step == 0:
+            due = False
+            if progress is not None:
+                now_s = time.monotonic()
+                # The last bar always reports, so a run that ends
+                # between two ticks still leaves the desk on 100%
+                # rather than on whatever it last happened to see.
+                due = (now_s - last_report >= _REPLAY_EVERY_S) or (i == len(bars) - 1)
+                if due:
+                    last_report = now_s
+            if due:
                 try:
                     # Carry the run's state, not just how far along it is.
                     # A percentage says the engine is alive; it does not

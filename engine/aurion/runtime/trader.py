@@ -55,6 +55,7 @@ from ..util.clock import utc_iso
 from ..util.errors import readable_error
 from ..util.history import (
     HISTORY_DAYS,
+    MAX_BARS,
     at_least_window,
     bars_to_cover,
     page_window,
@@ -7759,14 +7760,42 @@ class Trader:
         # days the chart shows. Cached bars were taken as sufficient at 90
         # of them, which on M5 is seven hours, so a run launched from a
         # fresh chart silently tested a sliver of the visible history.
-        want = at_least_window(timeframe, body.get("bars"))
-        # A run over a named period needs the bars of THAT period, and
-        # the promise-sized window is measured from now - so a request
-        # for "last month" on a desk whose cache starts three weeks ago
-        # used to be answered "no bars in that period", which reads as
-        # a data fault for what is really an unfetched window. Size the
-        # ask from the oldest day actually being asked for.
-        want = max(want, bars_to_cover(timeframe, body.get("from")))
+        # How many bars this run actually needs - and no more.
+        #
+        # Two different questions, and only one of them applies at a
+        # time. Asked WITHOUT a period, the run means "the history you
+        # promise", and at_least_window is that promise: a hundred and
+        # eighty days.
+        #
+        # Asked WITH a from-date, the promise is the wrong number in
+        # both directions. Too small whenever the chosen period starts
+        # before it, which is what bars_to_cover was added for. But
+        # also far too LARGE whenever the period is short: a one-week
+        # run on M5 needs about two thousand bars, and raising that to
+        # the promise made every such run download fifty thousand -
+        # minutes of waiting, and rounds of _pull_history_in_steps
+        # spent on five months nothing was going to read. The trader
+        # named a period; the period is the ask.
+        #
+        # The count still reaches from the first chosen day to today,
+        # because MetaTrader serves a series backwards from its newest
+        # bar and there is no way to ask it for the middle of one. The
+        # bars after `to` are the price of getting at the ones before
+        # it - they are then cut by _slice_bars and never replayed.
+        # What this removes is the history OLDER than the period,
+        # which nothing was ever going to look at.
+        period_from = str(body.get("from") or "").strip()[:10]
+        reach = bars_to_cover(timeframe, period_from) if len(period_from) == 10 else 0
+        if reach:
+            # The run-up the replay prepends has to be downloadable
+            # too, or a period starting on the first day of the
+            # history would be handed no primed indicators.
+            want = min(MAX_BARS, reach + RANGE_WARMUP_BARS)
+            asked_bars = int(body.get("bars") or 0)
+            if asked_bars > 0:
+                want = min(MAX_BARS, max(want, asked_bars))
+        else:
+            want = at_least_window(timeframe, body.get("bars"))
         # The Candle objects, not their dict form.
         #
         # The two questions below are "how many are there" and "when
@@ -7795,8 +7824,28 @@ class Trader:
         asked_from = str(body.get("from") or "").strip()[:10]
         oldest_held = str(getattr(held[0], "time", "") or "")[:10] if held else ""
         too_recent = bool(asked_from and oldest_held and asked_from < oldest_held)
+        # ...and when a period IS named, dates are the only question.
+        #
+        # `want` is sized from the calendar - bars_for_days counts a
+        # day as 24 hours of bars - and a foreign-exchange week is
+        # five days in seven. A complete, nothing-missing cache of a
+        # named period is therefore always about forty per cent
+        # "short" of `want`, so `len(held) < want` was true every
+        # single time and every run re-entered _pull_history_in_steps
+        # to ask the terminal for a month it already had. That is the
+        # same mistake #156 found in _short_of, in the one place that
+        # decides whether a backtest fetches at all, and it is a good
+        # part of why a run sits there before it begins.
+        #
+        # When the trader named a first day, the honest test is
+        # whether the bars reach it. They do or they do not, and a
+        # count cannot improve on that answer.
         bars: list[dict[str, Any]] = []
-        if len(held) < want or too_recent:
+        if asked_from:
+            must_fetch = too_recent or not held
+        else:
+            must_fetch = len(held) < want
+        if must_fetch:
             # Three attempts, not one.
             #
             # Reported: "I tried to backtest M5 on a symbol, the app
@@ -8212,7 +8261,14 @@ class Trader:
             # handed back to the loop rather than awaited here.
             nonlocal last_sent
             now = time.time()
-            if done < total and now - last_sent < 0.5:
+            # A second gate, under the replay's own (see
+            # _REPLAY_EVERY_S in backtest/engine.py). It is here for a
+            # reporter that calls per bar, and it is deliberately
+            # SHORTER than the replay's cadence: set equal, the two
+            # clocks drift against each other and silently drop every
+            # other frame, which is a replay that moves at half the
+            # speed it reports.
+            if done < total and now - last_sent < 0.25:
                 return
             last_sent = now
             pct = int(round(100.0 * done / max(1, total)))

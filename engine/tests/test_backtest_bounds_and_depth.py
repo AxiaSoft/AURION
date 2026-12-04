@@ -25,6 +25,7 @@ Run:
 from __future__ import annotations
 
 import datetime as dt
+import re
 import sys
 from pathlib import Path
 
@@ -187,25 +188,67 @@ def test_a_future_start_asks_for_nothing():
     assert bars_to_cover("M15", (today + dt.timedelta(days=5)).isoformat(), now=today) == 0
 
 
-def test_the_backtest_sizes_its_ask_from_the_period():
+def _backtest_body() -> str:
+    """backtest() from its def to the next one at the same indentation.
+
+    Sliced by structure and not by a character count: the old +4000
+    stopped mid-function the moment a comment was added above it, and
+    a test that fails because of a comment teaches nothing.
+    """
     src = (Path(__file__).resolve().parents[1] / "aurion/runtime/trader.py").read_text("utf-8")
-    at = src.index("async def backtest(")
-    body = src[at: at + 4000]
-    assert 'bars_to_cover(timeframe, body.get("from"))' in body, (
+    at = src.index("    async def backtest(")
+    nxt = re.search(r"\n    (?:async )?def ", src[at + 10:])
+    return src[at: at + 10 + nxt.start()] if nxt else src[at:]
+
+
+def test_the_backtest_sizes_its_ask_from_the_period():
+    body = _backtest_body()
+    assert "bars_to_cover(timeframe, period_from)" in body, (
         "the run still sizes its history ask by today's window alone, so a "
         "period that reaches further back is answered 'no bars in that period'"
     )
 
 
+def test_a_named_period_is_not_widened_to_the_promise():
+    """A one-week run must not download six months.
+
+    at_least_window is the promise and the right answer when nobody
+    named a period. Applied ON TOP of a named one it turned every
+    short run into a full-window download - minutes of fetching for
+    bars the slice then threw away.
+    """
+    body = _backtest_body()
+    assert "want = at_least_window(timeframe, body.get(\"bars\"))" in body, \
+        "the no-period branch must still get the promised window"
+    at_period = body.index("reach = bars_to_cover")
+    at_floor = body.index("want = at_least_window")
+    assert at_period < at_floor, \
+        "the promise must be the else-branch, not something applied over the period"
+    assert "want = min(MAX_BARS, reach + RANGE_WARMUP_BARS)" in body, \
+        "a named period must size its ask from the period plus the replay's run-up"
+
+
+def test_a_named_period_decides_on_dates_and_not_on_a_count():
+    """bars_for_days counts 24h days; a forex week is five days in seven.
+
+    So a complete cache of a named period is always ~40% "short" of
+    `want`, and testing the two against each other sent every single
+    run back to the terminal for history it already held.
+    """
+    body = _backtest_body()
+    assert "if asked_from:\n            must_fetch = too_recent or not held" in body, \
+        "a named period must fetch on whether the bars REACH the day, not on a count"
+    assert "must_fetch = len(held) < want" in body, \
+        "with no period named there is no date to test, so the count stays"
+
+
 def test_an_impossible_period_says_what_history_exists():
     """'No bars in that period' alone cannot be acted on."""
-    src = (Path(__file__).resolve().parents[1] / "aurion/runtime/trader.py").read_text("utf-8")
-    at = src.index("async def backtest(")
-    # Generous on purpose: the slice is only here to keep the search
-    # inside backtest(), and the refusal branch has drifted further
-    # down the function as the download states were told apart.
-    body = src[at: at + 12000]
-    assert "this terminal only has" in body
+    # Sliced to the next def, not by a character count: the refusal
+    # branch keeps drifting down the function as the download states
+    # are told apart, and it outgrew +12000 the moment the period
+    # sizing above it was explained.
+    assert "this terminal only has" in _backtest_body()
 
 
 # ─────────────── two, continued: the cache that answered everything ───
@@ -276,3 +319,4 @@ def test_the_wait_grows_with_the_size_of_the_ask():
     assert big > small, "six months cannot be given the same wait as a chart opening"
     assert small >= 8.0, "a chart opening must not time out faster than it used to"
     assert big <= 25.0, "no request may hold the desk for half a minute"
+
