@@ -5424,6 +5424,22 @@ html[dir="rtl"] .upd-install-spin{margin:-33px -33px 0 0}
   0%{transform:translateX(-110%)}
   100%{transform:translateX(320%)}
 }
+/* The same sweep, mirrored, because translateX is not.
+   Reported: in Persian and Arabic the update bar "starts from the
+   middle and runs", in English it does not. The band is a block
+   38% wide, so in an RTL bar it is laid out against the RIGHT edge
+   and translateX(-110%) then moves it 42% of the bar LEFTWARDS -
+   which puts its first frame squarely in the middle, travelling the
+   wrong way. The travel has to be written in the direction the bar
+   is read, so RTL gets its own keyframes and its own gradient. */
+html[dir="rtl"] .upd-bar.is-sweeping .upd-bar-fill{animation-name:updSweepRtl}
+@keyframes updSweepRtl{
+  0%{transform:translateX(110%)}
+  100%{transform:translateX(-320%)}
+}
+html[dir="rtl"] .upd-bar-fill{
+  background:linear-gradient(270deg, var(--ovr-tone, #3ee0c4), var(--accent, #7c6cff));
+}
 .upd-install.is-bad .upd-bar-fill{background:var(--rose, #ff6b6b)}
 .upd-install.is-installed .upd-bar-fill{background:var(--mint, #3ee0c4)}
 /* The phase on one side, the figure on the other - they are two
@@ -5989,14 +6005,28 @@ html[dir="rtl"] .ct-risk span{direction:rtl}
 .ct-side{
   display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;
   min-height:52px;padding:8px 10px;border-radius:14px;border:1px solid transparent;
-  cursor:pointer;font:inherit;color:#061014;
+  cursor:pointer;font:inherit;
+  /* Black or white, whichever can be read on the colour this button
+     actually ended up. Measured in JS and written here as a variable;
+     see paintActionInk. The literal is only the first paint's guess. */
+  color:var(--act-ink, #061014);
   transition:transform .18s var(--ease), filter .18s;
 }
 .ct-side span{font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;opacity:.85}
 html[dir="rtl"] .ct-side span{letter-spacing:0;text-transform:none;font-size:12px}
 .ct-side b{font-size:14px;font-weight:600}
 .ct-side.buy{background:linear-gradient(135deg,var(--accent),var(--accent-2) 60%,var(--accent-3))}
-.ct-side.sell{background:linear-gradient(135deg,#ff8aa3,#ff6b8a 60%,#e8536f)}
+/* Sell is the theme's own down colour, not a fixed pink: a trader who
+   recoloured the candles is reading every other loss on the desk in
+   that colour, and the one button that sends a short was the single
+   place still arguing. */
+.ct-side.sell{
+  background:linear-gradient(135deg,
+    color-mix(in srgb, var(--candle-down, #e8536f) 78%, #fff),
+    var(--candle-down, #e8536f) 60%,
+    color-mix(in srgb, var(--candle-down, #e8536f) 86%, #000));
+}
+.ct-side span,.ct-side b{color:inherit}
 .ct-side:hover{filter:brightness(1.06)}
 .ct-side:active{transform:translateY(1px)}
 
@@ -6153,6 +6183,22 @@ html[dir="rtl"] .ct-side span{letter-spacing:0;text-transform:none;font-size:12p
   color:var(--muted);font-size:12px;flex:none;
   font-family:"IBM Plex Mono",monospace;
 }
+/* The live bid, in the row and on the closed button.
+   Tabular figures and a reserved width, so a list of a dozen
+   instruments does not reflow every time one of them ticks - the
+   whole point of showing the prices here is that the eye can scan
+   down a steady column. */
+.sympick-px{
+  flex:none;margin-inline-start:auto;
+  font-family:"IBM Plex Mono",monospace;font-size:12px;font-weight:600;
+  font-variant-numeric:tabular-nums;font-feature-settings:"tnum" 1;
+  color:var(--muted);
+  transition:color .45s ease;
+}
+.sympick-row .sympick-px{margin-inline-start:0}
+.sympick-btn .sympick-px{color:var(--ink);opacity:.8}
+.sympick-px.is-up{color:var(--candle-up, var(--ok))}
+.sympick-px.is-down{color:var(--candle-down, var(--bad))}
 .sympick-none{padding:16px 12px;text-align:center;color:var(--muted);font-size:13px}
 
 /* ------------------------------------------------------------------
@@ -6704,6 +6750,50 @@ input[type="number"]::-webkit-inner-spin-button{
 /* The glyph points towards the start of the line, whichever way the
    line runs. */
 html[dir="rtl"] .set-focus-head .set-back svg{transform:scaleX(-1)}
+
+/* ---------------------------------------------------------------------------
+   The way back, as a circle that travels with you
+   ---------------------------------------------------------------------------
+   Asked for: the back-to-backtest control on the two focused settings
+   pages should be a round button that follows the user, with a clear
+   icon, so returning to the backtest is never a scroll away. Fixed to
+   the viewport, over everything on the page but under the toasts, and
+   offset by the safe area so it clears a phone's home indicator. The
+   inline button in the header stays: this is the one you can always
+   reach, that is the one you read on the way in. */
+.set-back-fab{
+  position:fixed;z-index:60;
+  inset-block-end:calc(22px + env(safe-area-inset-bottom, 0px));
+  inset-inline-end:calc(22px + env(safe-area-inset-right, 0px));
+  inline-size:52px;block-size:52px;border-radius:999px;
+  display:grid;place-items:center;cursor:pointer;
+  border:1px solid rgb(var(--accent-rgb) / .5);
+  background:linear-gradient(145deg, var(--field-hi), var(--field));
+  color:var(--ink);
+  box-shadow:0 10px 26px rgb(0 0 0 / .32), inset 0 1px 0 rgb(var(--wash) / .12);
+  transition:transform .18s var(--ease), box-shadow .18s, background .18s;
+}
+.set-back-fab svg{inline-size:20px;block-size:20px}
+html[dir="rtl"] .set-back-fab svg{transform:scaleX(-1)}
+.set-back-fab:hover{transform:translateY(-2px);box-shadow:0 14px 32px rgb(0 0 0 / .4)}
+.set-back-fab:active{transform:translateY(1px)}
+.set-back-fab:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+
+/* The backtest's own robot settings: a short form, because it is four
+   decisions and not a settings page. */
+.btr-warn{
+  display:flex;align-items:center;gap:8px;
+  margin:0 0 14px;padding:10px 12px;border-radius:12px;
+  background:rgb(var(--accent-rgb) / .09);
+  border:1px solid rgb(var(--accent-rgb) / .22);
+  color:var(--ink);
+}
+.btr-warn svg{inline-size:16px;block-size:16px;flex:none;color:var(--accent)}
+.btr-form{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(220px,1fr))}
+.btr-foot{display:flex;flex-wrap:wrap;gap:10px;margin-block-start:18px}
+/* The settings a run will actually use, said on the backtest page so
+   the trader does not have to open the page to remember them. */
+.bt-robot-caps{display:flex;flex-wrap:wrap;gap:6px;margin-block-start:8px}
 
 /* Prop mode in the backtest form. */
 .bt-prop{

@@ -4819,6 +4819,60 @@ function searchSymbols(query) {
     .map((x) => x.it);
 }
 
+/* ---------------------------------------------------------------
+   A market selector that is actually live.
+
+   Reported: "the market selector is not live, in the moment." It
+   listed the instruments and their timeframe and nothing else, so
+   choosing between them meant picking one, reading the quote the
+   page then showed, and going back for the next - the one question
+   a market list exists to answer was the one it would not answer.
+
+   Every row now carries its own bid, and so does the closed button.
+   They are not re-rendered on each tick: the list is patched in
+   place by paintSymbolTicks, because rebuilding it would close the
+   popover and throw away whatever had been typed into its search.
+   --------------------------------------------------------------- */
+
+/** This symbol's bid, formatted, or a dash when no tick has arrived. */
+function symbolTickText(symbol) {
+  if (!symbol) return "";
+  const t = ((S.snap && S.snap.ticks) || {})[symbol];
+  const bid = Number(t && t.bid);
+  return Number.isFinite(bid) && bid > 0 ? price(bid, symbol) : "\u2014";
+}
+
+/* The last price each selector printed, so a tick can be shown as a
+   rise or a fall rather than only as a new number. Keyed by symbol
+   and kept outside the DOM, which is rebuilt under it. */
+const SYMPICK_LAST = {};
+
+/**
+ * Write the current bid into every selector on the page.
+ *
+ * `document` rather than a root: an open popover is portaled onto
+ * <body>, away from the view that owns it, so a stage-scoped pass
+ * would update the button and leave the open list frozen - which is
+ * the exact moment the prices matter most.
+ */
+function paintSymbolTicks() {
+  if (typeof document === "undefined") return;
+  for (const el of document.querySelectorAll("[data-sym-px]")) {
+    const sym = el.getAttribute("data-sym-px") || "";
+    if (!sym) continue;
+    const text = symbolTickText(sym);
+    if (el.textContent === text) continue;
+    const prev = SYMPICK_LAST[sym];
+    const now = Number((((S.snap && S.snap.ticks) || {})[sym] || {}).bid);
+    el.textContent = text;
+    if (Number.isFinite(prev) && Number.isFinite(now) && now !== prev) {
+      el.classList.toggle("is-up", now > prev);
+      el.classList.toggle("is-down", now < prev);
+    }
+    if (Number.isFinite(now)) SYMPICK_LAST[sym] = now;
+  }
+}
+
 function symbolPickerHtml(id, selected) {
   const items = liveSymbols();
   const cur = selected || S.symbol || "";
@@ -4840,6 +4894,7 @@ function symbolPickerHtml(id, selected) {
     <button type="button" class="ctrl sympick-btn" id="${id}-btn"
             aria-haspopup="listbox" aria-expanded="false">
       <span class="sympick-cur">${esc(cur || I18N.t("markets.symbol"))}</span>
+      <b class="sympick-px mono" data-sym-px="${esc(cur)}">${esc(symbolTickText(cur))}</b>
       ${icon("chevron")}
     </button>
     <div class="sympick-pop" id="${id}-pop" hidden>
@@ -4861,6 +4916,7 @@ function symbolRowsHtml(rows, cur) {
       data-sym="${esc(r.symbol)}" aria-selected="${r.symbol === cur}">
     <span class="sympick-n">${esc(r.symbol)}</span>
     <span class="sympick-d">${esc(r.timeframe || "")}</span>
+    <b class="sympick-px mono" data-sym-px="${esc(r.symbol)}">${esc(symbolTickText(r.symbol))}</b>
   </li>`).join("");
 }
 
@@ -5098,6 +5154,7 @@ function symbolFieldHtml(id, selected) {
     <button type="button" class="ctrl sympick-btn" id="${pick}-btn"
             aria-haspopup="listbox" aria-expanded="false">
       <span class="sympick-cur">${esc(cur || I18N.t("markets.symbol"))}</span>
+      <b class="sympick-px mono" data-sym-px="${esc(cur)}">${esc(symbolTickText(cur))}</b>
       ${icon("chevron")}
     </button>
     <div class="sympick-pop" id="${pick}-pop" hidden>
@@ -5504,12 +5561,7 @@ function openPropFocus() {
   show("settings");
 }
 
-function closePropFocus() {
-  const back = S._setFocusFrom || "backtest";
-  S._setFocus = "";
-  S._setFocusFrom = "";
-  show(back);
-}
+function closePropFocus() { closeSetFocus(); }
 
 function show(view, opts) {
   opts = opts || {};
@@ -5667,6 +5719,9 @@ function show(view, opts) {
     stage.innerHTML = views[view] ? views[view]() : "";
     I18N.apply(stage);
     bindView(view);
+    /* The order buttons last, once they are on the page and the theme
+       has had its say about what colour they are. See paintActionInk. */
+    paintActionInk(stage);
     /* The whole document, not the stage. A view's own selects are only
        some of the selects it puts on screen - the rest are in sheets
        and drawers parented to <body>, where a stage-only pass never
@@ -6740,6 +6795,9 @@ function paintTicketPrices() {
      already the function the tick wakes up. */
   paintTicketSteps(sym, tick);
   paintTicketRisk();
+  /* The buttons are redrawn with the ticket, so the ink is measured
+     again here rather than only when the view mounts. */
+  paintActionInk(document);
 }
 
 /**
@@ -7587,6 +7645,146 @@ function btProp() {
     try { S._btProp = localStorage.getItem("aurion.btProp") === "1"; } catch { S._btProp = false; }
   }
   return S._btProp === true;
+}
+
+/* ===========================================================================
+   Robot settings that belong to the backtest and to nothing else
+   ---------------------------------------------------------------------------
+   Asked for in these words: "make the backtest trade according to the
+   robot's settings, the way it is traded in reality, and add a section
+   in the backtest that goes into the robot settings so a run can be
+   made with the settings chosen there - like the way it goes to the
+   prop settings page - but these robot settings must not be applied to
+   the real robot, they must be backtest-only."
+
+   The replay already honoured the LIVE lot mode, lot size and
+   open-trade cap, which is what "the way it is traded in reality"
+   means and is the right default. What was missing is the other half:
+   a way to answer "what if the robot were set up differently" without
+   touching the robot that is running.
+
+   So these settings live in the browser, never in the engine's
+   configuration, and travel with the run as a one-off override in the
+   request body. Nothing here is ever POSTed to /api/auto or /api/robot,
+   which is the whole guarantee: the live robot cannot be changed from
+   this page even by accident, because there is no call that would do
+   it. The engine applies the override to that single replay and keeps
+   its own settings; see trader.backtest.
+   =========================================================================== */
+
+const LS_BT_ROBOT = "aurion.bt.robot";
+const LS_BT_ROBOT_ON = "aurion.bt.robot.on";
+
+/** What the live robot is set to right now - the honest default. */
+function liveRobotCfg() {
+  const st = (S.snap && S.snap.strategy) || {};
+  return {
+    volume_mode: String(st.volume_mode || "auto") === "manual" ? "manual" : "auto",
+    manual_volume: Number(st.manual_volume ?? 0.1) || 0.1,
+    max_open_trades: Math.max(1, Math.round(Number(st.max_open_trades ?? 2) || 2)),
+    min_confidence: Number(st.min_ai_confidence ?? 0.35) || 0.35,
+  };
+}
+
+/** Clamp a stored or typed override into something the engine will accept. */
+function cleanRobotCfg(raw) {
+  const base = liveRobotCfg();
+  const o = raw && typeof raw === "object" ? raw : {};
+  const num = (v, fallback, lo, hi) => {
+    const n = Number(v);
+    return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : fallback;
+  };
+  return {
+    volume_mode: String(o.volume_mode || base.volume_mode) === "manual" ? "manual" : "auto",
+    manual_volume: num(o.manual_volume, base.manual_volume, 0.01, 1000),
+    max_open_trades: Math.round(num(o.max_open_trades, base.max_open_trades, 1, 20)),
+    min_confidence: num(o.min_confidence, base.min_confidence, 0.05, 0.95),
+  };
+}
+
+/** The backtest's own robot settings, seeded from the live ones. */
+function btRobotCfg() {
+  if (!S._btRobotCfg) {
+    let stored = null;
+    try { stored = JSON.parse(localStorage.getItem(LS_BT_ROBOT) || "null"); } catch { stored = null; }
+    S._btRobotCfg = cleanRobotCfg(stored);
+  }
+  return S._btRobotCfg;
+}
+
+function setBtRobotCfg(patch) {
+  S._btRobotCfg = cleanRobotCfg({ ...btRobotCfg(), ...(patch || {}) });
+  try { localStorage.setItem(LS_BT_ROBOT, JSON.stringify(S._btRobotCfg)); } catch { /* */ }
+  return S._btRobotCfg;
+}
+
+/** Throw the overrides away and follow the live robot again. */
+function resetBtRobotCfg() {
+  S._btRobotCfg = liveRobotCfg();
+  try { localStorage.setItem(LS_BT_ROBOT, JSON.stringify(S._btRobotCfg)); } catch { /* */ }
+  return S._btRobotCfg;
+}
+
+/** Are the overrides armed for the next run? Off means "use the live ones". */
+function btRobotOn() {
+  if (S._btRobotOn == null) {
+    try { S._btRobotOn = localStorage.getItem(LS_BT_ROBOT_ON) === "1"; } catch { S._btRobotOn = false; }
+  }
+  return S._btRobotOn === true;
+}
+
+function setBtRobotOn(on) {
+  S._btRobotOn = Boolean(on);
+  try { localStorage.setItem(LS_BT_ROBOT_ON, S._btRobotOn ? "1" : "0"); } catch { /* */ }
+}
+
+/** The one-line summary printed under the switch on the backtest page. */
+function btRobotSummaryHtml() {
+  const c = btRobotOn() ? btRobotCfg() : liveRobotCfg();
+  const lot = c.volume_mode === "manual"
+    ? `${I18N.t("strategies.lot_manual")} ${fmt(c.manual_volume, 2)}`
+    : I18N.t("strategies.lot_auto");
+  const bits = [
+    lot,
+    `${I18N.t("risk.max_trades")}: ${fmt(c.max_open_trades, 0)}`,
+    `${I18N.t("strategies.min_conf")}: ${Math.round(c.min_confidence * 100)}%`,
+  ];
+  return `<div class="bt-robot-caps">${bits
+    .map((b) => `<span class="pill tiny">${esc(b)}</span>`)
+    .join("")}</div>`;
+}
+
+/* The settings page, opened as the backtest's own robot page.
+   Same shape as openPropFocus - a mode on Settings, remembering where
+   the trader came from - because the two pages answer the same kind of
+   question and must come back the same way. */
+function openBtRobotFocus() {
+  S._setFocus = "btrobot";
+  S._setFocusFrom = S.view || "backtest";
+  show("settings");
+}
+
+/** Whichever focused settings page is open, this is the way out of it. */
+function closeSetFocus() {
+  const back = S._setFocusFrom || "backtest";
+  S._setFocus = "";
+  S._setFocusFrom = "";
+  show(back);
+}
+
+/**
+ * The round way back, riding above the page.
+ *
+ * Asked for: "the back-to-backtest buttons on these two pages should
+ * be a circle that travels with the user, with a suitable icon, so
+ * they can get back to the backtest easily." It is fixed to the
+ * viewport rather than placed in the header, so scrolling a long form
+ * never leaves the trader hunting for the exit.
+ */
+function focusBackFabHtml() {
+  const label = I18N.t("risk.back_to_bt");
+  return `<button type="button" class="set-back-fab" id="set-focus-fab"
+      title="${esc(label)}" aria-label="${esc(label)}">${icon("back")}</button>`;
 }
 
 /** Whether this licence may test by prop rules. One place, three readers. */
@@ -11369,6 +11567,27 @@ const views = {
             </div>
           </div>
         </div>
+        <!-- The robot's own settings, for this run only.
+             Beside the prop switch because they are the same kind of
+             decision - "by whose rules" - and because the route to the
+             page that sets them belongs next to the switch that arms
+             them. Unticked, the replay uses whatever the live robot is
+             set to, which is what makes a backtest comparable to the
+             real thing; ticked, it uses the numbers on that page and
+             the live robot is not touched either way. -->
+        <div class="bt-prop bt-robot-row" id="bt-robot-row">
+          <label class="chk">
+            <input type="checkbox" id="bt-robot-use"${btRobotOn() ? " checked" : ""}>
+            <span>${esc(I18N.t("bt.robot_cfg_use"))}</span>
+          </label>
+          <button class="btn tiny ghost" id="bt-robot-go" type="button">${icon("bolt")} ${esc(I18N.t("bt.robot_cfg"))}</button>
+          <div class="bt-prop-reveal is-on" id="bt-robot-reveal">
+            <div class="bt-prop-reveal-in">
+              <p class="sub bt-prop-hint">${esc(I18N.t(btRobotOn() ? "bt.robot_cfg_own" : "bt.robot_cfg_live"))}</p>
+              ${btRobotSummaryHtml()}
+            </div>
+          </div>
+        </div>
         </section>
         <section class="bt-step">
         <h4 class="bt-step-h"><i>3</i>${esc(I18N.t("bt.step_when"))}</h4>
@@ -11524,8 +11743,59 @@ const views = {
      * the form, its bindings and its live-apply path have to be the
      * same ones - a second copy of the prop form is two places to fix
      * every prop bug. */
+    /* The backtest's own robot settings. Same focused shape as the
+       prop page and reached the same way, but a form of its own
+       rather than the live robot panel: everything on that panel
+       POSTs as you touch it, and the one thing this page must never
+       do is change the robot that is trading. See btRobotCfg. */
+    if (S._setFocus === "btrobot") {
+      const c = btRobotCfg();
+      return `<div class="set-desk stx is-focus">
+        ${focusBackFabHtml()}
+        <div class="set-main">
+          <section class="set-block" id="set-btrobot">
+            <header class="stx-head set-focus-head">
+              <button class="btn tiny ghost set-back" id="set-focus-back" type="button">
+                ${icon("back")} ${esc(I18N.t("risk.back_to_bt"))}
+              </button>
+              <h2 class="set-title">${I18N.t("bt.robot_cfg")}</h2>
+              <p class="stx-why sub">${I18N.t("bt.robot_cfg_hint")}</p>
+            </header>
+            <p class="sub btr-warn">${icon("shield")} ${esc(I18N.t("bt.robot_cfg_safe"))}</p>
+            <div class="btr-form">
+              <div class="field">
+                <span id="btr-vm-label">${I18N.t("strategies.lot_title")}</span>
+                <div class="pc-seg" id="btr-vm" role="group" aria-labelledby="btr-vm-label">
+                  <button type="button" data-btr-vm="auto" class="${c.volume_mode !== "manual" ? "on" : ""}">${I18N.t("strategies.lot_auto")}</button>
+                  <button type="button" data-btr-vm="manual" class="${c.volume_mode === "manual" ? "on" : ""}">${I18N.t("strategies.lot_manual")}</button>
+                </div>
+              </div>
+              <label class="field" id="btr-vol-field"${c.volume_mode === "manual" ? "" : " hidden"}>
+                <span>${I18N.t("strategies.lot_value")}</span>
+                <input class="ctrl mono" id="btr-vol" type="number" step="0.01" min="0.01" max="1000" value="${esc(String(c.manual_volume))}">
+              </label>
+              <label class="field">
+                <span>${I18N.t("risk.max_trades")}</span>
+                <input class="ctrl mono" id="btr-max" type="number" step="1" min="1" max="20" value="${esc(String(c.max_open_trades))}">
+              </label>
+              <div class="field conf-field">
+                <span class="conf-head">${I18N.t("strategies.min_conf")}<b class="mono conf-pct" id="btr-conf-pct">${Math.round(c.min_confidence * 100)}%</b></span>
+                <input id="btr-conf" type="range" step="0.01" min="0.05" max="0.95" value="${esc(String(c.min_confidence))}"
+                       aria-label="${esc(I18N.t("strategies.min_conf"))}">
+              </div>
+            </div>
+            <div class="btr-foot">
+              <button class="btn tiny ghost" id="btr-reset" type="button">${icon("refresh")} ${esc(I18N.t("bt.robot_cfg_reset"))}</button>
+              <button class="btn tiny" id="btr-done" type="button">${icon("flask")} ${esc(I18N.t("risk.back_to_bt"))}</button>
+            </div>
+          </section>
+        </div>
+      </div>`;
+    }
+
     if (S._setFocus === "prop") {
       return `<div class="set-desk stx is-focus">
+        ${focusBackFabHtml()}
         <div class="set-main">
           <section class="set-block" id="set-prop">
             <header class="stx-head set-focus-head">
@@ -12806,6 +13076,12 @@ function paintWatchlist() {
 function paintLivePrice(symbol) {
   if (!symbol) return;
   patchWatchRow(symbol);
+  /* The selectors, whichever page they are on and whether or not
+     this is the symbol they are set to: an open list shows every
+     instrument and all of them are moving. Guarded because the
+     live-price test harness lifts this function out on its own,
+     where no selector exists to paint. */
+  if (typeof paintSymbolTicks === "function") paintSymbolTicks();
   if (symbol === S.symbol) {
     const lbl = $("tick-lbl");
     if (lbl) {
@@ -14062,6 +14338,146 @@ function showSetTab(id) {
     if (stage) { try { stage.scrollTop = 0; } catch { /* */ } }
   }
 }
+/* ===========================================================================
+   Black ink or white ink on the order buttons
+   ---------------------------------------------------------------------------
+   Reported: "buy and sell should have black or white text depending on
+   their own colour, so the text can be read."
+
+   The buttons were written with one fixed near-black ink against a
+   gradient the theme owns. That is readable on the default mint and
+   unreadable the moment somebody picks a deep accent - and the desk
+   lets them pick any accent at all, so this cannot be decided in the
+   stylesheet.
+
+   So it is measured. The button's real painted colour is read back off
+   the element - including the gradient, where every stop is averaged,
+   because a two-stop gradient has no single colour and the average is
+   the honest answer for a label sitting across the middle of it - and
+   the ink is whichever of black and white stands further from it. The
+   test is relative luminance with the sRGB transfer curve undone, not
+   a plain average: the eye reads green as far brighter than blue, and
+   a plain average calls a saturated blue "light" and writes black on
+   it.
+   =========================================================================== */
+
+/** The rgb triplets in a CSS colour or gradient, in source order. */
+function cssColorStops(text) {
+  const out = [];
+  const re = /rgba?\(([^)]+)\)/g;
+  let m;
+  while ((m = re.exec(String(text || "")))) {
+    const parts = m[1].split(/[\s,/]+/).filter(Boolean).map(Number);
+    if (parts.length < 3 || parts.some((n) => !Number.isFinite(n))) continue;
+    /* A fully transparent stop is not a colour anybody sees. */
+    if (parts.length > 3 && parts[3] === 0) continue;
+    out.push([parts[0], parts[1], parts[2]]);
+  }
+  return out;
+}
+
+/** Relative luminance, 0 (black) to 1 (white), per WCAG. */
+function colorLuminance(rgb) {
+  const lin = rgb.slice(0, 3).map((v) => {
+    const c = Math.max(0, Math.min(1, Number(v) / 255));
+    return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+  });
+  return 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2];
+}
+
+/**
+ * The ink to write on this background: pure black or pure white.
+ *
+ * Both are compared properly rather than switched at a fixed
+ * luminance of 0.5: the crossover for the WCAG contrast formula is
+ * near 0.18, and a mid-grey button given black text at 0.49 and white
+ * at 0.51 is wrong on both sides of the line.
+ */
+function readableInk(rgb) {
+  const l = colorLuminance(rgb);
+  const onBlack = (l + 0.05) / 0.05;
+  const onWhite = 1.05 / (l + 0.05);
+  return onBlack >= onWhite ? "#000000" : "#ffffff";
+}
+
+/** The ink for one element, or "" when nothing on it can be measured. */
+function elementInk(el) {
+  if (!el || typeof getComputedStyle !== "function") return "";
+  const cs = getComputedStyle(el);
+  const stops = cssColorStops(cs.backgroundImage).concat(cssColorStops(cs.backgroundColor));
+  if (!stops.length) return "";
+  const avg = [0, 1, 2].map((i) => stops.reduce((a, c) => a + c[i], 0) / stops.length);
+  return readableInk(avg);
+}
+
+/** Every order button inside `root` gets the ink its own colour needs. */
+function paintActionInk(root) {
+  const host = root || document;
+  if (!host || typeof host.querySelectorAll !== "function") return;
+  const buttons = host.querySelectorAll(".ct-side, #ex-buy, #ex-sell");
+  for (const el of buttons) {
+    const ink = elementInk(el);
+    if (!ink) continue;
+    el.style.color = ink;
+    /* The sub-label and the price inside the button are dimmed with
+       opacity rather than a second colour, so one variable is enough
+       for the whole button. */
+    el.style.setProperty("--act-ink", ink);
+  }
+}
+
+/**
+ * The backtest's own robot page.
+ *
+ * Every handler here writes to localStorage and nowhere else. There
+ * is deliberately no API call in this function: that absence is what
+ * guarantees the page cannot change the robot that is trading real
+ * money, which is the condition the page was asked for under.
+ */
+function bindBtRobotFocus() {
+  const seg = $("btr-vm");
+  if (seg) seg.onclick = (e) => {
+    const btn = e.target.closest && e.target.closest("[data-btr-vm]");
+    if (!btn) return;
+    const mode = btn.getAttribute("data-btr-vm") === "manual" ? "manual" : "auto";
+    setBtRobotCfg({ volume_mode: mode });
+    for (const b of seg.querySelectorAll("[data-btr-vm]")) {
+      b.classList.toggle("on", b.getAttribute("data-btr-vm") === mode);
+    }
+    const field = $("btr-vol-field");
+    if (field) field.hidden = mode !== "manual";
+  };
+  const vol = $("btr-vol");
+  if (vol) vol.onchange = () => {
+    setBtRobotCfg({ manual_volume: vol.value });
+    vol.value = String(btRobotCfg().manual_volume);
+  };
+  const max = $("btr-max");
+  if (max) max.onchange = () => {
+    setBtRobotCfg({ max_open_trades: max.value });
+    max.value = String(btRobotCfg().max_open_trades);
+  };
+  const conf = $("btr-conf");
+  if (conf) conf.oninput = () => {
+    const c = setBtRobotCfg({ min_confidence: conf.value });
+    const pct = $("btr-conf-pct");
+    if (pct) pct.textContent = Math.round(c.min_confidence * 100) + "%";
+  };
+  const reset = $("btr-reset");
+  if (reset) reset.onclick = () => {
+    resetBtRobotCfg();
+    /* Re-rendered rather than patched field by field: "follow the
+       live robot again" changes every control on the page at once,
+       and five separate writes is five chances to leave one stale. */
+    show("settings");
+    toast(I18N.t("bt.robot_cfg_reset_done"));
+  };
+  for (const id of ["set-focus-back", "set-focus-fab", "btr-done"]) {
+    const b = $(id);
+    if (b) b.onclick = () => closeSetFocus();
+  }
+}
+
 function bindView(view) {
   if (view === "command") {
     const b = $("go-settings"); if (b) b.onclick = () => show("settings");
@@ -14448,6 +14864,23 @@ function bindView(view) {
     };
     const propGo = $("bt-prop-go");
     if (propGo) propGo.onclick = () => openPropFocus();
+    const robotGo = $("bt-robot-go");
+    if (robotGo) robotGo.onclick = () => openBtRobotFocus();
+    const robotUse = $("bt-robot-use");
+    if (robotUse) robotUse.onchange = () => {
+      setBtRobotOn(robotUse.checked);
+      /* Repaint the one line that changes rather than the page: this
+         switch sits in the middle of a form the trader is filling in,
+         and re-rendering it would take the focus off whatever they
+         were typing. */
+      const rev = $("bt-robot-reveal");
+      if (rev) {
+        const hint = rev.querySelector(".bt-prop-hint");
+        if (hint) hint.textContent = I18N.t(robotUse.checked ? "bt.robot_cfg_own" : "bt.robot_cfg_live");
+        const caps = rev.querySelector(".bt-robot-caps");
+        if (caps) caps.outerHTML = btRobotSummaryHtml();
+      }
+    };
     const stopBt = $("bt-stop");
     if (stopBt) stopBt.onclick = () => cancelBacktest();
     const goBt = $("h-bt");
@@ -14539,11 +14972,17 @@ function bindView(view) {
     /* The focused prop page has no rail, no sheet and none of the
        other sections, so binding them would be binding nothing. Only
        the prop form and the way back exist here. */
+    if (S._setFocus === "btrobot") {
+      bindBtRobotFocus();
+      return;
+    }
     if (S._setFocus === "prop") {
       bindPropForm();
       bindPropEnable();
-      const back = $("set-focus-back");
-      if (back) back.onclick = () => closePropFocus();
+      for (const id of ["set-focus-back", "set-focus-fab"]) {
+        const b = $(id);
+        if (b) b.onclick = () => closeSetFocus();
+      }
       // Without a licence this page is the upgrade card, and the
       // card's links are wired at the tail of this function that the
       // early return skips.
@@ -18568,6 +19007,11 @@ async function startBacktest(opts) {
     // The engine reads the desk's own prop profile when this is set,
     // whatever the live prop switch says. See trader.backtest_run.
     if (prop) body.prop = true;
+    /* The robot settings this run is to be replayed under, when the
+       trader armed the backtest's own. Sent with the run and applied
+       to the run: the engine keeps its live configuration, which is
+       why a test can be made of a setup nobody is trading. */
+    if (btRobotOn()) body.robot = { ...btRobotCfg() };
     if (from) body.from = from;
     if (to) body.to = to;
     const r = await postBacktestWhenHistoryIsReady(body);

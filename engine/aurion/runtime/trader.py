@@ -184,6 +184,48 @@ def _as_float(value: Any) -> float:
     return out if out == out and out not in (float("inf"), float("-inf")) else 0.0
 
 
+def _backtest_robot_cfg(raw: Any) -> dict[str, Any] | None:
+    """Robot settings sent with a backtest, clamped, or None.
+
+    The desk keeps these in the browser and sends them with the run,
+    so they arrive unvalidated and are treated as such: anything that
+    is not a number inside the range the live settings themselves
+    allow is dropped rather than corrected towards a default, because
+    a silently corrected lot size produces a result about a robot
+    nobody described.
+
+    An empty dict is None: "override with nothing" is not an override.
+    """
+    if not isinstance(raw, dict):
+        return None
+
+    def num(key: str, lo: float, hi: float) -> float | None:
+        if key not in raw:
+            return None
+        try:
+            val = float(raw.get(key))
+        except (TypeError, ValueError):
+            return None
+        if val != val:  # NaN
+            return None
+        return min(hi, max(lo, val))
+
+    out: dict[str, Any] = {}
+    mode = str(raw.get("volume_mode") or "").lower()
+    if mode in ("auto", "manual"):
+        out["volume_mode"] = mode
+    lot = num("manual_volume", 0.01, 1000.0)
+    if lot is not None:
+        out["manual_volume"] = lot
+    cap = num("max_open_trades", 1, 20)
+    if cap is not None:
+        out["max_open_trades"] = int(round(cap))
+    conf = num("min_confidence", 0.0, 1.0)
+    if conf is not None:
+        out["min_confidence"] = conf
+    return out or None
+
+
 def _period_shortfall(asked_from: Any, tested_from: Any) -> int:
     """Days of the requested period that no bar could be found for.
 
@@ -8005,6 +8047,23 @@ class Trader:
         # carries the shortfall so the desk can say so plainly.
         shortfall = _period_shortfall(body.get("from"), tested_from)
 
+        # Robot settings for THIS RUN only.
+        #
+        # Asked for: "the backtest should trade by the robot's
+        # settings, the way it really trades - and add a way to go
+        # into the robot settings from the backtest and run with what
+        # is set there, but those settings must not be applied to the
+        # real robot."
+        #
+        # The first half was already true: the replay is handed the
+        # live lot mode, lot size and open-trade cap below, and that
+        # stays the default. This is the second half. The override
+        # arrives with the request, is clamped here, and is passed
+        # down to this one replay. Nothing in this path writes to
+        # self.volume_mode, self.manual_volume or self.max_open_trades,
+        # and that is the guarantee the desk's page is built on: the
+        # robot that is trading cannot be reconfigured by a backtest.
+        robot_cfg = _backtest_robot_cfg(body.get("robot"))
         spec = body.get("strategy") or {"kind": "builtin", "name": "ema_rsi", "params": body.get("params") or {}}
         # The robot on its own, with no strategy underneath it. Its one
         # setting is the confidence floor, and the honest value for it
@@ -8012,7 +8071,10 @@ class Trader:
         # the replay answers for a default nobody trades.
         if str(spec.get("kind") or "") == "robot" or str(spec.get("name") or "").lower() == "robot":
             params = dict(spec.get("params") or {})
-            params.setdefault("min_confidence", float(getattr(self, "min_ai_confidence", 0.35) or 0.0))
+            floor = float(getattr(self, "min_ai_confidence", 0.35) or 0.0)
+            if robot_cfg and robot_cfg.get("min_confidence") is not None:
+                floor = float(robot_cfg["min_confidence"])
+            params.setdefault("min_confidence", floor)
             spec = {**spec, "kind": "robot", "name": "robot", "params": params}
         try:
             inst = self.loader.build(spec)
@@ -8079,9 +8141,15 @@ class Trader:
             "started": started,
             # Stated, so the result can be read against the settings it
             # was produced under rather than assumed to be defaults.
-            "volume_mode": str(getattr(self, "volume_mode", "auto")),
-            "manual_volume": float(getattr(self, "manual_volume", 0.0) or 0.0),
-            "max_open": int(self._total_cap()),
+            "volume_mode": str((robot_cfg or {}).get("volume_mode") or getattr(self, "volume_mode", "auto")),
+            "manual_volume": float(
+                (robot_cfg or {}).get("manual_volume", getattr(self, "manual_volume", 0.0)) or 0.0
+            ),
+            "max_open": int((robot_cfg or {}).get("max_open_trades") or self._total_cap()),
+            # Said plainly on the run, so a result produced under
+            # settings the live robot does not have is never mistaken
+            # for one that was.
+            "robot_override": bool(robot_cfg),
             # Stated on the accepted run, so the desk can label the
             # replay as a prop replay from the first progress tick
             # rather than only once the result lands.
@@ -8098,6 +8166,7 @@ class Trader:
                 # day the trader picked. See _run_backtest.
                 int(window.get("warmup") or 0),
                 prop_profile,
+                robot_cfg,
             ),
             name=f"aurion-backtest-{symbol}",
         )
@@ -8238,6 +8307,7 @@ class Trader:
         started: str,
         prepended: int = 0,
         prop_profile: dict[str, Any] | None = None,
+        robot_cfg: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """The replay itself, off the request path, reporting as it goes.
 
@@ -8298,9 +8368,14 @@ class Trader:
             result = await asyncio.to_thread(
                 self.backtester.run, inst, bars, symbol, timeframe, equity,
                 self._backtest_point_value(symbol), warmup, None, report,
-                str(getattr(self, "volume_mode", "auto")),
-                float(getattr(self, "manual_volume", 0.0) or 0.0),
-                int(self._total_cap()),
+                # The backtest's own robot settings when the trader
+                # armed them, the live ones otherwise. Read here and
+                # never written back.
+                str((robot_cfg or {}).get("volume_mode") or getattr(self, "volume_mode", "auto")),
+                float(
+                    (robot_cfg or {}).get("manual_volume", getattr(self, "manual_volume", 0.0)) or 0.0
+                ),
+                int((robot_cfg or {}).get("max_open_trades") or self._total_cap()),
                 self._backtest_pip_size(symbol),
                 # Read once per bar inside the replay. This is the only
                 # thing that can stop a run already in the worker
