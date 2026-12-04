@@ -7003,6 +7003,12 @@ html[dir="rtl"] .ccx-fig-k{ letter-spacing:0; text-transform:none }
    until it turned amber. */
 .ccx{ --ccx-dir:90deg }
 html[dir="rtl"] .ccx{ --ccx-dir:270deg }
+/* The same idea for a corner rather than a direction: the wash sits on
+   the leading corner, and on an RTL desk that is the other one. Kept
+   in its own rule so the one line the layout test pins stays the one
+   line it pins. */
+.ccx{ --ccx-wash-x:0% }
+html[dir="rtl"] .ccx{ --ccx-wash-x:100% }
 
 /* The connection row spans both columns and wraps, because the number
    of attached charts is not something the layout can predict. */
@@ -7096,9 +7102,15 @@ html[dir="rtl"] :is(.ccx-risk,.ccx-ref) > h3{ letter-spacing:0; text-transform:n
   display:grid; gap:14px 22px;
   grid-template-columns:repeat(auto-fit, minmax(118px, 1fr));
 }
+/* Each reference figure on its own small plate. As bare label-over-
+   value pairs on the card's own background they ran together into a
+   grid of grey text; a faint surface and a radius give each one an
+   edge to be read against, which is the whole job of this row. */
 .ccx-ref-row{
   display:flex; flex-direction:column; align-items:flex-start; gap:3px;
   min-inline-size:0; font-size:12px;
+  padding:9px 12px; border-radius:var(--radius-sm, 10px);
+  background:rgb(var(--wash) / .045); border:1px solid var(--line);
 }
 
 .ccx-ref-row > span{ color:var(--muted); min-inline-size:0 }
@@ -7115,8 +7127,45 @@ html[dir="rtl"] :is(.ccx-risk,.ccx-ref) > h3{ letter-spacing:0; text-transform:n
  * itself - it is the top half of one - so it carries no padding,
  * border or background of its own; .ccx-acct has them.
  */
-.ccx-acct{ display:flex; flex-direction:column }
+.ccx-acct{
+  display:flex; flex-direction:column; position:relative; overflow:hidden;
+  /* A wash of the accent from the top corner. The card has carried the
+     page's most important figure for a long time while looking exactly
+     like the four cards under it; this gives it a surface of its own
+     without adding a border, a shadow or a second colour. */
+  background-image:radial-gradient(120% 90% at var(--ccx-wash-x, 0%) 0%,
+    rgb(var(--accent-rgb, 124 108 255) / .07), transparent 62%);
+}
 .ccx-acct > .ccx-head{ padding:0; border:0; background:none; box-shadow:none }
+
+/* The identity, rebuilt as a row: mark, name, link state. */
+.ccx-id-top{ display:flex; align-items:center; gap:10px; flex-wrap:wrap }
+.ccx-id-name{ min-inline-size:0 }
+/* One letter of the broker's name, as a plate. It is the quickest
+   possible answer to "which account am I looking at" on a desk where
+   two of them are open, and it costs nothing the network has to send. */
+.ccx-mark{
+  flex:none; inline-size:34px; block-size:34px; border-radius:var(--radius-md, 12px);
+  display:grid; place-items:center; font-size:15px; font-weight:700;
+  color:var(--accent-ink, #fff);
+  /* Top to bottom, not on a diagonal: a diagonal has a leading edge,
+     and a leading edge has to be mirrored on an RTL desk. This one
+     reads the same either way round. */
+  background:linear-gradient(to bottom,
+    rgb(var(--accent-rgb, 124 108 255) / .9), rgb(var(--accent-rgb, 124 108 255) / .55));
+  border:1px solid rgb(var(--accent-rgb, 124 108 255) / .35);
+}
+.ccx-id-login{ margin:1px 0 0; font-size:12px; color:var(--muted); unicode-bidi:plaintext }
+/* The link state as a chip. A dot AND a word, so it is not read by
+   colour alone, and it sits with the identity it qualifies rather than
+   in a separate strip of badges further down the page. */
+.ccx-link{
+  margin-inline-start:auto; display:inline-flex; align-items:center; gap:6px;
+  padding:3px 10px; border-radius:var(--radius-pill, 999px);
+  border:1px solid var(--line); background:rgb(var(--wash) / .06);
+  font-size:11.5px; font-weight:600; color:var(--muted); white-space:nowrap;
+}
+.ccx-link.is-on{ color:var(--ink) }
 /* The rule INSIDE the container: watched figures above, looked-up
    figures below. Faded at both ends so it reads as a division of one
    surface rather than as the edge of two. */

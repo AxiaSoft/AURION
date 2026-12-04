@@ -1919,7 +1919,20 @@
     "vp_poc": "Point of control",
     "vp_vaband": "Value area high and low",
     "vp_labels": "Price labels",
-    "vp_note": "Each bar's volume is spread over the prices it traded through. Without tick data that is an estimate, not a tape."
+    "vp_note": "Each bar's volume is spread over the prices it traded through. Without tick data that is an estimate, not a tape.",
+    "vp_volume": "Volume shown as",
+    "vp_v_total": "Total",
+    "vp_v_updown": "Up/Down",
+    "vp_v_delta": "Delta",
+    "vp_layout": "Rows set by",
+    "vp_l_rows": "Row count",
+    "vp_l_ticks": "Price per row",
+    "vp_ticks": "Price per row",
+    "vp_extend": "Keep following new bars",
+    "vp_fit": "Height follows the bars",
+    "vp_devpoc": "Developing point of control",
+    "vp_devva": "Developing value area",
+    "vp_box": "Shade behind the rows"
   },
   "quit": {
     "menu": "Shut AURION down",

@@ -1509,25 +1509,61 @@
      * the drawing SAYS; the rest change where it sits. They are in
      * that order for that reason.
      */
-    profile: (d) => range({
-      label: tt("chart.vp_rows", "Rows"), attr: 'data-prop-num="vpRows"',
-      min: 8, max: 200, step: 1, value: Number(d.vpRows || 24), dp: 0,
-    }) + range({
-      label: tt("chart.vp_va", "Value area"), attr: 'data-prop-num="vpValueArea"',
-      min: 50, max: 95, step: 1, value: Number(d.vpValueArea || 70), dp: 0, unit: "%",
-    }) + range({
-      /* A share of the span the profile was drawn over, which is also
-         what the grip on the chart sets - the slider and the drag are
-         the same edit, and neither can disagree with the other. */
-      label: tt("chart.vp_width", "Histogram width"), attr: 'data-prop-num="vpWidth"',
-      min: 5, max: 100, step: 1, value: Number(d.vpWidth || 40), dp: 0, unit: "%",
-    }) + `<div class="tvo-row"><span>${esc(tt("chart.vp_side", "Grows from"))}</span>
-      <span class="tvo-choice">
-        <button type="button" data-prop-off="vpRight" class="${d.vpRight ? "" : "on"}">${esc(tt("chart.left", "Left"))}</button>
-        <button type="button" data-prop-on="vpRight" class="${d.vpRight ? "on" : ""}">${esc(tt("chart.right", "Right"))}</button>
-      </span></div>
-      <label class="tvo-row"><span>${esc(tt("chart.vp_split", "Split buying and selling"))}</span>
-        <input type="checkbox" data-prop-bool="vpSplit" ${d.vpSplit === false ? "" : "checked"} /></label>
+    profile: (d) => {
+      const mode = d.vpVolume || (d.vpSplit === false ? "total" : "updown");
+      const byTicks = d.vpLayout === "ticks";
+      const pick = (prop, value, label) => `<button type="button"
+        data-prop-set="${prop}" data-prop-value="${esc(value)}"
+        class="${(prop === "vpVolume" ? mode : (byTicks ? "ticks" : "rows")) === value ? "on" : ""}"
+        >${esc(label)}</button>`;
+      return `<div class="tvo-row"><span>${esc(tt("chart.vp_volume", "Volume shown as"))}</span>
+        <span class="tvo-choice">
+          ${pick("vpVolume", "total", tt("chart.vp_v_total", "Total"))}
+          ${pick("vpVolume", "updown", tt("chart.vp_v_updown", "Up/Down"))}
+          ${pick("vpVolume", "delta", tt("chart.vp_v_delta", "Delta"))}
+        </span></div>
+      <div class="tvo-row"><span>${esc(tt("chart.vp_layout", "Rows set by"))}</span>
+        <span class="tvo-choice">
+          ${pick("vpLayout", "rows", tt("chart.vp_l_rows", "Row count"))}
+          ${pick("vpLayout", "ticks", tt("chart.vp_l_ticks", "Price per row"))}
+        </span></div>`
+      + (byTicks
+        /* Price per row, not row count: the rows mean the same thing
+           whatever the drawn range happens to be, which is what makes
+           a point of control reproducible from one day to the next. */
+        ? `<label class="tvo-row"><span>${esc(tt("chart.vp_ticks", "Price per row"))}</span>
+            <input type="number" step="0.00001" min="0" data-prop-num="vpTicks"
+              value="${esc(d.vpTicks || "")}" /></label>`
+        : range({
+          label: tt("chart.vp_rows", "Rows"), attr: 'data-prop-num="vpRows"',
+          min: 8, max: 200, step: 1, value: Number(d.vpRows || 24), dp: 0,
+        }))
+      + range({
+        label: tt("chart.vp_va", "Value area"), attr: 'data-prop-num="vpValueArea"',
+        min: 50, max: 95, step: 1, value: Number(d.vpValueArea || 70), dp: 0, unit: "%",
+      })
+      + range({
+        /* A share of the span the profile was drawn over, which is also
+           what the grip on the chart sets - the slider and the drag are
+           the same edit, and neither can disagree with the other. */
+        label: tt("chart.vp_width", "Histogram width"), attr: 'data-prop-num="vpWidth"',
+        min: 5, max: 100, step: 1, value: Number(d.vpWidth || 40), dp: 0, unit: "%",
+      })
+      + `<div class="tvo-row"><span>${esc(tt("chart.vp_side", "Grows from"))}</span>
+        <span class="tvo-choice">
+          <button type="button" data-prop-off="vpRight" class="${d.vpRight ? "" : "on"}">${esc(tt("chart.left", "Left"))}</button>
+          <button type="button" data-prop-on="vpRight" class="${d.vpRight ? "on" : ""}">${esc(tt("chart.right", "Right"))}</button>
+        </span></div>
+      <label class="tvo-row"><span>${esc(tt("chart.vp_extend", "Keep following new bars"))}</span>
+        <input type="checkbox" data-prop-bool="vpExtend" ${d.vpExtend ? "checked" : ""} /></label>
+      <label class="tvo-row"><span>${esc(tt("chart.vp_fit", "Height follows the bars"))}</span>
+        <input type="checkbox" data-prop-bool="vpFit" ${d.vpFit === false ? "" : "checked"} /></label>
+      <label class="tvo-row"><span>${esc(tt("chart.vp_devpoc", "Developing point of control"))}</span>
+        <input type="checkbox" data-prop-bool="vpDevPoc" ${d.vpDevPoc ? "checked" : ""} /></label>
+      <label class="tvo-row"><span>${esc(tt("chart.vp_devva", "Developing value area"))}</span>
+        <input type="checkbox" data-prop-bool="vpDevVa" ${d.vpDevVa ? "checked" : ""} /></label>
+      <label class="tvo-row"><span>${esc(tt("chart.vp_box", "Shade behind the rows"))}</span>
+        <input type="checkbox" data-prop-bool="vpBox" ${d.vpBox ? "checked" : ""} /></label>
       <label class="tvo-row"><span>${esc(tt("chart.vp_poc", "Point of control"))}</span>
         <input type="checkbox" data-prop-bool="vpPoc" ${d.vpPoc === false ? "" : "checked"} /></label>
       <label class="tvo-row"><span>${esc(tt("chart.vp_vaband", "Value area high and low"))}</span>
@@ -1535,7 +1571,8 @@
       <label class="tvo-row"><span>${esc(tt("chart.vp_labels", "Price labels"))}</span>
         <input type="checkbox" data-prop-bool="vpLabels" ${d.vpLabels === false ? "" : "checked"} /></label>
       <p class="tvo-note">${esc(tt("chart.vp_note",
-        "Each bar's volume is spread over the prices it traded through. Without tick data that is an estimate, not a tape."))}</p>`,
+        "Each bar's volume is spread over the prices it traded through. Without tick data that is an estimate, not a tape."))}</p>`;
+    },
 
     coords: (d) => {
       /* The chart's own precision, not five places. A gold level read
@@ -2901,6 +2938,16 @@
         const setOff = e.target.closest("[data-prop-off]");
         if (setOff && chart.selected) {
           chart.updateObject(chart.selected.id, { [setOff.dataset.propOff]: false });
+          return;
+        }
+        /* The same idea for a choice of more than two. The value is
+           carried on the button rather than inferred from its
+           position, so adding a fourth mode is a fourth button and
+           not a re-numbering. */
+        const setVal = e.target.closest("[data-prop-set]");
+        if (setVal && chart.selected) {
+          chart.updateObject(chart.selected.id,
+            { [setVal.dataset.propSet]: setVal.dataset.propValue });
           return;
         }
         if (e.target.closest("#tvo-addlevel") && chart.selected) {

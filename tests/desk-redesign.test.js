@@ -1729,6 +1729,58 @@ check("every new string is translated in all three languages", () => {
   if (missing.length) throw new Error("missing: " + missing.join(", "));
 });
 
+/* ---- the account container, modernised, and fenced off from the
+       gate above it (asked for in Persian, in these two words:
+       redesign the account container; put a line between it and
+       "who is trading") ---- */
+
+check("the gate and the account are separated by a line, not by a gap", () => {
+  const at = appJs.indexOf("${gateHtml()}", appJs.indexOf("const views = {"));
+  if (at < 0) throw new Error("the command centre no longer renders the gate");
+  const after = appJs.slice(at, at + 900);
+  const sep = after.indexOf('<hr class="ccx-sep" />');
+  const acct = after.indexOf('class="card ccx-acct"');
+  if (sep < 0) throw new Error("no rule between who-is-trading and the account");
+  if (acct >= 0 && sep > acct) throw new Error("the rule falls after the account card");
+  return "a rule, then the account";
+});
+
+check("the account says which account it is, and whether it is connected", () => {
+  const at = appJs.indexOf('class="card ccx-acct"');
+  const body = appJs.slice(at, at + 2200);
+  for (const want of ["ccx-mark", "ccx-id-login", "ccx-link", "mt5Live()"]) {
+    if (!body.includes(want)) throw new Error("the identity lost " + want);
+  }
+  // Colour alone is not a state: the chip carries a word too.
+  if (!/status\.mt5_live/.test(body) || !/status\.mt5_down/.test(body)) {
+    throw new Error("the link chip reads by colour alone");
+  }
+  return "mark, login, link chip";
+});
+
+check("the account container is given a surface of its own", () => {
+  const flat = appCss.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\s*\n\s*/g, "");
+  if (!/\.ccx-acct\{[^}]*radial-gradient/.test(flat)) {
+    throw new Error("the account card still looks exactly like the cards under it");
+  }
+  // And the wash sits on the leading corner, either way the desk runs.
+  const tight = flat.replace(/\s+/g, "");
+  if (!/html\[dir="rtl"\]\.ccx\{--ccx-wash-x:100%\}/.test(tight)) {
+    throw new Error("the wash does not mirror on a right-to-left desk");
+  }
+  return "a wash, mirrored";
+});
+
+check("the reference figures are plates, not a grid of grey text", () => {
+  const flat = appCss.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\s*\n\s*/g, "");
+  const m = /\.ccx-ref-row\{([^}]*)\}/.exec(flat);
+  if (!m) throw new Error(".ccx-ref-row lost its rule");
+  if (!/border-radius/.test(m[1]) || !/background/.test(m[1])) {
+    throw new Error("each figure still has no edge to be read against");
+  }
+  return "radius and surface";
+});
+
 Promise.all(pending).then(() => {
   const passed = results.filter(Boolean).length;
   console.log(`\ndesk-redesign: ${passed} of ${results.length} checks passed`);

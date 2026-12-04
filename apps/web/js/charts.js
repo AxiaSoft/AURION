@@ -388,44 +388,116 @@ function isVolumeProfile(kind) {
  * Returns null when there is nothing to profile; every caller has to
  * cope with that anyway, because an empty day is a real answer.
  */
-function volumeProfile(rows, bins) {
+/**
+ * The histogram: how much traded at each price, over a set of bars.
+ *
+ * `opts` is what grew when the tool was taken past a single fixed
+ * range:
+ *
+ *   lo, hi        clip the profile to a price band the trader drew,
+ *                 instead of letting the bars decide it. A bar that
+ *                 only partly reaches into the band contributes only
+ *                 the part that does.
+ *   ticks         row height in price, instead of a row count. This
+ *                 is TradingView's "ticks per row": the number of
+ *                 rows then follows from the span, which is what you
+ *                 want when the rows have to mean the same thing on
+ *                 two charts of different height.
+ *
+ * Volume is spread across the rows a bar's high-low covers in
+ * PROPORTION to the overlap, not shared equally between the rows it
+ * touches. The equal share was wrong at both ends of every bar - a
+ * bar reaching one tenth of the way into a row credited that row with
+ * a whole share - and the error lands exactly where the profile is
+ * read, at the edges of a node.
+ */
+function volumeProfile(rows, bins, opts) {
   if (!Array.isArray(rows) || !rows.length) return null;
+  const o = opts || {};
   let lo = Infinity, hi = -Infinity, any = 0;
-  for (const r of rows) {
-    if (!r) continue;
-    const h = Number(r.h), l = Number(r.l);
-    if (!Number.isFinite(h) || !Number.isFinite(l)) continue;
-    if (l < lo) lo = l;
-    if (h > hi) hi = h;
-    any += 1;
+  const bandLo = Number(o.lo), bandHi = Number(o.hi);
+  const banded = Number.isFinite(bandLo) && Number.isFinite(bandHi) && bandHi > bandLo;
+  if (banded) { lo = bandLo; hi = bandHi; any = 1; } else {
+    for (const r of rows) {
+      if (!r) continue;
+      const h = Number(r.h), l = Number(r.l);
+      if (!Number.isFinite(h) || !Number.isFinite(l)) continue;
+      if (l < lo) lo = l;
+      if (h > hi) hi = h;
+      any += 1;
+    }
   }
   if (!any || !Number.isFinite(lo) || !Number.isFinite(hi)) return null;
   if (hi <= lo) { hi = lo + Math.abs(lo || 1) * 1e-6; }
-  const n = Math.max(4, Math.min(400, Math.round(Number(bins) || 24)));
+  /* Row height, or row count - one implies the other. Clamped the
+     same way either way, because the ceiling is about what can be
+     drawn and read, not about how it was asked for. */
+  let n;
+  const ticks = Number(o.ticks);
+  if (Number.isFinite(ticks) && ticks > 0) {
+    n = Math.max(4, Math.min(400, Math.round((hi - lo) / ticks)));
+  } else {
+    n = Math.max(4, Math.min(400, Math.round(Number(bins) || 24)));
+  }
   const step = (hi - lo) / n;
   const up = new Array(n).fill(0);
   const down = new Array(n).fill(0);
   for (const r of rows) {
     if (!r) continue;
-    const h = Number(r.h), l = Number(r.l);
+    let h = Number(r.h), l = Number(r.l);
     if (!Number.isFinite(h) || !Number.isFinite(l)) continue;
+    if (h < l) { const t = h; h = l; l = t; }
+    // Outside the band entirely: it is not part of what was asked for.
+    if (h < lo || l > hi) continue;
+    const top = Math.min(h, hi);
+    const bot = Math.max(l, lo);
     // Tick volume where there is no real volume: it is what the
     // terminal gives for FX, and a profile of zeros is worse than a
     // profile of activity counted in ticks.
     const vol = Math.abs(Number(r.v) || 0) || 1;
+    /* A bar clipped by the band contributes only the clipped part of
+       itself. Without this a single bar spanning the whole chart
+       would dump its entire volume into a band it merely passed
+       through. */
+    const full = h - l;
+    const inBand = full > 0 ? (top - bot) / full : 1;
+    const give = vol * Math.max(0, Math.min(1, inBand));
+    // close >= open is up volume - the convention every profile
+    // tool states, so a level compared across two platforms means
+    // the same thing.
     const rising = Number(r.c) >= Number(r.o);
-    let i0 = Math.floor((l - lo) / step);
-    let i1 = Math.floor((h - lo) / step);
+    const span = top - bot;
+    // A bar that traded at one price all session has no height to
+    // spread across. It is still a real bar, so it goes whole into
+    // the one row it touches rather than vanishing in a division.
+    if (span <= 0) {
+      let i = Math.floor((bot - lo) / step);
+      i = Math.max(0, Math.min(n - 1, i));
+      if (Number(r.c) >= Number(r.o)) up[i] += give; else down[i] += give;
+      continue;
+    }
+    let i0 = Math.floor((bot - lo) / step);
+    let i1 = Math.floor((top - lo) / step);
     i0 = Math.max(0, Math.min(n - 1, i0));
     i1 = Math.max(0, Math.min(n - 1, i1));
-    const share = vol / (i1 - i0 + 1);
     for (let i = i0; i <= i1; i++) {
+      const rowLo = lo + i * step;
+      const rowHi = rowLo + step;
+      const cover = Math.min(top, rowHi) - Math.max(bot, rowLo);
+      const share = give * Math.max(0, cover) / span;
+      if (!share) continue;
       if (rising) up[i] += share; else down[i] += share;
     }
   }
   const total = up.map((v, i) => v + down[i]);
-  let poc = 0, max = 0, sum = 0;
-  total.forEach((v, i) => { sum += v; if (v > max) { max = v; poc = i; } });
+  const delta = up.map((v, i) => v - down[i]);
+  let poc = 0, max = 0, sum = 0, maxAbsDelta = 0;
+  total.forEach((v, i) => {
+    sum += v;
+    if (v > max) { max = v; poc = i; }
+    const d = Math.abs(delta[i]);
+    if (d > maxAbsDelta) maxAbsDelta = d;
+  });
   // The value area: the band around the point of control holding the
   // chosen share of the volume. Grown a bucket at a time towards
   // whichever neighbour is busier, which is how it is defined - not a
@@ -438,11 +510,54 @@ function volumeProfile(rows, bins) {
     if (above >= below) { hiI += 1; held += total[hiI]; } else { loI -= 1; held += total[loI]; }
   }
   return {
-    lo, hi, step, n, up, down, total, max, sum, poc,
+    lo, hi, step, n, up, down, total, delta, max, maxAbsDelta, sum, poc,
     pocPrice: lo + (poc + 0.5) * step,
     vaLow: lo + loI * step,
     vaHigh: lo + (hiI + 1) * step,
   };
+}
+
+/**
+ * Where the point of control and the value area WERE, bar by bar.
+ *
+ * TradingView calls these the developing POC and the developing value
+ * area, and they answer a question a finished profile cannot: not
+ * "where was value", but "which way was it moving while this was
+ * being built". A POC that climbs all session is a different market
+ * from one that flips either side of the same price.
+ *
+ * Computed by re-profiling the range from its start up to each bar.
+ * That is quadratic in the obvious implementation, so the work is
+ * capped: at most `steps` samples across the range, interpolated
+ * between. A stepped line of sixty samples over four hundred bars is
+ * visually identical to one of four hundred and costs a seventh of it.
+ */
+function developingProfile(rows, bins, opts) {
+  if (!Array.isArray(rows) || rows.length < 2) return [];
+  const o = opts || {};
+  const share = Number(o.share) || 0.7;
+  const want = Math.max(2, Math.min(120, Number(o.steps) || 60));
+  const stride = Math.max(1, Math.ceil(rows.length / want));
+  const out = [];
+  for (let i = 0; i < rows.length; i += stride) {
+    const upto = rows.slice(0, i + 1);
+    const prof = volumeProfile(upto, bins, o);
+    if (!prof) continue;
+    const va = valueArea(prof, share);
+    out.push({ i, poc: prof.pocPrice, low: va.low, high: va.high });
+  }
+  /* The last bar always gets its own sample: the developing line has
+     to finish ON the finished profile's levels, or the two disagree
+     at the one place a reader checks them against each other. */
+  const last = rows.length - 1;
+  if (!out.length || out[out.length - 1].i !== last) {
+    const prof = volumeProfile(rows, bins, o);
+    if (prof) {
+      const va = valueArea(prof, share);
+      out.push({ i: last, poc: prof.pocPrice, low: va.low, high: va.high });
+    }
+  }
+  return out;
 }
 
 /**
@@ -458,10 +573,30 @@ function valueArea(prof, share) {
   const t = prof.total;
   let loI = prof.poc, hiI = prof.poc, held = t[prof.poc];
   const need = prof.sum * pct;
-  while (held < need && (loI > 0 || hiI < prof.n - 1)) {
+  /* Grow from the point of control toward whichever neighbour is
+     busier, and STOP BEFORE the row that would carry the band past
+     the target. That last part is the part worth spelling out: a
+     "70% value area" holds slightly under 70%, never over, because
+     the rows are indivisible and overshooting would quietly widen
+     every band by up to one row. Ties go to the row nearer the POC,
+     and a tie on that goes upward - the same order every platform
+     settles on, so our VAH/VAL match a chart read elsewhere. */
+  while (loI > 0 || hiI < prof.n - 1) {
     const below = loI > 0 ? t[loI - 1] : -1;
     const above = hiI < prof.n - 1 ? t[hiI + 1] : -1;
-    if (above >= below) { hiI += 1; held += t[hiI]; } else { loI -= 1; held += t[loI]; }
+    let takeAbove;
+    if (above > below) takeAbove = true;
+    else if (below > above) takeAbove = false;
+    else takeAbove = (hiI + 1 - prof.poc) <= (prof.poc - (loI - 1));
+    if (below < 0) takeAbove = true;
+    if (above < 0) takeAbove = false;
+    const add = takeAbove ? above : below;
+    if (add < 0) break;
+    if (held + add > need && held >= need * 0.0) {
+      if (held > 0) break;
+    }
+    if (takeAbove) { hiI += 1; held += t[hiI]; } else { loI -= 1; held += t[loI]; }
+    if (held >= need) break;
   }
   return { low: prof.lo + loI * prof.step, high: prof.lo + (hiI + 1) * prof.step };
 }
@@ -3651,7 +3786,13 @@ class CandleChart {
     // one anchor. Treat the missing end as the newest bar, which is
     // where "anchored" and "visible" were both reading to; the trader
     // can then drag it, which they never could before.
-    const end2 = Number.isFinite(gb) ? gb : L.start + last;
+    /* Extend right: keep taking bars past the second anchor, including
+       every new one as it prints. TradingView's own option, and the
+       one a trader reaches for when the range they drew is still
+       running - without it the profile of "this morning" stops being
+       the profile of this morning at the next candle. */
+    const end2 = d.vpExtend ? L.start + last
+      : (Number.isFinite(gb) ? gb : L.start + last);
     let i0 = Math.min(ga, end2) - L.start;
     let i1 = Math.max(ga, end2) - L.start;
     if (i1 < 0 || i0 > last) return [];
@@ -3662,54 +3803,107 @@ class CandleChart {
   }
 
   /**
+   * The price band a profile covers: its height.
+   *
+   * Two modes, and the default is the one every profile tool has:
+   * the band is whatever the bars in the range reached, so the
+   * histogram describes all of them. `vpFit === false` means the
+   * trader has set the height by hand - dragged a corner, or simply
+   * moved the drawing - and from then on the band is theirs and the
+   * bars are clipped into it.
+   *
+   * Clipping rather than rescaling is the honest half: a bar that
+   * pokes out of the band contributes only the part inside it (see
+   * volumeProfile), so narrowing the height answers "what traded in
+   * THIS band" instead of redrawing the same profile smaller.
+   */
+  vpBand(L, d, block) {
+    if (d && d.vpFit === false) {
+      const pa = Number(d.a && d.a.p), pb = Number(d.b && d.b.p);
+      if (Number.isFinite(pa) && Number.isFinite(pb) && pa !== pb) {
+        return { lo: Math.min(pa, pb), hi: Math.max(pa, pb), manual: true };
+      }
+    }
+    let lo = Infinity, hi = -Infinity;
+    for (let i = block.i0; i <= block.i1; i++) {
+      const r = L.rows[i];
+      if (!r) continue;
+      const h = Number(r.h), l = Number(r.l);
+      if (Number.isFinite(h) && h > hi) hi = h;
+      if (Number.isFinite(l) && l < lo) lo = l;
+    }
+    if (!Number.isFinite(lo) || !Number.isFinite(hi) || hi <= lo) return null;
+    return { lo, hi, manual: false };
+  }
+
+  /**
    * One block of a volume profile, drawn as a horizontal histogram.
    *
-   * The bars grow from one side of the block. On the repeating models
-   * that side is the block's own left edge, so each session's
-   * histogram sits over the session it describes; on the single ones
-   * it is the chart edge the trader chose, because a profile of six
-   * months of bars has no meaningful "own" edge to grow from.
+   * The bars grow from the block's own edge - the span the trader
+   * drew - so the histogram sits over the bars it describes and
+   * travels with them.
    */
   paintVolumeProfile(L, d, block, color) {
     const ctx = this.ctx;
     const T = chartTheme();
     const rows = L.rows.slice(block.i0, block.i1 + 1);
-    const prof = volumeProfile(rows, d.vpRows || 24);
+    const band = this.vpBand(L, d, block);
+    if (!band) return;
+    /* Row height, two ways of asking for it. "Number of rows" is the
+       readable one and the default; "ticks per row" is the one that
+       makes a level reproducible, because the rows mean the same
+       thing whatever the span happens to be. */
+    const byTicks = d.vpLayout === "ticks";
+    const prof = volumeProfile(rows, d.vpRows || 24, {
+      lo: band.lo, hi: band.hi,
+      ticks: byTicks ? Number(d.vpTicks) || 0 : 0,
+    });
     if (!prof || !prof.max) return;
-    const va = valueArea(prof, (Number(d.vpValueArea) || 70) / 100);
+    const share = (Number(d.vpValueArea) || 70) / 100;
+    const va = valueArea(prof, share);
 
     const blockL = L.xOf(block.i0) - L.bw / 2;
     const blockR = L.xOf(block.i1) + L.bw / 2;
     const right = Boolean(d.vpRight);
     const pct = Math.max(5, Math.min(100, Number(d.vpWidth) || 40)) / 100;
     /* The histogram is a share of the span the trader drew, and it
-       grows from that span's own edge.
-       
-       It used to be measured against the whole plot and pinned to the
-       chart's edge whenever there was only one of them, which is why
-       it read as something the chart was doing rather than something
-       drawn on it: the bars sat in the corner, nowhere near the range
-       they described, and panning slid the two apart.
-       
-       Floored at 24px so a profile drawn over a handful of candles is
-       still legible rather than a sliver. */
+       grows from that span's own edge. Floored at 24px so a profile
+       over a handful of candles is legible rather than a sliver. */
     const room = Math.max(24, blockR - blockL);
     const full = room * pct;
     const baseX = right ? blockR : blockL;
     const dir = right ? -1 : 1;
 
-    const split = d.vpSplit !== false;
+    /* What each row shows. Up/Down is the default and the one most
+       profiles are read in; Total is one bar; Delta is the one that
+       answers "which side was in control at this price" - a single
+       bar either side of the base, signed. */
+    const mode = d.vpVolume || (d.vpSplit === false ? "total" : "updown");
+    const scale = mode === "delta" ? (prof.maxAbsDelta || 1) : (prof.max || 1);
     const yTop = (price) => L.yOf(price);
+    const boxTop = yTop(prof.hi);
+    const boxBot = yTop(prof.lo);
+
     ctx.save();
     ctx.setLineDash([]);
+    /* A plate behind the histogram, so the rows are read against
+       something of their own rather than against the candles. Faint
+       enough to leave the bars underneath visible, which is the
+       point of drawing it over them. */
+    if (d.vpBox) {
+      ctx.globalAlpha = 0.1 * (d.opacity === undefined ? 1 : Number(d.opacity));
+      ctx.fillStyle = color;
+      ctx.fillRect(Math.min(baseX, baseX + dir * full), Math.min(boxTop, boxBot),
+        full, Math.abs(boxBot - boxTop));
+    }
     for (let i = 0; i < prof.n; i++) {
-      const v = prof.total[i];
+      const v = mode === "delta" ? prof.delta[i] : prof.total[i];
       if (!v) continue;
       const y0 = yTop(prof.lo + (i + 1) * prof.step);
       const y1 = yTop(prof.lo + i * prof.step);
       const h = Math.max(1, Math.abs(y1 - y0) - 1);
       const y = Math.min(y0, y1);
-      const w = (v / prof.max) * full;
+      const w = (Math.abs(v) / scale) * full;
       const inVa = (prof.lo + (i + 0.5) * prof.step) >= va.low
         && (prof.lo + (i + 0.5) * prof.step) <= va.high;
       // Inside the value area the bar is solid; outside it is washed
@@ -3717,13 +3911,20 @@ class CandleChart {
       // band where business was done, against the tails where it was
       // not - and a uniform colour throws it away.
       ctx.globalAlpha = (d.opacity === undefined ? 1 : Number(d.opacity)) * (inVa ? 0.85 : 0.38);
-      if (split) {
-        const upW = w * (prof.up[i] / (v || 1));
+      if (mode === "updown") {
+        const upW = w * (prof.up[i] / (prof.total[i] || 1));
         ctx.fillStyle = T.up;
         ctx.fillRect(dir > 0 ? baseX : baseX - upW, y, upW, h);
         ctx.fillStyle = T.down;
         const dw = w - upW;
         ctx.fillRect(dir > 0 ? baseX + upW : baseX - w, y, dw, h);
+      } else if (mode === "delta") {
+        // Signed: more buying than selling at this price is green,
+        // the other way round is red. The length is how lopsided it
+        // was, not how much traded - two different questions, and
+        // this mode exists to answer the second one.
+        ctx.fillStyle = v >= 0 ? T.up : T.down;
+        ctx.fillRect(dir > 0 ? baseX : baseX - w, y, w, h);
       } else {
         ctx.fillStyle = color;
         ctx.fillRect(dir > 0 ? baseX : baseX - w, y, w, h);
@@ -3732,9 +3933,9 @@ class CandleChart {
     ctx.globalAlpha = d.opacity === undefined ? 1 : Number(d.opacity);
 
     /* The three lines every profile is read for. Drawn across the
-       block, not across the chart: a session POC extended to the right
-       edge would be read as a level that holds today, which is a claim
-       this drawing is not making. */
+       block, not across the chart: a POC extended to the right edge
+       would be read as a level that holds now, which is a claim this
+       drawing is not making. */
     const lineL = blockL;
     const lineR = blockR;
     const line = (price, col, dash, label) => {
@@ -3750,50 +3951,105 @@ class CandleChart {
         this.tag(right ? lineL + 4 : lineR - 4, y, label, col, right ? "start" : "end");
       }
     };
+
+    /* Where those levels WERE, bar by bar, before they settled.
+       Drawn under the finished levels so the finished ones stay the
+       loudest thing on the drawing - the developing line is context,
+       not the answer. */
+    if (d.vpDevPoc || d.vpDevVa) {
+      const dev = developingProfile(rows, d.vpRows || 24, {
+        lo: band.lo, hi: band.hi, share,
+        ticks: byTicks ? Number(d.vpTicks) || 0 : 0,
+      });
+      const stair = (pick, col) => {
+        if (dev.length < 2) return;
+        ctx.save();
+        ctx.strokeStyle = col;
+        ctx.globalAlpha = 0.55 * (d.opacity === undefined ? 1 : Number(d.opacity));
+        ctx.lineWidth = 1.2;
+        ctx.setLineDash([]);
+        ctx.beginPath();
+        let started = false;
+        for (const pt of dev) {
+          const price = pick(pt);
+          if (!Number.isFinite(price)) continue;
+          const x = L.xOf(block.i0 + pt.i);
+          const y = L.yOf(price);
+          if (!started) { ctx.moveTo(x, y); started = true; continue; }
+          // A step, not a slope: the level did not drift between two
+          // samples, it held and then jumped.
+          ctx.lineTo(x, ctx.__vpLastY === undefined ? y : ctx.__vpLastY);
+          ctx.lineTo(x, y);
+          ctx.__vpLastY = y;
+        }
+        ctx.stroke();
+        ctx.restore();
+        delete ctx.__vpLastY;
+      };
+      if (d.vpDevVa) {
+        stair((pt) => pt.high, color);
+        stair((pt) => pt.low, color);
+      }
+      if (d.vpDevPoc) stair((pt) => pt.poc, T.gold);
+    }
+
     if (d.vpPoc !== false) line(prof.pocPrice, T.gold, [], "POC " + this.fmtPrice(prof.pocPrice));
     if (d.vpVa !== false) {
       line(va.high, color, [5, 4], "VAH " + this.fmtPrice(va.high));
       line(va.low, color, [5, 4], "VAL " + this.fmtPrice(va.low));
     }
 
-    /* The span, outlined, and the grip that resizes the histogram.
+    /* The box this profile occupies, and the grips that resize it.
      *
      * Only while the drawing is selected. A profile has no outline of
      * its own - it is a comb of bars over candles - so without this
-     * there is nothing to tell a trader which bars they picked, and
-     * nothing to take hold of except the two end anchors. "Make it
-     * resizable" needs something to grab. */
+     * there is nothing to say which bars and which prices were
+     * picked, and nothing to take hold of but the two corners. */
     this._vpGrips = this._vpGrips || {};
+    this._vpBox = this._vpBox || {};
+    this._vpBox[d.id] = {
+      lo: prof.lo, hi: prof.hi,
+      x0: Math.min(blockL, blockR), x1: Math.max(blockL, blockR),
+      yTop: Math.min(boxTop, boxBot), yBot: Math.max(boxTop, boxBot),
+    };
     delete this._vpGrips[d.id];
     if (this.selected && this.selected.id === d.id && !d.locked) {
-      const topY = L.yOf(prof.hi);
-      const botY = L.yOf(prof.lo);
+      const bx = this._vpBox[d.id];
       ctx.save();
       ctx.globalAlpha = 0.5;
       ctx.strokeStyle = color;
       ctx.lineWidth = 1;
       ctx.setLineDash([4, 4]);
-      ctx.strokeRect(Math.min(blockL, blockR), Math.min(topY, botY),
-        Math.abs(blockR - blockL), Math.abs(botY - topY));
+      ctx.strokeRect(bx.x0, bx.yTop, bx.x1 - bx.x0, bx.yBot - bx.yTop);
       ctx.restore();
 
-      const gx = baseX + dir * full;
-      const gy = (Math.min(topY, botY) + Math.max(topY, botY)) / 2;
+      const midX = (bx.x0 + bx.x1) / 2;
+      const grips = {
+        // The histogram's own width, as a share of the span.
+        vpw: { x: baseX + dir * full, y: (bx.yTop + bx.yBot) / 2, kind: "v" },
+        // The top and bottom of the band. Dragging either sets the
+        // height by hand and stops it following the bars.
+        vpt: { x: midX, y: bx.yTop, kind: "h" },
+        vpb: { x: midX, y: bx.yBot, kind: "h" },
+      };
       ctx.save();
       ctx.setLineDash([]);
       ctx.globalAlpha = 1;
       ctx.strokeStyle = color;
-      ctx.fillStyle = T.bg || "#0e1117";
+      ctx.fillStyle = T.panel;
       ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.rect(gx - 3, gy - 9, 6, 18);
-      ctx.fill();
-      ctx.stroke();
+      for (const g of Object.values(grips)) {
+        ctx.beginPath();
+        if (g.kind === "v") ctx.rect(g.x - 3, g.y - 9, 6, 18);
+        else ctx.rect(g.x - 9, g.y - 3, 18, 6);
+        ctx.fill();
+        ctx.stroke();
+      }
       ctx.restore();
       // Kept in pixels for the hit test, which works in pixels. It is
       // recomputed on every paint, so it can never describe a stale
       // position the way a cached price would.
-      this._vpGrips[d.id] = { x: gx, y: gy };
+      this._vpGrips[d.id] = grips;
     }
     ctx.restore();
   }
@@ -4614,12 +4870,26 @@ class CandleChart {
         continue;
       }
       if (isVolumeProfile(kind)) {
-        /* The width grip first, because it sits inside the span and
-           would otherwise be swallowed by it. */
-        const grip = (this._vpGrips || {})[d.id];
-        if (grip && !d.locked
-          && Math.abs(x - grip.x) <= near + 4 && Math.abs(y - grip.y) <= 14) {
-          return { shape: d, index: i, handle: "vpw" };
+        /* The grips first, because they sit inside the span and would
+           otherwise be swallowed by it.
+         *
+         * They are small and they are the ONLY places that resize.
+         * Everywhere else inside the span is a move - which is the
+         * whole complaint being answered here: the profile used to
+         * resize itself whenever it was dragged, because the drag
+         * landed on an anchor and an anchor is a corner. Body drag
+         * moves, grip drag resizes, and nothing is both. */
+        const grips = (this._vpGrips || {})[d.id];
+        if (grips && !d.locked) {
+          for (const key of ["vpw", "vpt", "vpb"]) {
+            const g = grips[key];
+            if (!g) continue;
+            const hx = g.kind === "v" ? near + 4 : 12;
+            const hy = g.kind === "v" ? 12 : near + 4;
+            if (Math.abs(x - g.x) <= hx && Math.abs(y - g.y) <= hy) {
+              return { shape: d, index: i, handle: key };
+            }
+          }
         }
         /* Otherwise grabbed by its anchors or anywhere in the time
            span it covers, at any price. The histogram's own bars are
@@ -4700,6 +4970,26 @@ class CandleChart {
        property, in the same units the property is kept in - a share
        of the drawn span - so dragging it and typing the number into
        the panel are the same edit, and zooming does not move it. */
+    /* The price band's two edges. Dragging either one hands the
+       height to the trader: vpFit goes false and the band stops
+       following the bars, because a band that snapped back to the
+       extremes on the next candle would undo the drag it was just
+       given. Moving the drawing afterwards carries the band with it
+       untouched - the anchors shift by the same dP - so a move never
+       resizes. */
+    if ((handle === "vpt" || handle === "vpb") && isVolumeProfile(d.kind)) {
+      const box = ((this._vpBox || {})[d.id]) || {};
+      const other = handle === "vpt" ? box.lo : box.hi;
+      const p = Number(to.p);
+      if (!Number.isFinite(p) || !Number.isFinite(other)) return;
+      if (Math.abs(p - other) < 1e-9) return;
+      d.vpFit = false;
+      d.a = d.a || {}; d.b = d.b || {};
+      d.a.p = Math.max(p, other);
+      d.b.p = Math.min(p, other);
+      this.draw();
+      return;
+    }
     if (handle === "vpw" && isVolumeProfile(d.kind)) {
       const ag = Number(d.a && (d.a.gx ?? d.a.gi));
       const bg = Number(d.b && (d.b.gx ?? d.b.gi));
@@ -5949,6 +6239,6 @@ if (typeof module !== "undefined" && module.exports) {
     sortBarsByTime, findBarIndex,
     // The volume profile's arithmetic, exported so it can be checked
     // against hand-worked histograms without a canvas.
-    VP_SPANS, VP_KINDS, isVolumeProfile, volumeProfile, valueArea,
+    VP_SPANS, VP_KINDS, isVolumeProfile, volumeProfile, valueArea, developingProfile,
   };
 }
