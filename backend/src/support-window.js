@@ -90,10 +90,35 @@ function evaluate(state, nowMs) {
     expired: false,
     supported: true,
     reason: "current",
+    /* The plain fact that something is on offer, with no policy
+       attached.
+       
+       Everything else in this object is the lockout clock, which only
+       a NEW VERSION may start. But the desk also has to announce an
+       ordinary update - a merged fix on the release branch - and it
+       had no way to learn about one: the only channel it listens to
+       is this object, and this object said nothing at all unless a
+       countdown was running. A trader with the app open therefore saw
+       nothing until the next launch, and a trader who is not the
+       owner never saw anything, because the detailed update route is
+       owner-only.
+       
+       So the offer travels too, deliberately separate from
+       update_available: naming it apart is what stops the next reader
+       mistaking "there is an update" for "your desk will stop". */
+    offer: { available: false, version: "", build_date: "", published_at: "", id: "" },
   };
 
   const latest = state && state.update_available && state.latest ? state.latest : null;
   if (!latest) return out;
+
+  out.offer = {
+    available: true,
+    version: String(latest.version || ""),
+    build_date: String(latest.build_date || ""),
+    published_at: String(latest.published_at || ""),
+    id: String(latest.id || ""),
+  };
 
   /* The second lock, and the one that matters most.
      A desk is only ever locked over a NEW VERSION - a number the

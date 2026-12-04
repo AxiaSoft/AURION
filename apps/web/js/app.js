@@ -12179,10 +12179,35 @@ function supportBanner() {
  * between two snapshots instead of however stale the last one was.
  */
 function paintSupportBanner() {
-  const el = document.getElementById("cmd-sup-banner");
+  let el = document.getElementById("cmd-sup-banner");
   const html = supportBanner();
   if (!html) { if (el) el.remove(); return; }
-  if (!el) return;                    // the page will draw it on its next render
+  if (!el) {
+    /* It used to give up here and wait for the next render, which is
+       the second half of "when the app is open and an update is
+       found, the countdown should start". The command centre is only
+       rebuilt when something it shows changes; a trader sitting on it
+       could watch the deadline arrive and pass with no banner at all,
+       because the markup was only ever inserted by a render that
+       happened to run afterwards.
+       
+       So it inserts itself, in the one place the renderer also puts
+       it: inside the command centre, directly after the tape banner.
+       Nowhere else - on another view there is no command centre to
+       put it in, and the next visit renders it properly. */
+    const host = document.querySelector(".cmd.ccx");
+    if (!host) return;
+    const holder = document.createElement("div");
+    holder.innerHTML = html;
+    el = holder.firstElementChild;
+    if (!el) return;
+    const tape = host.querySelector("#tape-banner");
+    if (tape && tape.parentElement === host) tape.after(el);
+    else host.prepend(el);
+    const first = el.querySelector("[data-sup-go]");
+    if (first) first.onclick = openUpdateSection;
+    return;
+  }
   const next = document.createElement("div");
   next.innerHTML = html;
   const fresh = next.firstElementChild;
@@ -23364,10 +23389,23 @@ function applySupportState(st) {
   if (live.expired) { stopSupportTicker(); showSupportLock(live); return; }
   /* The automatic check runs on the server every half hour, so an
      update can appear while the desk is open and the trader is looking
-     at something else. The poll is where that news arrives, and the
-     once-per-launch guard inside means this cannot nag: if the notice
-     was already shown on the way in, nothing happens here. */
-  if (live.update_available) {
+     at something else. The poll is where that news arrives.
+     
+     Asked for directly: when the app is already open and an update is
+     found, raise the notice and start the countdown. Both halves were
+     missing for the common case. This only fired on `update_available`
+     - the LOCKOUT clock, which by design arms for a new version and
+     for nothing else - so an ordinary released fix, which is most of
+     them, reached the desk and was never mentioned until the next
+     launch. `offer` is the plain "there is something to install",
+     carried beside the policy precisely so this line can read it
+     without the two being confused.
+     
+     The once-per-build-per-launch guard inside still holds, so this
+     cannot nag: a notice already shown on the way in does nothing
+     here, and a build that arrives mid-session is a different key. */
+  const offered = Boolean(live.update_available || (live.offer && live.offer.available));
+  if (offered) {
     try { maybeShowUpdateNotice(); } catch (e) { /* never break the poll */ }
   }
   paintSupportBar(live);
@@ -23513,10 +23551,22 @@ async function maybeShowUpdateNotice() {
     } catch { /* fall through to what the snapshot already said */ }
   }
   if (!latest) {
-    if (!sup || !sup.update_available) return false;
-    /* What the support status knows about the build on offer. Less
-       than the state endpoint, and enough to name it. */
-    latest = { version: sup.latest_version || "", published_at: sup.published_at || "" };
+    const offer = (sup && sup.offer) || null;
+    if (!sup || !(sup.update_available || (offer && offer.available))) return false;
+    /* What the snapshot knows about the build on offer. Less than the
+       state endpoint, and enough to name it and to tell two builds
+       apart - which is all the once-per-build guard needs.
+       
+       The offer's own stamp is preferred over the policy's, because
+       the policy only fills its fields in when the lockout clock is
+       running; on an ordinary update they are empty and the dialog
+       would have nothing to show in "offered". */
+    latest = {
+      version: (offer && offer.version) || sup.latest_version || "",
+      published_at: (offer && offer.published_at) || sup.published_at || "",
+      build_date: (offer && offer.build_date) || "",
+      id: (offer && offer.id) || "",
+    };
   }
 
   /* Read AFTER the state is known, because the question is "has this

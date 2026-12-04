@@ -64,7 +64,7 @@ check("the function bodies under test were actually found",
   `maybeShowUpdateNotice ${NOTICE.length} chars - renamed or moved?`);
 
 check("it no longer gives up when the owner-only endpoint says nothing",
-  /if \(!latest\) \{[\s\S]{0,260}if \(!sup \|\| !sup\.update_available\) return false;/.test(NOTICE),
+  /if \(!latest\) \{[\s\S]{0,400}if \(!sup \|\| !\(sup\.update_available \|\| \(offer && offer\.available\)\)\) return false;/.test(NOTICE),
   "the snapshot already carries the support status for every role, "
   + "every poll, at no cost - giving up on the richer source meant a "
   + "desk that KNEW it was five days from locking said nothing");
@@ -123,6 +123,112 @@ check("the countdown inside the dialog keeps counting",
 check("...and stops when the dialog closes",
   /if \(S\._updNagTick\) \{ clearInterval\(S\._updNagTick\); S\._updNagTick = null; \}/.test(APP),
   "nothing should tick over an empty screen");
+
+/* ───────── found while the app is already open ──────────────── */
+section("An update found with the app open is announced then, not next launch");
+
+const SUPWIN = fs.readFileSync(path.join(ROOT, "backend/src/support-window.js"), "utf8");
+const SW = require(path.join(ROOT, "backend/src/support-window.js"));
+const APPLY = fnBody(APP, "function applySupportState(st)");
+
+check("the snapshot tells every desk that something is on offer",
+  (() => {
+    const st = SW.evaluate({
+      update_available: true,
+      latest: { version: "1.4.0", id: "abc", build_date: "2026-10-01", version_changed: false },
+    }, Date.parse("2026-10-05T00:00:00Z"));
+    return st.offer && st.offer.available === true && st.offer.version === "1.4.0"
+      && st.offer.id === "abc";
+  })(),
+  "this is the only channel a non-owner has: the detailed update route "
+  + "is owner-only, and the desk heard nothing on any other");
+
+check("...without that becoming a threat to lock them out",
+  (() => {
+    const st = SW.evaluate({
+      update_available: true,
+      latest: { version: "1.4.0", id: "abc", build_date: "2026-10-01", version_changed: false },
+    }, Date.parse("2026-10-05T00:00:00Z"));
+    return st.offer.available === true && st.update_available === false
+      && st.deadline === "" && st.supported === true && st.reason === "no_new_version";
+  })(),
+  "main is the release branch and every merge ships - if an offer could "
+  + "start the clock, every one-line fix would schedule every desk in the "
+  + "field to stop five days later");
+
+check("a new VERSION still carries both the offer and the clock",
+  (() => {
+    const st = SW.evaluate({
+      update_available: true,
+      latest: { version: "2.0.0", id: "z", published_at: "2026-10-04T00:00:00Z", version_changed: true },
+    }, Date.parse("2026-10-05T00:00:00Z"));
+    return st.offer.available === true && st.update_available === true
+      && st.deadline === "2026-10-09T00:00:00.000Z" && st.days_left === 4;
+  })());
+
+check("nothing on offer says so in both places at once",
+  (() => {
+    const st = SW.evaluate({ update_available: false, latest: null });
+    return st.offer.available === false && st.update_available === false
+      && st.offer.version === "" && st.supported === true;
+  })(),
+  "an absent field and a false one read the same to a regex and very "
+  + "differently to a reader");
+
+check("the two are named apart in the file, not only in the shape",
+  /offer: \{ available: false, version: "", build_date: "", published_at: "", id: "" \}/.test(SUPWIN)
+  && /deliberately separate from[\s\S]{0,40}update_available/.test(SUPWIN),
+  "the next reader has to be stopped from treating 'there is an update' "
+  + "as 'your desk will stop'");
+
+check("the poll raises the notice on the offer, not only on the clock",
+  /const offered = Boolean\(live\.update_available \|\| \(live\.offer && live\.offer\.available\)\);/.test(APPLY)
+  && /if \(offered\) \{/.test(APPLY),
+  "THE REPORT: the app was open, the update was found, and the modal "
+  + "waited for a restart to say so");
+
+check("...and the dialog can name a build the clock knows nothing about",
+  /version: \(offer && offer\.version\) \|\| sup\.latest_version \|\| "",/.test(NOTICE)
+  && /build_date: \(offer && offer\.build_date\) \|\| "",/.test(NOTICE),
+  "the policy's own fields are only filled in while a countdown runs, so "
+  + "on an ordinary update the 'offered' row would have been blank");
+
+check("a mid-session build is a different notice, not a repeat of the last",
+  /function updateNagKey\(latest\)/.test(APP)
+  && /return \[v, d, id\]\.filter\(Boolean\)\.join\("\|"\) \|\| "unknown";/.test(APP),
+  "the guard is per build, so arriving news raises the dialog again while "
+  + "the same news cannot");
+
+check("the countdown is started by the same answer that raised the notice",
+  /if \(live\.deadline\) startSupportTicker\(\); else stopSupportTicker\(\);/.test(APPLY),
+  "'and the countdown should start too' - from the poll that brought the "
+  + "news, not from the next launch");
+
+check("the banner puts itself on a command centre that is already drawn",
+  (() => {
+    const fn = fnBody(APP, "function paintSupportBanner()");
+    return /const host = document\.querySelector\("\.cmd\.ccx"\);/.test(fn)
+      && /if \(tape && tape\.parentElement === host\) tape\.after\(el\);/.test(fn)
+      && !/if \(!el\) return; {20}\/\/ the page will draw it/.test(fn);
+  })(),
+  "it used to wait for the next render, and the command centre is only "
+  + "rebuilt when something it shows changes - so a trader sitting on it "
+  + "could watch the whole five days pass with no banner");
+
+check("...and only there, never loose in the document",
+  (() => {
+    const fn = fnBody(APP, "function paintSupportBanner()");
+    return /if \(!host\) return;/.test(fn);
+  })(),
+  "on another view there is no command centre to put it in, and the next "
+  + "visit renders it properly");
+
+check("the button works on the copy it inserted, not only on repaints",
+  (() => {
+    const fn = fnBody(APP, "function paintSupportBanner()");
+    return (fn.match(/onclick = openUpdateSection;/g) || []).length === 2;
+  })(),
+  "a freshly built node has no handlers at all");
 
 /* ─────────────── the command-centre banner ─────────────────── */
 section("A countdown on the command centre, in the weekend banner's shape");
