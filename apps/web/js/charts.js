@@ -278,6 +278,12 @@ const SHAPE_POINTS = {
   rect: 2, circle: 2, ellipse: 2, measure: 2, pricerange: 2, daterange: 2,
   long: 2, short: 2, fib: 2, fibtime: 2, fibcircle: 2, fibarc: 2, fibspiral: 2,
   gannfan: 2, gannbox: 2, gannsquare: 2, regression: 2,
+  /* Volume profiles. The anchors say WHICH bars are counted and
+     nothing about price: a profile is read off the bars themselves,
+     so dragging one up and down would be a lie about the histogram
+     underneath. See VP_SPANS and paintVolumeProfile. */
+  vpfixed: 2,
+  vpanchored: 1, vpvisible: 1, vpsession: 1, vpperiodic: 1,
   parallel: 3, channel: 3, flatchannel: 3, pitchfork: 3, schiff: 3, modschiff: 3,
   triangle: 3, rotrect: 3, arc: 3, curve: 3, fibext: 3, fibchannel: 3, fibwedge: 3,
   disjoint: 4, doublecurve: 4, abcd: 4, elliott3: 4,
@@ -312,6 +318,140 @@ const HARMONIC_RULES = {
 
 /** Shapes whose second anchor is only a width, not a price. */
 const TIME_ONLY = { daterange: true, fibtime: true, vline: true, dateline: true };
+
+/**
+ * The volume-profile family, and what each one counts.
+ *
+ * Asked for in these words: a volume profile on the EA chart's tools,
+ * with every model of it. They differ in ONE respect - which bars go
+ * into the histogram - so they are one drawing routine and a table of
+ * spans rather than five near-copies.
+ *
+ *   fixed     the bars between two anchors            (TradingView: FRVP)
+ *   anchored  one anchor, then everything after it    (AVP)
+ *   visible   whatever is on screen, following it     (VPVR)
+ *   session   one profile per trading day             (SVP)
+ *   periodic  one profile per week, or per month on
+ *             the slow timeframes                     (PVP)
+ *
+ * `periods` means the span is cut into repeating blocks and each
+ * block gets its own histogram; the rest draw exactly one.
+ */
+/* A volume profile is anchored in TIME only. Its price extent is
+   whatever the bars it covers happen to reach - which is the whole
+   point of it, and why vpBlocks reads `gi` from the anchors and never
+   `p`: an anchor that carried a price would let the trader drag the
+   histogram away from the prices it describes. */
+const VP_SPANS = {
+  vpfixed: { anchors: 2 },
+  vpanchored: { anchors: 1, toEnd: true },
+  vpvisible: { anchors: 1, viewport: true },
+  vpsession: { anchors: 1, viewport: true, periods: "day" },
+  vpperiodic: { anchors: 1, viewport: true, periods: "auto" },
+};
+
+const VP_KINDS = Object.keys(VP_SPANS);
+
+/** Is this drawing one of the volume profiles? */
+function isVolumeProfile(kind) {
+  return Object.prototype.hasOwnProperty.call(VP_SPANS, String(kind || ""));
+}
+
+/**
+ * A volume histogram by price, over the bars handed in.
+ *
+ * Each bar's volume is spread evenly across the buckets its high-low
+ * range touches, rather than dropped whole into the bucket its close
+ * happens to sit in. The close-only version is cheaper and is wrong in
+ * the way that matters: a wide bar puts all of its trade at one price
+ * and the profile grows spikes that no amount of trading produced.
+ * Even spreading is the standard approximation and the only one
+ * available from candles - the true distribution needs ticks, which
+ * the desk does not keep.
+ *
+ * Up and down are split on the bar's own direction, so a level can be
+ * read as bought into or sold into and not merely as busy.
+ *
+ * Returns null when there is nothing to profile; every caller has to
+ * cope with that anyway, because an empty day is a real answer.
+ */
+function volumeProfile(rows, bins) {
+  if (!Array.isArray(rows) || !rows.length) return null;
+  let lo = Infinity, hi = -Infinity, any = 0;
+  for (const r of rows) {
+    if (!r) continue;
+    const h = Number(r.h), l = Number(r.l);
+    if (!Number.isFinite(h) || !Number.isFinite(l)) continue;
+    if (l < lo) lo = l;
+    if (h > hi) hi = h;
+    any += 1;
+  }
+  if (!any || !Number.isFinite(lo) || !Number.isFinite(hi)) return null;
+  if (hi <= lo) { hi = lo + Math.abs(lo || 1) * 1e-6; }
+  const n = Math.max(4, Math.min(400, Math.round(Number(bins) || 24)));
+  const step = (hi - lo) / n;
+  const up = new Array(n).fill(0);
+  const down = new Array(n).fill(0);
+  for (const r of rows) {
+    if (!r) continue;
+    const h = Number(r.h), l = Number(r.l);
+    if (!Number.isFinite(h) || !Number.isFinite(l)) continue;
+    // Tick volume where there is no real volume: it is what the
+    // terminal gives for FX, and a profile of zeros is worse than a
+    // profile of activity counted in ticks.
+    const vol = Math.abs(Number(r.v) || 0) || 1;
+    const rising = Number(r.c) >= Number(r.o);
+    let i0 = Math.floor((l - lo) / step);
+    let i1 = Math.floor((h - lo) / step);
+    i0 = Math.max(0, Math.min(n - 1, i0));
+    i1 = Math.max(0, Math.min(n - 1, i1));
+    const share = vol / (i1 - i0 + 1);
+    for (let i = i0; i <= i1; i++) {
+      if (rising) up[i] += share; else down[i] += share;
+    }
+  }
+  const total = up.map((v, i) => v + down[i]);
+  let poc = 0, max = 0, sum = 0;
+  total.forEach((v, i) => { sum += v; if (v > max) { max = v; poc = i; } });
+  // The value area: the band around the point of control holding the
+  // chosen share of the volume. Grown a bucket at a time towards
+  // whichever neighbour is busier, which is how it is defined - not a
+  // fixed number of buckets either side.
+  let loI = poc, hiI = poc, held = total[poc];
+  const need = sum * 0.7;
+  while (held < need && (loI > 0 || hiI < n - 1)) {
+    const below = loI > 0 ? total[loI - 1] : -1;
+    const above = hiI < n - 1 ? total[hiI + 1] : -1;
+    if (above >= below) { hiI += 1; held += total[hiI]; } else { loI -= 1; held += total[loI]; }
+  }
+  return {
+    lo, hi, step, n, up, down, total, max, sum, poc,
+    pocPrice: lo + (poc + 0.5) * step,
+    vaLow: lo + loI * step,
+    vaHigh: lo + (hiI + 1) * step,
+  };
+}
+
+/**
+ * The same thing for a value area that is not seventy per cent.
+ *
+ * Kept apart from volumeProfile so the histogram - the expensive part
+ * - is computed once and the band can be re-cut when the trader moves
+ * the slider.
+ */
+function valueArea(prof, share) {
+  if (!prof || !prof.sum) return { low: 0, high: 0 };
+  const pct = Math.max(0.1, Math.min(0.99, Number(share) || 0.7));
+  const t = prof.total;
+  let loI = prof.poc, hiI = prof.poc, held = t[prof.poc];
+  const need = prof.sum * pct;
+  while (held < need && (loI > 0 || hiI < prof.n - 1)) {
+    const below = loI > 0 ? t[loI - 1] : -1;
+    const above = hiI < prof.n - 1 ? t[hiI + 1] : -1;
+    if (above >= below) { hiI += 1; held += t[hiI]; } else { loI -= 1; held += t[loI]; }
+  }
+  return { low: prof.lo + loI * prof.step, high: prof.lo + (hiI + 1) * prof.step };
+}
 
 const DASHES = { solid: [], dashed: [6, 4], dotted: [1.5, 3] };
 
@@ -3420,6 +3560,184 @@ class CandleChart {
     };
   }
 
+  /**
+   * Which visible rows a volume profile covers, as blocks.
+   *
+   * One block for every model but the repeating two, which return one
+   * per day or per period. Each block is {i0, i1} in L.rows indices,
+   * already clipped to what is on screen - a profile of bars nobody
+   * can see has nowhere to be drawn.
+   */
+  vpBlocks(L, d) {
+    const spec = VP_SPANS[d.kind];
+    if (!spec) return [];
+    const last = L.rows.length - 1;
+    if (last < 0) return [];
+    let i0 = 0, i1 = last;
+    if (!spec.viewport) {
+      const ga = Number(d.a && d.a.gi);
+      const gb = spec.toEnd ? Infinity : Number(d.b && d.b.gi);
+      if (!Number.isFinite(ga)) return [];
+      i0 = Math.max(0, Math.min(ga, Number.isFinite(gb) ? gb : ga) - L.start);
+      i1 = Number.isFinite(gb)
+        ? Math.min(last, Math.max(ga, gb) - L.start)
+        : last;
+      if (i1 < 0 || i0 > last) return [];
+      i0 = Math.max(0, i0); i1 = Math.min(last, i1);
+    }
+    if (i1 < i0) return [];
+    if (!spec.periods) return [{ i0, i1 }];
+    /* Repeating profiles. The period is read off the bar stamps, not
+       off a bar count: a session is a calendar day however many bars
+       the broker's day happens to contain, and counting bars would
+       silently redefine it on every timeframe change. */
+    /* Is a bar a day or more?
+     *
+     * The SMALLEST gap between consecutive bars, not a sampled one. A
+     * single sample lands on a weekend sooner or later - an M5 chart
+     * read across a Friday-to-Monday join looks like a two-day
+     * timeframe - and then an intraday profile silently becomes a
+     * monthly one. A gap can be stretched by a closed market; it
+     * cannot be shrunk below the bar size. */
+    const slow = (() => {
+      if (spec.periods !== "auto") return false;
+      const stamp = (k) => {
+        const t = String((L.rows[k] && L.rows[k].t) || "");
+        if (!t) return NaN;
+        return Date.parse(t.replace(" ", "T") + (t.length <= 10 ? "T00:00:00Z" : "Z"));
+      };
+      let min = Infinity;
+      for (let k = i0; k < i1; k++) {
+        const a0 = stamp(k), a1 = stamp(k + 1);
+        if (!Number.isFinite(a0) || !Number.isFinite(a1)) continue;
+        const gap = Math.abs(a1 - a0);
+        if (gap > 0 && gap < min) min = gap;
+      }
+      if (!Number.isFinite(min)) return false;
+      return min >= 23 * 3600 * 1000;
+    })();
+    const keyOf = (row) => {
+      const t = String((row && row.t) || "");
+      if (!t) return "";
+      if (spec.periods === "day") return t.slice(0, 10);
+      // "auto": a week on the intraday timeframes, a month once the
+      // bars are daily or slower - otherwise a weekly profile on D1
+      // is five bars and a monthly one on M1 is unreadable.
+      //
+      // Measured off the bars rather than read from a timeframe
+      // string. The chart is handed its rows and not always its
+      // label, and a profile that silently fell back to "weekly"
+      // because a caller spelled the timeframe differently would be
+      // wrong in a way nobody could see.
+      if (slow) return t.slice(0, 7);
+      const dt = new Date(t.replace(" ", "T") + (t.length <= 10 ? "T00:00:00Z" : "Z"));
+      if (!Number.isFinite(dt.getTime())) return t.slice(0, 10);
+      const day = (dt.getUTCDay() + 6) % 7;            // Monday = 0
+      const monday = new Date(dt.getTime() - day * 86400000);
+      return monday.toISOString().slice(0, 10);
+    };
+    const out = [];
+    let start = i0, key = keyOf(L.rows[i0]);
+    for (let i = i0 + 1; i <= i1; i++) {
+      const k = keyOf(L.rows[i]);
+      if (k !== key) { out.push({ i0: start, i1: i - 1 }); start = i; key = k; }
+    }
+    out.push({ i0: start, i1 });
+    return out;
+  }
+
+  /**
+   * One block of a volume profile, drawn as a horizontal histogram.
+   *
+   * The bars grow from one side of the block. On the repeating models
+   * that side is the block's own left edge, so each session's
+   * histogram sits over the session it describes; on the single ones
+   * it is the chart edge the trader chose, because a profile of six
+   * months of bars has no meaningful "own" edge to grow from.
+   */
+  paintVolumeProfile(L, d, block, color, solo) {
+    const ctx = this.ctx;
+    const T = chartTheme();
+    const rows = L.rows.slice(block.i0, block.i1 + 1);
+    const prof = volumeProfile(rows, d.vpRows || 24);
+    if (!prof || !prof.max) return;
+    const va = valueArea(prof, (Number(d.vpValueArea) || 70) / 100);
+
+    const blockL = L.xOf(block.i0) - L.bw / 2;
+    const blockR = L.xOf(block.i1) + L.bw / 2;
+    const right = Boolean(d.vpRight);
+    const pct = Math.max(5, Math.min(90, Number(d.vpWidth) || 32)) / 100;
+    // Width is a share of the block on a repeating profile and a share
+    // of the plot on a single one. Measured against the plot, a
+    // one-day session profile on a six-month chart would be wider than
+    // the day it belongs to and would cover its neighbours.
+    const room = solo ? (L.plotR - L.plotL) : Math.max(8, blockR - blockL);
+    const full = room * pct;
+    const baseX = solo
+      ? (right ? L.plotR : L.plotL)
+      : (right ? blockR : blockL);
+    const dir = right ? -1 : 1;
+
+    const split = d.vpSplit !== false;
+    const yTop = (price) => L.yOf(price);
+    ctx.save();
+    ctx.setLineDash([]);
+    for (let i = 0; i < prof.n; i++) {
+      const v = prof.total[i];
+      if (!v) continue;
+      const y0 = yTop(prof.lo + (i + 1) * prof.step);
+      const y1 = yTop(prof.lo + i * prof.step);
+      const h = Math.max(1, Math.abs(y1 - y0) - 1);
+      const y = Math.min(y0, y1);
+      const w = (v / prof.max) * full;
+      const inVa = (prof.lo + (i + 0.5) * prof.step) >= va.low
+        && (prof.lo + (i + 0.5) * prof.step) <= va.high;
+      // Inside the value area the bar is solid; outside it is washed
+      // out. That is the whole reading of a profile at a glance - the
+      // band where business was done, against the tails where it was
+      // not - and a uniform colour throws it away.
+      ctx.globalAlpha = (d.opacity === undefined ? 1 : Number(d.opacity)) * (inVa ? 0.85 : 0.38);
+      if (split) {
+        const upW = w * (prof.up[i] / (v || 1));
+        ctx.fillStyle = T.up;
+        ctx.fillRect(dir > 0 ? baseX : baseX - upW, y, upW, h);
+        ctx.fillStyle = T.down;
+        const dw = w - upW;
+        ctx.fillRect(dir > 0 ? baseX + upW : baseX - w, y, dw, h);
+      } else {
+        ctx.fillStyle = color;
+        ctx.fillRect(dir > 0 ? baseX : baseX - w, y, w, h);
+      }
+    }
+    ctx.globalAlpha = d.opacity === undefined ? 1 : Number(d.opacity);
+
+    /* The three lines every profile is read for. Drawn across the
+       block, not across the chart: a session POC extended to the right
+       edge would be read as a level that holds today, which is a claim
+       this drawing is not making. */
+    const lineL = solo ? L.plotL : blockL;
+    const lineR = solo ? L.plotR : blockR;
+    const line = (price, col, dash, label) => {
+      if (!Number.isFinite(price)) return;
+      const y = L.yOf(price);
+      ctx.save();
+      ctx.strokeStyle = col;
+      ctx.setLineDash(dash);
+      ctx.lineWidth = Number(d.width) || 1.4;
+      ctx.beginPath(); ctx.moveTo(lineL, y); ctx.lineTo(lineR, y); ctx.stroke();
+      ctx.restore();
+      if (label && d.vpLabels !== false) {
+        this.tag(right ? lineL + 4 : lineR - 4, y, label, col, right ? "start" : "end");
+      }
+    };
+    if (d.vpPoc !== false) line(prof.pocPrice, T.gold, [], "POC " + this.fmtPrice(prof.pocPrice));
+    if (d.vpVa !== false) {
+      line(va.high, color, [5, 4], "VAH " + this.fmtPrice(va.high));
+      line(va.low, color, [5, 4], "VAL " + this.fmtPrice(va.low));
+    }
+    ctx.restore();
+  }
+
   paintShape(L, d, ghost) {
     const ctx = this.ctx;
     const T = chartTheme();
@@ -3428,6 +3746,21 @@ class CandleChart {
     const kind = d.kind;
     const P = this.anchorPoints(d).map((pt) => this.xyOf(L, pt)).filter(Boolean);
     const a = P[0], b = P[1], c = P[2];
+
+    /* ---- volume profiles ----------------------------------------------
+       First, because they are the only drawing that reads the series
+       rather than only its own anchors, and because an empty block is
+       a normal outcome that must not fall through to a line routine. */
+    if (isVolumeProfile(kind)) {
+      const blocks = this.vpBlocks(L, d);
+      const solo = blocks.length === 1 && !VP_SPANS[kind].periods;
+      blocks.forEach((bl) => this.paintVolumeProfile(L, d, bl, color, solo));
+      // No blocks means the anchor is off screen or the window holds
+      // no bars. Nothing is drawn, and the anchor handle the caller
+      // paints is what keeps the drawing findable.
+      ctx.restore();
+      return;
+    }
 
     /* ---- horizontals and verticals ------------------------------------ */
     if (kind === "hline" || kind === "hray" || kind === "priceline") {
@@ -4219,6 +4552,26 @@ class CandleChart {
       }
       if (kind === "vline" || kind === "dateline") {
         if (pts[0] && Math.abs(x - pts[0].x) <= near) return { shape: d, index: i, handle: null };
+        continue;
+      }
+      if (isVolumeProfile(kind)) {
+        /* Grabbed by its anchors or by the time span it covers, at any
+           price. The histogram itself is not a hit target: it is drawn
+           at the edge of the chart on most of the models, so testing
+           its pixels would mean the profile could only be selected by
+           clicking the very bars of the histogram - which are one
+           pixel tall at twenty-four rows. */
+        const spec = VP_SPANS[kind];
+        const x0 = pts[0] ? pts[0].x : null;
+        if (x0 === null) continue;
+        const x1 = spec.toEnd ? L.plotR : (pts[1] ? pts[1].x : x0);
+        if (spec.viewport) {
+          if (Math.abs(x - x0) <= near + 8) return { shape: d, index: i, handle: null };
+          continue;
+        }
+        if (x >= Math.min(x0, x1) - near && x <= Math.max(x0, x1) + near) {
+          return { shape: d, index: i, handle: null };
+        }
         continue;
       }
       if (kind === "rect" || kind === "circle" || kind === "ellipse" ||
@@ -5520,5 +5873,8 @@ if (typeof module !== "undefined" && module.exports) {
   module.exports = {
     SHAPE_POINTS, SHAPE_LABELS, CandleChart, barTime, mergeBar,
     sortBarsByTime, findBarIndex,
+    // The volume profile's arithmetic, exported so it can be checked
+    // against hand-worked histograms without a canvas.
+    VP_SPANS, VP_KINDS, isVolumeProfile, volumeProfile, valueArea,
   };
 }
