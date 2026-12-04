@@ -18941,6 +18941,47 @@ function applyChartLevels(force) {
      on this desk, so it is called whenever the levels move, which is
      what the rest of this function exists to notice. */
   paintChartPositions(allPos, allOrd, symbol);
+  paintChartQuote(symbol);
+  paintChartWatchlist();
+}
+
+/**
+ * The last price and the day's change, in the chart header.
+ *
+ * The price comes from the tick, not from the last candle: the candle
+ * is as old as the timeframe, and on H4 that is a header reporting a
+ * price from this afternoon. The change is measured against the first
+ * bar of the current day in the chart's own series, which is the one
+ * reference every quote board agrees on, and is simply left out when
+ * the series does not reach back that far - an invented denominator
+ * would be worse than no percentage.
+ */
+function paintChartQuote(symbol) {
+  if (typeof AurionChartUI === "undefined" || !AurionChartUI.quote) return;
+  const t = ((S.snap && S.snap.ticks) || {})[symbol] || {};
+  const bid = Number(t.bid);
+  const rows = (S.chart && typeof S.chart.rows === "function") ? S.chart.rows() : [];
+  const last = Number.isFinite(bid) ? bid
+    : (rows.length ? Number(rows[rows.length - 1].c) : NaN);
+  if (!Number.isFinite(last)) { AurionChartUI.quote(null); return; }
+  let pct = NaN;
+  const today = new Date().toISOString().slice(0, 10);
+  for (let i = rows.length - 1; i >= 0; i--) {
+    const r = rows[i];
+    const stamp = r && (r.t || r.time || "");
+    if (!String(stamp).startsWith(today)) {
+      const open = Number(rows[Math.min(i + 1, rows.length - 1)].o);
+      if (Number.isFinite(open) && open) pct = ((last - open) / open) * 100;
+      break;
+    }
+  }
+  AurionChartUI.quote({ last, lastText: price(last, symbol), pct });
+}
+
+/** The live symbols, as a list beside the chart. */
+function paintChartWatchlist() {
+  if (typeof AurionChartUI === "undefined" || !AurionChartUI.watchlist) return;
+  AurionChartUI.watchlist(watchRowsHtml());
 }
 
 /* Collapsed state of the on-chart panel, remembered across views. */
