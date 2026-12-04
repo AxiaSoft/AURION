@@ -1997,7 +1997,13 @@
     "layout_saved": "Saved",
     "layout_none": "Nothing saved yet.",
     "layout_n_ind": "{n} indicators",
-    "layout_hint": "The interval, the candle type, the indicators and the scales. Drawings stay with their instrument."
+    "layout_hint": "The interval, the candle type, the indicators and the scales. Drawings stay with their instrument.",
+    "split": "Charts on screen",
+    "split_1": "Single chart",
+    "split_2v": "Two, side by side",
+    "split_2h": "Two, stacked",
+    "split_4": "Four",
+    "split_hint": "The first chart keeps the tools and the drawings. The others are for watching - each one picks its own instrument and interval."
   },
   "quit": {
     "menu": "Shut AURION down",

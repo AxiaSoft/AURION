@@ -145,6 +145,16 @@
        rather than the bookmark ribbon other sites use, because a layout
        is not a saved page; it is a saved arrangement. */
     layout: "M4 5h16v14H4z|M14 5v14|M4 12h10",
+    /* The order ticket: a form with a line to fill and a tear-off
+       edge. The eye, the clock, the layers and the cog beside it in
+       the strip are all borrowed from elsewhere in this set - this
+       one had no glyph of its own. */
+    ticket: "M4 6h16v12H4z|M8 10h8|M8 14h5|M16 6v12",
+    /* The split: one frame, then the same frame divided. Drawn as
+       the result rather than as an abstract grid, because the menu
+       it sits in offers four of them and they differ only in where
+       the division falls. */
+    split: "M3 5h18v14H3z|M12 5v14",
     /* Putting the current arrangement away: a disk, drawn as the shape
        it is rather than as the floppy nobody under thirty has held. */
     save: "M5 5h11l3 3v11H5z|M8 5v5h7V5|M8 19v-5h8v5",
@@ -716,14 +726,14 @@
          else is moving" - everything else in this panel is about the
          chart already on screen - and it is how a trader changes
          chart without going back to the grid or opening a menu. */
-      ["watch", tt("chart.watchlist", "Watchlist"), "tvd-watch"],
-      ["activity", tt("chart.activity", "Activity"), "tvd-activity"],
-      ["objects", tt("chart.objects", "Objects"), "tvd-objects"],
-      ["props", tt("chart.properties", "Properties"), "tvd-props"],
+      ["watch", tt("chart.watchlist", "Watchlist"), "tvd-watch", "eye"],
+      ["activity", tt("chart.activity", "Activity"), "tvd-activity", "clock"],
+      ["objects", tt("chart.objects", "Objects"), "tvd-objects", "layers"],
+      ["props", tt("chart.properties", "Properties"), "tvd-props", "settings"],
     ];
     /* The Trade tab is the manual order ticket - volume, stop, target,
        buy and sell - so it is here whenever the desk was given one. */
-    if (o.ticket) tabs.push(["trade", tt("chart.trade", "Trade"), "tvd-trade"]);
+    if (o.ticket) tabs.push(["trade", tt("chart.trade", "Trade"), "tvd-trade", "ticket"]);
     /* Replay is here but not shown.
 
        It is no longer a tab a trader picks: it is entered from the
@@ -741,14 +751,28 @@
        The markup is emitted once and the strip is re-pointed by
        replaySession() rather than rebuilt, so entering replay cannot
        disturb the drawing state the other panes are holding. */
-    tabs.push(["replay", tt("chart.replay", "Replay"), "tvd-replay"]);
+    tabs.push(["replay", tt("chart.replay", "Replay"), "tvd-replay", "play"]);
 
-    const tab = ([id, label, pane]) => {
+    /* Icons, not words.
+     *
+     * Asked for directly, and the strip had the problem that asks for
+     * it: five labels across a 250px column do not fit, so the row
+     * became a sideways scroller - and a tab strip you have to scroll
+     * to discover is a tab strip whose last tab nobody finds. Five
+     * icons fit at every width this panel is ever drawn at, so the
+     * scroller is gone with them.
+     *
+     * The label does NOT go away; it stops being painted. It is the
+     * button's accessible name, its tooltip, and it is still in the
+     * DOM for anything that reads the strip - an icon-only control
+     * with no name is a button announced as "button". */
+    const tab = ([id, label, pane, ico]) => {
       const cur = id === first;
       const off = id === "replay";
       return `<button type="button" role="tab" id="tvd-tab-${id}" data-dock="${id}"
         aria-controls="${pane}" aria-selected="${cur}" tabindex="${cur ? 0 : -1}"
-        class="tvd-tab${cur ? " on" : ""}"${off ? " hidden" : ""}><span class="tvd-tab-t">${esc(label)}</span></button>`;
+        title="${esc(label)}" aria-label="${esc(label)}"
+        class="tvd-tab${cur ? " on" : ""}"${off ? " hidden" : ""}>${svg(I[ico] || I.panel, "tvd-tab-i")}<span class="tvd-tab-t">${esc(label)}</span></button>`;
     };
     /* A tabpanel that scrolls has to be focusable, or a keyboard user
        can reach the tabs and then not the content under them. */
@@ -846,7 +870,13 @@
       <div class="tv-body">
         ${railHtml()}
         <div class="tv-scrim" id="tv-scrim" aria-hidden="true"></div>
-        <div class="tv-stage">
+        <!-- The stage, which may hold more than one chart.
+             #tv-chartbox is always the first cell and is always the
+             full workspace - the tools, the drawings and the order
+             ticket all point at it. The companion cells are added by
+             the desk when a split is chosen; see tv-grid in
+             chart.css and paintChartSplit in app.js. -->
+        <div class="tv-stage" id="tv-stage" data-split="1">
           <div class="chart-box" id="tv-chartbox">
             <canvas id="cv-desk"></canvas>
             <div class="tv-style" id="tv-style" hidden></div>
@@ -1196,6 +1226,43 @@
   /* ============================================================ layouts == */
 
   const LS_LAYOUTS = "aurion.chart.layouts";
+  const LS_SPLIT = "aurion.chart.split";
+
+  /* The split layouts, as the desk can actually draw them.
+   *
+   * Four and no more. A six- or eight-chart grid is a cell 200px tall
+   * on a laptop, which is not a chart - it is a sparkline with axes,
+   * and offering it would be offering something unusable to make a
+   * menu look generous. */
+  const SPLITS = [
+    { id: "1", cells: 1, cols: 1, rows: 1, label: "Single chart" },
+    { id: "2v", cells: 2, cols: 2, rows: 1, label: "Two, side by side" },
+    { id: "2h", cells: 2, cols: 1, rows: 2, label: "Two, stacked" },
+    { id: "4", cells: 4, cols: 2, rows: 2, label: "Four" },
+  ];
+  const SPLIT_BY_ID = Object.fromEntries(SPLITS.map((s) => [s.id, s]));
+
+  function splitRead() {
+    const id = read(LS_SPLIT, "1");
+    return SPLIT_BY_ID[id] ? id : "1";
+  }
+
+  /** A tiny picture of the arrangement, drawn from its own numbers. */
+  function splitGlyph(sp) {
+    const w = 22, h = 16, g = 1.5;
+    const cw = (w - g * (sp.cols - 1)) / sp.cols;
+    const ch = (h - g * (sp.rows - 1)) / sp.rows;
+    let out = "";
+    for (let r = 0; r < sp.rows; r++) {
+      for (let c = 0; c < sp.cols; c++) {
+        if (r * sp.cols + c >= sp.cells) continue;
+        out += `<rect x="${(1 + c * (cw + g)).toFixed(1)}" y="${(4 + r * (ch + g)).toFixed(1)}"
+          width="${cw.toFixed(1)}" height="${ch.toFixed(1)}" rx="1.5" />`;
+      }
+    }
+    return `<svg class="tvl-glyph" viewBox="0 0 24 24" aria-hidden="true"
+      fill="currentColor" focusable="false">${out}</svg>`;
+  }
 
   function layoutsRead() {
     const lib = global.AurionChartLayouts;
@@ -1239,12 +1306,34 @@
       </div>`;
     }).join("");
     const suggestion = lib.autoName(lib.snapshot(c, ui.ctx || {}, ""));
-    return `<div class="tvm-sec">${esc(tt("chart.layout_save", "Save this layout"))}</div>
+    /* The split comes FIRST, and that is the correction.
+     *
+     * This menu was built for saved workspaces, and a trader opening
+     * something called "Layouts" is looking for the thing every chart
+     * site means by the word: more than one chart on the screen at
+     * once. Reported exactly that way - "I want to put several charts
+     * together and I can't". The saved-workspace list is still here,
+     * under it, where it reads as the second meaning rather than as
+     * the only one. */
+    const now = splitRead();
+    const splits = SPLITS.map((sp) => `<button type="button"
+      class="tvl-split${sp.id === now ? " on" : ""}" data-split="${sp.id}"
+      aria-pressed="${sp.id === now}"
+      title="${esc(tt("chart.split_" + sp.id, sp.label))}">
+      ${splitGlyph(sp)}<span>${esc(tt("chart.split_" + sp.id, sp.label))}</span>
+    </button>`).join("");
+
+    return `<div class="tvm-sec">${esc(tt("chart.split", "Charts on screen"))}</div>
+      <div class="tvl-splits" role="group" aria-label="${esc(tt("chart.split", "Charts on screen"))}">${splits}</div>
+      <p class="tvm-note">${esc(tt("chart.split_hint", "The first chart keeps the tools and the drawings. The others are for watching - each one picks its own instrument and interval."))}</p>
+      <div class="tvm-sec">${esc(tt("chart.layout_save", "Save this layout"))}</div>
       <div class="tvl-save">
         <input type="text" id="tv-layout-name" class="tvl-name" maxlength="${lib.NAME_MAX}"
                autocomplete="off" placeholder="${esc(suggestion)}"
                aria-label="${esc(tt("chart.layout_name", "Layout name"))}" />
-        <button type="button" class="tv-btn primary" id="tv-layout-save">${svg(I.save)}<span class="tvb-label">${esc(tt("common.save", "Save"))}</span></button>
+        <button type="button" class="tv-btn primary" id="tv-layout-save"
+                aria-label="${esc(tt("common.save", "Save"))}"
+                title="${esc(tt("common.save", "Save"))}">${svg(I.save)}</button>
       </div>
       <p class="tvm-note">${esc(tt("chart.layout_hint", "The interval, the candle type, the indicators and the scales. Drawings stay with their instrument."))}</p>
       ${saved.length ? `<div class="tvm-sec">${esc(tt("chart.layout_saved", "Saved"))}</div>${rows}`
@@ -1299,6 +1388,72 @@
    * think of a name first is a dialog standing between them and the
    * thing they asked for.
    */
+  /**
+   * Put N charts on the stage.
+   *
+   * The cells are built here and FILLED by the desk: this file owns
+   * the workspace's shape, and only app.js knows how to get bars for
+   * a symbol, what the tick stream is and which instruments are
+   * attached. So the stage emits the frames and calls back once, and
+   * the desk puts a chart in each of them.
+   *
+   * The first cell is never rebuilt. It is #tv-chartbox - the chart
+   * the rail draws on, the one holding the trader's drawings and the
+   * one the order ticket points at - and tearing it down to change a
+   * grid would throw all of that away to move a wall.
+   */
+  function applySplit(id) {
+    const sp = SPLIT_BY_ID[id] || SPLIT_BY_ID["1"];
+    const stage = $("tv-stage");
+    if (!stage) return;
+    write(LS_SPLIT, sp.id);
+    stage.dataset.split = sp.id;
+    stage.style.setProperty("--tv-cols", String(sp.cols));
+    stage.style.setProperty("--tv-rows", String(sp.rows));
+
+    const have = stage.querySelectorAll(".tv-cell").length;
+    for (let i = have; i < sp.cells - 1; i++) stage.appendChild(cellEl(i + 1));
+    stage.querySelectorAll(".tv-cell").forEach((el, i) => {
+      /* Hidden rather than removed, so a trader flipping between two
+         and four does not lose the instruments they chose for cells
+         three and four on the way past. */
+      el.hidden = i + 1 >= sp.cells;
+    });
+    if (ui.ctx && ui.ctx.onSplit) ui.ctx.onSplit(sp, cellStates(stage));
+    if (ui.chart && typeof ui.chart.resize === "function") ui.chart.resize();
+  }
+
+  function cellEl(n) {
+    const el = document.createElement("div");
+    el.className = "tv-cell";
+    el.dataset.cell = String(n);
+    const syms = (ui.ctx && ui.ctx.symbols) || [];
+    const opts = syms.map((s) => `<option value="${esc(s.symbol)}">${esc(s.symbol)}</option>`).join("");
+    const tfs = TIMEFRAMES.map((t) => `<option value="${t.id}">${esc(t.short)}</option>`).join("");
+    el.innerHTML = `<header class="tv-cell-top">
+        <select class="tv-cell-sym" data-cell-sym="${n}"
+                aria-label="${esc(tt("chart.switch_symbol", "Switch instrument"))}">${opts}</select>
+        <select class="tv-cell-tf" data-cell-tf="${n}"
+                aria-label="${esc(tt("markets.timeframe", "Timeframe"))}">${tfs}</select>
+        <span class="tv-spacer"></span>
+        <b class="mono tv-cell-last" data-cell-last="${n}"></b>
+      </header>
+      <div class="tv-cell-box"><canvas data-cell-cv="${n}"></canvas></div>`;
+    return el;
+  }
+
+  /** What each companion cell is currently set to, for the desk. */
+  function cellStates(stage) {
+    return [...stage.querySelectorAll(".tv-cell")].map((el) => ({
+      n: Number(el.dataset.cell),
+      on: !el.hidden,
+      symbol: el.querySelector("[data-cell-sym]")?.value || "",
+      timeframe: el.querySelector("[data-cell-tf]")?.value || "",
+      canvas: el.querySelector("[data-cell-cv]"),
+      last: el.querySelector("[data-cell-last]"),
+    }));
+  }
+
   function saveLayoutFromMenu(menu) {
     const lib = global.AurionChartLayouts;
     if (!lib || !ui.chart) return;
@@ -2804,6 +2959,8 @@
         if (mag) { c.setMagnet(mag.dataset.magnet); markTool(); menu.innerHTML = menuSettings(); return; }
 
         /* ---- layouts ------------------------------------------------ */
+        const sp = e.target.closest("[data-split]");
+        if (sp) { applySplit(sp.dataset.split); menu.innerHTML = menuLayouts(); return; }
         if (e.target.closest("#tv-layout-save")) { saveLayoutFromMenu(menu); return; }
         const open = e.target.closest("[data-layout-load]");
         if (open) {
@@ -3250,6 +3407,19 @@
       };
     }
 
+    /* ---- the split -------------------------------------------------- */
+    const stage = $("tv-stage");
+    if (stage) {
+      /* Restored, because a workspace that forgets how many charts
+         were on it is a workspace that has to be set up every
+         morning. */
+      applySplit(splitRead());
+      stage.addEventListener("change", (e) => {
+        if (!e.target.closest("[data-cell-sym], [data-cell-tf]")) return;
+        if (ui.ctx.onSplit) ui.ctx.onSplit(SPLIT_BY_ID[splitRead()], cellStates(stage));
+      });
+    }
+
     loadDockState();
     markTool();
     startClock();
@@ -3375,6 +3545,10 @@
     if (modal) modal.remove();
   }
 
+  /* The split arrangements live in the controller, not in the
+     description layer above - they are behaviour, and the export
+     block up there runs before this half of the file exists. */
+  Object.assign(UI, { SPLITS, splitRead, applySplit });
   Object.assign(UI, {
     bind, refresh, pickTool, setFullscreen, showDock, closeMenu, sweepFloating,
     markTool, markRailState,
