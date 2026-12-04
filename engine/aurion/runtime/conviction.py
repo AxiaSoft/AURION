@@ -340,7 +340,7 @@ def judge(
             out["code"] = "low_conviction"
             out["why"] = (
                 f"conviction {value:.2f} is under the {cfg['min_score']:.2f} you asked "
-                f"for — the setup is valid, it is just not one of the good ones"
+                f"for - the setup is valid, it is just not one of the good ones"
             )
             return out
 
@@ -352,7 +352,7 @@ def judge(
         out["why"] = (
             f"price is already {drift:.2f} ATR past the {side or 'entry'} level this "
             f"setup named, and you asked not to chase more than "
-            f"{cfg['max_chase_atr']:.2f} — the trade on offer is not the one that "
+            f"{cfg['max_chase_atr']:.2f} - the trade on offer is not the one that "
             f"was judged"
         )
         return out

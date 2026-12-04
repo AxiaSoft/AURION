@@ -259,7 +259,7 @@ class PriceAction(BaseStrategy):
             volume=float(self.params["volume"]),
             sl=sl,
             tp=tp,
-            reason=f"{pattern.get('reason') or pattern['name']} — {why}",
+            reason=f"{pattern.get('reason') or pattern['name']} - {why}",
             comment="AURION pa",
             confidence=round(confidence, 3),
             extra=extra,

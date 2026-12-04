@@ -95,13 +95,13 @@ function moneyBox(snapMoney, fields) {
     deskLot: () => 0.1,
     Math, Number, String, Object, console,
     window: {},
-    /* liveMoney reads the scope straight off the card, because the
-       preview has to answer for the reading the trader is looking at
-       rather than the one last saved. With no card rendered there is
-       no button to find, and the engine's own value stands. */
+    /* liveMoney reads the mode straight off the card, because the
+       preview has to answer for what the trader is looking at rather
+       than for what was last saved. With no card rendered there is no
+       button to find, and the engine's own value stands. */
     document: {
-      querySelector: (sel) => ((fields || {}).scope && sel.indexOf("money-scope-tabs") >= 0
-        ? { dataset: { scope: fields.scope } } : null),
+      querySelector: (sel) => ((fields || {}).mode && sel.indexOf("money-mode-tabs") >= 0
+        ? { dataset: { mmode: fields.mode } } : null),
     },
   };
   vm.createContext(ctx);
@@ -112,12 +112,10 @@ function moneyBox(snapMoney, fields) {
      gives a ReferenceError, not a wrong answer - which is the point. */
   const names = ["symbolSeriesKey", "sameSeriesSymbol",
     "specFor", "priceMoney", "fmtNum", "fmtMoney", "riskPhrase",
-    "moneyRefLot", "moneyScope", "moneyUnit", "moneyScopeNote",
-    // moneyAtLot writes the lot to the broker's own precision, so it
-    // needs the ladder: a 0.005 size on a 0.001 book printed to two
-    // decimals reads as "0.01", twice what is being sent.
+    "moneyRefLot", "moneyScope", "moneyUnit", "moneyMode", "autoRiskPct",
+    "roundMoney", "autoRiskCap",
     "lotDp", "lotBounds",
-    "fmtLot", "liveMoney", "moneyAtLot"];
+    "fmtLot", "liveMoney", "moneyLine"];
   const src = names.map((n) => liftFn(APP, n)).join("\n") +
     "\nwindow.X = {" + names.join(",") + "};";
   vm.runInContext(src, ctx);
@@ -199,74 +197,68 @@ check("a hundred points reads as 100, not 100.0", () => {
 /* ------------------------------------------- the cap, at a real lot ----- */
 
 /* ------------------------------------------------------------------ *
- * The cap counts one trade, not one lot
+ * The cap counts one trade. There is no other reading.
  *
- * Reported: a manual trade was given a $100 stop while the setting
- * said 10. Both numbers were right - the cap was read against a 0.01
- * lot and the ticket was 0.10 - which is precisely the defect. A field
- * labelled "maximum loss" that multiplies by the lot behind the
- * trader's back cannot be acted on, and it fails in the expensive
- * direction, because people raise their size long before they revisit
- * their risk settings.
+ * Reported first as a defect: a manual trade was given a $100 stop
+ * while the setting said 10, because the cap was read against a 0.01
+ * lot and the ticket was 0.10. The fix then was to offer both
+ * readings and name the one in force. The trader has since asked for
+ * the money card to be rewritten and "the ambiguous settings
+ * deleted", and this was the ambiguous one: a number labelled
+ * "maximum loss" whose amount depended on a tab beside it.
  *
- * The check below used to assert the multiplication: "0.50 lot on a 10
- * cap is 500". The reasoning behind it answered an earlier fault - the
- * cap had been read against a full 1.00 lot, which put a ten-pip stop
- * on the 0.01-lot tickets most people send - and that half still
- * holds, so the scaling reading is kept as a choice and pinned below.
- * What changed is which one you get without asking.
+ * So the scaling reading is gone from the card, the save always sends
+ * per trade, and a desk still carrying the old setting is told in
+ * words what saving will change.
  * ------------------------------------------------------------------ */
 
-check("per trade, the cap is the same money at every lot", () => {
+check("the cap is the same money at every lot", () => {
   for (const lot of [0.01, 0.1, 0.5, 2]) {
-    const X = moneyBox(PRICED, { "st-money-cap": 10, "st-vol": lot, scope: "trade" });
-    const line = X.moneyAtLot(X.liveMoney());
+    const X = moneyBox(PRICED, { "st-money-cap": 10, "st-vol": lot });
+    const line = X.moneyLine(X.liveMoney());
     if (!/10\.00/.test(line)) throw new Error("at " + lot + " lot the cap moved: " + line);
   }
 });
 
-check("per lot, it still scales - for anyone who asks for that", () => {
-  const X = moneyBox(PRICED, { "st-money-cap": 10, "st-vol": 0.5, scope: "lot" });
-  const line = X.moneyAtLot(X.liveMoney());
-  if (!/0\.50/.test(line)) throw new Error("the lot is not named: " + line);
-  if (!/500\.00/.test(line)) throw new Error("0.50 lot on a 10 cap is 500: " + line);
+check("the preview is always per trade, whatever is stored", () => {
+  const X = moneyBox({ ...PRICED, scope: "lot" }, { "st-money-cap": 10, "st-vol": 0.5 });
+  if (X.liveMoney().scope !== "trade") throw new Error("the card can still preview the scaling reading");
 });
 
-check("a reading the desk does not recognise is read as per trade", () => {
+check("the unit beside the field no longer changes meaning", () => {
   const X = moneyBox(PRICED);
-  if (X.moneyScope({}) !== "trade") throw new Error("an absent scope is not read as per trade");
-  if (X.moneyScope({ scope: "LOT" }) !== "lot") throw new Error("the scope is case-sensitive");
-  if (X.moneyScope({ scope: "whatever" }) !== "trade") throw new Error("an unknown scope is not the safe one");
+  const a = X.moneyUnit({ currency: "USD", reference_lot: 0.01 });
+  const b = X.moneyUnit({ scope: "lot", currency: "USD", reference_lot: 0.01 });
+  if (a !== b) throw new Error("the unit still has two readings: " + a + " / " + b);
+  if (!/trade/i.test(a)) throw new Error("the unit does not say what it counts: " + a);
 });
 
-check("the unit beside the field says which reading is on", () => {
-  const X = moneyBox(PRICED);
-  const perTrade = X.moneyUnit({ scope: "trade", currency: "USD", reference_lot: 0.01 });
-  const perLot = X.moneyUnit({ scope: "lot", currency: "USD", reference_lot: 0.01 });
-  if (perTrade === perLot) throw new Error("both readings print the same unit: " + perTrade);
-  if (!/trade/i.test(perTrade)) throw new Error("the per-trade unit does not say trade: " + perTrade);
-  if (!/0\.01/.test(perLot)) throw new Error("the per-lot unit does not name the lot: " + perLot);
-  const noteT = X.moneyScopeNote({ scope: "trade" });
-  const noteL = X.moneyScopeNote({ scope: "lot", reference_lot: 0.01 });
-  if (noteT === noteL || !noteT.trim() || !noteL.trim()) {
-    throw new Error("the explanation under the field does not change with the reading");
-  }
+check("one sentence answers what the setting will do", () => {
+  const X = moneyBox(PRICED, { "st-money-cap": 10, "st-vol": 0.1 });
+  const line = X.moneyLine(X.liveMoney());
+  if (!/10\.00/.test(line)) throw new Error("the amount is missing: " + line);
+  if (!/250/.test(line)) throw new Error("how far that reaches is missing: " + line);
 });
 
-check("the reference lot comes from the engine, not from a guess here", () => {
-  const X = moneyBox(PRICED);
-  if (X.moneyRefLot({ reference_lot: 0.1 }) !== 0.1) throw new Error("the engine's value was ignored");
-  /* ...but a snapshot that predates the field must not price the cap
-     against a full lot, which is a hundredfold overstatement. */
-  if (X.moneyRefLot({}) !== 0.01) throw new Error("the fallback is not 0.01");
+check("zero is said as a state, not as an instruction", () => {
+  const X = moneyBox(PRICED, { "st-money-cap": 0 });
+  const line = X.moneyLine(X.liveMoney());
+  if (!line.trim()) throw new Error("turning the rule off says nothing at all");
+  if (/250/.test(line)) throw new Error("a cap of zero still quotes a reach: " + line);
 });
 
-check("an unpriced symbol gets the short wording, not a made-up distance", () => {
+check("automatic mode states the equity it sized against", () => {
+  const X = moneyBox({ ...PRICED, mode: "auto", equity: 5000, risk_pct: 1,
+    risk_pct_min: 0.05, risk_pct_max: 10 }, { "st-money-pct": 1, mode: "auto" });
+  const line = X.moneyLine(X.liveMoney());
+  if (!/5,?000/.test(line)) throw new Error("the equity is not named: " + line);
+});
+
+check("an unpriced symbol gets no invented distance", () => {
   const X = moneyBox({ max_loss_per_lot: 10, reference_lot: 0.01, priced: false },
-    { "st-money-cap": 10, "st-vol": 0.1, scope: "lot" });
-  const line = X.moneyAtLot(X.liveMoney());
+    { "st-money-cap": 10, "st-vol": 0.1 });
+  const line = X.moneyLine(X.liveMoney());
   if (/points|نقطه|پوینت/.test(line)) throw new Error("it invented a distance: " + line);
-  if (!/100\.00/.test(line)) throw new Error("the money is still owed: " + line);
 });
 
 check("one state object feeds every repaint of the money line", () => {
@@ -400,9 +392,8 @@ check("it says so when it cannot price the symbol", () => {
 
 check("every new string exists in all three languages", () => {
   const keys = ["exec.risk_line", "exec.risk_unpriced", "exec.risk_need_price",
-    "money.at_lot", "money.at_lot_unpriced", "money.per_lot", "money.per_trade",
-    "money.scope_trade", "money.scope_lot", "money.scope_trade_note",
-    "money.scope_lot_note", "money.cap"];
+    "money.per_trade", "money.cap", "money.fixed_now", "money.legacy_lot",
+    "money.off", "money.auto_now", "money.mode_auto", "money.mode_fixed"];
   const missing = [];
   for (const key of keys) {
     const [ns, k] = key.split(".");
@@ -417,10 +408,11 @@ check("the lot placeholder survives translation", () => {
   /* "per lot" was the old wording and it was wrong by a factor of a
      hundred. A translation that drops {lot} puts it back. */
   for (const [lang, d] of Object.entries(LANGS)) {
-    /* ref_note went when the reference lot stopped being the whole
-       story. scope_lot and scope_lot_note are the strings that still
-       talk about one, and they are the ones that must keep {lot}. */
-    for (const key of ["per_lot", "scope_lot", "scope_lot_note", "at_lot", "at_lot_unpriced"]) {
+    /* The scaling reading was deleted with the card that offered it,
+       and every string that explained it went with it. The one left
+       that still names a lot is the notice shown to a desk whose
+       stored setting predates the rewrite. */
+    for (const key of ["legacy_lot"]) {
       if (!String((d.money || {})[key] || "").includes("{lot}")) {
         throw new Error(lang + " money." + key + " lost {lot}");
       }
@@ -434,25 +426,33 @@ check("the lot placeholder survives translation", () => {
   }
 });
 
-check("the card says which reading the cap uses", () => {
+check("the card asks one question and answers it once", () => {
   const card = APP.slice(APP.indexOf('id="set-money"'), APP.indexOf('id="st-money-save"'));
-  if (!/money-scope-tabs/.test(card)) throw new Error("there is no way to see or change the reading");
-  if (!/data-scope="trade"/.test(card) || !/data-scope="lot"/.test(card)) {
-    throw new Error("the two readings are not both offered");
-  }
+  if (/money-scope-tabs/.test(card)) throw new Error("the ambiguous reading is still offered");
+  if (!/money-mode-tabs/.test(card)) throw new Error("there is no way to choose share or amount");
   if (!/st-money-unit/.test(card)) throw new Error("the unit beside the field is not repainted");
-  if (!/st-money-ref/.test(card)) throw new Error("the card does not explain the reading");
-  if (!/st-money-at-lot/.test(card)) throw new Error("the card does not restate the cap at the real lot");
+  if (!/st-money-line/.test(card)) throw new Error("the card does not say what it will do");
+  for (const dead of ["st-money-ref", "st-money-at-lot", "st-money-reach", "st-money-off-note",
+                      "st-money-auto-note"]) {
+    if (card.includes(dead)) throw new Error("the stacked notes are back: " + dead);
+  }
 });
 
-check("the save sends the reading along with the number", () => {
-  /* Sending only the number leaves the engine on whichever reading it
-     already had, so a trader who switches to per trade and presses
-     Save would keep being charged per lot. */
+check("the save always sends per trade", () => {
+  /* Sending nothing would leave the engine on whichever reading it
+     already had, so a desk upgraded from the old card would keep
+     being charged per lot with nothing on screen saying so. */
   const i = APP.indexOf('API.post("/api/money"');
   if (i < 0) throw new Error("the cap is no longer saved");
-  const call = APP.slice(i, i + 260);
-  if (!/scope:/.test(call)) throw new Error("only the number is sent");
+  const call = APP.slice(i, i + 420);
+  if (!/scope: "trade"/.test(call)) throw new Error("the save does not pin the reading");
+});
+
+check("a desk still on the old reading is told, not converted behind its back", () => {
+  if (!/function moneyLegacyHtml/.test(APP)) throw new Error("there is no notice");
+  const fn = APP.slice(APP.indexOf("function moneyLegacyHtml"), APP.indexOf("function moneyLegacyHtml") + 500);
+  if (!/moneyScope\(money\) !== "lot"/.test(fn)) throw new Error("the notice is not conditional on the old reading");
+  if (!/money\.legacy_lot/.test(fn)) throw new Error("the notice has no words");
 });
 
 /* ------------------------------------------------------ two decimals ---- */

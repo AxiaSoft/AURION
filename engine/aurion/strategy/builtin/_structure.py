@@ -248,7 +248,7 @@ def structure_state(frame: pd.DataFrame, k: int = 2) -> Structure:
         out.event = "none"
         out.range_high = max(out.swing_high, out.swing_low)
         out.range_low = min(x for x in (out.swing_high, out.swing_low) if x > 0) if (out.swing_high or out.swing_low) else 0.0
-        out.note = "no break — ranging"
+        out.note = "no break - ranging"
         return out
 
     since = slice(out.broke_index, rows)

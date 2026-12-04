@@ -631,7 +631,7 @@ class Trader:
                 await self.telegram.start(auto_enable=True)
             else:
                 self.telegram = None
-                log.info("telegram bot skipped — no source token and premium feature not licensed")
+                log.info("telegram bot skipped - no source token and premium feature not licensed")
         except Exception:
             log.exception("telegram bot failed to start")
         try:
@@ -728,7 +728,7 @@ class Trader:
             await self.journal(
                 "error",
                 "event_fault",
-                f"A '{kind}' update from MetaTrader could not be processed — "
+                f"A '{kind}' update from MetaTrader could not be processed - "
                 f"{type(exc).__name__}: {exc}. This is a fault in AURION, not in the market.",
             )
 
@@ -1525,7 +1525,7 @@ class Trader:
                         "info",
                         "auto_entry_filled",
                         f"Resting order filled: {item.get('type') or ''} {item.get('symbol') or ''} "
-                        f"at {item.get('price_open') or item.get('price_current') or '—'}",
+                        f"at {item.get('price_open') or item.get('price_current') or '-'}",
                     )
                 except Exception:
                     log.exception("auto-entry fill accounting failed")
@@ -1659,7 +1659,7 @@ class Trader:
             log.exception("adopting %s %s failed", symbol, timeframe)
             await self.journal(
                 "error", "adopt_fault",
-                f"Could not load {symbol} {timeframe} after the EA attached — {type(exc).__name__}: {exc}",
+                f"Could not load {symbol} {timeframe} after the EA attached - {type(exc).__name__}: {exc}",
             )
             return
         if not (result or {}).get("ok"):
@@ -1710,7 +1710,7 @@ class Trader:
             await self.journal(
                 "error",
                 "ai_fault",
-                f"AI failed on {symbol} {timeframe}: {exc} — strategies still evaluated",
+                f"AI failed on {symbol} {timeframe}: {exc} - strategies still evaluated",
             )
 
         if state:
@@ -1727,7 +1727,7 @@ class Trader:
                 "ai_bar",
                 f"AI {symbol} {timeframe}: {shown} "
                 f"conf={float(state.get('confidence') or 0):.2f} samples={state.get('samples') or 0} "
-                f"— {state.get('reason') or 'no reason'}",
+                f"- {state.get('reason') or 'no reason'}",
                 extra={"symbol": symbol, "timeframe": timeframe, "activity": (state.get("activity") or [])[-6:]},
             )
 
@@ -1862,7 +1862,7 @@ class Trader:
         if str(getattr(self, "money_mode", "fixed")) == "auto":
             equity = self._equity_now()
             where = f" of {equity:.2f} equity" if equity > 0 else " (equity not reported yet)"
-            return f"{cap:.2f} per trade — {self._auto_risk_pct():.2f}%{where}"
+            return f"{cap:.2f} per trade - {self._auto_risk_pct():.2f}%{where}"
         return (f"{cap:.2f} per trade" if self._scope() == "trade"
                 else f"{cap:.2f} per {REFERENCE_LOT:g} lot")
 
@@ -2091,7 +2091,7 @@ class Trader:
                         "sized_to_budget",
                         f"{symbol}: {requested:.2f} lots risks more than the "
                         f"{budget:.2f} this account allows on one trade, and "
-                        f"{smallest:g} is the smallest the broker takes — sent "
+                        f"{smallest:g} is the smallest the broker takes - sent "
                         f"{smallest:g} with the stop moved to {fitted.sl} so it "
                         f"costs {fitted.money:.2f}.",
                         {"requested": requested, "sent": smallest, "budget": round(budget, 2),
@@ -2325,7 +2325,7 @@ class Trader:
             await self.journal(
                 "warning",
                 "stop_capped_live",
-                f"{symbol} #{pos.ticket} risked more than {self._cap_words()} — stop pulled to {capped.sl}",
+                f"{symbol} #{pos.ticket} risked more than {self._cap_words()} - stop pulled to {capped.sl}",
                 {"ticket": pos.ticket, "sl": capped.sl, "money": round(capped.money, 2),
                  "scope": self._scope()},
             )
@@ -2515,7 +2515,7 @@ class Trader:
                     await self.journal(
                         "info",
                         "risk_free",
-                        f"{symbol} #{pos.ticket} reached TP{rung} — stop moved up to "
+                        f"{symbol} #{pos.ticket} reached TP{rung} - stop moved up to "
                         f"{'break-even' if rung == 1 else f'TP{rung - 1}'} to protect the profit",
                     )
                 # Recorded BEFORE the request goes out. If the modify is
@@ -2915,7 +2915,7 @@ class Trader:
             "money_cfg",
             (f"Stop cap set to {self._cap_words()}"
              if state["max_loss_per_lot"] > 0
-             else "Stop cap OFF — stops are whatever the strategy asks for"),
+             else "Stop cap OFF - stops are whatever the strategy asks for"),
             extra=state,
         )
         return {"ok": True, "money": state}
@@ -2953,7 +2953,7 @@ class Trader:
             "danger_cfg",
             f"Danger guard {'ON' if state['enabled'] else 'OFF'} "
             f"(sensitivity {state['sensitivity']}, threshold {state['threshold']})"
-            + (" — idle while prop rules are on" if state["blocked_by_prop"] else ""),
+            + (" - idle while prop rules are on" if state["blocked_by_prop"] else ""),
             extra=state,
         )
         return {"ok": True, "danger_guard": state}
@@ -3963,7 +3963,7 @@ class Trader:
             # Nothing had an opinion. The strategy's own gates already
             # passed, so this must not be the thing that refuses.
             score = floor
-            reasons.append("nothing to judge it by — the strategy's own gates stand")
+            reasons.append("nothing to judge it by - the strategy's own gates stand")
         score = max(0.0, min(1.0, score))
         return {"score": score, "reasons": reasons, "bias": bias, "ai": direction, "confidence": conf}
 
@@ -4544,7 +4544,7 @@ class Trader:
                     pass
             if solo is None:
                 await self.journal("info", "no_strategy",
-                                   f"Closed {ctx.symbol} {ctx.timeframe} — no strategy enabled.")
+                                   f"Closed {ctx.symbol} {ctx.timeframe} - no strategy enabled.")
                 self._sync_book_meta()
                 await self.bus.publish("strategy", self.strategy_meta)
                 return
@@ -4553,7 +4553,7 @@ class Trader:
             "info",
             "eval",
             f"Evaluating {', '.join(name for name, _ in pairs)} on {ctx.symbol} {ctx.timeframe} "
-            f"({'LIVE fire' if execute else 'observe only — will not send'})",
+            f"({'LIVE fire' if execute else 'observe only - will not send'})",
         )
         for name, slot in pairs:
             inst = slot.get("inst")
@@ -4608,7 +4608,7 @@ class Trader:
                 self._note_symbol(slot, ctx.symbol, action="hold",
                                   reason=slot["last_reason"], ts=slot["last_ts"],
                                   timeframe=str(getattr(ctx, "timeframe", "") or ""))
-                await self.journal("info", "hold", f"{name}: hold — {slot['last_reason']}")
+                await self.journal("info", "hold", f"{name}: hold - {slot['last_reason']}")
                 continue
             slot["last_action"] = action
             slot["last_reason"] = reason or action
@@ -4616,7 +4616,7 @@ class Trader:
             self._note_symbol(slot, ctx.symbol, action=action,
                               reason=slot["last_reason"], ts=slot["last_ts"],
                               timeframe=str(getattr(ctx, "timeframe", "") or ""))
-            await self.journal("info", "signal", f"{name}: {action} — {slot['last_reason']}")
+            await self.journal("info", "signal", f"{name}: {action} - {slot['last_reason']}")
             if action in {"close", "close_all", "flatten"}:
                 closes.append((name, signal))
             elif action in {"buy", "sell", "market"}:
@@ -4627,7 +4627,7 @@ class Trader:
                 await self.journal(
                     "warning",
                     "not_armed",
-                    f"Signal seen but not sent — {why}.",
+                    f"Signal seen but not sent - {why}.",
                     extra={"blocked": list(blocked or [])},
                 )
                 # Tell the desk anyway, now, on every one of them.
@@ -4682,7 +4682,7 @@ class Trader:
                 side = str(signal.get("side"))
             sides.add(side)
         if len(sides) > 1:
-            await self.journal("warning", "disagree", "Enabled strategies disagreed on side — no entry")
+            await self.journal("warning", "disagree", "Enabled strategies disagreed on side - no entry")
             self._sync_book_meta()
             await self.bus.publish("strategy", self.strategy_meta)
             return
@@ -4692,7 +4692,7 @@ class Trader:
                 await self.journal(
                     "info",
                     "slots_full",
-                    f"Holding {self._open_count()} of max {self._total_cap()} robot trades — {name} not dispatched",
+                    f"Holding {self._open_count()} of max {self._total_cap()} robot trades - {name} not dispatched",
                 )
                 break
             await self.journal("info", "dispatch", f"Dispatching {name} {self._signal_bits(signal)[0]}")
@@ -4941,7 +4941,7 @@ class Trader:
         if (slot.get("kind") or "builtin") != "file":
             return name, None, {
                 "ok": False,
-                "error": "built-in strategies are read-only — upload your own .py copy to change it",
+                "error": "built-in strategies are read-only - upload your own .py copy to change it",
             }
         return name, slot, None
 
@@ -5084,7 +5084,7 @@ class Trader:
             "side": str(payload.get("side") or payload.get("action") or ""),
             "at": utc_iso(),
         }
-        await self.journal("warning", code, f"Signal not sent — {why}", {**(extra or {}), "block": self.last_block})
+        await self.journal("warning", code, f"Signal not sent - {why}", {**(extra or {}), "block": self.last_block})
         if slot is not None:
             self._sync_book_meta()
             await self.bus.publish("strategy", self.strategy_meta)
@@ -5101,7 +5101,7 @@ class Trader:
         if ceiling <= 0 or ceiling >= float(getattr(self, "min_ai_confidence", 0.35) or 0):
             return ""
         return (
-            f" — and with the edge measured so far the AI cannot go above {ceiling:.2f}, "
+            f" - and with the edge measured so far the AI cannot go above {ceiling:.2f}, "
             f"so this setting refuses every entry"
         )
 
@@ -5129,7 +5129,7 @@ class Trader:
             f"The AI filter is set to {float(self.min_ai_confidence):.2f}, but the AI cannot "
             f"report more than {ceiling:.2f} until it measures an edge out of sample. "
             f"Every robot entry will be refused while both are true. Lower the minimum in "
-            f"Robot, or switch the AI agreement filter off — the strategy's own rules and "
+            f"Robot, or switch the AI agreement filter off - the strategy's own rules and "
             f"the quality score still apply.",
             {"min_ai_confidence": float(self.min_ai_confidence), "ceiling": ceiling},
         )
@@ -5166,7 +5166,7 @@ class Trader:
             await self.journal(
                 "error",
                 "dispatch_fault",
-                f"{name}: the order path failed on the way to the broker — "
+                f"{name}: the order path failed on the way to the broker - "
                 f"{type(exc).__name__}: {exc}. Nothing was sent.",
                 {"signal": payload},
             )
@@ -5508,7 +5508,7 @@ class Trader:
             await self.journal(
                 "info",
                 "auto_entry_market",
-                f"Auto entry found no better price for {side} {symbol} — sending at market",
+                f"Auto entry found no better price for {side} {symbol} - sending at market",
             )
             return request
         # The entry point is planted. Now wait for the market to agree with
@@ -5539,7 +5539,7 @@ class Trader:
             await self.journal(
                 "info",
                 "auto_entry_waiting",
-                f"Entry planted for {side} {symbol} at {plan['price']} — waiting for "
+                f"Entry planted for {side} {symbol} at {plan['price']} - waiting for "
                 f"confirmation: {verdict.get('reason')}",
                 {"plan": dict(plan), "confirm": dict(verdict)},
             )
@@ -5562,8 +5562,8 @@ class Trader:
             "info",
             "auto_entry",
             f"Auto entry: {plan['order_type'].replace('_', ' ')} {symbol} at {plan['price']} "
-            f"({plan['improvement']} better than {plan['market']}) with SL {out.get('sl') or '—'} / "
-            f"TP {out.get('tp') or '—'}"
+            f"({plan['improvement']} better than {plan['market']}) with SL {out.get('sl') or '-'} / "
+            f"TP {out.get('tp') or '-'}"
             + (f", RR {plan['rr']}" if plan.get("rr") else ""),
             {"plan": dict(plan)},
         )
@@ -5666,7 +5666,7 @@ class Trader:
             return True, ""
         bars = int((block or {}).get("bars") or 0)
         return False, (
-            f"{symbol} is cooling down {(block or {}).get('reason') or ''} — "
+            f"{symbol} is cooling down {(block or {}).get('reason') or ''} - "
             f"{bars} bar(s) of {(block or {}).get('timeframe') or ''}, "
             f"{reentry_rules.describe_wait(left)} left"
         )
@@ -5775,7 +5775,7 @@ class Trader:
                     "info",
                     "auto_entry_expired",
                     f"Entry for {side} {symbol} at {price} was never confirmed within "
-                    f"{expiry} minutes — dropped",
+                    f"{expiry} minutes - dropped",
                 )
                 continue
             tick = self.tick_of(symbol) or {}
@@ -5814,7 +5814,7 @@ class Trader:
                         {"symbol": symbol, "side": side},
                         "entry_missed",
                         f"{side} {symbol} confirmed at {price}, but price is already "
-                        f"{drift * 100:.0f}% of the way to the stop past it — that is no "
+                        f"{drift * 100:.0f}% of the way to the stop past it - that is no "
                         f"longer the trade that was planned",
                         {"plan": dict(plan), "market": market, "drift": round(drift, 3)},
                     )
@@ -5837,7 +5837,7 @@ class Trader:
             await self.journal(
                 "info",
                 "auto_entry_confirmed",
-                f"Entry for {side} {symbol} at {price} confirmed ({verdict.get('reason')}) — "
+                f"Entry for {side} {symbol} at {price} confirmed ({verdict.get('reason')}) - "
                 + ("taking it at market" if passed else "resting the order now"),
                 {"plan": plan, "confirm": dict(verdict)},
             )
@@ -5904,7 +5904,7 @@ class Trader:
                 await self.journal(
                     "info",
                     "auto_entry_expired",
-                    f"Cancelled resting order {ticket} — unfilled after {expiry} minutes",
+                    f"Cancelled resting order {ticket} - unfilled after {expiry} minutes",
                 )
             else:
                 await self.journal(
@@ -5932,7 +5932,7 @@ class Trader:
         request = dict(request or {})
         source = str(request.get("source") or "desk")
         if self.kill_switch and str(request.get("action") or "") not in {"close", "flatten", "close_all"}:
-            await self.journal("warning", "kill", "Order blocked — kill switch is armed")
+            await self.journal("warning", "kill", "Order blocked - kill switch is armed")
             return {"ok": False, "code": "kill_switch", "error": "kill switch armed"}
         action = str(request.get("action") or "market").lower()
         if action not in {"close", "flatten", "close_all", "modify"}:
@@ -5942,7 +5942,7 @@ class Trader:
                 await self.journal(
                     "warning",
                     "market_closed",
-                    f"Order blocked — {why} (reopens {sess.get('next_open') or 'Monday'})",
+                    f"Order blocked - {why} (reopens {sess.get('next_open') or 'Monday'})",
                     {"session": sess},
                 )
                 return {"ok": False,
@@ -6002,7 +6002,7 @@ class Trader:
                     await self.journal(
                         "warning",
                         "max_open_trades",
-                        f"Robot entry blocked — {self._open_count()} open, ceiling is {self._total_cap()}",
+                        f"Robot entry blocked - {self._open_count()} open, ceiling is {self._total_cap()}",
                     )
                     return {"ok": False, "code": "max_open",
                         "args": {"n": self._total_cap()},
@@ -6013,7 +6013,7 @@ class Trader:
                     await self.journal(
                         "warning",
                         "license",
-                        f"Freemium auto-trade limit reached — robot paused until {until}".rstrip(" —"),
+                        f"Freemium auto-trade limit reached - robot paused until {until}".rstrip(" -"),
                     )
                     out = {"ok": False, "error": lic.get("error") or "license", "license": lic.get("license")}
                     if until:
@@ -6023,9 +6023,9 @@ class Trader:
         if str(request.get("action") or "") == "market":
             request["symbol"] = self._resolve_symbol(request)
             if not request["symbol"]:
-                await self.journal("error", "no_symbol", "Order has no symbol — pick a market or attach AurionBridge")
+                await self.journal("error", "no_symbol", "Order has no symbol - pick a market or attach AurionBridge")
                 return {"ok": False, "code": "symbol_required",
-                        "error": "symbol is required — pick a live chart or type the broker symbol"}
+                        "error": "symbol is required - pick a live chart or type the broker symbol"}
             try:
                 volume = float(request.get("volume") or 0)
             except (TypeError, ValueError):
@@ -6075,7 +6075,7 @@ class Trader:
             await self.journal("warning", "prop_block", f"Prop blocked the order: {why}")
             return gate
         if not (self.bridge.connected or self.bridge.active_agents() or self.bridge.native.connected or self.bridge._ea_clients):
-            await self.journal("error", "mt5_down", "MT5 is not reachable — AURION will not fabricate a fill")
+            await self.journal("error", "mt5_down", "MT5 is not reachable - AURION will not fabricate a fill")
             return {"ok": False, "code": "mt5_unreachable",
                     "error": "MetaTrader 5 is not reachable. AURION will not fabricate a fill."}
         # Auto entry point. Deliberately the last step before the wire: every
@@ -6132,7 +6132,7 @@ class Trader:
                 "info",
                 "auto_entry_placed",
                 f"Resting {str(request.get('order_type') or '').replace('_', ' ')} {request.get('symbol')} "
-                f"at {request.get('price')} — the trade starts only if price reaches it",
+                f"at {request.get('price')} - the trade starts only if price reaches it",
             )
         if result.get("ok") and action_now in {"market", "buy", "sell"}:
             self.prop.note_entry()
@@ -6309,7 +6309,7 @@ class Trader:
             await self.journal(
                 "warning",
                 "market_closed",
-                "Market closed for the weekend — no trades will be placed until "
+                "Market closed for the weekend - no trades will be placed until "
                 f"{sess.get('next_open') or 'Monday'}",
                 {"session": sess},
             )
@@ -6695,7 +6695,7 @@ class Trader:
                 "given instead of planting an entry point and waiting."
             )
         elif desk_side:
-            when = "Not until the above is cleared — this will not fix itself with time."
+            when = "Not until the above is cleared - this will not fix itself with time."
         elif setup:
             when = "Now: a setup is on the table and nothing is blocking it."
         else:
@@ -7082,7 +7082,7 @@ class Trader:
         if self.bridge.active_agents() and not self._is_ea_symbol(symbol):
             return {"ok": False, "error": f"no AurionBridge on {symbol}"}
         if not self.bridge.active_agents():
-            return {"ok": False, "error": "attach AurionBridge first — AURION will not load a market-watch chart"}
+            return {"ok": False, "error": "attach AurionBridge first - AURION will not load a market-watch chart"}
         self.active_symbol = symbol
         self.active_timeframe = timeframe
         try:
@@ -7797,7 +7797,7 @@ class Trader:
         if not symbol or not self._is_ea_symbol(symbol):
             return {"ok": False, "code": "no_ea_symbol",
                     "args": {"symbol": symbol},
-                    "error": "no AurionBridge on that symbol — attach the EA first"}
+                    "error": "no AurionBridge on that symbol - attach the EA first"}
         # The trader must be able to backtest anywhere inside the thirty
         # days the chart shows. Cached bars were taken as sufficient at 90
         # of them, which on M5 is seven hours, so a run launched from a
@@ -7944,7 +7944,7 @@ class Trader:
                     "depth": depth,
                     "downloading": True,
                     "error": (f"{timeframe} candles for {symbol} are still being "
-                              f"downloaded from MetaTrader — none have arrived yet"),
+                              f"downloaded from MetaTrader - none have arrived yet"),
                     "build_id": BUILD_ID}
 
         # The period was asked for; is it here?
@@ -7994,7 +7994,7 @@ class Trader:
                     "downloading": True,
                     "filling": True,
                     "error": (f"{symbol} {timeframe}: history back to {asked_from} is "
-                              f"still downloading — {missing_days} day(s) of the chosen "
+                              f"still downloading - {missing_days} day(s) of the chosen "
                               f"period have not arrived yet"),
                     "build_id": BUILD_ID,
                 }
@@ -8018,7 +8018,7 @@ class Trader:
                     "oldest": oldest, "newest": newest}
             if oldest and newest:
                 detail = (
-                    f"{detail} — this terminal only has {timeframe} bars "
+                    f"{detail} - this terminal only has {timeframe} bars "
                     f"from {oldest} to {newest} for {symbol}"
                 )
                 code = "no_bars_in_period_have"

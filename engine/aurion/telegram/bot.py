@@ -30,14 +30,14 @@ POLL_TIMEOUT = 25
 TXT: dict[str, dict[str, str]] = {
     "fa": {
         "help": (
-            "🤖 AURION — ربات هوشمند کنترل دسک\n\n"
+            "🤖 AURION - ربات هوشمند کنترل دسک\n\n"
             "📌 دستورات:\n"
-            "/status — وضعیت کامل موتور، MT5، پوزیشن‌ها\n"
-            "/positions — پوزیشن‌های باز\n"
-            "/ai — وضعیت هوش مصنوعی\n"
-            "/settings — تمام تنظیمات سیستم با دکمه‌های رنگی\n"
-            "/about — درباره سیستم و نسخه\n"
-            "/help — راهنما\n\n"
+            "/status - وضعیت کامل موتور، MT5، پوزیشن‌ها\n"
+            "/positions - پوزیشن‌های باز\n"
+            "/ai - وضعیت هوش مصنوعی\n"
+            "/settings - تمام تنظیمات سیستم با دکمه‌های رنگی\n"
+            "/about - درباره سیستم و نسخه\n"
+            "/help - راهنما\n\n"
             "💡 هر دکمه وضعیت خودش را با رنگ نشان می‌دهد:\n"
             "🟢 روشن / فعال\n"
             "🔴 خاموش / غیرفعال / مسلح\n"
@@ -109,14 +109,14 @@ TXT: dict[str, dict[str, str]] = {
     },
     "en": {
         "help": (
-            "🤖 AURION — Smart Desk Control Bot\n\n"
+            "🤖 AURION - Smart Desk Control Bot\n\n"
             "📌 Commands:\n"
-            "/status — full engine, MT5, positions\n"
-            "/positions — open positions\n"
-            "/ai — AI status\n"
-            "/settings — all system settings with colored buttons\n"
-            "/about — about system & version\n"
-            "/help — help\n\n"
+            "/status - full engine, MT5, positions\n"
+            "/positions - open positions\n"
+            "/ai - AI status\n"
+            "/settings - all system settings with colored buttons\n"
+            "/about - about system & version\n"
+            "/help - help\n\n"
             "💡 Each button shows its status with color:\n"
             "🟢 On / Active\n"
             "🔴 Off / Armed\n"
@@ -187,7 +187,7 @@ TXT: dict[str, dict[str, str]] = {
         "about_text": "🏢 AURION Live Desk\nBy Axiasoft\nLive MT5 trading with AI",
     },
     "ar": {
-        "help": "🤖 AURION — بوت التحكم\n/status — الحالة\n/settings — الإعدادات\n/about — حول النظام",
+        "help": "🤖 AURION - بوت التحكم\n/status - الحالة\n/settings - الإعدادات\n/about - حول النظام",
         "denied": "🔒 غير مربوط. Settings → Telegram\n/start 123456",
         "paired": "✅ تم الربط",
         "engine_on": "🟢 المحرك: متصل",
@@ -278,7 +278,7 @@ def _num(n: Any, digits: int = 2) -> str:
     try:
         v = float(n or 0)
     except (TypeError, ValueError):
-        return "—"
+        return "-"
     sign = "+" if v > 0 else ""
     return f"{sign}{v:.{digits}f}"
 
@@ -289,7 +289,7 @@ def _side_label(lang: str, side: str) -> str:
         return t(lang, "side_buy")
     if s in {"sell", "short", "1"}:
         return t(lang, "side_sell")
-    return str(side or "—")
+    return str(side or "-")
 
 
 def _pnl_word(lang: str, profit: float) -> str:
@@ -385,7 +385,7 @@ def _pos_lines(positions: list[dict[str, Any]], lang: str, currency: str) -> lis
         side = _side_label(lang, str(p.get("type") or p.get("side") or ""))
         who = str(p.get("strategy") or "").lstrip("@")
         line = (
-            f"#{p.get('ticket') or '—'} {p.get('symbol') or '—'} {side} "
+            f"#{p.get('ticket') or '-'} {p.get('symbol') or '-'} {side} "
             f"{_num(p.get('volume'))}  {_num(p.get('profit'))} {currency}".strip()
         )
         if who:
@@ -400,8 +400,8 @@ def format_open(pos: dict[str, Any] | None, lang: str = "fa", currency: str = ""
     who = str(p.get("strategy") or "").lstrip("@")
     lines = [
         t(lang, "open_title"),
-        f"{p.get('symbol') or '—'}  {side}  {_num(p.get('volume'))}",
-        f"{t(lang, 'ticket')} {p.get('ticket') or '—'}",
+        f"{p.get('symbol') or '-'}  {side}  {_num(p.get('volume'))}",
+        f"{t(lang, 'ticket')} {p.get('ticket') or '-'}",
         f"{t(lang, 'entry')} {_num(p.get('price_open') or p.get('price'), 5)}",
     ]
     sl = p.get("sl")
@@ -435,8 +435,8 @@ def format_close(pos: dict[str, Any] | None, lang: str = "fa", currency: str = "
     mark = "✅" if profit > 0 else ("❌" if profit < 0 else "•")
     lines = [
         t(lang, "close_title"),
-        f"{p.get('symbol') or '—'}  {side}  {_num(p.get('volume'))}",
-        f"{t(lang, 'ticket')} {p.get('ticket') or '—'}",
+        f"{p.get('symbol') or '-'}  {side}  {_num(p.get('volume'))}",
+        f"{t(lang, 'ticket')} {p.get('ticket') or '-'}",
         f"{t(lang, 'pnl')}: {_num(profit)} {currency}  {mark}  {_pnl_word(lang, profit)}".strip(),
     ]
     if who:
@@ -1005,7 +1005,7 @@ class TelegramBot:
             "",
             f"🔖 {t(lang, 'version')}: v{version}",
             f"🏢 By Axiasoft",
-            f"📅 Build: {build_date[:10] if build_date else '—'}",
+            f"📅 Build: {build_date[:10] if build_date else '-'}",
             f"⚙️ Engine: {'🟢 Online' if snap.get('engine') else '🔴 Offline'}",
             f"🔗 MT5: {'🟢 Connected' if snap.get('mt5', {}).get('connected') or snap.get('agents') else '🔴 Disconnected'}",
             f"📊 EA Charts: {len(snap.get('agents') or [])}",

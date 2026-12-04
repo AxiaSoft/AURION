@@ -44,7 +44,7 @@ function dig(obj, dotted) {
  * printed form is parsed back and compared rather than matched.
  */
 function sameValue(printed, actual) {
-  if (printed === "—") return actual === undefined || actual === null;
+  if (printed === "-") return actual === undefined || actual === null;
   if (printed === "<i>(empty)</i>") return actual === "";
 
   const text = printed.replace(/&quot;/g, '"').replace(/&amp;/g, "&")

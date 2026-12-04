@@ -262,7 +262,7 @@ ok(started.includes('id="bt-replay"'), 'the running panel has its own replay can
 ok(started.includes('EURUSD') && started.includes('ema_rsi'), 'the panel names the symbol and strategy');
 ok(started.includes('role="progressbar"'), 'progress is announced to assistive tech');
 ok(!started.includes('id="bt-curve"'), 'no equity canvas before any equity has been reported');
-ok(started.includes('—'), 'figures not yet reported show a dash, never a stand-in number');
+ok(started.includes('-'), 'figures not yet reported show a dash, never a stand-in number');
 ok(!/\b10000\b|\b0\.00\b/.test(started.replace(/width:0%/, '')),
   'an unstarted run invents no equity figure');
 
@@ -298,7 +298,7 @@ const kv = box.querySelectorAll('.bt-kv b');
 ok(kv[0].textContent === '10400.00', 'equity updated in place');
 ok(kv[1].textContent === '9', 'the trade count updated in place');
 ok(kv[2].textContent === '2026.01.05 09:00:00', 'the current bar updated in place');
-ok(kv[3].textContent === '—', 'a closed position reads as a dash, not a stale side');
+ok(kv[3].textContent === '-', 'a closed position reads as a dash, not a stale side');
 
 // a different run must rebuild, or it would chart the previous symbol
 const other = { ...mid, symbol: 'XAUUSD' };

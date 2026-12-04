@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>AURION — راهنمای ربات</title>
+  <title>AURION - راهنمای ربات</title>
   <style>
     :root{
       --bg:#06070b;--ink:#e8edf7;--muted:#8b93a7;--faint:#5b6274;
@@ -70,27 +70,27 @@
       <h2 id="fa-1">۱. AURION چیست</h2>
       <p>میز معاملاتی زنده برای MetaTrader 5. سه لایه:</p>
       <ol>
-        <li><b>موتور پایتون</b> روی <code>18765</code> — هوش، استراتژی، قوانین پراپ. سوکت قدیمی EA روی <code>18766</code>.</li>
-        <li><b>میز Node</b> روی <code>http://127.0.0.1:8080</code> — ورود، وب‌سوکت، اکسل، فارسی/انگلیسی/عربی.</li>
-        <li><b>AurionBridge.mq5 نسخه ۱.۱۹</b> روی چارت دسکتاپ — تیک، کندل بسته، حساب و پوزیشن را می‌فرستد و سفارش ربات را اجرا می‌کند. دو لوله دارد: فایل مشترک متاتریدر (بدون WebRequest) و HTTP به <code>18765</code>.</li>
+        <li><b>موتور پایتون</b> روی <code>18765</code> - هوش، استراتژی، قوانین پراپ. سوکت قدیمی EA روی <code>18766</code>.</li>
+        <li><b>میز Node</b> روی <code>http://127.0.0.1:8080</code> - ورود، وب‌سوکت، اکسل، فارسی/انگلیسی/عربی.</li>
+        <li><b>AurionBridge.mq5 نسخه ۱.۱۹</b> روی چارت دسکتاپ - تیک، کندل بسته، حساب و پوزیشن را می‌فرستد و سفارش ربات را اجرا می‌کند. دو لوله دارد: فایل مشترک متاتریدر (بدون WebRequest) و HTTP به <code>18765</code>.</li>
       </ol>
       <div class="card warn">اپ رسمی موبایل متاتریدر نمی‌تواند EA نگه دارد. AURION فقط ویندوز است. اجرا روی همین PC یا VPS ویندوز است.</div>
 
-      <h2 id="fa-2">۲. سه مفهوم جدا — قاطی نکنید</h2>
+      <h2 id="fa-2">۲. سه مفهوم جدا - قاطی نکنید</h2>
       <table>
         <tr><th>چیست</th><th>چه کار می‌کند</th><th>چه کار نمی‌کند</th></tr>
         <tr><td>معاملهٔ خودکار</td><td>سوییچ مسلح‌کردن ربات. پیش‌فرض کارخانه <b>خاموش</b> است.</td><td>به‌تنهایی استراتژی را روشن نمی‌کند و پراپ را عوض نمی‌کند.</td></tr>
         <tr><td>مدل نرمال / اسکلپ</td><td>فقط پارامتر همان استراتژی‌های روشن را عوض می‌کند (EMA، حد، لات، نگاه به چند کندل).</td><td>ربات را مسلح نمی‌کند. هیچ استراتژی‌ای را خودش روشن نمی‌کند.</td></tr>
         <tr><td>پراپ</td><td>فیلتر ریسک روی <b>هر ورود</b> (ربات یا دستی). پروفایل سقف ضرر، لات، ساعت UTC، خبر و جمعه را اعمال می‌کند.</td><td>سبک ورود نیست. سیگنال نمی‌سازد.</td></tr>
       </table>
-      <div class="card ok">تا وقتی خودکار مسلح نباشد و حداقل یک استراتژی روشن نباشد، ربات <b>هیچ سفارشی</b> نمی‌فرستد — نه در نرمال، نه در اسکلپ، نه با پراپ روشن.</div>
+      <div class="card ok">تا وقتی خودکار مسلح نباشد و حداقل یک استراتژی روشن نباشد، ربات <b>هیچ سفارشی</b> نمی‌فرستد - نه در نرمال، نه در اسکلپ، نه با پراپ روشن.</div>
 
       <h2 id="fa-3">۳. چه کسی معامله می‌کند؟</h2>
       <p>کارت «چه کسی معامله می‌کند» روی مرکز فرمان و اجرا همین گیت‌ها را زنده نشان می‌دهد.</p>
       <table>
         <tr><th>عامل</th><th>شرط</th><th>چه می‌فرستد</th></tr>
         <tr><td>ربات</td><td>EA زنده + خودکار مسلح + حداقل یک استراتژی روشن + کلید اضطراری خاموش + حالت امن خاموش + اگر پراپ روشن است قفل نباشد</td><td>خرید / فروش / بستن روی <b>کندل بسته</b> همان چارت EA</td></tr>
-        <tr><td>شما — دستی</td><td>EA یا MT5 زنده است و از صفحهٔ اجرا سفارش می‌زنید</td><td>خرید/فروش مارکت، بستن تکی، Flatten. از گیت استراتژی و هوش رد نمی‌شود؛ پراپ و کلید اضطراری اعمال می‌شود</td></tr>
+        <tr><td>شما - دستی</td><td>EA یا MT5 زنده است و از صفحهٔ اجرا سفارش می‌زنید</td><td>خرید/فروش مارکت، بستن تکی، Flatten. از گیت استراتژی و هوش رد نمی‌شود؛ پراپ و کلید اضطراری اعمال می‌شود</td></tr>
         <tr><td>هیچ‌کس</td><td>MT5 / EA قطع است</td><td>هیچ فیکی ساخته نمی‌شود</td></tr>
       </table>
 
@@ -109,12 +109,12 @@
         <li>اگر پراپ روشن باشد سفارش از <code>allow_order</code> رد می‌شود (لات، ساعت، سقف روزانه، فاصله، خبر، هج…).</li>
         <li>سفارش با magic <code>908173</code> و کامنت <code>AURION robot</code> به همان EA (یک هدف، نه پخش به همهٔ چارت‌ها) یا در صورت اتصال native به ترمینال می‌رود.</li>
       </ol>
-      <div class="card warn">استراتژی‌های پیش‌فرض متد <code>on_tick</code> ندارند. تیک فقط برای نمایش قیمت، تریل (اگر <code>trailing_points</code> در پارامتر باشد — در پک کارخانه صفر است) و استراتژی سفارشی شماست.</div>
+      <div class="card warn">استراتژی‌های پیش‌فرض متد <code>on_tick</code> ندارند. تیک فقط برای نمایش قیمت، تریل (اگر <code>trailing_points</code> در پارامتر باشد - در پک کارخانه صفر است) و استراتژی سفارشی شماست.</div>
 
       <h3>سیگنال زنده روی کندل باز</h3>
       <p>بالا دربارهٔ <b>معامله</b> است و تغییر نکرده: تصمیمِ اجرا هنوز فقط روی کندل بسته گرفته می‌شود. ولی <b>نمایش</b> دیگر منتظر بسته شدن کندل نمی‌ماند. موتور هر دو ثانیه همان پرسش را روی کندلِ در حال تشکیل از هر استراتژی روشن می‌پرسد و پاسخ را به چارت می‌فرستد.</p>
       <ul>
-        <li>این نشانه‌ها <b>خط‌چین و توخالی</b> کشیده می‌شوند و برچسب «در حال شکل‌گیری» دارند — هرگز شبیه نشانهٔ تأییدشده نیستند.</li>
+        <li>این نشانه‌ها <b>خط‌چین و توخالی</b> کشیده می‌شوند و برچسب «در حال شکل‌گیری» دارند - هرگز شبیه نشانهٔ تأییدشده نیستند.</li>
         <li>فقط روی <b>آخرین</b> کندل دیده می‌شوند. تا کندل بسته شود خودبه‌خود محو می‌شوند، حتی اگر موتور ساکت باشد.</li>
         <li>ممکن است پیش از بسته شدن کندل ناپدید شوند. این نقص نیست؛ معنای «در حال شکل‌گیری» همین است.</li>
         <li>زیر همان کلید «سیگنال‌ها» در تنظیمات چارت‌اند و مثل بقیه ویژگی پریمیوم.</li>
@@ -128,23 +128,23 @@
         <tr><td>هدف</td><td>سوئینگ / میان‌روزی. ستاپ کمتر، حد بازتر</td><td>ورود و خروج سریع. ستاپ بیشتر، حد تنگ</td></tr>
         <tr><td>تایم‌فریم پیشنهادی چارت EA</td><td>M15 / M30 / H1</td><td>M1 / M5</td></tr>
         <tr><td>لات پیش‌فرض بیشتر استراتژی‌ها</td><td>۰.۱۰</td><td>۰.۰۵</td></tr>
-        <tr><td><code>ema_rsi</code></td><td>EMA ۸/۲۱ — RSI ۱۴ — حد ۱.۶ ATR — هدف ۲.۴ ATR</td><td>EMA ۳/۸ — RSI ۷ — حد ۰.۷ — هدف ۱.۱</td></tr>
-        <tr><td><code>price_action</code></td><td>امتیاز الگو ≥ ۰.۶۲ — حد ۱.۴ / هدف ۲.۲</td><td>امتیاز ≥ ۰.۵۵ — حد ۰.۷ / هدف ۱.۰۵</td></tr>
-        <tr><td><code>atr_breakout</code></td><td>نگاه ۲۰ کندل — حد ۱.۲ / هدف ۲.۰</td><td>نگاه ۸ کندل — حد ۰.۵۵ / هدف ۰.۹۵</td></tr>
+        <tr><td><code>ema_rsi</code></td><td>EMA ۸/۲۱ - RSI ۱۴ - حد ۱.۶ ATR - هدف ۲.۴ ATR</td><td>EMA ۳/۸ - RSI ۷ - حد ۰.۷ - هدف ۱.۱</td></tr>
+        <tr><td><code>price_action</code></td><td>امتیاز الگو ≥ ۰.۶۲ - حد ۱.۴ / هدف ۲.۲</td><td>امتیاز ≥ ۰.۵۵ - حد ۰.۷ / هدف ۱.۰۵</td></tr>
+        <tr><td><code>atr_breakout</code></td><td>نگاه ۲۰ کندل - حد ۱.۲ / هدف ۲.۰</td><td>نگاه ۸ کندل - حد ۰.۵۵ / هدف ۰.۹۵</td></tr>
       </table>
       <p class="muted">انتخاب اسکلپ به‌تنهایی هیچ استراتژی‌ای را روشن نمی‌کند. هر استراتژی را جدا در تنظیمات یا صفحهٔ استراتژی‌ها روشن کنید.</p>
 
-      <h2 id="fa-6">۶. چهار استراتژی — دقیقاً کی می‌خرند / می‌فروشند</h2>
+      <h2 id="fa-6">۶. چهار استراتژی - دقیقاً کی می‌خرند / می‌فروشند</h2>
       <p>همه فقط وقتی پوزیشن هم‌نماد باز نباشد ورود می‌دهند. اگر پوزیشن مخالف باشد اول <code>close</code> می‌دهند.</p>
 
-      <h3><code>ema_rsi</code> — تقاطع میانگین</h3>
+      <h3><code>ema_rsi</code> - تقاطع میانگین</h3>
       <ul>
         <li><b>خرید:</b> EMA سریع از پایین EMA کند را قطع کند و RSI ≥ ۴۲ (نرمال) باشد.</li>
         <li><b>فروش:</b> EMA سریع از بالا قطع کند و RSI ≤ ۵۸ باشد.</li>
         <li>حد و هدف مضرب ATR ۱۴ کندل از قیمت بسته است.</li>
       </ul>
 
-      <h3><code>price_action</code> — الگوی کندلی</h3>
+      <h3><code>price_action</code> - الگوی کندلی</h3>
       <p>روی آخرین کندل‌های واقعی یکی از این‌ها را می‌جوید و قوی‌ترین امتیاز را برمی‌دارد. ورود فقط اگر امتیاز ≥ آستانهٔ مدل باشد و اگر هوش آماده است با جهت الگو یکی باشد.</p>
       <table>
         <tr><th>الگو</th><th>جهت</th><th>امتیاز</th></tr>
@@ -155,25 +155,25 @@
         <tr><td>morning_star</td><td>صعودی</td><td>۰.۷۴</td></tr>
         <tr><td>evening_star</td><td>نزولی</td><td>۰.۷۴</td></tr>
         <tr><td>pin_break_up / down</td><td>صعودی / نزولی</td><td>۰.۶۶</td></tr>
-        <tr><td>higher_highs / lower_lows</td><td>صعودی / نزولی</td><td>۰.۵۸ — در نرمال زیر ۰.۶۲ است و به‌تنهایی ورود نمی‌دهد؛ در اسکلپ (۰.۵۵) می‌تواند بدهد</td></tr>
-        <tr><td>doji</td><td>خنثی</td><td>۰.۴۵ — ورود ندارد</td></tr>
+        <tr><td>higher_highs / lower_lows</td><td>صعودی / نزولی</td><td>۰.۵۸ - در نرمال زیر ۰.۶۲ است و به‌تنهایی ورود نمی‌دهد؛ در اسکلپ (۰.۵۵) می‌تواند بدهد</td></tr>
+        <tr><td>doji</td><td>خنثی</td><td>۰.۴۵ - ورود ندارد</td></tr>
       </table>
 
-      <h3><code>atr_breakout</code> — شکست سقف/کف</h3>
+      <h3><code>atr_breakout</code> - شکست سقف/کف</h3>
       <ul>
         <li><b>خرید:</b> کلوز کندل بسته بالاتر از سقف N کندل قبلی.</li>
         <li><b>فروش:</b> کلوز پایین‌تر از کف N کندل قبلی.</li>
         <li>اگر ATR نسبت به قیمت خیلی کوچک باشد (بازار مرده) سیگنال نمی‌دهد.</li>
       </ul>
 
-      <h2 id="fa-7">۷. پراپ — فیلتر روی همان سیگنال</h2>
-      <p>پراپ سبک ورود نیست. استراتژی سیگنال می‌دهد؛ پراپ می‌گوید بفرست یا نه. خاموش کردن پراپ یعنی این فیلترها کنار می‌روند — مسئولیت با شماست. چهار پروفایل کارخانه قفل‌اند؛ فقط «سفارشی» ویرایش می‌شود.</p>
+      <h2 id="fa-7">۷. پراپ - فیلتر روی همان سیگنال</h2>
+      <p>پراپ سبک ورود نیست. استراتژی سیگنال می‌دهد؛ پراپ می‌گوید بفرست یا نه. خاموش کردن پراپ یعنی این فیلترها کنار می‌روند - مسئولیت با شماست. چهار پروفایل کارخانه قفل‌اند؛ فقط «سفارشی» ویرایش می‌شود.</p>
       <table>
         <tr><th>پروفایل</th><th>ضرر روزانه / دراودان</th><th>لات / باز</th><th>ساعت UTC</th><th>خبر / جمعه</th></tr>
-        <tr><td>محافظه‌کار</td><td>۲٪ / ۵٪ + قفل سود روزانه ۳٪</td><td>۰.۳۰ — حداکثر ۲ باز — فاصله ۱۵ دقیقه — ۶ در روز</td><td>۰۷–۲۰ هفته</td><td>خبر خاموش — جمعه ۲۰ فلت و قفل</td></tr>
-        <tr><td>FTMO-style</td><td>۵٪ / ۱۰٪ — هدف ۱۰٪</td><td>۲.۰۰ — ۵ باز — ۲ در نماد</td><td>تقریباً تمام روز هفته</td><td>خبر ۱۵+۱۵ — جمعه ۲۱ فلت — هج مجاز</td></tr>
-        <tr><td>FundingPips</td><td>۴٪ / ۶٪ — هدف ۸٪</td><td>۱.۰۰ (۰.۸۰ هر نماد) — ۳ باز — فاصله ۱۰ دقیقه — ۸ در روز</td><td>۰۱–۲۱</td><td>خبر ۱۰+۱۰ — بدون هج — جمعه ۲۰ فلت</td></tr>
-        <tr><td>The5ers</td><td>۵٪ / ۶٪ — هدف ۸٪</td><td>۲.۵۰ — ۸ باز — ۲۰ در روز</td><td>تقریباً تمام روز</td><td>خبر خاموش — نگه‌داشتن آخر هفته مجاز — نقض فقط قفل می‌کند</td></tr>
+        <tr><td>محافظه‌کار</td><td>۲٪ / ۵٪ + قفل سود روزانه ۳٪</td><td>۰.۳۰ - حداکثر ۲ باز - فاصله ۱۵ دقیقه - ۶ در روز</td><td>۰۷–۲۰ هفته</td><td>خبر خاموش - جمعه ۲۰ فلت و قفل</td></tr>
+        <tr><td>FTMO-style</td><td>۵٪ / ۱۰٪ - هدف ۱۰٪</td><td>۲.۰۰ - ۵ باز - ۲ در نماد</td><td>تقریباً تمام روز هفته</td><td>خبر ۱۵+۱۵ - جمعه ۲۱ فلت - هج مجاز</td></tr>
+        <tr><td>FundingPips</td><td>۴٪ / ۶٪ - هدف ۸٪</td><td>۱.۰۰ (۰.۸۰ هر نماد) - ۳ باز - فاصله ۱۰ دقیقه - ۸ در روز</td><td>۰۱–۲۱</td><td>خبر ۱۰+۱۰ - بدون هج - جمعه ۲۰ فلت</td></tr>
+        <tr><td>The5ers</td><td>۵٪ / ۶٪ - هدف ۸٪</td><td>۲.۵۰ - ۸ باز - ۲۰ در روز</td><td>تقریباً تمام روز</td><td>خبر خاموش - نگه‌داشتن آخر هفته مجاز - نقض فقط قفل می‌کند</td></tr>
       </table>
       <p>ورود رد می‌شود اگر: قفل پراپ خورده باشد، سقف ضرر/دراودان زده شده باشد، خارج از ساعت UTC باشد، لات یا تعداد پوزیشن پر باشد، فاصلهٔ ورود رعایت نشده باشد، ضرر پیاپی به سقف رسیده باشد، هج ممنوع باشد و پوزیشن مخالف همان نماد باز باشد، یا فیلتر خبر روشن باشد <b>و</b> فایل تقویم بار شده باشد. بدون فایل تقویم، خبر عملاً چیزی را نمی‌بندد.</p>
       <p>پراپ روی ورود <b>دستی</b> هم اعمال می‌شود. بستن اضطراری / Flatten از سقف حداقل‌ماندن رد می‌شود.</p>
@@ -187,15 +187,15 @@
         <li>هوش فقط روی نماد EA و کندل بسته آموزش می‌بیند؛ Market Watch را قاطی نمی‌کند.</li>
       </ul>
 
-      <h2 id="fa-9">۹. لاگ ربات — معنی هر خط</h2>
+      <h2 id="fa-9">۹. لاگ ربات - معنی هر خط</h2>
       <p>تب ترمینال → ربات، یا کارت ربات در اجرا. بعد از هر کندل بسته یکی از این‌ها را ببینید:</p>
       <table>
         <tr><th>متن</th><th>یعنی</th></tr>
         <tr><td><code>Evaluating … on XAUUSD M15 (LIVE fire)</code></td><td>گیت‌ها باز است؛ اگر استراتژی شلیک کند سفارش می‌رود</td></tr>
-        <tr><td><code>observe only — will not send</code></td><td>سیگنال دیده شد ولی خودکار مسلح نیست یا گیت بسته است</td></tr>
-        <tr><td><code>hold — no setup on this bar</code></td><td>استراتژی روی این کندل ستاپ ندید</td></tr>
+        <tr><td><code>observe only - will not send</code></td><td>سیگنال دیده شد ولی خودکار مسلح نیست یا گیت بسته است</td></tr>
+        <tr><td><code>hold - no setup on this bar</code></td><td>استراتژی روی این کندل ستاپ ندید</td></tr>
         <tr><td><code>no strategy enabled</code></td><td>هیچ استراتژی‌ای روشن نیست</td></tr>
-        <tr><td><code>Enabled strategies disagreed on side</code></td><td>یکی خرید یکی فروش — ورود لغو</td></tr>
+        <tr><td><code>Enabled strategies disagreed on side</code></td><td>یکی خرید یکی فروش - ورود لغو</td></tr>
         <tr><td><code>AI confidence … skipped</code> / <code>AI disagrees</code></td><td>سیگنال بود، دروازهٔ هوش رد کرد</td></tr>
         <tr><td><code>Prop blocked the order</code></td><td>پروفایل پراپ ورود را نگذاشت</td></tr>
         <tr><td><code>Sending buy/sell … via EA</code> بعد <code>Filled</code></td><td>سفارش زنده رفت و تأیید شد</td></tr>
@@ -206,16 +206,16 @@
       <ol>
         <li>کل پوشه را در <code>D:\\aurion</code> بگذارید (نه تو در تو).</li>
         <li>اولین بار: پایتون ۳.۱۰ تا ۳.۱۲ (هرگز ۳.۱۳/۳.۱۴) و Node.js 18+ را نصب کنید، بعد <code>pip install -r engine\requirements.txt</code> و <code>npm install</code>.</li>
-        <li>فقط <b>پایتون ۳.۱۲</b> — <code>py -3.12</code>. نه ۳.۱۳ و نه ۳.۱۴. Node ۲۶ مجاز است.</li>
+        <li>فقط <b>پایتون ۳.۱۲</b> - <code>py -3.12</code>. نه ۳.۱۳ و نه ۳.۱۴. Node ۲۶ مجاز است.</li>
         <li>NumPy باید <code>1.26.4</code> باشد.</li>
-        <li>روزانه <code>start-aurion.cmd</code> — موتور و میز مخفی؛ مرورگر <code>http://127.0.0.1:8080</code>. اگر پیش‌نیاز ناقص باشد همان نصب‌کننده صدا زده می‌شود.</li>
+        <li>روزانه <code>start-aurion.cmd</code> - موتور و میز مخفی؛ مرورگر <code>http://127.0.0.1:8080</code>. اگر پیش‌نیاز ناقص باشد همان نصب‌کننده صدا زده می‌شود.</li>
         <li>توقف: <code>stop-aurion.cmd</code>.</li>
       </ol>
 
       <h2 id="fa-11">۱۱. اتصال MetaTrader و EA ۱.۱۹</h2>
       <ol>
         <li>MT5 روی همان ماشین (نه Strategy Tester).</li>
-        <li><code>AurionBridge.mq5</code> را با F7 کامپایل کنید — نسخه باید <b>۱.۱۹</b> باشد. از چارت بردارید و دوباره بچسبانید.</li>
+        <li><code>AurionBridge.mq5</code> را با F7 کامپایل کنید - نسخه باید <b>۱.۱۹</b> باشد. از چارت بردارید و دوباره بچسبانید.</li>
         <li>در تب Experts باید <code>hello delivered v1.33</code> یا <code>file inbox writing</code> بیاید. فایل مشترک حتی بدون WebRequest میز را تغذیه می‌کند.</li>
         <li>WebRequest اختیاری است. اگر می‌خواهید: Allow algorithmic trading + URLهای <code>127.0.0.1</code> ، <code>http://127.0.0.1</code> ، <code>http://127.0.0.1:18765</code>.</li>
         <li>AutoTrading ترمینال و چارت روشن باشد وگرنه سفارش ربات در EA رد می‌شود.</li>
@@ -223,14 +223,14 @@
 
       <h2 id="fa-12">۱۲. نقشهٔ میز</h2>
       <ul>
-        <li><b>مرکز فرمان</b> — KPI، کارت گیت، نوار چارت‌های EA، پوزیشن، حساب، هوش.</li>
-        <li><b>بازارها</b> — کندل واقعی همان نماد EA.</li>
-        <li><b>هوش مصنوعی</b> — جهت، رژیم، الگو، بازآموزش.</li>
-        <li><b>استراتژی‌ها</b> — روشن/خاموش و آخرین عمل روی کندل بسته.</li>
-        <li><b>اجرا</b> — مسلح کردن ربات، دستی، Flatten، لاگ ربات.</li>
-        <li><b>چارت‌های EA</b> — یک کارت برای هر AurionBridge؛ کلیک = چارت کامل و ابزار رسم.</li>
-        <li><b>ترمینال</b> — زنده / ربات / موتور / میز.</li>
-        <li><b>تنظیمات</b> — خودکار، مدل نرمال/اسکلپ، استراتژی، پراپ بخش‌بندی‌شده، MT5، زبان، همین راهنما.</li>
+        <li><b>مرکز فرمان</b> - KPI، کارت گیت، نوار چارت‌های EA، پوزیشن، حساب، هوش.</li>
+        <li><b>بازارها</b> - کندل واقعی همان نماد EA.</li>
+        <li><b>هوش مصنوعی</b> - جهت، رژیم، الگو، بازآموزش.</li>
+        <li><b>استراتژی‌ها</b> - روشن/خاموش و آخرین عمل روی کندل بسته.</li>
+        <li><b>اجرا</b> - مسلح کردن ربات، دستی، Flatten، لاگ ربات.</li>
+        <li><b>چارت‌های EA</b> - یک کارت برای هر AurionBridge؛ کلیک = چارت کامل و ابزار رسم.</li>
+        <li><b>ترمینال</b> - زنده / ربات / موتور / میز.</li>
+        <li><b>تنظیمات</b> - خودکار، مدل نرمال/اسکلپ، استراتژی، پراپ بخش‌بندی‌شده، MT5، زبان، همین راهنما.</li>
       </ul>
 
       <h2 id="fa-13">۱۳. ایمنی</h2>
@@ -245,7 +245,7 @@
       <table>
         <tr><th>نشانه</th><th>کار</th></tr>
         <tr><td>کارت می‌گوید «هیچ‌کس»</td><td>EA ۱.۱۹ را کامپایل و دوباره بچسبانید. Experts را بخوانید.</td></tr>
-        <tr><td>کارت می‌گوید «شما — دستی»</td><td>استراتژی روشن نیست یا خودکار مسلح نیست یا کلید/پراپ بسته است.</td></tr>
+        <tr><td>کارت می‌گوید «شما - دستی»</td><td>استراتژی روشن نیست یا خودکار مسلح نیست یا کلید/پراپ بسته است.</td></tr>
         <tr><td>Evaluating … observe only</td><td>خودکار را مسلح کنید.</td></tr>
         <tr><td>hold هر کندل</td><td>ستاپ آن استراتژی روی این تایم‌فریم نیامده. مدل یا استراتژی را عوض کنید.</td></tr>
         <tr><td>Prop blocked</td><td>ساعت UTC، لات، سقف روزانه یا فاصله. پروفایل یا پراپ را ببینید.</td></tr>
@@ -256,7 +256,7 @@
       <h2 id="fa-15">۱۵. چک‌لیست اولین معاملهٔ ربات</h2>
       <ol>
         <li><code>start-aurion.cmd</code> → ورود به میز.</li>
-        <li>AurionBridge ۱.۱۹ روی چارت زنده (نرمال: مثلاً XAUUSD M15 — اسکلپ: M1/M5).</li>
+        <li>AurionBridge ۱.۱۹ روی چارت زنده (نرمال: مثلاً XAUUSD M15 - اسکلپ: M1/M5).</li>
         <li>کارت عامل در «چارت‌های EA» آنلاین شود.</li>
         <li>یک یا چند استراتژی را روشن کنید.</li>
         <li>مدل نرمال یا اسکلپ را انتخاب کنید.</li>
@@ -287,20 +287,20 @@
       <p>هر کلیدی که AURION می‌خواند، با مقدار پیش‌فرض واقعی‌اش. این جدول‌ها از
       <code>config/aurion.factory.json</code> ساخته می‌شوند، پس هیچ‌وقت با خود محصول اختلاف پیدا نمی‌کنند.</p>
       <div class="card">تنظیمات زنده در <code>config/aurion.json</code> است. فایل <code>aurion.factory.json</code>
-      فقط نسخهٔ کارخانه است و هنگام به‌روزرسانی بازنویسی می‌شود — ویرایش‌های خود را در اولی بگذارید.
+      فقط نسخهٔ کارخانه است و هنگام به‌روزرسانی بازنویسی می‌شود - ویرایش‌های خود را در اولی بگذارید.
       بیشتر این کلیدها از صفحهٔ <b>تنظیمات</b> میز هم قابل تغییرند؛ ویرایش مستقیم فایل برای چیزهایی است که آنجا نیستند.</div>
-      <h3 id="fa-16-trading">الف. معامله — چه چیزی باز می‌شود و کِی</h3>
+      <h3 id="fa-16-trading">الف. معامله - چه چیزی باز می‌شود و کِی</h3>
       <p>این گروه تعیین می‌کند ربات اجازهٔ معامله دارد یا نه، و با چه سخت‌گیری‌ای. اگر فقط یک بخش را می‌خوانید، همین است.</p>
       <table>
         <tr><th>کلید</th><th>پیش‌فرض</th><th>توضیح</th></tr>
-        <tr><td><code>runtime.auto_trade</code></td><td><code>false</code></td><td>کلید اصلی ربات. تا وقتی <code>false</code> است هیچ سفارشی از طرف استراتژی‌ها نمی‌رود — تحلیل و سیگنال ادامه دارد، فقط اجرا قطع است. <b>مثال:</b> برای یک هفته رصد بدون ریسک، این را خاموش بگذارید و لاگ ربات را بخوانید.</td></tr>
-        <tr><td><code>runtime.trade_style</code></td><td><code>"normal"</code></td><td><code>normal</code> یا <code>scalping</code>. نرمال روی کندل بسته تصمیم می‌گیرد؛ اسکلپ تهاجمی‌تر و روی تایم‌فریم پایین‌تر است. <b>مثال:</b> روی حساب پراپ با محدودیت ضرر روزانه، <code>normal</code> بمانید — اسکلپ تعداد معامله و در نتیجه تعداد فرصت نقض قانون را بالا می‌برد.</td></tr>
+        <tr><td><code>runtime.auto_trade</code></td><td><code>false</code></td><td>کلید اصلی ربات. تا وقتی <code>false</code> است هیچ سفارشی از طرف استراتژی‌ها نمی‌رود - تحلیل و سیگنال ادامه دارد، فقط اجرا قطع است. <b>مثال:</b> برای یک هفته رصد بدون ریسک، این را خاموش بگذارید و لاگ ربات را بخوانید.</td></tr>
+        <tr><td><code>runtime.trade_style</code></td><td><code>"normal"</code></td><td><code>normal</code> یا <code>scalping</code>. نرمال روی کندل بسته تصمیم می‌گیرد؛ اسکلپ تهاجمی‌تر و روی تایم‌فریم پایین‌تر است. <b>مثال:</b> روی حساب پراپ با محدودیت ضرر روزانه، <code>normal</code> بمانید - اسکلپ تعداد معامله و در نتیجه تعداد فرصت نقض قانون را بالا می‌برد.</td></tr>
         <tr><td><code>runtime.require_ai_agree</code></td><td><code>true</code></td><td>اگر روشن باشد، سیگنال استراتژی فقط وقتی اجرا می‌شود که هوش مصنوعی هم‌جهت باشد. این یک <b>فیلتر</b> است، نه یک تولیدکنندهٔ سیگنال. <b>مثال:</b> استراتژی خرید می‌دهد، هوش «نزولی» می‌گوید → سفارش نمی‌رود و در لاگ با دلیل ثبت می‌شود.</td></tr>
         <tr><td><code>runtime.min_ai_confidence</code></td><td><code>0.35</code></td><td>کف اطمینان هوش برای عبور از آن فیلتر، بین ۰ و ۱. <b>مثال:</b> <code>0.55</code> یعنی «۵۵٪ مطمئن یا بیشتر». بردنش به <code>0.75</code> تعداد معاملات را به‌شدت کم می‌کند؛ زیر <code>0.5</code> عملاً فیلتر را خاموش می‌کند.</td></tr>
         <tr><td><code>runtime.min_signal_quality</code></td><td><code>0.55</code></td><td>کیفیت خود سیگنال استراتژی (جدا از هوش). سیگنال ضعیف‌تر از این حذف می‌شود. <b>مثال:</b> در بازار بدون روند، بالا بردن این عدد جلوی ورودهای بی‌کیفیت را می‌گیرد.</td></tr>
         <tr><td><code>runtime.smart_filters</code></td><td><code>true</code></td><td>فیلترهای داخلی (اسپرد غیرعادی، ساعات کم‌نقدینگی، شرایط نامناسب). خاموش کردنش فقط برای تست است.</td></tr>
         <tr><td><code>runtime.min_open_trades</code></td><td><code>1</code></td><td>کمینهٔ پوزیشن باز که ربات تلاش می‌کند حفظ کند.</td></tr>
-        <tr><td><code>runtime.max_open_trades</code></td><td><code>2</code></td><td>سقف پوزیشن هم‌زمان. <b>مهم‌ترین عدد برای کنترل ریسک کل.</b> <b>مثال:</b> با حجم ۰٫۱ و سقف ۲، حداکثر ۰٫۲ لات در بازار دارید — نه بیشتر، فارغ از اینکه چند سیگنال بیاید.</td></tr>
+        <tr><td><code>runtime.max_open_trades</code></td><td><code>2</code></td><td>سقف پوزیشن هم‌زمان. <b>مهم‌ترین عدد برای کنترل ریسک کل.</b> <b>مثال:</b> با حجم ۰٫۱ و سقف ۲، حداکثر ۰٫۲ لات در بازار دارید - نه بیشتر، فارغ از اینکه چند سیگنال بیاید.</td></tr>
       </table>
       <h3 id="fa-16-protect">ب. محافظت از معاملهٔ باز</h3>
       <p>این‌ها بعد از باز شدن پوزیشن کار می‌کنند. هیچ‌کدام سفارش جدید باز نمی‌کنند.</p>
@@ -308,9 +308,9 @@
         <tr><th>کلید</th><th>پیش‌فرض</th><th>توضیح</th></tr>
         <tr><td><code>runtime.money.max_loss_per_lot</code></td><td><code>10.0</code></td><td><b>سقف ضرر هر لات، به پول.</b> حد ضرر با قیمت نوشته می‌شود ولی با پول پرداخت می‌شود، و یک «۱٫۴ برابر ATR» روی یک نماد چند دلار و روی نماد دیگر چند صد دلار است. این عدد می‌گوید هر ۱ لات حداکثر چقدر اجازه دارد ضرر بدهد؛ حد ضرر دورتر از آن، نزدیک‌تر آورده می‌شود، سفارش بدون حد ضرر همان‌جا حد ضرر می‌گیرد، و حجم تا جا شدن در بودجهٔ ریسک کوچک می‌شود. هیچ‌وقت حد ضرر را بازتر نمی‌کند. <code>0</code> یعنی خاموش.</td></tr>
         <tr><td><code>runtime.risk_free.enabled</code></td><td><code>false</code></td><td>«ریسک‌فری». وقتی معامله به اندازهٔ کافی در سود رفت، حد ضرر را به آن‌طرف نقطهٔ ورود می‌برد تا دیگر نتواند ضرر بدهد. روی <b>هر</b> پوزیشن اعمال می‌شود، چه ربات بازش کرده باشد چه شما دستی.</td></tr>
-        <tr><td><code>runtime.risk_free.trigger_pct</code></td><td><code>0.3</code></td><td>چقدر سود لازم است تا این حرکت مسلح شود — بر حسب <b>درصد قیمت ورود</b>، نه پوینت. یک عدد پوینتی به قیمت نماد وابسته است و با تغییر نماد بی‌معنی می‌شود؛ درصد روی همه یک معنی دارد. <b>مثال:</b> با <code>0.3</code>، ورود خرید در ۲۴۰۰ در ۲۴۰۷٫۲ مسلح می‌شود و ورود خرید در ۱٫۰۸۵۰ در ۱٫۰۸۸۳.</td></tr>
-        <tr><td><code>runtime.risk_free.lock_pct</code></td><td><code>0.0</code></td><td>حد ضرر چقدر آن‌طرفِ ورود بنشیند. <code>0</code> یعنی خودکار: <b>اسپرد زندهٔ همان لحظه + یک‌دهم تریگر</b>. این مقدار پیش‌فرض عمدی است — حد ضرری که <i>دقیقاً روی</i> قیمت ورود باشد باز هم با ضرر بسته می‌شود، چون برای خروج باید اسپرد رد شود و کمیسیون هم قبلاً گرفته شده.</td></tr>
-        <tr><td><code>runtime.danger_guard.enabled</code></td><td><code>false</code></td><td>خروج محافظتی خودکار در شرایط خطر. وقتی قوانین پراپ روشن باشد غیرفعال می‌ماند — دو سیستم که هم‌زمان پوزیشن ببندند، نتیجه‌اش غیرقابل‌پیش‌بینی است.</td></tr>
+        <tr><td><code>runtime.risk_free.trigger_pct</code></td><td><code>0.3</code></td><td>چقدر سود لازم است تا این حرکت مسلح شود - بر حسب <b>درصد قیمت ورود</b>، نه پوینت. یک عدد پوینتی به قیمت نماد وابسته است و با تغییر نماد بی‌معنی می‌شود؛ درصد روی همه یک معنی دارد. <b>مثال:</b> با <code>0.3</code>، ورود خرید در ۲۴۰۰ در ۲۴۰۷٫۲ مسلح می‌شود و ورود خرید در ۱٫۰۸۵۰ در ۱٫۰۸۸۳.</td></tr>
+        <tr><td><code>runtime.risk_free.lock_pct</code></td><td><code>0.0</code></td><td>حد ضرر چقدر آن‌طرفِ ورود بنشیند. <code>0</code> یعنی خودکار: <b>اسپرد زندهٔ همان لحظه + یک‌دهم تریگر</b>. این مقدار پیش‌فرض عمدی است - حد ضرری که <i>دقیقاً روی</i> قیمت ورود باشد باز هم با ضرر بسته می‌شود، چون برای خروج باید اسپرد رد شود و کمیسیون هم قبلاً گرفته شده.</td></tr>
+        <tr><td><code>runtime.danger_guard.enabled</code></td><td><code>false</code></td><td>خروج محافظتی خودکار در شرایط خطر. وقتی قوانین پراپ روشن باشد غیرفعال می‌ماند - دو سیستم که هم‌زمان پوزیشن ببندند، نتیجه‌اش غیرقابل‌پیش‌بینی است.</td></tr>
         <tr><td><code>runtime.danger_guard.sensitivity</code></td><td><code>50</code></td><td>۰ تا ۱۰۰. بالاتر = زودتر می‌بندد. <b>مثال:</b> ۸۰ روی یک بازار پرنوسان، پوزیشن‌ها را زود می‌بندد و سودهای بزرگ را از دست می‌دهد؛ ۲۰ تقریباً هیچ‌وقت دخالت نمی‌کند.</td></tr>
       </table>
       <h3 id="fa-16-entry">ج. ورود خودکار (Auto-entry)</h3>
@@ -320,7 +320,7 @@
         <tr><td><code>runtime.auto_entry.enabled</code></td><td><code>false</code></td><td>روشن/خاموش.</td></tr>
         <tr><td><code>runtime.auto_entry.zone_depth</code></td><td><code>0.5</code></td><td>چقدر داخل ناحیه منتظر بماند، ۰ تا ۱. <b>مثال:</b> <code>0.5</code> یعنی وسط ناحیه. نزدیک ۱ قیمت بهتری می‌گیرد ولی خیلی از سفارش‌ها اصلاً پر نمی‌شوند.</td></tr>
         <tr><td><code>runtime.auto_entry.offset_atr</code></td><td><code>0.35</code></td><td>فاصلهٔ اضافه بر حسب ATR، برای جا دادن به نوسان. <b>مثال:</b> <code>0.35</code> یعنی ۳۵٪ یک ATR عقب‌تر.</td></tr>
-        <tr><td><code>runtime.auto_entry.expiry_minutes</code></td><td><code>120</code></td><td>بعد از این مدت، سفارش پرنشده لغو می‌شود. <b>مثال:</b> <code>120</code> دو ساعت. صفر یعنی بدون انقضا — که روی سفارش معلق خطرناک است، چون ممکن است فردا در شرایطی کاملاً متفاوت پر شود.</td></tr>
+        <tr><td><code>runtime.auto_entry.expiry_minutes</code></td><td><code>120</code></td><td>بعد از این مدت، سفارش پرنشده لغو می‌شود. <b>مثال:</b> <code>120</code> دو ساعت. صفر یعنی بدون انقضا - که روی سفارش معلق خطرناک است، چون ممکن است فردا در شرایطی کاملاً متفاوت پر شود.</td></tr>
       </table>
       <h3 id="fa-16-ai">د. هوش مصنوعی</h3>
       <p>هوش هرگز به‌تنهایی معامله باز نمی‌کند. فقط سیگنال استراتژی را تأیید یا رد می‌کند.</p>
@@ -338,7 +338,7 @@
         <tr><th>کلید</th><th>پیش‌فرض</th><th>توضیح</th></tr>
         <tr><td><code>execution.max_slippage_points</code></td><td><code>30</code></td><td>بیشترین لغزش قابل‌قبول. اگر قیمت بیش از این حرکت کرده باشد، سفارش رد می‌شود به‌جای اینکه با قیمت بد پر شود.</td></tr>
         <tr><td><code>execution.default_deviation</code></td><td><code>20</code></td><td>انحراف پیش‌فرض ارسالی به متاتریدر.</td></tr>
-        <tr><td><code>execution.magic</code></td><td><code>908173</code></td><td>شمارهٔ شناسایی سفارش‌های AURION. <b>دست نزنید</b> مگر دو نسخه را هم‌زمان روی یک حساب اجرا کنید — این عدد است که مشخص می‌کند کدام پوزیشن مال ربات است و کدام مال شما.</td></tr>
+        <tr><td><code>execution.magic</code></td><td><code>908173</code></td><td>شمارهٔ شناسایی سفارش‌های AURION. <b>دست نزنید</b> مگر دو نسخه را هم‌زمان روی یک حساب اجرا کنید - این عدد است که مشخص می‌کند کدام پوزیشن مال ربات است و کدام مال شما.</td></tr>
         <tr><td><code>execution.flatten_on_disconnect</code></td><td><code>true</code></td><td>قطع ارتباط با متاتریدر → بستن همه‌چیز. <b>مثال:</b> روی VPS با اینترنت ناپایدار این را روشن نگه دارید؛ پوزیشن باز بدون نظارت بدترین حالت است.</td></tr>
         <tr><td><code>execution.flatten_on_ai_fault</code></td><td><code>false</code></td><td>خطای هوش → بستن همه‌چیز. پیش‌فرض خاموش است چون هوش فقط فیلتر است و نبودش به‌تنهایی دلیل بستن پوزیشن نیست.</td></tr>
         <tr><td><code>execution.kill_switch_default</code></td><td><code>false</code></td><td>وضعیت کلید اضطراری هنگام بالا آمدن.</td></tr>
@@ -354,7 +354,7 @@
         <tr><td><code>prop.news_calendar_path</code></td><td><code><i>(empty)</i></code></td><td>مسیر فایل تقویم خبری. خالی = بدون فیلتر خبر.</td></tr>
       </table>
       <h3 id="fa-16-mt5">ز. اتصال متاتریدر</h3>
-      <p>اگر این بخش غلط باشد میز خالی می‌ماند — و عمداً خالی می‌ماند. AURION هیچ‌وقت دادهٔ ساختگی نشان نمی‌دهد.</p>
+      <p>اگر این بخش غلط باشد میز خالی می‌ماند - و عمداً خالی می‌ماند. AURION هیچ‌وقت دادهٔ ساختگی نشان نمی‌دهد.</p>
       <table>
         <tr><th>کلید</th><th>پیش‌فرض</th><th>توضیح</th></tr>
         <tr><td><code>mt5.terminal_path</code></td><td><code><i>(empty)</i></code></td><td>مسیر <code>terminal64.exe</code>. خالی = جستجوی خودکار.</td></tr>
@@ -375,22 +375,22 @@
         <tr><td><code>engine.tick_buffer</code></td><td><code>5000</code></td><td>بافر تیک.</td></tr>
         <tr><td><code>engine.heartbeat_seconds</code></td><td><code>2</code></td><td>فاصلهٔ ضربان سلامت موتور.</td></tr>
       </table>
-      <h3 id="fa-16-servers">ط. سرورهای شما — آپدیت و لایسنس</h3>
+      <h3 id="fa-16-servers">ط. سرورهای شما - آپدیت و لایسنس</h3>
       <p>این‌ها را <b>قبل از ساختن MSI</b> پر کنید، نه بعدش. نصب‌کننده فقط
             <code>aurion.factory.json</code> را می‌برد؛ ویرایش <code>aurion.json</code> روی سیستم شما
-            هیچ اثری روی نسخهٔ مشتری ندارد. آدرس باید از اینترنت در دسترس باشد —
+            هیچ اثری روی نسخهٔ مشتری ندارد. آدرس باید از اینترنت در دسترس باشد -
             <code>127.0.0.1</code> روی سیستم مشتری یعنی سیستم خودِ او.
             ساده‌ترین راه: <code>node scripts/set-endpoints.mjs --updates &lt;url&gt; --store &lt;url&gt;</code></p>
       <table>
         <tr><th>کلید</th><th>پیش‌فرض</th><th>توضیح</th></tr>
-        <tr><td><code>update_server.url</code></td><td><code><i>(empty)</i></code></td><td>آدرس سرور آپدیت شما. خالی یعنی میز هیچ‌وقت آپدیتی پیدا نمی‌کند (<code>update_server_not_configured</code>). از داشبورد قابل تغییر نیست — عمداً.</td></tr>
+        <tr><td><code>update_server.url</code></td><td><code><i>(empty)</i></code></td><td>آدرس سرور آپدیت شما. خالی یعنی میز هیچ‌وقت آپدیتی پیدا نمی‌کند (<code>update_server_not_configured</code>). از داشبورد قابل تغییر نیست - عمداً.</td></tr>
         <tr><td><code>update_server.auto_check</code></td><td><code>false</code></td><td>خود میز هر چند ساعت یک‌بار بپرسد آپدیتی هست یا نه.</td></tr>
         <tr><td><code>update_server.interval_hours</code></td><td><code>6</code></td><td>فاصلهٔ آن پرسش.</td></tr>
         <tr><td><code>license.keyserver_url</code></td><td><code><i>(empty)</i></code></td><td>فروشگاه/سرور کلید. بدون آن هر کلید <code>AXIA-</code> با <code>internet_required</code> رد می‌شود. کلیدهای آفلاین <code>AXIO-</code> به آن نیاز ندارند.</td></tr>
         <tr><td><code>license.store_url</code></td><td><code><i>(empty)</i></code></td><td>صفحه‌ای که میز برای خرید/تمدید به کاربر نشان می‌دهد.</td></tr>
       </table>
       <h3 id="fa-16-notify">ی. تلگرام</h3>
-      <p>اعلان یک‌طرفه. از تلگرام نمی‌شود معامله باز یا بسته کرد — عمداً.</p>
+      <p>اعلان یک‌طرفه. از تلگرام نمی‌شود معامله باز یا بسته کرد - عمداً.</p>
       <table>
         <tr><th>کلید</th><th>پیش‌فرض</th><th>توضیح</th></tr>
         <tr><td><code>telegram.enabled</code></td><td><code>false</code></td><td>روشن/خاموش.</td></tr>
@@ -409,7 +409,7 @@
 
       <h2 id="en-1">1. What AURION is</h2>
       <ol>
-        <li><b>Python engine</b> on <code>18765</code> — AI, strategies, prop. Legacy EA socket on <code>18766</code>.</li>
+        <li><b>Python engine</b> on <code>18765</code> - AI, strategies, prop. Legacy EA socket on <code>18766</code>.</li>
         <li><b>Node desk</b> on <code>http://127.0.0.1:8080</code>.</li>
         <li><b>AurionBridge.mq5 1.33</b> on a desktop MT5 chart. Two pipes: the MT5 Common Files drop (no WebRequest) and HTTP to <code>18765</code>.</li>
       </ol>
@@ -422,13 +422,13 @@
         <tr><td>Normal / Scalping</td><td>Overlays strategy parameters (EMAs, stops, lots, lookback).</td><td>Does not arm the robot or enable any strategy.</td></tr>
         <tr><td>Prop</td><td>Risk filter on every <b>entry</b> (robot or manual).</td><td>Not a trade style. Builds no signal.</td></tr>
       </table>
-      <div class="card ok">Until auto-trade is armed and at least one strategy is ON, the robot sends <b>nothing</b> — in any style, with or without prop.</div>
+      <div class="card ok">Until auto-trade is armed and at least one strategy is ON, the robot sends <b>nothing</b> - in any style, with or without prop.</div>
 
       <h2 id="en-3">3. Who trades?</h2>
       <table>
         <tr><th>Actor</th><th>When</th><th>What is sent</th></tr>
         <tr><td>Robot</td><td>EA live + auto armed + ≥1 strategy ON + kill off + safe off + prop not locked</td><td>Buy / sell / close on a <b>closed</b> bar of that EA chart</td></tr>
-        <tr><td>You — manual</td><td>EA/MT5 live and you use Execution</td><td>Market buy/sell, ticket close, flatten. Skips strategy/AI gates; still hits prop and kill</td></tr>
+        <tr><td>You - manual</td><td>EA/MT5 live and you use Execution</td><td>Market buy/sell, ticket close, flatten. Skips strategy/AI gates; still hits prop and kill</td></tr>
         <tr><td>Nobody</td><td>MT5 / EA down</td><td>Nothing</td></tr>
       </table>
 
@@ -454,7 +454,7 @@
       <ul>
         <li>These marks are drawn <b>hollow and dashed</b> and labelled "forming". They never look like a confirmed mark.</li>
         <li>They appear only on the <b>newest</b> candle. When it closes they retire themselves, even if the engine has gone quiet.</li>
-        <li>They may vanish before the candle closes. That is not a fault — it is what "forming" means.</li>
+        <li>They may vanish before the candle closes. That is not a fault - it is what "forming" means.</li>
         <li>They sit under the same Signals switch in the chart settings, and are premium on the same terms.</li>
       </ul>
       <div class="card warn">A forming mark never becomes an order. The robot does not act on it; only you see it.</div>
@@ -474,12 +474,12 @@
       <h2 id="en-6">6. When each strategy fires</h2>
       <p>Entries only if there is no open position on that symbol. An opposite position yields <code>close</code> first.</p>
       <ul>
-        <li><code>ema_rsi</code> — buy when fast EMA crosses up through slow and RSI ≥ 42; sell on a cross down with RSI ≤ 58.</li>
-        <li><code>price_action</code> — strongest of hammer / star / engulfing / morning-evening star / pin-break / HH-LL. Needs score ≥ the style threshold and AI agreement when AI is ready. Doji is neutral (no entry). HH/LL score 0.58: Normal (0.62) ignores it alone; Scalping (0.55) can take it.</li>
-        <li><code>atr_breakout</code> — buy if the closed bar closes above the prior N-bar high; sell below the N-bar low. Dead ATR is skipped.</li>
+        <li><code>ema_rsi</code> - buy when fast EMA crosses up through slow and RSI ≥ 42; sell on a cross down with RSI ≤ 58.</li>
+        <li><code>price_action</code> - strongest of hammer / star / engulfing / morning-evening star / pin-break / HH-LL. Needs score ≥ the style threshold and AI agreement when AI is ready. Doji is neutral (no entry). HH/LL score 0.58: Normal (0.62) ignores it alone; Scalping (0.55) can take it.</li>
+        <li><code>atr_breakout</code> - buy if the closed bar closes above the prior N-bar high; sell below the N-bar low. Dead ATR is skipped.</li>
       </ul>
 
-      <h2 id="en-7">7. Prop — filter, not a style</h2>
+      <h2 id="en-7">7. Prop - filter, not a style</h2>
       <p>The strategy still decides the setup. Prop decides whether that order may leave. Factory presets are sealed; only Custom is editable.</p>
       <table>
         <tr><th>Profile</th><th>Daily / max DD</th><th>Lot / book</th><th>UTC hours</th><th>News / Friday</th></tr>
@@ -496,11 +496,11 @@
       <h2 id="en-9">9. Robot log lines</h2>
       <table>
         <tr><th>Line</th><th>Meaning</th></tr>
-        <tr><td><code>Evaluating … (LIVE fire)</code></td><td>Gates open — a setup can send</td></tr>
-        <tr><td><code>observe only — will not send</code></td><td>Signal seen, auto not armed or a gate is closed</td></tr>
-        <tr><td><code>hold — no setup on this bar</code></td><td>That strategy saw nothing</td></tr>
+        <tr><td><code>Evaluating … (LIVE fire)</code></td><td>Gates open - a setup can send</td></tr>
+        <tr><td><code>observe only - will not send</code></td><td>Signal seen, auto not armed or a gate is closed</td></tr>
+        <tr><td><code>hold - no setup on this bar</code></td><td>That strategy saw nothing</td></tr>
         <tr><td><code>no strategy enabled</code></td><td>Turn one on</td></tr>
-        <tr><td><code>disagreed on side</code></td><td>Buy and sell at once — no entry</td></tr>
+        <tr><td><code>disagreed on side</code></td><td>Buy and sell at once - no entry</td></tr>
         <tr><td><code>AI … skipped / disagrees</code></td><td>Setup died at the AI gate</td></tr>
         <tr><td><code>Prop blocked</code></td><td>Profile refused the ticket</td></tr>
         <tr><td><code>Sending … Filled</code></td><td>Live order confirmed</td></tr>
@@ -513,14 +513,14 @@
         <li>First time: install Python 3.10-3.12 (never 3.13/3.14) and Node.js 18+, then <code>pip install -r engine\requirements.txt</code> and <code>npm install</code>.</li>
         <li><b>Python 3.12</b> only: <code>py -3.12</code>. Not 3.13 / 3.14. Node 26 is OK.</li>
         <li>NumPy <code>1.26.4</code>.</li>
-        <li>Daily: <code>start-aurion.cmd</code> — hidden engine + desk, browser on <code>http://127.0.0.1:8080</code>. Missing prerequisites call the same installer.</li>
+        <li>Daily: <code>start-aurion.cmd</code> - hidden engine + desk, browser on <code>http://127.0.0.1:8080</code>. Missing prerequisites call the same installer.</li>
         <li>Stop with <code>stop-aurion.cmd</code>.</li>
       </ol>
 
       <h2 id="en-11">11. MetaTrader + EA 1.33</h2>
       <ol>
         <li>Same machine, not Strategy Tester.</li>
-        <li>Compile <code>AurionBridge.mq5</code> with F7 — version <b>1.33</b>. Remove and reattach.</li>
+        <li>Compile <code>AurionBridge.mq5</code> with F7 - version <b>1.33</b>. Remove and reattach.</li>
         <li>Experts must show <code>hello delivered v1.33</code> or <code>file inbox writing</code>. The file drop feeds the desk without WebRequest.</li>
         <li>WebRequest is optional. If you want it: allow algo trading and <code>127.0.0.1</code>, <code>http://127.0.0.1</code>, <code>http://127.0.0.1:18765</code>.</li>
         <li>Terminal and chart AutoTrading must be ON or the EA rejects the robot order.</li>
@@ -528,14 +528,14 @@
 
       <h2 id="en-12">12. Desk map</h2>
       <ul>
-        <li><b>Command</b> — KPIs, gate card, EA strip, positions, account, AI.</li>
-        <li><b>Markets</b> — real candles for the EA symbol only.</li>
-        <li><b>Intelligence</b> — direction, regime, pattern, retrain.</li>
-        <li><b>Strategies</b> — enable/disable and last closed-bar action.</li>
-        <li><b>Execution</b> — arm the robot, manual ticket, flatten, robot log.</li>
-        <li><b>EA Charts</b> — one card per bridge; click for the full tape and drawing tools.</li>
-        <li><b>Terminal</b> — live / robot / engine / desk.</li>
-        <li><b>Settings</b> — auto, style, strategies, sectioned prop, MT5, language, this guide.</li>
+        <li><b>Command</b> - KPIs, gate card, EA strip, positions, account, AI.</li>
+        <li><b>Markets</b> - real candles for the EA symbol only.</li>
+        <li><b>Intelligence</b> - direction, regime, pattern, retrain.</li>
+        <li><b>Strategies</b> - enable/disable and last closed-bar action.</li>
+        <li><b>Execution</b> - arm the robot, manual ticket, flatten, robot log.</li>
+        <li><b>EA Charts</b> - one card per bridge; click for the full tape and drawing tools.</li>
+        <li><b>Terminal</b> - live / robot / engine / desk.</li>
+        <li><b>Settings</b> - auto, style, strategies, sectioned prop, MT5, language, this guide.</li>
       </ul>
 
       <h2 id="en-13">13. Safety</h2>
@@ -550,7 +550,7 @@
       <table>
         <tr><th>Symptom</th><th>Fix</th></tr>
         <tr><td>Gate says Nobody</td><td>Compile and reattach EA 1.33. Read Experts.</td></tr>
-        <tr><td>Gate says You — manual</td><td>Enable a strategy, arm auto, check kill/prop.</td></tr>
+        <tr><td>Gate says You - manual</td><td>Enable a strategy, arm auto, check kill/prop.</td></tr>
         <tr><td>observe only</td><td>Arm auto-trade.</td></tr>
         <tr><td>hold every bar</td><td>No setup on that TF. Change style or strategy.</td></tr>
         <tr><td>Prop blocked</td><td>UTC hours, lot, daily cap or gap.</td></tr>
@@ -561,7 +561,7 @@
       <h2 id="en-15">15. First robot-trade checklist</h2>
       <ol>
         <li><code>start-aurion.cmd</code> → sign in.</li>
-        <li>AurionBridge 1.33 on a live chart (Normal: e.g. XAUUSD M15 — Scalp: M1/M5).</li>
+        <li>AurionBridge 1.33 on a live chart (Normal: e.g. XAUUSD M15 - Scalp: M1/M5).</li>
         <li>EA Charts shows the agent online.</li>
         <li>Enable one or more strategies.</li>
         <li>Pick Normal or Scalping.</li>
@@ -592,14 +592,14 @@
       <p>Every key AURION reads, with its real default. These tables are generated from
       <code>config/aurion.factory.json</code>, so they cannot drift from the product.</p>
       <div class="card">Live settings are in <code>config/aurion.json</code>. <code>aurion.factory.json</code> is the
-      factory copy and is overwritten on update — put your edits in the first one. Most of these are also on the desk's
+      factory copy and is overwritten on update - put your edits in the first one. Most of these are also on the desk's
       <b>Settings</b> screen; editing the file is for the ones that are not.</div>
-      <h3 id="en-16-trading">A. Trading — what opens, and when</h3>
+      <h3 id="en-16-trading">A. Trading - what opens, and when</h3>
       <p>This group decides whether the robot may trade at all, and how strict it is. If you read one group, read this one.</p>
       <table>
         <tr><th>Key</th><th>Default</th><th>What it does</th></tr>
-        <tr><td><code>runtime.auto_trade</code></td><td><code>false</code></td><td>The master switch. While <code>false</code> no strategy order is ever sent — analysis and signals carry on, only execution stops. <b>Example:</b> to watch for a week with no risk, leave this off and read the robot log.</td></tr>
-        <tr><td><code>runtime.trade_style</code></td><td><code>"normal"</code></td><td><code>normal</code> or <code>scalping</code>. Normal decides on the closed candle; scalping is more aggressive and works lower. <b>Example:</b> on a prop account with a daily-loss rule, stay on <code>normal</code> — scalping multiplies the number of trades and therefore the number of chances to break a rule.</td></tr>
+        <tr><td><code>runtime.auto_trade</code></td><td><code>false</code></td><td>The master switch. While <code>false</code> no strategy order is ever sent - analysis and signals carry on, only execution stops. <b>Example:</b> to watch for a week with no risk, leave this off and read the robot log.</td></tr>
+        <tr><td><code>runtime.trade_style</code></td><td><code>"normal"</code></td><td><code>normal</code> or <code>scalping</code>. Normal decides on the closed candle; scalping is more aggressive and works lower. <b>Example:</b> on a prop account with a daily-loss rule, stay on <code>normal</code> - scalping multiplies the number of trades and therefore the number of chances to break a rule.</td></tr>
         <tr><td><code>runtime.require_ai_agree</code></td><td><code>true</code></td><td>When on, a strategy signal only executes if the AI agrees with its direction. It is a <b>filter</b>, never a source of signals. <b>Example:</b> the strategy says buy, the AI says down → no order, and the log says why.</td></tr>
         <tr><td><code>runtime.min_ai_confidence</code></td><td><code>0.35</code></td><td>The confidence floor for that filter, 0 to 1. <b>Example:</b> <code>0.55</code> means "55% sure or better". Raising it to <code>0.75</code> cuts the trade count sharply; below <code>0.5</code> the filter is off in all but name.</td></tr>
         <tr><td><code>runtime.min_signal_quality</code></td><td><code>0.55</code></td><td>The quality of the strategy's own signal, separate from the AI. Anything weaker is dropped. <b>Example:</b> in a rangebound market, raising this is what stops low-grade entries.</td></tr>
@@ -614,7 +614,7 @@
         <tr><td><code>runtime.money.max_loss_per_lot</code></td><td><code>10.0</code></td><td><b>The per-lot stop cap, in money.</b> A stop is written in price and paid in money, and the same "1.4 × ATR" is a few dollars on one instrument and several hundred on another. This says how much one lot may lose: a stop further away is pulled in, an order with no stop is given one, and the lot size is reduced until the risk fits the budget. It never widens a stop. <code>0</code> turns it off.</td></tr>
         <tr><td><code>runtime.risk_free.enabled</code></td><td><code>false</code></td><td>"Risk free". Once a trade is far enough ahead, the stop moves past the entry so the position can no longer lose. It applies to <b>every</b> position, whether the robot opened it or you did.</td></tr>
         <tr><td><code>runtime.risk_free.trigger_pct</code></td><td><code>0.3</code></td><td>How much profit arms the move, as a <b>percentage of the entry price</b> rather than points. A figure in points depends on what the instrument costs and stops meaning anything the moment you trade something else; a percentage means the same everywhere. <b>Example:</b> at <code>0.3</code>, a long at 2400 arms at 2407.2 and a long at 1.0850 arms at 1.0883.</td></tr>
-        <tr><td><code>runtime.risk_free.lock_pct</code></td><td><code>0.0</code></td><td>How far past the entry the stop sits. <code>0</code> means derive it: <b>the live spread plus a tenth of the trigger</b>. That default is deliberate — a stop sitting <i>exactly on</i> the open price still closes at a loss, because the spread has to be crossed to get out and the commission was already charged.</td></tr>
+        <tr><td><code>runtime.risk_free.lock_pct</code></td><td><code>0.0</code></td><td>How far past the entry the stop sits. <code>0</code> means derive it: <b>the live spread plus a tenth of the trigger</b>. That default is deliberate - a stop sitting <i>exactly on</i> the open price still closes at a loss, because the spread has to be crossed to get out and the commission was already charged.</td></tr>
         <tr><td><code>runtime.danger_guard.enabled</code></td><td><code>false</code></td><td>The automatic protective exit. It stays idle while prop rules are on: two systems closing positions at once is not a behaviour anyone can predict.</td></tr>
         <tr><td><code>runtime.danger_guard.sensitivity</code></td><td><code>50</code></td><td>0 to 100. Higher closes sooner. <b>Example:</b> 80 on a volatile instrument exits early and gives up the large moves; 20 almost never intervenes.</td></tr>
       </table>
@@ -644,7 +644,7 @@
         <tr><td><code>execution.max_slippage_points</code></td><td><code>30</code></td><td>The most slippage accepted. Beyond it the order is refused rather than filled at a price nobody agreed to.</td></tr>
         <tr><td><code>execution.default_deviation</code></td><td><code>20</code></td><td>The deviation sent to MetaTrader.</td></tr>
         <tr><td><code>execution.magic</code></td><td><code>908173</code></td><td>The id stamped on AURION's orders. <b>Leave it alone</b> unless you run two copies on one account: this number is what tells the robot's positions from yours.</td></tr>
-        <tr><td><code>execution.flatten_on_disconnect</code></td><td><code>true</code></td><td>Lose MetaTrader, close everything. <b>Example:</b> on a VPS with a flaky line, keep this on — an open position nobody is watching is the worst state to be in.</td></tr>
+        <tr><td><code>execution.flatten_on_disconnect</code></td><td><code>true</code></td><td>Lose MetaTrader, close everything. <b>Example:</b> on a VPS with a flaky line, keep this on - an open position nobody is watching is the worst state to be in.</td></tr>
         <tr><td><code>execution.flatten_on_ai_fault</code></td><td><code>false</code></td><td>An AI fault closes everything. Off by default, because the AI is only a filter and its absence is not by itself a reason to exit.</td></tr>
         <tr><td><code>execution.kill_switch_default</code></td><td><code>false</code></td><td>The emergency switch's state at startup.</td></tr>
       </table>
@@ -659,7 +659,7 @@
         <tr><td><code>prop.news_calendar_path</code></td><td><code><i>(empty)</i></code></td><td>Path to the calendar file. Empty means no news filter.</td></tr>
       </table>
       <h3 id="en-16-mt5">G. MetaTrader connection</h3>
-      <p>Get this wrong and the desk stays empty — deliberately. AURION never shows invented data.</p>
+      <p>Get this wrong and the desk stays empty - deliberately. AURION never shows invented data.</p>
       <table>
         <tr><th>Key</th><th>Default</th><th>What it does</th></tr>
         <tr><td><code>mt5.terminal_path</code></td><td><code><i>(empty)</i></code></td><td>Path to <code>terminal64.exe</code>. Empty means find it.</td></tr>
@@ -680,10 +680,10 @@
         <tr><td><code>engine.tick_buffer</code></td><td><code>5000</code></td><td>The tick buffer.</td></tr>
         <tr><td><code>engine.heartbeat_seconds</code></td><td><code>2</code></td><td>How often the engine reports it is alive.</td></tr>
       </table>
-      <h3 id="en-16-servers">I. Your servers — updates and licences</h3>
+      <h3 id="en-16-servers">I. Your servers - updates and licences</h3>
       <p>Fill these in <b>before building the MSI</b>, not after. The installer
             ships only <code>aurion.factory.json</code>; editing <code>aurion.json</code> on your machine
-            changes nothing for the customer. The address must be reachable from the internet —
+            changes nothing for the customer. The address must be reachable from the internet -
             <code>127.0.0.1</code> on their machine means their machine.
             Easiest: <code>node scripts/set-endpoints.mjs --updates &lt;url&gt; --store &lt;url&gt;</code></p>
       <table>
@@ -756,9 +756,9 @@
 
       <h2 id="ar-4">٤. متى تطلق كل استراتيجية</h2>
       <ul>
-        <li><code>ema_rsi</code> — شراء عند تقاطع سريع صاعد و RSI ≥ 42؛ بيع عند تقاطع هابط و RSI ≤ 58.</li>
-        <li><code>price_action</code> — أقوى نمط (مطرقة، نجم، ابتلاع، نجمة صباح/مساء، كسر دبوس، HH/LL). الدوجي محايد.</li>
-        <li><code>atr_breakout</code> — إغلاق فوق أعلى N أو تحت أدنى N.</li>
+        <li><code>ema_rsi</code> - شراء عند تقاطع سريع صاعد و RSI ≥ 42؛ بيع عند تقاطع هابط و RSI ≤ 58.</li>
+        <li><code>price_action</code> - أقوى نمط (مطرقة، نجم، ابتلاع، نجمة صباح/مساء، كسر دبوس، HH/LL). الدوجي محايد.</li>
+        <li><code>atr_breakout</code> - إغلاق فوق أعلى N أو تحت أدنى N.</li>
       </ul>
 
       <h2 id="ar-5">٥. البروب</h2>
@@ -804,11 +804,11 @@
       <p>كل مفتاح يقرأه AURION مع قيمته الافتراضية الحقيقية. تُولَّد هذه الجداول من
       <code>config/aurion.factory.json</code> فلا يمكن أن تختلف عن المنتج.</p>
       <div class="card">الإعدادات الحية في <code>config/aurion.json</code>. ملف المصنع يُستبدل عند التحديث.</div>
-      <h3 id="ar-16-trading">أ. التداول — ماذا يُفتح ومتى</h3>
+      <h3 id="ar-16-trading">أ. التداول - ماذا يُفتح ومتى</h3>
       <p>تحدد هذه المجموعة ما إذا كان الروبوت مسموحًا له بالتداول، وبأي صرامة.</p>
       <table>
         <tr><th>المفتاح</th><th>الافتراضي</th><th>الوظيفة</th></tr>
-        <tr><td><code>runtime.auto_trade</code></td><td><code>false</code></td><td>المفتاح الرئيسي. عند <code>false</code> لا يُرسل أي أمر — التحليل مستمر والتنفيذ متوقف فقط.</td></tr>
+        <tr><td><code>runtime.auto_trade</code></td><td><code>false</code></td><td>المفتاح الرئيسي. عند <code>false</code> لا يُرسل أي أمر - التحليل مستمر والتنفيذ متوقف فقط.</td></tr>
         <tr><td><code>runtime.trade_style</code></td><td><code>"normal"</code></td><td><code>normal</code> أو <code>scalping</code>. العادي يقرر عند إغلاق الشمعة؛ السكالب أكثر عدوانية.</td></tr>
         <tr><td><code>runtime.require_ai_agree</code></td><td><code>true</code></td><td>عند التفعيل، تُنفَّذ إشارة الاستراتيجية فقط إذا وافق الذكاء الاصطناعي على اتجاهها.</td></tr>
         <tr><td><code>runtime.min_ai_confidence</code></td><td><code>0.35</code></td><td>الحد الأدنى للثقة، بين ٠ و١. رفعه إلى <code>0.75</code> يقلل عدد الصفقات بشدة.</td></tr>
@@ -890,7 +890,7 @@
         <tr><td><code>engine.tick_buffer</code></td><td><code>5000</code></td><td>مخزن التيكات.</td></tr>
         <tr><td><code>engine.heartbeat_seconds</code></td><td><code>2</code></td><td>فترة نبض المحرك.</td></tr>
       </table>
-      <h3 id="ar-16-servers">ط. خوادمك — التحديث والتراخيص</h3>
+      <h3 id="ar-16-servers">ط. خوادمك - التحديث والتراخيص</h3>
       <p>املأ هذه قبل بناء الـ MSI. المثبّت ينقل ملف المصنع فقط.</p>
       <table>
         <tr><th>المفتاح</th><th>الافتراضي</th><th>الوظيفة</th></tr>
@@ -940,9 +940,9 @@
       ],
     };
     const tags = {
-      fa: "راهنمای معاملهٔ ربات — نرمال، اسکلپ، پراپ",
-      en: "How the robot trades — normal, scalping, prop",
-      ar: "كيف يتداول الروبوت — عادي وسكالب وبروب"
+      fa: "راهنمای معاملهٔ ربات - نرمال، اسکلپ، پراپ",
+      en: "How the robot trades - normal, scalping, prop",
+      ar: "كيف يتداول الروبوت - عادي وسكالب وبروب"
     };
     function setLang(lang) {
       document.documentElement.lang = lang;

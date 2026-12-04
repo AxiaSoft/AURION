@@ -202,7 +202,7 @@ class EmaRsi(BaseStrategy):
             confidence=round(min(0.99, confidence), 3),
             reason=(
                 f"EMA{self.params['fast']}/{self.params['slow']} {entry_kind} {side} "
-                f"RSI={rsi_now:.1f} — {why}"
+                f"RSI={rsi_now:.1f} - {why}"
             ),
             comment="AURION ema_rsi",
             extra=extra,

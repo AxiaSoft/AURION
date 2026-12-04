@@ -154,7 +154,9 @@ check("switching back on repaints the pill", pill.has("on") === true);
 check("switching back on repaints the switch", sw.has("on") === true);
 check("...and the pressed state", sw.getAttribute("aria-pressed") === "true");
 check("...and the card is no longer dimmed", card.has("is-off") === false);
-check("an unknown profit factor reads as a dash", pf.textContent === "—");
+/* A plain hyphen, not an em dash: the em dash was purged from every
+   string the product shows, on the trader's instruction. */
+check("an unknown profit factor reads as a dash", pf.textContent === "-");
 
 /* The live state field.
    A card that only moves when a candle closes shows "idle" for most of

@@ -105,7 +105,7 @@ class ATRBreakout(BaseStrategy):
                 "close", ctx.symbol, reason=f"{side} break against the open {pos.get('type')}", comment="AURION brk"
             )
         if not squeeze_ok:
-            return self.decline("the range was already wide — this is a chase")
+            return self.decline("the range was already wide - this is a chase")
         ok, why = entry_allowed(frame, side, self.params, ctx.ai or {})
         if not ok:
             return self.decline(why)
@@ -146,7 +146,7 @@ class ATRBreakout(BaseStrategy):
             reason=(
                 f"close {close:.5f} cleared the {n}-bar "
                 f"{'high ' + format(high, '.5f') if side == 'buy' else 'low ' + format(low, '.5f')} "
-                f"by {buffer:.5f} — {why}"
+                f"by {buffer:.5f} - {why}"
             ),
             comment="AURION brk",
         )

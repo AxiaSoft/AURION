@@ -211,27 +211,33 @@ check("the preview goes through the one shared rule, not a copy of it", () => {
   }
 });
 
-check("the sentence under the field covers all three states", () => {
-  const fn = body("moneyAutoNote");
-  for (const key of ["money.auto_held", "money.auto_no_equity", "money.auto_now", "money.auto_prop"]) {
+check("the one sentence under the fields covers every state", () => {
+  /* The four stacked notes under this card were merged into one line
+     when the trader asked for the money card to be rewritten. That
+     line still has to answer for each state the old ones covered -
+     held, waiting for equity, the normal case, the prop ceiling, a
+     cap of zero and the fixed amount. */
+  const fn = body("moneyLine");
+  for (const key of ["money.auto_held", "money.auto_no_equity", "money.auto_now",
+                     "money.auto_prop", "money.off", "money.fixed_now", "money.reach"]) {
     if (!fn.includes(key)) throw new Error("missing " + key);
   }
 });
 
-check("the note says the automatic rule is never silently off", () => {
+check("the words say the automatic rule is never silently off", () => {
   const en = langs.en.money;
   if (!/not off/i.test(en.auto_held)) {
     throw new Error("auto_held does not say the rule is still being applied");
   }
-  if (!/no zero|never|always on/i.test(en.auto_always_on)) {
-    throw new Error("auto_always_on does not explain how to turn the rule off");
+  if (!/never silently off|fixed amount/i.test(en.auto_no_equity)) {
+    throw new Error("auto_no_equity does not say what happens while equity is unknown");
   }
 });
 
 check("every new string exists in all three packs", () => {
   const want = {
     money: ["mode_fixed", "mode_auto", "risk_pct", "pct_of_equity", "auto_now",
-      "auto_prop", "auto_held", "auto_no_equity", "auto_always_on", "saved_auto"],
+      "auto_prop", "auto_held", "auto_no_equity", "fixed_now", "legacy_lot", "saved_auto"],
     strategies: ["view_code", "hide_code", "code_lines"],
   };
   for (const [lang, pack] of Object.entries(langs)) {
@@ -254,7 +260,7 @@ check("the strategies view is balanced markup", () => {
 check("the money card is balanced markup", () => {
   const at = appJs.indexOf('<div class="card" id="set-money">');
   if (at === -1) throw new Error("the money card is gone");
-  const end = appJs.indexOf('id="st-money-off-note"', at);
+  const end = appJs.indexOf('id="st-money-save"', at);
   const card = appJs.slice(at, appJs.indexOf("</div>", end) + 6);
   const opens = (card.match(/<div/g) || []).length;
   const closes = (card.match(/<\/div>/g) || []).length;

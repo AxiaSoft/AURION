@@ -49,7 +49,7 @@ def readable_error(text: str) -> str:
             "Upload the strategy file again, or pick another one from the list."
         )
     if errno_no == "13":
-        return f"the engine is not allowed to read '{name}' — check the file's permissions"
+        return f"the engine is not allowed to read '{name}' - check the file's permissions"
     if errno_no == "21":
         return f"'{name}' is a folder, not a strategy file"
     return f"the engine could not read '{name}' (OS error {errno_no})"

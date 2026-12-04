@@ -87,7 +87,7 @@ function priceKit(opts) {
   const stub = `
     const S = __S;
     const tickMemo = new Map();
-    const price = (n) => (Number.isFinite(Number(n)) ? Number(n).toFixed(2) : "—");
+    const price = (n) => (Number.isFinite(Number(n)) ? Number(n).toFixed(2) : "-");
     const fmt = (n, dp) => Number(n).toFixed(dp);
     const I18N = { t: (k) => k, lang: "en" };
     const CSS = { escape: (s) => s };

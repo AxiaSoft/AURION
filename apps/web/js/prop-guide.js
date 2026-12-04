@@ -25,8 +25,8 @@
       id: "basics",
       title: { fa: "اول از همه: پراپ چه کار می‌کند", en: "First: what prop actually does", ar: "أولاً: ماذا يفعل البروب" },
       lede: {
-        fa: "پراپ یک <b>فیلتر</b> روی همان سیگنال‌هاست، نه یک استراتژی جدا. استراتژی سیگنال می‌سازد و پراپ تصمیم می‌گیرد اجازهٔ ارسال بدهد یا نه. پس اگر معامله‌ای باز نمی‌شود، یا استراتژی سیگنالی نداده یا یکی از همین قانون‌ها جلویش را گرفته — و در هر دو حالت دلیلش نوشته می‌شود.",
-        en: "Prop is a <b>filter</b> over the same signals, not a separate strategy. The strategy produces a signal and prop decides whether it may be sent. So when nothing opens, either the strategy had no setup or one of these rules stopped it — and in both cases the reason is written down.",
+        fa: "پراپ یک <b>فیلتر</b> روی همان سیگنال‌هاست، نه یک استراتژی جدا. استراتژی سیگنال می‌سازد و پراپ تصمیم می‌گیرد اجازهٔ ارسال بدهد یا نه. پس اگر معامله‌ای باز نمی‌شود، یا استراتژی سیگنالی نداده یا یکی از همین قانون‌ها جلویش را گرفته - و در هر دو حالت دلیلش نوشته می‌شود.",
+        en: "Prop is a <b>filter</b> over the same signals, not a separate strategy. The strategy produces a signal and prop decides whether it may be sent. So when nothing opens, either the strategy had no setup or one of these rules stopped it - and in both cases the reason is written down.",
         ar: "البروب مرشّح على الإشارات نفسها وليس استراتيجية منفصلة. الاستراتيجية تُنتج الإشارة والبروب يسمح أو يمنع."
       },
       rows: [
@@ -47,15 +47,15 @@
         {
           id: "pr-unlock",
           label: { fa: "باز کردن قفل", en: "Unlock", ar: "فتح القفل" },
-          fa: "قفل را برمی‌دارد و شمارنده‌های روز را دست نمی‌زند. اگر همان قانون هنوز نقض است، دوباره بلافاصله قفل می‌شود — این ایراد نیست، یعنی هنوز خارج از قانون هستید.",
-          en: "Lifts the lock and leaves the day's counters alone. If the same rule is still broken it locks again immediately — that is not a fault, it means you are still outside the rule.",
+          fa: "قفل را برمی‌دارد و شمارنده‌های روز را دست نمی‌زند. اگر همان قانون هنوز نقض است، دوباره بلافاصله قفل می‌شود - این ایراد نیست، یعنی هنوز خارج از قانون هستید.",
+          en: "Lifts the lock and leaves the day's counters alone. If the same rule is still broken it locks again immediately - that is not a fault, it means you are still outside the rule.",
           ar: "يرفع القفل دون تصفير العدادات. إذا بقيت المخالفة يعود القفل فوراً."
         },
         {
           id: "pr-preset",
           label: { fa: "پروفایل آماده", en: "Preset profile", ar: "الملف الجاهز" },
-          fa: "یک‌جا همهٔ عددهای پایین را روی قانون‌های یک شرکت می‌گذارد. <b>conservative</b> سخت‌گیرترین است و برای فاز ارزیابی مناسب. اگر شرکت شما در فهرست نیست، <b>custom</b> را بگیرید و عددها را از روی قرارداد خودتان وارد کنید — قانون شرکت همیشه مرجع است، نه این فهرست.",
-          en: "Sets every number below at once to one firm's rulebook. <b>conservative</b> is the strictest and the right choice for an evaluation. If your firm is not listed, pick <b>custom</b> and copy the numbers from your own contract — the contract is the authority, not this list.",
+          fa: "یک‌جا همهٔ عددهای پایین را روی قانون‌های یک شرکت می‌گذارد. <b>conservative</b> سخت‌گیرترین است و برای فاز ارزیابی مناسب. اگر شرکت شما در فهرست نیست، <b>custom</b> را بگیرید و عددها را از روی قرارداد خودتان وارد کنید - قانون شرکت همیشه مرجع است، نه این فهرست.",
+          en: "Sets every number below at once to one firm's rulebook. <b>conservative</b> is the strictest and the right choice for an evaluation. If your firm is not listed, pick <b>custom</b> and copy the numbers from your own contract - the contract is the authority, not this list.",
           ar: "يضبط كل الأرقام دفعة واحدة. <b>conservative</b> هو الأصرم. إن لم تكن شركتك مدرجة فاختر <b>custom</b>."
         }
       ]
@@ -121,8 +121,8 @@
         {
           id: "pr-ps",
           label: { fa: "حداکثر پوزیشن هر نماد", en: "Max positions per symbol", ar: "أقصى مراكز للرمز" },
-          fa: "همان قانون بالا، محدود به یک نماد. ۱ یعنی روی هر نماد فقط یک معامله — ساده‌ترین راه برای اینکه مارتینگل ناخواسته اتفاق نیفتد.",
-          en: "The same rule confined to one instrument. 1 means a single trade per symbol — the simplest protection against an accidental martingale.",
+          fa: "همان قانون بالا، محدود به یک نماد. ۱ یعنی روی هر نماد فقط یک معامله - ساده‌ترین راه برای اینکه مارتینگل ناخواسته اتفاق نیفتد.",
+          en: "The same rule confined to one instrument. 1 means a single trade per symbol - the simplest protection against an accidental martingale.",
           ar: "نفس القاعدة لرمز واحد. 1 يعني صفقة واحدة فقط لكل رمز."
         },
         {
@@ -135,15 +135,15 @@
         {
           id: "money-cap",
           label: { fa: "همراه این صفحه: سقف ضرر هر لات", en: "Alongside this page: the per-lot stop cap", ar: "إلى جانب هذه الصفحة: سقف خسارة اللوت" },
-          fa: "در تنظیمات ربات یک عدد هست که ضرر هر ۱ لات را به پول محدود می‌کند و حد ضررِ بازتر از آن را نزدیک می‌آورد. درصدهای این صفحه می‌گویند «چقدر از حساب»، آن عدد می‌گوید «چقدر دلار روی هر لات» — دو قفل روی یک در، و برای حساب چلنج هر دو لازم است.",
-          en: "In the robot settings there is a number that limits what one lot may lose, in money, and pulls in any stop wider than that. The percentages here say how much of the account; that number says how many dollars per lot — two locks on one door, and a challenge account wants both.",
+          fa: "در تنظیمات ربات یک عدد هست که ضرر هر ۱ لات را به پول محدود می‌کند و حد ضررِ بازتر از آن را نزدیک می‌آورد. درصدهای این صفحه می‌گویند «چقدر از حساب»، آن عدد می‌گوید «چقدر دلار روی هر لات» - دو قفل روی یک در، و برای حساب چلنج هر دو لازم است.",
+          en: "In the robot settings there is a number that limits what one lot may lose, in money, and pulls in any stop wider than that. The percentages here say how much of the account; that number says how many dollars per lot - two locks on one door, and a challenge account wants both.",
           ar: "في إعدادات الروبوت رقم يحدّ خسارة اللوت الواحد بالمال ويقرّب أي وقف أوسع منه."
         },
         {
           id: "pr-risk",
           label: { fa: "ریسک هر معامله", en: "Risk per trade", ar: "مخاطرة الصفقة" },
-          fa: "درصدی از <b>اکوییتی</b> که با فاصله تا حد ضرر، حجم را تعیین می‌کند. این عددی است که همه‌چیز از آن می‌آید: با ۰٫۵٪ ریسک، ده ضرر پشت‌سرهم حدود ۵٪ افت می‌سازد — یعنی دقیقاً لبهٔ همان حد افت بالا. اگر حد افت کم است، این را کم کنید، نه حد ضرر معامله را.",
-          en: "The share of <b>equity</b> that, together with the stop distance, fixes the position size. Everything follows from this one number: at 0.5%, ten losses in a row cost about 5% — the very edge of the drawdown limit above. If the drawdown allowance is small, lower this, not the trade's stop.",
+          fa: "درصدی از <b>اکوییتی</b> که با فاصله تا حد ضرر، حجم را تعیین می‌کند. این عددی است که همه‌چیز از آن می‌آید: با ۰٫۵٪ ریسک، ده ضرر پشت‌سرهم حدود ۵٪ افت می‌سازد - یعنی دقیقاً لبهٔ همان حد افت بالا. اگر حد افت کم است، این را کم کنید، نه حد ضرر معامله را.",
+          en: "The share of <b>equity</b> that, together with the stop distance, fixes the position size. Everything follows from this one number: at 0.5%, ten losses in a row cost about 5% - the very edge of the drawdown limit above. If the drawdown allowance is small, lower this, not the trade's stop.",
           ar: "نسبة حقوق الملكية التي تحدد الحجم مع مسافة الوقف؛ هي الرقم الأهم."
         }
       ]
@@ -188,8 +188,8 @@
         {
           id: "pr-hs",
           label: { fa: "شروع ساعت معاملاتی", en: "Session start", ar: "بداية الجلسة" },
-          fa: "پیش از این ساعت ورودی جدیدی باز نمی‌شود. اصل کار: ساعتی را انتخاب کنید که نماد مورد نظرتان نقدشوندگی دارد و اسپرد به حالت عادی برگشته — نه دقیقاً لحظهٔ باز شدن بازار که اسپرد پهن است.",
-          en: "No new entry opens before this time. The principle: choose an hour when your instrument is liquid and the spread has settled — not the opening instant, when it is at its widest.",
+          fa: "پیش از این ساعت ورودی جدیدی باز نمی‌شود. اصل کار: ساعتی را انتخاب کنید که نماد مورد نظرتان نقدشوندگی دارد و اسپرد به حالت عادی برگشته - نه دقیقاً لحظهٔ باز شدن بازار که اسپرد پهن است.",
+          en: "No new entry opens before this time. The principle: choose an hour when your instrument is liquid and the spread has settled - not the opening instant, when it is at its widest.",
           ar: "لا دخول قبل هذا الوقت؛ اختر ساعة سيولة واستقرار السبريد."
         },
         {
@@ -276,8 +276,8 @@
         {
           id: "pr-throttle",
           label: { fa: "اعمال محدودیت‌های تعداد", en: "Apply the count limits", ar: "تطبيق حدود العدد" },
-          fa: "قانون‌های «تعدادی» — معاملهٔ باز، هر نماد، در روز، فاصلهٔ بین ورودها و ضررهای پشت‌سرهم — فقط وقتی این روشن باشد اجرا می‌شوند. قرارداد شرکت‌ها دربارهٔ پول است نه تعداد تیکت؛ این‌ها ترمز داخلی این نرم‌افزارند. خاموش بگذارید تا استراتژی هر معامله‌ای را که قانون‌های پولی اجازه می‌دهند بگیرد، و فقط وقتی روشن کنید که خودتان بخواهید دست ربات را ببندید. محدودیت‌های پولی — ضرر روزانه، دراودان، حجم، ساعت، خبر، فهرست نماد — همیشه برقرارند و این کلید رویشان اثری ندارد.",
-          en: "The count rules — open trades, per symbol, per day, the gap between entries, the losing streak — are applied only while this is on. A firm's contract is about money, not ticket count; these are this software's own brake. Leave it off and the strategy takes every trade the money rules allow; turn it on only when you want the robot held back on purpose. The money limits — daily loss, drawdown, lot, hours, news, the symbol list — are always in force and this switch does not touch them.",
+          fa: "قانون‌های «تعدادی» - معاملهٔ باز، هر نماد، در روز، فاصلهٔ بین ورودها و ضررهای پشت‌سرهم - فقط وقتی این روشن باشد اجرا می‌شوند. قرارداد شرکت‌ها دربارهٔ پول است نه تعداد تیکت؛ این‌ها ترمز داخلی این نرم‌افزارند. خاموش بگذارید تا استراتژی هر معامله‌ای را که قانون‌های پولی اجازه می‌دهند بگیرد، و فقط وقتی روشن کنید که خودتان بخواهید دست ربات را ببندید. محدودیت‌های پولی - ضرر روزانه، دراودان، حجم، ساعت، خبر، فهرست نماد - همیشه برقرارند و این کلید رویشان اثری ندارد.",
+          en: "The count rules - open trades, per symbol, per day, the gap between entries, the losing streak - are applied only while this is on. A firm's contract is about money, not ticket count; these are this software's own brake. Leave it off and the strategy takes every trade the money rules allow; turn it on only when you want the robot held back on purpose. The money limits - daily loss, drawdown, lot, hours, news, the symbol list - are always in force and this switch does not touch them.",
           ar: "قواعد العدد تُطبَّق فقط عند تفعيل هذا المفتاح، أما حدود المال فسارية دائماً."
         },
         {
@@ -301,8 +301,8 @@
         {
           id: "step-1",
           label: { fa: "۱) ساعت سیستم را درست کنید", en: "1) Fix the clock first", ar: "١) اضبط الساعة أولاً" },
-          fa: "تنظیمات ← سیستم ← منطقهٔ زمانی. تا این درست نباشد، ساعت‌های این صفحه ساعتی را می‌بندند که منظورتان نبوده — و متداول‌ترین شکایت «پراپ اصلاً معامله نمی‌کند» دقیقاً همین است.",
-          en: "Settings → System → timezone. Until that is right, the hours on this page close a window you did not mean — and \"prop never trades\" is almost always this.",
+          fa: "تنظیمات ← سیستم ← منطقهٔ زمانی. تا این درست نباشد، ساعت‌های این صفحه ساعتی را می‌بندند که منظورتان نبوده - و متداول‌ترین شکایت «پراپ اصلاً معامله نمی‌کند» دقیقاً همین است.",
+          en: "Settings → System → timezone. Until that is right, the hours on this page close a window you did not mean - and \"prop never trades\" is almost always this.",
           ar: "الإعدادات ← النظام ← المنطقة الزمنية قبل كل شيء."
         },
         {
@@ -354,8 +354,8 @@
         {
           id: "quiet-2",
           label: { fa: "۲) وضعیت قفل همین صفحه", en: "2) The lock state on this page", ar: "٢) حالة القفل في هذه الصفحة" },
-          fa: "اگر کارت بالا قفل را نشان می‌دهد، خط زیرش می‌گوید کدام قانون شکسته — حد روزانه، افت کل، ضررهای پیاپی یا ساعت.",
-          en: "If the card above shows locked, the line under it names the rule that broke — daily loss, drawdown, consecutive losses or the hours.",
+          fa: "اگر کارت بالا قفل را نشان می‌دهد، خط زیرش می‌گوید کدام قانون شکسته - حد روزانه، افت کل، ضررهای پیاپی یا ساعت.",
+          en: "If the card above shows locked, the line under it names the rule that broke - daily loss, drawdown, consecutive losses or the hours.",
           ar: "إذا ظهر القفل فالسطر أسفله يسمّي القاعدة المخالفة."
         },
         {

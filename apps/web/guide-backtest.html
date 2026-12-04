@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>AURION — Backtest guide</title>
+  <title>AURION - Backtest guide</title>
   <style>
     :root{
       --bg:#06070b;--ink:#e8edf7;--muted:#8b93a7;--faint:#5b6274;
@@ -82,7 +82,7 @@
       </ol>
       <p>اگر تاریخچه کم باشد خطا می‌گیرید: <code>not enough real historical bars from MT5 to backtest</code> یا <code>no real MT5 history available</code>.</p>
 
-      <h2 id="fa-2">۲. از روی میز — قدم‌به‌قدم</h2>
+      <h2 id="fa-2">۲. از روی میز - قدم‌به‌قدم</h2>
       <ol>
         <li>صفحهٔ <b>بازارها</b> را باز کنید.</li>
         <li>نماد را انتخاب کنید (مثلاً XAUUSD) و تایم‌فریم (مثلاً M15).</li>
@@ -122,7 +122,7 @@
         <tr><td>سود خالص</td><td>جمع جبری همهٔ سود و ضررها روی همان مقیاس point_value</td></tr>
         <tr><td>حداکثر دراودان</td><td>بزرگ‌ترین افت منحنی اکوئیتی از سقف، به درصد</td></tr>
       </table>
-      <p>اگر هیچ معامله‌ای ساخته نشود همهٔ عددها صفر می‌مانند — معمولاً تاریخچه کم است یا استراتژی در آن دوره سیگنال نداده.</p>
+      <p>اگر هیچ معامله‌ای ساخته نشود همهٔ عددها صفر می‌مانند - معمولاً تاریخچه کم است یا استراتژی در آن دوره سیگنال نداده.</p>
 
       <h2 id="fa-5">۵. از API (اختیاری)</h2>
       <p>با توکن ورود:</p>
@@ -152,7 +152,7 @@
     </article>
 
     <article id="doc-en" lang="en" dir="ltr">
-      <h2 id="en-0">0. What a backtest is — and is not</h2>
+      <h2 id="en-0">0. What a backtest is - and is not</h2>
       <p>AURION replays the <b>same live strategy</b> over <b>real MetaTrader 5 candles</b>. It never invents bars. If there is no history it refuses. It does <b>not</b> send live orders and it is not the same as arming Auto-trade.</p>
 
       <h2 id="en-1">1. Prerequisites</h2>
@@ -168,7 +168,7 @@
       <ol>
         <li>Open <b>Markets</b>.</li>
         <li>Pick the symbol (e.g. XAUUSD) and timeframe (e.g. M15).</li>
-        <li>Wait until real candles paint — that pulls history into the engine.</li>
+        <li>Wait until real candles paint - that pulls history into the engine.</li>
         <li>Go to <b>History</b>.</li>
         <li>Click <b>Backtest</b> (next to Excel export and archive).</li>
         <li>A result card appears at the top: win rate, profit factor, Sharpe, average R:R, net P/L.</li>
@@ -190,7 +190,7 @@
       </ol>
       <h3>P/L formula</h3>
       <p><code>(exit − entry) × direction × volume × point_value</code></p>
-      <p>Buy = +1, sell = −1. Default <code>point_value</code> is <b>1</b> — a relative scale, not necessarily your broker’s contract (gold/indices will differ from cash). Use it to compare strategies on one symbol, not as accounting.</p>
+      <p>Buy = +1, sell = −1. Default <code>point_value</code> is <b>1</b> - a relative scale, not necessarily your broker’s contract (gold/indices will differ from cash). Use it to compare strategies on one symbol, not as accounting.</p>
 
       <h2 id="en-4">4. Reading the numbers</h2>
       <table>
@@ -216,7 +216,7 @@
         <tr><td>no real MT5 history</td><td>Attach the EA on that symbol or open Markets so candles arrive</td></tr>
         <tr><td>not enough real historical bars</td><td>Higher timeframe or wait; need ~85+ bars</td></tr>
         <tr><td>engine offline</td><td><code>start-aurion.cmd</code> and check <code>/api/health</code></td></tr>
-        <tr><td>0 trades</td><td>No signal on that tape — change strategy or symbol</td></tr>
+        <tr><td>0 trades</td><td>No signal on that tape - change strategy or symbol</td></tr>
       </table>
 
       <h2 id="en-7">7. Limits you must know</h2>
@@ -255,10 +255,10 @@
 
       <h2 id="ar-4">٤. قراءة الأرقام</h2>
       <ul>
-        <li>نسبة الفوز — صفقات رابحة.</li>
-        <li>عامل الربح — أرباح ÷ |خسائر|. فوق ١ أفضل.</li>
-        <li>شارب — عائد مقابل التقلب.</li>
-        <li>صافي الربح — مجموع النتائج على مقياس النقطة.</li>
+        <li>نسبة الفوز - صفقات رابحة.</li>
+        <li>عامل الربح - أرباح ÷ |خسائر|. فوق ١ أفضل.</li>
+        <li>شارب - عائد مقابل التقلب.</li>
+        <li>صافي الربح - مجموع النتائج على مقياس النقطة.</li>
       </ul>
 
       <h2 id="ar-5">٥. واجهة برمجية</h2>
@@ -280,9 +280,9 @@
       ar: [["#ar-0","٠ ما هو"],["#ar-1","١ المتطلبات"],["#ar-2","٢ المكتب"],["#ar-3","٣ المحرك"],["#ar-4","٤ الأرقام"],["#ar-5","٥ API"],["#ar-6","٦ أعطال"],["#ar-7","٧ حدود"]],
     };
     const tags = {
-      fa: "راهنمای بک‌تست — فقط کندل واقعی متاتریدر",
-      en: "Backtest guide — real MT5 candles only",
-      ar: "دليل الاختبار الخلفي — شموع ميتاتريدر فقط",
+      fa: "راهنمای بک‌تست - فقط کندل واقعی متاتریدر",
+      en: "Backtest guide - real MT5 candles only",
+      ar: "دليل الاختبار الخلفي - شموع ميتاتريدر فقط",
     };
     function setLang(lang) {
       document.documentElement.lang = lang;
