@@ -5852,6 +5852,15 @@ function eaStaleLabel() {
 function patchLive() {
   const v = S.view;
   paintNavAcc();
+  /* A key activated in another window, or a licence that has just run
+     out, arrives through the snapshot and not through a page change.
+     Both of the desk's key fields therefore have to be closed and
+     opened from here as well as at render time, or the System card
+     would keep a live Activate button until the trader happened to
+     navigate away and back. Both are cheap no-ops when the page in
+     front of us has no such field. */
+  paintLicenceLock("lic-key", "lic-go", "lic-lock-note");
+  paintLicenceLock("up-key", "up-go", "up-lock-note");
   if (v === "command" || v === "execution") patchGate();
   if (v === "command") {
     const wiz = $("cmd-wizard");
@@ -8052,6 +8061,7 @@ function licenseCardHtml() {
     ? (expiring ? I18N.t("license.st_expiring") : I18N.t("license.st_active"))
     : (trial ? I18N.t("license.st_trial") : I18N.t("license.st_none"));
   const remain = L.bot_remaining;
+  const live = licenceIsLive(L);
 
   return `<div class="card lic-card ${state}" id="lic-card">
       <div class="lic-head">
@@ -8072,14 +8082,18 @@ function licenseCardHtml() {
       </div>
       <p class="sub lic-bar-foot">${I18N.t("upgrade.days")}: <b class="mono">${fmt(days, 0)}</b></p>` : ""}
 
+      <!-- Shut while a licence is running. Rendered shut as well as
+           closed afterwards by paintLicenceLock, so the field is
+           never briefly live on the first paint of the page. -->
       <div class="lic-act">
         <label class="field">
           <span>${I18N.t("license.key")}</span>
           <input id="lic-key" dir="ltr" spellcheck="false" autocomplete="off"
-                 placeholder="AXIA-M1-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX" />
+                 ${live ? "disabled " : ""}placeholder="AXIA-M1-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX" />
         </label>
-        <button class="btn" id="lic-go" type="button">${I18N.t("license.activate")}</button>
+        <button class="btn" id="lic-go" type="button"${live ? " disabled" : ""}>${I18N.t("license.activate")}</button>
       </div>
+      <p class="sub lic-locked" id="lic-lock-note"${live ? "" : " hidden"}>${I18N.t("license.already_active")}</p>
       <p class="sub" id="lic-msg">${paid ? I18N.t("license.ok") : I18N.t("license.need")}</p>
 
       <div class="lic-foot">
@@ -11108,11 +11122,12 @@ const views = {
           <button class="btn block" id="up-store" type="button"${L.store_url ? "" : " disabled"}>${I18N.t("keygate.buy")}</button>
           ${L.store_url ? "" : `<p class="err">${I18N.t("upgrade.store_unset")}</p>`}
           <h3 style="margin-top:18px">${I18N.t("upgrade.have_key")}</h3>
-          <p class="sub">${I18N.t("upgrade.enter_hint")}</p>
+          <p class="sub">${premium ? I18N.t("license.already_active") : I18N.t("upgrade.enter_hint")}</p>
           <label class="field"><span>${I18N.t("keygate.key")}</span>
-            <input id="up-key" dir="ltr" spellcheck="false" autocomplete="off" placeholder="AXIA-M1-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX" />
+            <input id="up-key" dir="ltr" spellcheck="false" autocomplete="off" ${premium ? "disabled " : ""}placeholder="AXIA-M1-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX" />
           </label>
-          <button class="btn block" id="up-go" type="button">${I18N.t("keygate.activate")}</button>
+          <button class="btn block" id="up-go" type="button"${premium ? " disabled" : ""}>${I18N.t("keygate.activate")}</button>
+          <p class="sub lic-locked" id="up-lock-note"${premium ? "" : " hidden"}>${I18N.t("license.already_active")}</p>
           <p class="err" id="up-err"></p>
           <p class="ok" id="up-result"></p>
         </div>
@@ -14117,6 +14132,10 @@ function bindView(view) {
        reaches them any more. */
     const licGo = $("lic-go");
     if (licGo) licGo.onclick = async () => {
+      /* The disabled attribute is the answer to a trader; this is the
+         answer to a disabled attribute that has been removed. Three
+         entry points share one guard rather than three. */
+      if (licenceIsLive()) return;
       const key = String($("lic-key")?.value || "").trim();
       const r = await API.post("/api/license/activate", { key });
       const msg = $("lic-msg");
@@ -14276,6 +14295,7 @@ function bindView(view) {
 }
 
 async function upgradeActivate() {
+  if (licenceIsLive()) return;
   const key = String($("up-key")?.value || "").trim();
   const err = $("up-err");
   const res = $("up-result");
@@ -21427,6 +21447,63 @@ function bindProfile() {
 // in, everyone else can continue in free mode. All enforcement is server-side;
 // this screen is just the front door.
 // ---------------------------------------------------------------------------
+/* Is there a licence running right now?
+ *
+ * Asked for: "wherever a licence key is entered, if the licence is
+ * active, disable the key field and the activate button for as long
+ * as the licence lasts."
+ *
+ * One question, one answer, three places that ask it - the System
+ * card, the upgrade page and the start-up gate. Written once because
+ * three copies of "is it premium" is three chances for the key field
+ * to stay live on one screen after it has been closed on the other
+ * two.
+ *
+ * `premium` is the engine's own word for it and already accounts for
+ * the term: a licence past its expiry comes back not premium, which
+ * is exactly when the field has to open again. `paid` and
+ * `developer` are read too, because the System card has always drawn
+ * its state from those and the two must not disagree on one desk.
+ */
+function licenceIsLive(L) {
+  const lic = L || (S.snap && S.snap.license) || S.license || {};
+  if (lic.premium === false) return false;
+  return Boolean(lic.premium || lic.paid || lic.developer);
+}
+
+/* The key field and its button, closed while a licence is running.
+ *
+ * `disabled` on both, not a hidden field: a control that vanishes
+ * leaves the trader wondering where activation went, and one that is
+ * visibly shut answers the question. The note says why, so nobody
+ * reads it as something broken.
+ *
+ * Called from the renderers AND from the live repaint, because a key
+ * activated in another window arrives through the snapshot and must
+ * close these without the page being rebuilt.
+ */
+function paintLicenceLock(keyId, goId, noteId, lic) {
+  const key = $(keyId);
+  const go = $(goId);
+  if (!key && !go) return;
+  /* The gate reads its licence from its own poll, not from the desk
+     snapshot - the desk is not up yet when that screen is showing -
+     so the licence is passed in where the caller has a better one. */
+  const live = licenceIsLive(lic);
+  if (key) {
+    key.disabled = live;
+    // A field nobody may type in should not hold what was typed.
+    if (live && key.value) key.value = "";
+    key.classList.toggle("is-locked", live);
+  }
+  if (go) go.disabled = live;
+  const note = noteId ? $(noteId) : null;
+  if (note) {
+    note.hidden = !live;
+    if (live) note.textContent = I18N.t("license.already_active");
+  }
+}
+
 function licFeat(name) {
   const f = ((S.snap && S.snap.license) || S.license || {}).features || {};
   return f[name] !== false;
@@ -21531,6 +21608,11 @@ function paintGate() {
   }
   const retry = $("gate-retry");
   if (retry) retry.hidden = !stalled;
+  /* The gate is also reached with a licence already in hand - the
+     desk re-shows it after a restart, and a key may have been
+     activated in another window while this one sat here. Entering a
+     second key then is not merely pointless, it burns one. */
+  paintLicenceLock("gate-key", "gate-go", "gate-lock-note", Lic);
   const buy = $("gate-buy");
   const store = (Lic && Lic.store_url) || "";
   if (buy) {
@@ -21609,6 +21691,7 @@ function bindGate() {
 }
 
 async function gateActivate() {
+  if (licenceIsLive(S._gateLic)) return;
   const err = $("gate-err");
   const btn = $("gate-go");
   const key = String($("gate-key")?.value || "").trim();

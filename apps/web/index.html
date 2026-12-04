@@ -100,7 +100,7 @@
        picker above: the browser's widget is not the product, is not
        translated by us, and does not really enforce its bounds. -->
   <script src="js/datetime.js?v=desk1"></script>
-  <link rel="stylesheet" href="css/app.css?v=desk284" />
+  <link rel="stylesheet" href="css/app.css?v=desk285" />
   <link rel="stylesheet" href="css/skins.css?v=desk236" />
   <link rel="stylesheet" href="css/chart.css?v=desk244" />
   <link rel="stylesheet" href="css/themes.css?v=desk203" />
@@ -170,6 +170,11 @@
             <input id="gate-key" dir="ltr" inputmode="text" spellcheck="false" autocomplete="off" placeholder="AXIA-M1-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX" />
           </label>
           <p class="err" id="gate-err"></p>
+          <!-- Shut by paintLicenceLock while a licence is running: the
+               gate is also where someone arrives after activating on
+               another screen, and offering to activate again is
+               offering to burn a second key. -->
+          <p class="sub lic-locked" id="gate-lock-note" hidden data-i18n="license.already_active"></p>
           <button class="btn block" id="gate-go" type="button" data-i18n="keygate.activate">Activate &amp; enter</button>
           <button class="btn ghost block" id="gate-buy" type="button" data-i18n="keygate.buy">Buy a key</button>
           <button class="btn ghost block" id="gate-free" type="button" data-i18n="keygate.free">I don't have a key — continue free</button>
@@ -275,7 +280,7 @@
     the real desk pays one parse and nothing else.
   -->
   <script src="js/demo.js?v=desk240"></script>
-  <script src="js/i18n.js?v=lang6095216506"></script>
+  <script src="js/i18n.js?v=lang8a4f3c5ce5"></script>
   <script src="js/api.js?v=desk221"></script>
   <script src="js/calendar.js?v=desk239"></script>
   <script src="js/chart-series.js?v=desk97"></script>
@@ -285,6 +290,6 @@
   <script src="js/pnl-charts.js?v=desk210"></script>
   <!-- The backtest report writer: canvas pages wrapped as one PDF. -->
   <script src="js/bt-pdf.js?v=desk3"></script>
-  <script src="js/app.js?v=desk313"></script>
+  <script src="js/app.js?v=desk314"></script>
 </body>
 </html>
