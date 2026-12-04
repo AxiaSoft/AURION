@@ -19435,6 +19435,10 @@ function applyChartLevels(force) {
   paintChartPositions(allPos, allOrd, symbol);
   paintChartQuote(symbol);
   paintChartWatchlist();
+  /* The companion charts are fed from the same place and on the same
+     beat as the main one, so a split stage does not have one live
+     chart and three stale ones. */
+  syncChartSplit();
 }
 
 /**
@@ -19912,6 +19916,107 @@ function cachedCandlesFor(symbol, timeframe) {
   return null;
 }
 
+/* ---------------------------------------------------------------------------
+   Companion charts
+   ---------------------------------------------------------------------------
+   The second, third and fourth charts on the stage.
+
+   Asked for: be able to put several charts up and watch them together.
+   What they are NOT is four copies of the workspace - there is one set
+   of drawing tools, one order ticket and one object list, and they all
+   belong to the first cell. A companion is for watching: its own
+   instrument, its own interval, live bars, live price, pan and zoom.
+   Saying that plainly is better than four half-wired workspaces where
+   the tools silently act on whichever one was focused last.
+
+   Each cell keeps its own CandleChart on its own canvas - the same
+   arrangement the EA cards' small charts already use - so nothing here
+   touches S.chart or the state the tools are bound to.
+   --------------------------------------------------------------------------- */
+
+const SPLIT_BARS = 400;
+
+function paintChartSplit(sp, cells) {
+  if (!Array.isArray(cells)) return;
+  S._split = { id: sp && sp.id, cells };
+  cells.forEach((cell) => {
+    if (!cell || !cell.canvas) return;
+    if (!cell.on) return;
+    /* A cell that has never been set defaults to the instrument the
+       workspace is already on, one interval up - two views of the
+       same market is the arrangement traders reach for first, and an
+       empty frame asking to be configured is not. */
+    const sel = cell.canvas.closest(".tv-cell");
+    const symSel = sel && sel.querySelector("[data-cell-sym]");
+    const tfSel = sel && sel.querySelector("[data-cell-tf]");
+    if (symSel && !symSel.value && S.chartFocus) symSel.value = S.chartFocus.symbol;
+    if (tfSel && !tfSel.value && S.chartFocus) tfSel.value = S.chartFocus.timeframe;
+    const symbol = (symSel && symSel.value) || (S.chartFocus || {}).symbol || "";
+    const timeframe = (tfSel && tfSel.value) || (S.chartFocus || {}).timeframe || "M15";
+    if (!symbol) return;
+    loadSplitCell(cell.canvas, symbol, timeframe, cell.last);
+  });
+}
+
+/**
+ * Put bars in one companion cell.
+ *
+ * Served from the desk's own cache when it has them, so flipping the
+ * split on and off does not re-download what is already in memory,
+ * and fetched otherwise. The guard on `_splitKey` is what stops a
+ * trader spinning the interval picker from leaving four requests in
+ * the air that land out of order.
+ */
+async function loadSplitCell(cv, symbol, timeframe, lastEl) {
+  const key = symbol + "." + timeframe;
+  if (cv._splitKey === key && cv._splitChart) { paintSplitTick(cv, symbol, lastEl); return; }
+  cv._splitKey = key;
+  if (!cv._splitChart) cv._splitChart = new CandleChart(cv);
+  syncChartPrecision(cv._splitChart, symbol);
+  const held = cachedCandlesFor(symbol, timeframe);
+  if (held && held.length) {
+    cv._splitChart.setBars(held);
+    paintSplitTick(cv, symbol, lastEl);
+    return;
+  }
+  try {
+    const c = await API.get(`/api/candles?symbol=${encodeURIComponent(symbol)}`
+      + `&timeframe=${encodeURIComponent(timeframe)}&count=${SPLIT_BARS}`);
+    /* The trader may have changed this cell, or left the page, while
+       the request was in the air. */
+    if (cv._splitKey !== key || !cv.isConnected) return;
+    const bars = (c && c.data) || [];
+    if (!bars.length) return;
+    cv._splitChart.setBars(bars);
+    paintSplitTick(cv, symbol, lastEl);
+  } catch (e) { /* a cell with no bars stays empty rather than lying */ }
+}
+
+/** The live price on a companion cell, from the same tick stream. */
+function paintSplitTick(cv, symbol, lastEl) {
+  const t = S.snap?.ticks?.[symbol];
+  if (!t) return;
+  try { cv._splitChart.setTick(t); } catch (e) { /* */ }
+  if (lastEl) {
+    const px = Number(t.bid ?? t.last ?? t.ask);
+    if (Number.isFinite(px)) lastEl.textContent = price(px, symbol);
+  }
+}
+
+/** Walk the open cells on every snapshot, so they stay live. */
+function syncChartSplit() {
+  const st = S._split;
+  if (!st || !Array.isArray(st.cells)) return;
+  st.cells.forEach((cell) => {
+    if (!cell || !cell.on || !cell.canvas || !cell.canvas.isConnected) return;
+    const sel = cell.canvas.closest(".tv-cell");
+    const symbol = sel?.querySelector("[data-cell-sym]")?.value || "";
+    const timeframe = sel?.querySelector("[data-cell-tf]")?.value || "";
+    if (!symbol) return;
+    loadSplitCell(cell.canvas, symbol, timeframe, cell.last);
+  });
+}
+
 function bindChartDesk() {
   const cv = $("cv-desk");
   if (!cv || !S.chartFocus) return;
@@ -19972,6 +20077,11 @@ function bindChartDesk() {
           .then((yes) => { if (yes) go(); });
       },
       onBack: () => closeChartDesk(),
+      /* More than one chart on the stage.
+         The workspace builds the frames; this fills them, because
+         only the desk knows how to get bars for an instrument and
+         what the tick stream is. */
+      onSplit: (sp, cells) => paintChartSplit(sp, cells),
       // Strategy signals are premium and they come from the engine, so the
       // switch in the chart's settings menu is answered here rather than in
       // the interface layer.
