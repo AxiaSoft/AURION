@@ -247,8 +247,13 @@ check(
        return lives. */
     const fn = APP.slice(APP.indexOf("async function maybeShowUpdateNotice"),
                          APP.indexOf("function paintSupportBar"));
+    /* Three sources now, and none of them may interrupt a desk that
+       is up to date: the owner-only state endpoint, the lockout
+       clock, and the plain offer the snapshot carries for everybody.
+       The last one is the newest and the one most likely to be true,
+       so it is the one guarded most carefully. */
     return /st\.data\.update_available && st\.data\.latest/.test(fn)
-      && /if \(!sup \|\| !sup\.update_available\) return false;/.test(fn);
+      && /if \(!sup \|\| !\(sup\.update_available \|\| \(offer && offer\.available\)\)\) return false;/.test(fn);
   })(),
   "a modal on every launch regardless is how a notice becomes wallpaper"
 );
@@ -365,7 +370,13 @@ check(
   "it is raised when the desk opens, and again if an update appears mid-session",
   (() => {
     const n = APP.split("maybeShowUpdateNotice()").length - 1;
-    return n >= 2 && /live\.update_available\) \{[\s\S]{0,160}maybeShowUpdateNotice\(\)/.test(APP);
+    /* The mid-session trigger used to read the LOCKOUT clock, which
+       arms for a new version and for nothing else - so an ordinary
+       released fix arrived and was never mentioned until the next
+       launch. It now reads the offer as well. */
+    return n >= 2
+      && /const offered = Boolean\(live\.update_available \|\| \(live\.offer && live\.offer\.available\)\);/.test(APP)
+      && /if \(offered\) \{[\s\S]{0,120}maybeShowUpdateNotice\(\)/.test(APP);
   })(),
   "the server checks every half hour, so the news can arrive while the desk is already open"
 );
