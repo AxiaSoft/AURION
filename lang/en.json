@@ -1454,6 +1454,7 @@
     "eos_latest_head": "latest build",
     "eos_deadline": "Support ended",
     "eos_halted": "Automatic trading has been stopped. Open positions are untouched.",
+    "eos_still": "Closing positions, the kill switch and installing the update all still work.",
     "eos_action": "Update now",
     "eos_checking": "Checking for the update…",
     "eos_already": "This machine is already up to date. Reloading…",

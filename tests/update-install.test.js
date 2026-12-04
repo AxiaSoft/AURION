@@ -301,16 +301,60 @@ console.log("\n=== how it looks ===");
     return out;
   };
 
-  check("the screen covers the desk", rule(".upd-install").some((b) => /position:fixed/.test(b) && /inset:0/.test(b)));
+  /* The shell moved. This screen and the end-of-support lock are now
+     one takeover - `.ovr` - with two faces, because they are two
+     frames of the same story and a trader walks straight from the
+     second into the first. The cover comes from the shell; what is
+     still asserted on `.upd-install` is the part peculiar to it. */
+  check("the screen covers the desk",
+    rule(".ovr").some((b) => /position:fixed/.test(b) && /inset:0/.test(b))
+    && /host\.className = "ovr upd-install"/.test(APP));
   check(
     "and sits above the 'update finished' screen it hands over to",
     rule(".upd-install").some((b) => /z-index:1000[1-9]/.test(b)),
     "10001 against 10000"
   );
   check(
-    "it is painted in fixed colours, not theme tokens",
-    rule(".upd-install").some((b) => /#06070b/.test(b)),
-    "the update replaces the stylesheet underneath it while it is up"
+    "every colour it is painted in has a literal fallback behind the token",
+    (() => {
+      /* The old rule here was "no theme tokens at all", on the ground
+         that the stylesheet underneath is being replaced while this
+         screen is up. The ground was half right. Replacing a file on
+         disk does not touch the CSSOM already parsed, so a running
+         install is in no danger - but these two screens ARE the ones
+         that must stay readable when something about the desk has
+         gone wrong, and that is worth keeping.
+         
+         Hardcoding was the wrong way to keep it: it meant a
+         light-skinned desk went black to announce an update, and
+         neither screen had any of the material the rest of the
+         product is made of. var(--token, literal) keeps both - the
+         theme when it is there, a legible dark frame when it is not.
+         
+         So: every custom property read by the shell must carry a
+         fallback. */
+      const shell = [".ovr", ".ovr-card", ".ovr-mark", ".ovr-facts > div", ".upd-bar", ".upd-step-dot"]
+        .flatMap(rule).join(";");
+      if (!shell) return false;
+      const reads = shell.match(/var\(--[a-z0-9-]+[^)]*\)/g) || [];
+      const bare = reads.filter((v) => !/,/.test(v)
+        // The screen sets these two itself, a few lines above.
+        && !/--ovr-tone|--ovr-wash|--ovr-tone-rgb/.test(v));
+      return reads.length > 6 && bare.length === 0;
+    })(),
+    "these are the screens that must survive a desk that is not well"
+  );
+  check(
+    "it is drawn in the desk's material, not in a palette of its own",
+    rule(".ovr-card").some((b) => /backdrop-filter:blur/.test(b) && /--radius-lg/.test(b))
+    && rule(".ovr").some((b) => /--ink/.test(b)),
+    "it used to be #06070b under #e8ecf4, so a light desk went black "
+    + "for the length of an update"
+  );
+  check(
+    "...and goes solid where the desk has no blur to give it",
+    /html\[data-glass="off"\] \.ovr-card,\s*\nhtml\[data-perf="fast"\] \.ovr-card\{/.test(CSS),
+    "a transparent card over a gradient is the one fallback it must not have"
   );
   check(
     "a spinner that cannot be stopped is not forced on anyone",
@@ -441,7 +485,11 @@ console.log("\n=== the restart is the user's to make ===");
   );
   check(
     "deferring does not reload the page",
-    /upd-inst-later[\s\S]{0,400}host\.remove\(\)/.test(runBody)
+    /* host.remove() became closeOverlay(host): the takeover now also
+       locks the page behind it against scrolling, and the flag has to
+       come off at every one of the four ways out. What is tested is
+       unchanged - it closes, it does not reload. */
+    /upd-inst-later[\s\S]{0,400}closeOverlay\(host\)/.test(runBody)
       && !/upd-inst-later[\s\S]{0,400}(?:location\.replace|reloadFresh)/.test(runBody),
     "a new desk against an old engine is the one pairing nobody tested"
   );

@@ -5243,23 +5243,120 @@ html[data-skin="neu"] .cndl::after{
 .stx-result{overflow-wrap:anywhere}
 .stx-result .mono{overflow-wrap:anywhere}
 
-.upd-install{
-  position:fixed;inset:0;z-index:10001;
+/* ===========================================================================
+   Takeovers: the install screen, and the end-of-support lock.
+   ===========================================================================
+
+   Two full-screen frames of one story - "this build is finishing" and
+   "this build has finished" - so they are one shell with two faces.
+
+   What was wrong with them. Both were written before the desk had
+   themes: #06070b under #e8ecf4, with #3ee0c4 and #ffba49 for the
+   accents. A light-skinned desk therefore went black to tell its
+   owner it had stopped, and neither screen had any of the material
+   the rest of the product is made of - no plate, no hairline, no
+   blur, no radius token, no shadow. They looked like a different
+   program, which on the two screens where a trader most needs to
+   believe what they are reading is the wrong impression to give.
+
+   Every colour here is now a token WITH a literal fallback:
+   rgb(var(--s2, 8 10 16)). The fallback is not decoration. The
+   install screen is up precisely while the files underneath it are
+   being replaced, and these two screens are the ones that must still
+   be readable if anything about the stylesheet goes wrong. Tokens
+   when the desk is healthy, a dark legible frame when it is not.
+   =========================================================================== */
+
+.ovr{
+  position:fixed;inset:0;z-index:10000;
   display:grid;place-items:center;padding:20px;
+  overflow:auto;
+  color:var(--ink, #e8ecf4);
+  /* The page, plus a wash of the screen's own colour from the top
+     corner. Set per screen below - teal for work in progress, amber
+     for a stopped desk - because the colour IS the message here. */
   background:
-    radial-gradient(120% 90% at 30% 0%, rgba(62,224,196,.14), transparent 60%),
-    radial-gradient(90% 80% at 85% 100%, rgba(124,108,255,.12), transparent 65%),
-    #06070b;
-  color:#e8ecf4;
+    radial-gradient(120% 90% at 30% 0%, var(--ovr-wash, rgba(62,224,196,.14)), transparent 60%),
+    radial-gradient(90% 80% at 85% 100%, rgba(124,108,255,.10), transparent 65%),
+    rgb(var(--s1, 6 7 11));
 }
-.upd-install-card{max-width:460px;width:100%;text-align:center}
-.upd-install-card h2{margin:0 0 6px;font-size:20px;color:#fff}
-.upd-install-ver{margin:0 0 18px;opacity:.7;font-size:13px;unicode-bidi:plaintext}
-.upd-install-count{unicode-bidi:plaintext}
-.upd-install-steps li.done{opacity:.45}
+html.ovr-open{overflow:hidden}
+
+.ovr-card{
+  max-inline-size:520px;inline-size:100%;
+  padding:22px;
+  border-radius:var(--radius-lg, 22px);
+  background:rgb(var(--s6, 16 19 29) / .92);
+  border:1px solid var(--line, rgba(232,236,244,.12));
+  box-shadow:var(--shadow-lg, 0 24px 60px rgba(0,0,0,.45));
+  -webkit-backdrop-filter:blur(var(--blur, 18px)) saturate(140%);
+  backdrop-filter:blur(var(--blur, 18px)) saturate(140%);
+}
+
+/* The head: a mark, then the two lines that say what this is.
+   It was a centred column - spinner, title, stamp, all stacked and
+   centred - which on a 520px card leaves a lot of air above the one
+   thing being waited for. A row reads faster and leaves the vertical
+   space to the progress itself. */
+.ovr-head{
+  display:flex;align-items:center;gap:14px;
+  margin-block-end:18px;text-align:start;
+}
+.ovr-mark{
+  position:relative;flex:none;
+  inline-size:52px;block-size:52px;
+  display:grid;place-items:center;border-radius:var(--radius-md, 15px);
+  background:rgb(var(--ovr-tone-rgb, 62 224 196) / .14);
+  border:1px solid rgb(var(--ovr-tone-rgb, 62 224 196) / .34);
+  color:var(--ovr-tone, #3ee0c4);
+}
+.ovr-mark-glyph{display:grid;place-items:center}
+.ovr-mark svg{inline-size:24px;block-size:24px}
+.ovr-head-txt{min-inline-size:0}
+.ovr-title{margin:0 0 4px;font-size:19px;line-height:1.3;color:var(--ink, #fff)}
+.ovr-stamp{
+  display:inline-block;padding:2px 8px;border-radius:var(--radius-pill, 999px);
+  background:rgb(var(--s9, 22 26 38) / .9);
+  border:1px solid var(--line, rgba(232,236,244,.12));
+  font-size:12px;
+}
+
+/* Rows of label-and-value. One plate, hairlines between, which is the
+   same treatment the desk gives every other fact table. */
+.ovr-facts{
+  margin:0 0 16px;display:grid;
+  border:1px solid var(--line, rgba(232,236,244,.12));
+  border-radius:var(--radius-md, 15px);overflow:hidden;text-align:start;
+  background:rgb(var(--s8, 20 24 35) / .55);
+}
+.ovr-facts > div{
+  display:flex;align-items:center;justify-content:space-between;gap:12px;
+  padding-block:10px;padding-inline:13px;
+}
+.ovr-facts > div + div{border-block-start:1px solid var(--line, rgba(232,236,244,.1))}
+.ovr-facts dt{margin:0;font-size:12px;color:var(--muted, #8b93a7)}
+.ovr-facts dd{margin:0;font-size:12.5px}
+
+/* ---- the install screen -------------------------------------------
+   z-index 10001, one above the lock at 10000: pressing "update now"
+   on a locked desk must put the progress ON TOP of the lock. */
+.upd-install{
+  z-index:10001;
+  --ovr-tone:var(--mint, #3ee0c4);
+  --ovr-tone-rgb:62 224 196;
+  --ovr-wash:rgba(62,224,196,.14);
+}
+.upd-install-card{text-align:start}
+.upd-install-ver{margin:0;opacity:.75;font-size:12.5px;unicode-bidi:plaintext}
+.upd-install-count{unicode-bidi:plaintext;margin-inline-start:6px;opacity:.8}
+
+/* The ring turns around the mark rather than replacing it. stop()
+   removes the ring on failure and the glyph stays, which is why they
+   are two elements and not one. */
 .upd-install-spin{
-  width:44px;height:44px;margin:0 auto 16px;border-radius:50%;
-  border:3px solid rgba(232,236,244,.16);border-top-color:#3ee0c4;
+  position:absolute;inset:-5px;border-radius:inherit;
+  border:2px solid transparent;
+  border-top-color:var(--ovr-tone, #3ee0c4);
   animation:updSpin .9s linear infinite;
 }
 @keyframes updSpin{to{transform:rotate(360deg)}}
@@ -5268,29 +5365,12 @@ html[data-skin="neu"] .cndl::after{
 @media (prefers-reduced-motion:reduce){
   .upd-install-spin{animation:none;border-top-color:rgba(232,236,244,.16)}
 }
-.upd-install-steps{
-  list-style:none;margin:0 auto 16px;padding:0;
-  max-width:320px;text-align:start;
+.upd-install.is-failed .ovr-mark,
+.upd-install.is-bad .ovr-mark{
+  --ovr-tone:var(--rose, #ff6b6b);
+  --ovr-tone-rgb:255 107 138;
 }
-.upd-install-steps li{
-  display:flex;align-items:center;gap:10px;
-  padding:7px 0;font-size:14px;opacity:.45;
-}
-.upd-install-steps li.doing{opacity:1}
-.upd-install-steps li.failed{opacity:1;color:#ff6b6b}
-.upd-step-dot{
-  flex:none;width:9px;height:9px;border-radius:50%;
-  background:rgba(232,236,244,.3);
-}
-.upd-install-steps li.doing .upd-step-dot{background:#3ee0c4}
-.upd-install-steps li.done .upd-step-dot{background:#3ee0c4;opacity:.65}
-.upd-install-steps li.failed .upd-step-dot{background:#ff6b6b}
-.upd-install-note{margin:0;opacity:.6;font-size:13px}
-.upd-install.is-failed .upd-install-note{display:none}
-/* "Leave this window open, the desk restarts by itself" stops being
-   true the moment the copy finishes and the restart becomes a button. */
-.upd-install.is-installed .upd-install-note{display:none}
-.upd-install.is-installed .upd-install-msg{margin-block-start:18px}
+
 /* The progress bar.
    
    It reports the real count of files written, polled from the engine,
@@ -5299,13 +5379,14 @@ html[data-skin="neu"] .cndl::after{
    byte count). A bar that creeps on a timer is an animation wearing a
    measurement's clothes. */
 .upd-bar{
-  position:relative;block-size:6px;border-radius:999px;
-  background:rgba(232,236,244,.14);overflow:hidden;
-  margin:0 auto 10px;max-inline-size:320px;
+  position:relative;block-size:8px;border-radius:999px;
+  background:rgb(var(--s9, 22 26 38) / .9);
+  border:1px solid var(--line, rgba(232,236,244,.1));
+  overflow:hidden;margin:0 0 18px;
 }
 .upd-bar-fill{
   block-size:100%;inline-size:0%;border-radius:inherit;
-  background:linear-gradient(90deg,#3ee0c4,#7c6cff);
+  background:linear-gradient(90deg, var(--ovr-tone, #3ee0c4), var(--accent, #7c6cff));
   transition:inline-size .3s ease-out;
 }
 /* Length unknown: a band travels instead of a fill growing. */
@@ -5317,31 +5398,108 @@ html[data-skin="neu"] .cndl::after{
   0%{transform:translateX(-110%)}
   100%{transform:translateX(320%)}
 }
-.upd-install.is-bad .upd-bar-fill{background:#ff6b6b}
-.upd-install.is-installed .upd-bar-fill{background:#3ee0c4}
+.upd-install.is-bad .upd-bar-fill{background:var(--rose, #ff6b6b)}
+.upd-install.is-installed .upd-bar-fill{background:var(--mint, #3ee0c4)}
+/* The phase on one side, the figure on the other - they are two
+   different facts and stacking them in the centre made them read as
+   one broken sentence. Tabular figures so a rising percentage does
+   not jiggle the line it sits on. */
 .upd-bar-line{
-  display:flex;gap:10px;justify-content:center;align-items:baseline;
-  margin:0 0 14px;font-size:13px;opacity:.8;
+  display:flex;gap:12px;justify-content:space-between;align-items:baseline;
+  margin:0 0 8px;font-size:13px;
 }
-.upd-bar-count{opacity:.7;font-size:12px}
+.upd-bar-phase{color:var(--ink, #e8ecf4)}
+.upd-bar-count{color:var(--muted, #8b93a7);font-size:12px;font-variant-numeric:tabular-nums}
 @media (prefers-reduced-motion:reduce){
   .upd-bar-fill{transition:none}
   .upd-bar.is-sweeping .upd-bar-fill{animation:none;inline-size:100%;opacity:.5}
 }
 
+/* The four steps, as a timeline.
+   
+   They were four loose bullets at 45% opacity. The steps happen in a
+   fixed order and exactly one is ever current, which a connected rail
+   states and a list of dots does not. */
+.upd-install-steps{
+  list-style:none;margin:0 0 16px;padding:0;
+  text-align:start;
+}
+.upd-install-steps li{
+  position:relative;
+  display:flex;align-items:center;gap:12px;
+  padding-block:8px;padding-inline-start:2px;
+  font-size:13.5px;color:var(--muted, #8b93a7);
+}
+/* The rail, drawn between one dot and the next rather than down the
+   whole list, so it never hangs below the last step. */
+.upd-install-steps li + li::before{
+  content:"";position:absolute;inset-block-start:-9px;
+  inset-inline-start:10px;inline-size:2px;block-size:18px;
+  background:var(--line, rgba(232,236,244,.14));
+}
+.upd-install-steps li.doing{color:var(--ink, #e8ecf4)}
+.upd-install-steps li.done{color:var(--muted, #8b93a7)}
+.upd-install-steps li.failed{color:var(--rose, #ff6b6b)}
+.upd-step-dot{
+  position:relative;z-index:1;flex:none;
+  inline-size:20px;block-size:20px;border-radius:50%;
+  display:grid;place-items:center;
+  background:rgb(var(--s9, 22 26 38));
+  border:2px solid var(--line, rgba(232,236,244,.22));
+  color:rgb(var(--s9, 22 26 38));
+}
+.upd-step-dot svg{inline-size:12px;block-size:12px;opacity:0}
+/* Done is the only state that earns a tick. "Doing" is a filled ring,
+   because a tick on a step still running is a lie told early. */
+.upd-install-steps li.done .upd-step-dot{
+  background:var(--mint, #3ee0c4);border-color:var(--mint, #3ee0c4);
+}
+.upd-install-steps li.done .upd-step-dot svg{opacity:1}
+.upd-install-steps li.doing .upd-step-dot{
+  border-color:var(--ovr-tone, #3ee0c4);
+  box-shadow:0 0 0 4px rgb(var(--ovr-tone-rgb, 62 224 196) / .16);
+}
+.upd-install-steps li.failed .upd-step-dot{
+  border-color:var(--rose, #ff6b6b);background:var(--rose, #ff6b6b);
+}
+.upd-install-note{margin:0;font-size:12.5px;color:var(--muted, #8b93a7)}
+.upd-install.is-failed .upd-install-note{display:none}
+/* "Leave this window open, the desk restarts by itself" stops being
+   true the moment the copy finishes and the restart becomes a button. */
+.upd-install.is-installed .upd-install-note{display:none}
+.upd-install.is-installed .upd-install-msg{margin-block-start:18px}
+
 /* Restarting is the user's call, so the two choices are a real pair of
    buttons rather than one button and a line of small print. */
 .upd-install-actions{
-  display:flex;gap:10px;justify-content:center;flex-wrap:wrap;
+  display:flex;gap:10px;flex-wrap:wrap;
   margin-block-start:14px;
 }
 .upd-install-actions .btn{min-block-size:44px}
-.upd-install-later-note{margin-block-start:10px;opacity:.55;font-size:12px}
+.upd-install-later-note{margin-block-start:10px;font-size:12px;color:var(--muted, #8b93a7)}
 
-.upd-install-msg{margin-block-start:14px;font-size:14px}
-.upd-install-msg .err{color:#ff6b6b}
-.upd-install-msg .ok{color:#3ee0c4}
+.upd-install-msg{margin-block-start:16px;font-size:13.5px;text-align:start}
+.upd-install-msg .err{color:var(--rose, #ff6b6b)}
+.upd-install-msg .ok{color:var(--mint, #3ee0c4)}
 .upd-install-msg .btn{margin-block-start:10px}
+.upd-install-acts{display:flex;gap:10px;flex-wrap:wrap;margin-block-start:12px}
+
+/* Narrow: the head stops being a row, because a 52px mark beside two
+   lines of Persian leaves the title three words wide. */
+@media (max-width:560px){
+  .ovr{padding:12px}
+  .ovr-card{padding:16px}
+  .ovr-head{flex-direction:column;align-items:flex-start;gap:10px}
+}
+
+/* No blur available, or turned off for speed: the plate goes solid.
+   Same design, one less effect - the one thing it must not do is fall
+   back to a transparent card over a gradient. */
+html[data-glass="off"] .ovr-card,
+html[data-perf="fast"] .ovr-card{
+  background:rgb(var(--s6, 16 19 29));
+  -webkit-backdrop-filter:none;backdrop-filter:none;
+}
 
 /* ===== Backtest results ===== */
 .bt-kv{margin-block-end:12px}
@@ -7619,59 +7777,51 @@ html.set-sheet-open .sup-bar{opacity:0;translate:0 12px;pointer-events:none}
   .sup-bar{animation:none}
 }
 
-/* ---- the locked screen ----
-   z-index 10000, one below the install screen at 10001: pressing
-   "update now" must put the progress screen ON TOP of this, not behind
-   it. Same palette as the install screen on purpose - they are two
-   frames of the same story. */
+/* ---- the end-of-support lock --------------------------------------
+   The takeover shell above, in amber: a stopped desk, not a working
+   one. z-index 10000, one BELOW the install screen at 10001, so
+   pressing "update now" puts the progress on top of this rather than
+   behind it. */
 .sup-lock{
-  position:fixed;inset:0;z-index:10000;
-  display:grid;place-items:center;padding:20px;
-  overflow:auto;
-  background:
-    radial-gradient(120% 90% at 30% 0%, rgba(255,186,73,.12), transparent 60%),
-    radial-gradient(90% 80% at 85% 100%, rgba(124,108,255,.12), transparent 65%),
-    #06070b;
-  color:#e8ecf4;
+  z-index:10000;
+  --ovr-tone:var(--gold, #ffba49);
+  --ovr-tone-rgb:255 186 73;
+  --ovr-wash:rgba(255,186,73,.13);
 }
 html.sup-locked{overflow:hidden}
-.sup-lock-card{
-  max-inline-size:460px;inline-size:100%;text-align:center;
-  padding-block:8px;
+.sup-lock-card .lede{
+  margin:0;font-size:13px;line-height:1.6;color:var(--muted, #8b93a7);
 }
-.sup-lock-mark{
-  inline-size:56px;block-size:56px;margin:0 auto 14px;
-  display:grid;place-items:center;border-radius:50%;
-  background:rgba(255,186,73,.14);border:1px solid rgba(255,186,73,.4);
-  color:#ffba49;
-}
-.sup-lock-mark svg{width:26px;height:26px}
-.sup-lock-card h2{margin:0 0 8px;font-size:21px;color:#fff}
-.sup-lock-card .lede{margin:0 0 18px;font-size:13.5px;opacity:.78;line-height:1.65}
-.sup-lock-facts{
-  margin:0 0 16px;display:grid;gap:1px;
-  background:rgba(232,236,244,.1);border:1px solid rgba(232,236,244,.12);
-  border-radius:12px;overflow:hidden;text-align:start;
-}
-.sup-lock-facts > div{
-  display:flex;align-items:center;justify-content:space-between;gap:12px;
-  padding-block:9px;padding-inline:12px;background:#0a0c12;
-}
-.sup-lock-facts dt{margin:0;font-size:12px;opacity:.62}
-.sup-lock-facts dd{margin:0;font-size:12.5px}
+.sup-lock-facts dd.mono.is-new,
+.sup-lock-facts dd .mono.is-new{color:var(--gold, #ffba49)}
+/* What has stopped, and what has not. Two lines, deliberately
+   different in weight: the halt is the news, the rest is the
+   reassurance, and they must not read as one paragraph. */
 .sup-lock-halt{
-  display:flex;align-items:center;justify-content:center;gap:7px;
-  margin:0 0 16px;font-size:12px;opacity:.72;
+  display:flex;align-items:center;gap:8px;
+  margin:0 0 16px;padding:10px 12px;font-size:12.5px;
+  border-radius:var(--radius-md, 15px);
+  background:rgb(var(--ovr-tone-rgb) / .1);
+  border:1px solid rgb(var(--ovr-tone-rgb) / .28);
+  color:var(--gold, #ffba49);
 }
-.sup-lock-halt svg{width:15px;height:15px;flex:none}
+.sup-lock-halt svg{inline-size:15px;block-size:15px;flex:none}
+.sup-lock-still{
+  display:flex;align-items:flex-start;gap:8px;
+  margin:14px 0 0;font-size:12px;color:var(--muted, #8b93a7);
+}
+.sup-lock-still svg{inline-size:14px;block-size:14px;flex:none;margin-block-start:2px;color:var(--mint, #3ee0c4)}
 .sup-lock-actions{display:grid;gap:10px}
 .sup-lock-actions .btn{min-block-size:44px}
 .sup-lock-ask{
-  margin:0;padding:11px;border-radius:12px;font-size:12.5px;
-  background:rgba(255,186,73,.1);border:1px solid rgba(255,186,73,.3);color:#ffba49;
+  margin:0;padding:11px;font-size:12.5px;
+  border-radius:var(--radius-md, 15px);
+  background:rgb(var(--ovr-tone-rgb) / .1);
+  border:1px solid rgb(var(--ovr-tone-rgb) / .28);
+  color:var(--gold, #ffba49);
 }
-.sup-lock-msg{margin:14px 0 0;font-size:12.5px;opacity:.8;overflow-wrap:anywhere}
-.sup-lock-msg.err{color:#ff6b6b;opacity:1}
+.sup-lock-msg{margin:14px 0 0;font-size:12.5px;color:var(--muted, #8b93a7);overflow-wrap:anywhere}
+.sup-lock-msg.err{color:var(--rose, #ff6b6b)}
 /* While the install screen is up, this one has nothing left to say. */
 .sup-lock.is-installing .sup-lock-card{opacity:0}
 
