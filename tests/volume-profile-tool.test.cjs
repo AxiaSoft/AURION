@@ -332,10 +332,32 @@ check("both anchors stay draggable, which is how the span is resized",
     return keys.join() === "a,b";
   })());
 
-check("the histogram has a grip of its own",
-  /return \{ shape: d, index: i, handle: "vpw" \};/.test(CHARTS_SRC)
-  && /this\._vpGrips\[d\.id\] = \{ x: gx, y: gy \};/.test(CHARTS_SRC),
+check("the histogram has grips of its own",
+  /return \{ shape: d, index: i, handle: key \};/.test(CHARTS_SRC)
+  && /this\._vpGrips\[d\.id\] = grips;/.test(CHARTS_SRC),
   "'it should be resizable' needs something to take hold of");
+
+check("the height is resizable too, top and bottom",
+  /vpt: \{ x: midX, y: bx\.yTop/.test(CHARTS_SRC)
+  && /vpb: \{ x: midX, y: bx\.yBot/.test(CHARTS_SRC)
+  && /handle === "vpt" \|\| handle === "vpb"/.test(CHARTS_SRC),
+  "the height was the one dimension no grip reached");
+
+check("only the grips resize - the body of the drawing moves",
+  (() => {
+    const at = CHARTS_SRC.indexOf("if (isVolumeProfile(kind)) {", CHARTS_SRC.indexOf("shapeAt(L, x, y)"));
+    const body = CHARTS_SRC.slice(at, at + 1600);
+    // Past the three named grips, every hit inside the span is a
+    // move. That is the complaint: dragging it used to resize it.
+    return /for \(const key of \["vpw", "vpt", "vpb"\]\)/.test(body)
+      && /return \{ shape: d, index: i, handle: null \}/.test(body);
+  })(),
+  "moving it must not resize it");
+
+check("dragging an edge hands the height to the trader for good",
+  /d\.vpFit = false;/.test(CHARTS_SRC)
+  && /d\.vpFit === false/.test(CHARTS_SRC),
+  "a band that snapped back to the bars would undo the drag");
 
 check("the grip is only there when the drawing is selected and unlocked",
   /if \(this\.selected && this\.selected\.id === d\.id && !d\.locked\) \{/.test(CHARTS_SRC),
@@ -344,8 +366,8 @@ check("the grip is only there when the drawing is selected and unlocked",
 check("the grip is tested before the span that contains it",
   (() => {
     const at = CHARTS_SRC.indexOf("if (isVolumeProfile(kind)) {", CHARTS_SRC.indexOf("shapeAt(L, x, y)"));
-    const body = CHARTS_SRC.slice(at, at + 1200);
-    return body.indexOf('handle: "vpw"') < body.indexOf("handle: null");
+    const body = CHARTS_SRC.slice(at, at + 1600);
+    return body.indexOf('"vpw"') < body.indexOf("handle: null");
   })(),
   "it sits inside the span and would otherwise never be reachable");
 
@@ -375,7 +397,7 @@ check("...clamped, and it never moves the anchors while doing it",
   "the grip changes a property; it is not an anchor");
 
 check("a locked profile has no grip to grab",
-  /if \(grip && !d\.locked/.test(CHARTS_SRC));
+  /if \(grips && !d\.locked\) \{/.test(CHARTS_SRC));
 
 check("the histogram is measured against the span, not against the chart",
   /const room = Math\.max\(24, blockR - blockL\);/.test(CHARTS_SRC)
@@ -402,7 +424,7 @@ check("it is painted before the line routines, and returns",
   "an empty block is normal and must not fall through to a line routine");
 
 check("it can be selected by its anchors or its span",
-  /if \(isVolumeProfile\(kind\)\) \{[\s\S]{0,900}return \{ shape: d, index: i, handle: null \}/
+  /if \(isVolumeProfile\(kind\)\) \{[\s\S]{0,1600}return \{ shape: d, index: i, handle: null \}/
     .test(CHARTS_SRC.slice(CHARTS_SRC.indexOf("shapeAt(L, x, y)"))),
   "without a hit test it could be drawn and never removed");
 
@@ -414,10 +436,85 @@ check("the inspector shows profile settings and hides line style",
   })(),
   "a dashed-or-dotted choice means nothing to a histogram");
 
-for (const prop of ["vpRows", "vpValueArea", "vpWidth", "vpSplit", "vpPoc", "vpVa", "vpLabels"]) {
+for (const prop of ["vpRows", "vpValueArea", "vpWidth", "vpPoc", "vpVa", "vpLabels",
+  "vpTicks", "vpExtend", "vpFit", "vpDevPoc", "vpDevVa", "vpBox"]) {
   check("the panel can set " + prop,
     new RegExp(`data-prop-(num|bool)="${prop}"`).test(TOOLS_SRC));
 }
+
+/* ──────────────────── the other profile types ──────────────────── */
+section("More than one kind of profile, as asked");
+
+check("total, up/down and delta are three named modes, not a tickbox",
+  /data-prop-set="\$\{prop\}" data-prop-value="\$\{esc\(value\)\}"/.test(TOOLS_SRC)
+  && /"total", tt\("chart.vp_v_total"/.test(TOOLS_SRC)
+  && /"updown", tt\("chart.vp_v_updown"/.test(TOOLS_SRC)
+  && /"delta", tt\("chart.vp_v_delta"/.test(TOOLS_SRC),
+  "a split-or-not tickbox cannot say 'delta'");
+
+check("rows can be asked for by count or by price per row",
+  /"rows", tt\("chart.vp_l_rows"/.test(TOOLS_SRC)
+  && /"ticks", tt\("chart.vp_l_ticks"/.test(TOOLS_SRC));
+
+check("a price per row is turned into a row count, clamped the same way",
+  (() => {
+    const p = CH.volumeProfile([bar(1, 3, 1, 3, 100)], 0, { ticks: 0.25 });
+    const tiny = CH.volumeProfile([bar(1, 3, 1, 3, 100)], 0, { ticks: 1e-9 });
+    return p.n === 8 && tiny.n <= 400;
+  })());
+
+check("a band clips the bars rather than rescaling them",
+  (() => {
+    // One bar from 0 to 2, volume 100, read through a band that
+    // covers its top half: half the volume, not all of it squeezed in.
+    const p = CH.volumeProfile([bar(0, 2, 0, 2, 100)], 8, { lo: 1, hi: 2 });
+    return Math.abs(p.sum - 50) < 1e-6;
+  })());
+
+check("delta is buying minus selling, row by row",
+  (() => {
+    const p = CH.volumeProfile([bar(1, 2, 1, 2, 10), bar(2, 1, 1, 2, 4)], 4);
+    return Array.isArray(p.delta) && p.delta.length === p.n
+      && p.delta.every((v, i) => Math.abs(v - (p.up[i] - p.down[i])) < 1e-9)
+      && p.maxAbsDelta >= 0;
+  })());
+
+check("the developing levels are replayed, and finish where the profile does",
+  (() => {
+    const rows = [];
+    for (let i = 0; i < 40; i++) rows.push(bar(1 + i * 0.01, 1.2 + i * 0.01, 0.9 + i * 0.01, 1.1 + i * 0.01, 5 + i));
+    const dev = CH.developingProfile(rows, 20, { share: 0.7 });
+    const prof = CH.volumeProfile(rows, 20);
+    const va = CH.valueArea(prof, 0.7);
+    const last = dev[dev.length - 1];
+    return dev.length > 2 && last.i === rows.length - 1
+      && last.poc === prof.pocPrice && last.low === va.low && last.high === va.high;
+  })());
+
+check("a developing line never costs more than a fixed number of passes",
+  (() => {
+    const rows = [];
+    for (let i = 0; i < 5000; i++) rows.push(bar(1, 2, 1, 2, 1));
+    return CH.developingProfile(rows, 20, {}).length <= 121;
+  })());
+
+check("the value area stops before it overshoots its share",
+  (() => {
+    const p = CH.volumeProfile(
+      [bar(1, 3, 1, 2, 10), bar(1.9, 2.1, 1.9, 2.05, 400), bar(1, 1.1, 1, 1.05, 30)], 20);
+    const va = CH.valueArea(p, 0.7);
+    let held = 0;
+    for (let i = 0; i < p.n; i++) {
+      const mid = p.lo + (i + 0.5) * p.step;
+      if (mid >= va.low && mid <= va.high) held += p.total[i];
+    }
+    // It may hold slightly under the target - never meaningfully over.
+    return held <= p.sum * 0.7 + p.total[p.poc] * 1e-9 || held === p.sum;
+  })());
+
+check("a profile can be told to keep following the newest bar",
+  /d\.vpExtend \? L\.start \+ last/.test(CHARTS_SRC),
+  "a range that is still running stops being that range at the next candle");
 
 check("left / right is a choice of two, not a toggle that can show neither",
   /data-prop-off="vpRight"/.test(TOOLS_SRC) && /data-prop-on="vpRight"/.test(TOOLS_SRC)

@@ -10456,6 +10456,12 @@ const views = {
       ${supportBanner()}
       ${marketBanner()}
       ${gateHtml()}
+
+      <!-- A line between "who is trading" and the account, by request.
+           They are two subjects - one names the hand on the controls,
+           the other names the money it is moving - and the gap alone
+           left them reading as one block of cards. -->
+      <hr class="ccx-sep" />
       ${wizard}
 
       <!-- 1. The masthead.
@@ -10478,8 +10484,25 @@ const views = {
            now, divided by a rule rather than by a gap. -->
       <section class="card ccx-acct">
       <header class="ccx-head">
+        <!-- The identity reads as an account, not as a caption: a mark
+             carrying the broker's initial, the account type beside it,
+             the login underneath, and the live state of the link as a
+             chip rather than as a colour on a word. Previously this
+             column was two lines of grey text that gave no answer to
+             the first question anybody asks of it - is this thing
+             connected, and is it real money. -->
         <div class="ccx-id">
-          <p class="ccx-id-type" id="cmd-acc-type">${accTypeLabel(acc.account_label || acc.account_type || "unknown")}</p>
+          <div class="ccx-id-top">
+            <span class="ccx-mark" aria-hidden="true">${esc(String(acc.company || acc.server || "?").trim().charAt(0).toUpperCase())}</span>
+            <div class="ccx-id-name">
+              <p class="ccx-id-type" id="cmd-acc-type">${accTypeLabel(acc.account_label || acc.account_type || "unknown")}</p>
+              ${acc.login ? `<p class="ccx-id-login mono">#${esc(String(acc.login))}</p>` : ""}
+            </div>
+            <span class="ccx-link${mt5Live() ? " is-on" : ""}">
+              <i class="dot ${mt5Live() ? "live" : "down"}"></i>
+              <span>${I18N.t(mt5Live() ? "status.mt5_live" : "status.mt5_down")}</span>
+            </span>
+          </div>
           <p class="ccx-id-sub sub">${esc([acc.company, acc.server, acc.margin_mode,
             acc.leverage ? "1:" + acc.leverage : ""].filter(Boolean).join(" \u00B7 "))}</p>
         </div>
