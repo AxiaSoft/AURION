@@ -371,6 +371,23 @@
     macd: ["MACD", "Two moving averages, their difference and its signal line."],
     stoch: ["Stochastic", "Where the close sits inside the recent range."],
     atr: ["Average true range", "How far price travels in a bar, on average."],
+    /* The second shelf. Every one of these is on the public charting
+       sites a trader will have come from, and their absence was the
+       whole of "add the indicators it has that we do not". */
+    hma: ["Hull moving average", "A fast average with far less lag than an EMA."],
+    vwma: ["Volume-weighted moving average", "The mean close, weighted by where the volume was."],
+    ichimoku: ["Ichimoku cloud", "Five lines: two averages, a cloud projected ahead and the close plotted behind."],
+    psar: ["Parabolic SAR", "A trailing stop that accelerates while the trend makes new extremes."],
+    supertrend: ["Supertrend", "An ATR band that only moves in the trend's favour, and flips when price closes through it."],
+    keltner: ["Keltner channels", "An EMA with ATR bands - wider in a fast market, not in a noisy one."],
+    adx: ["ADX and DMI", "How strong the trend is, and which side is driving it."],
+    cci: ["Commodity channel index", "How far the typical price is from its own average."],
+    williams: ["Williams %R", "Where the close sits in the range, read from the high down."],
+    roc: ["Rate of change", "The move since N bars ago, as a percentage."],
+    ao: ["Awesome oscillator", "The gap between a fast and a slow median average."],
+    obv: ["On-balance volume", "A running total of volume, signed by the bar's direction."],
+    mfi: ["Money flow index", "The RSI of money flow rather than of price."],
+    cmf: ["Chaikin money flow", "Where in its range each bar closed, weighted by volume."],
   };
 
   /* =============================================================== state == */
@@ -1068,9 +1085,18 @@
     const active = ui.chart.indicators.map((ind) => {
       const def = lib.INDICATOR_BY_ID[ind.type] || {};
       const text = indicatorText(ind.type);
-      const params = Object.keys(ind.params || {}).map((k) =>
-        `<label class="tvi-param"><span>${esc(k)}</span>
-          <input type="number" data-ind-param="${ind.id}" data-key="${esc(k)}" value="${esc(ind.params[k])}" min="1" step="1" /></label>`).join("");
+      /* The field follows the value, not the other way round.
+         Parabolic SAR's acceleration is 0.02 and its ceiling 0.2;
+         with min=1 step=1 hardcoded, the only two numbers that
+         indicator HAS were both rejected by its own input - the
+         browser marked them invalid and every edit snapped to 1. */
+      const params = Object.keys(ind.params || {}).map((k) => {
+        const v = Number(ind.params[k]);
+        const fractional = Number.isFinite(v) && !Number.isInteger(v);
+        return `<label class="tvi-param"><span>${esc(tt("chart.ind_p." + k, k))}</span>
+          <input type="number" data-ind-param="${ind.id}" data-key="${esc(k)}" value="${esc(ind.params[k])}"
+            min="${fractional ? "0.001" : "1"}" step="${fractional ? "0.01" : "1"}" /></label>`;
+      }).join("");
       return `<div class="tvi-active" data-ind="${ind.id}">
         <div class="tvi-head">
           <b>${esc(text[0])}</b>
@@ -2735,7 +2761,17 @@
         const p = e.target.closest("[data-ind-param]");
         if (p) {
           const ind = c.indicators.find((i) => i.id === p.dataset.indParam);
-          if (ind) c.updateIndicator(ind.id, { params: { [p.dataset.key]: Number(p.value) || 1 } });
+          /* A fractional parameter keeps its fraction. `|| 1` was
+             turning 0.02 into 0.02 but 0 into 1, and more to the
+             point it fought the integer-only field above. */
+          if (ind) {
+            const raw = Number(p.value);
+            const was = Number(ind.params && ind.params[p.dataset.key]);
+            const floor = Number.isFinite(was) && !Number.isInteger(was) ? 0.001 : 1;
+            c.updateIndicator(ind.id, {
+              params: { [p.dataset.key]: Number.isFinite(raw) && raw > 0 ? raw : floor },
+            });
+          }
         }
         /* Scrubbing. Dragging the slider pauses, because a clock
            running under the thumb puts the chart somewhere other

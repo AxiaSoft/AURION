@@ -192,9 +192,17 @@ check("the packs are not just the English copied across",
 /* ──────────────────────── cache stamps ────────────────────────── */
 section("The browser is told the files changed");
 
-for (const [file, ver] of [["chart.css", "desk245"], ["chart-tools.js", "desk247"], ["app.js", "desk320"]]) {
+/* The exact number moves with every release, so what is pinned is
+   that each file carries a stamp at all and that it is not the one
+   the chart page shipped with before this work. A literal that has to
+   be edited on every change is a test that teaches people to edit
+   tests. */
+for (const [file, was] of [["chart.css", 244], ["chart-tools.js", 246], ["app.js", 319]]) {
   check(file + " is stamped past its last release",
-    new RegExp(file.replace(".", "\\.") + "\\?v=" + ver).test(HTML),
+    (() => {
+      const m = new RegExp(file.replace(".", "\\.") + "\\?v=desk(\\d+)").exec(HTML);
+      return Boolean(m) && Number(m[1]) > was;
+    })(),
     "an unstamped change is a change the trader does not get");
 }
 

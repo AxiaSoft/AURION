@@ -102,6 +102,15 @@ function icon(name) {
     volumeOff: '<path d="M4 9.5h3.2L12 5.6v12.8L7.2 14.5H4z"/><line x1="16.5" y1="9.5" x2="21" y2="14.5"/><line x1="21" y1="9.5" x2="16.5" y2="14.5"/>',
     play: '<path d="M8 5.6 18 12 8 18.4z"/>',
     plus: '<line x1="12" y1="5.5" x2="12" y2="18.5"/><line x1="5.5" y1="12" x2="18.5" y2="12"/>',
+    // A target on a pole: the stages of a challenge are flags to reach.
+    flag: '<path d="M6 21V4"/><path d="M6 4.5h11l-2.2 3.6L17 11.7H6"/>',
+    /* Two faces, drawn rather than typed. A text smiley is an emoji by
+       another name - it renders in the system font, at the system's
+       idea of the size, and in whatever colour that font decides. */
+    smile: '<circle cx="12" cy="12" r="9"/><path d="M8.2 14.2a4.6 4.6 0 007.6 0"/>'
+      + '<line x1="9" y1="9.5" x2="9" y2="10"/><line x1="15" y1="9.5" x2="15" y2="10"/>',
+    frown: '<circle cx="12" cy="12" r="9"/><path d="M8.2 15.8a4.6 4.6 0 017.6 0"/>'
+      + '<line x1="9" y1="9.5" x2="9" y2="10"/><line x1="15" y1="9.5" x2="15" y2="10"/>',
     target: '<circle cx="12" cy="12" r="7.2"/><line x1="12" y1="1.8" x2="12" y2="5.2"/><line x1="12" y1="18.8" x2="12" y2="22.2"/><line x1="1.8" y1="12" x2="5.2" y2="12"/><line x1="18.8" y1="12" x2="22.2" y2="12"/><circle cx="12" cy="12" r="1.6"/>',
     download: '<path d="M12 3.5v11"/><polyline points="7.5,10 12,14.5 16.5,10"/><path d="M4.5 17.5v1.5a2 2 0 002 2h11a2 2 0 002-2v-1.5"/>',
     box: '<polygon points="12,3 20.5,7.5 12,12 3.5,7.5"/><polyline points="3.5,7.5 3.5,16.5 12,21 20.5,16.5 20.5,7.5"/><line x1="12" y1="12" x2="12" y2="21"/>',
@@ -9660,6 +9669,272 @@ function propText(id, labelKey, unitKey, value, placeholder) {
  * screen and one on a phone, and each section is a card of its own so
  * the eye has somewhere to stop between twenty-odd settings.
  */
+/* ===========================================================================
+   Prop challenge stages
+   ===========================================================================
+   Asked for: a section in the prop settings where the trader enters
+   the stages of the challenge their own account is on, and the desk
+   says when one is passed - with a celebration - or when the account
+   is lost, without one.
+
+   The ladder is kept on this machine rather than pushed to the
+   engine. It changes nothing the guard enforces: the daily loss, the
+   drawdown and the lot caps are the rules, and they already live in
+   the profile. A stage target is a thing to AIM at, and the desk is
+   the only part of the system that has to know about it.
+   =========================================================================== */
+
+const LS_PROP_STAGES = "aurion.prop.stages";
+
+/** What the desk has stored for this account, cleaned on the way out. */
+function propStagesState() {
+  const lib = typeof AurionPropStages !== "undefined" ? AurionPropStages : null;
+  let raw = {};
+  try { raw = JSON.parse(localStorage.getItem(LS_PROP_STAGES) || "{}") || {}; }
+  catch { raw = {}; }
+  const stages = lib ? lib.normalise(raw.stages) : (raw.stages || []);
+  return {
+    enabled: Boolean(raw.enabled),
+    stages: stages.length ? stages : (lib ? lib.DEFAULT_STAGES.slice() : []),
+    index: Math.max(0, Math.trunc(Number(raw.index) || 0)),
+    start: Number(raw.start) || 0,
+    /* The verdict the trader has already been shown. Stored so the
+       confetti fires on the CHANGE and not on every snapshot for the
+       rest of the week. */
+    told: String(raw.told || ""),
+    login: raw.login || "",
+  };
+}
+
+function savePropStages(next) {
+  try { localStorage.setItem(LS_PROP_STAGES, JSON.stringify(next)); }
+  catch { /* private mode - the ladder is a convenience, not a record */ }
+}
+
+/** The live reading: the ladder against the account as it stands now. */
+function propStagesNow() {
+  const lib = typeof AurionPropStages !== "undefined" ? AurionPropStages : null;
+  if (!lib) return null;
+  const st = propStagesState();
+  const acc = S.snap?.mt5?.account || {};
+  const prop = S.snap?.prop || {};
+  return lib.evaluate(st, {
+    balance: Number(acc.balance),
+    locked: Boolean(prop.locked),
+  });
+}
+
+/**
+ * The stages card in the prop settings.
+ *
+ * A stage is two fields - what it is called and what it is worth -
+ * because that is all a firm's rulebook gives. The starting balance
+ * is captured from the account rather than typed: a trader who has
+ * to type their own deposit will type it wrong once and then wonder
+ * why the bar is lying to them.
+ */
+function propStagesHtml() {
+  const st = propStagesState();
+  const read = propStagesNow();
+  const acc = S.snap?.mt5?.account || {};
+  const bal = Number(acc.balance);
+  const rows = st.stages.map((sg, i) => {
+    const live = read && read.stages[i];
+    const state = live ? live.state : "ahead";
+    return `<div class="pst-row is-${esc(state)}" data-stage="${i}">
+      <span class="pst-dot" aria-hidden="true">${state === "passed" ? icon("check")
+        : state === "failed" ? icon("close") : `<b>${i + 1}</b>`}</span>
+      <input type="text" class="ctrl pst-name" data-stage-name="${i}"
+             value="${esc(sg.name || "")}" placeholder="${esc(I18N.t("prop.stage_n", { n: i + 1 }))}"
+             aria-label="${esc(I18N.t("prop.stage_name"))}" />
+      <span class="pst-target">
+        <input type="number" class="ctrl mono" data-stage-target="${i}" min="0.1" step="0.1"
+               value="${esc(sg.target)}" aria-label="${esc(I18N.t("prop.stage_target"))}" />
+        <i>%</i>
+      </span>
+      <button type="button" class="btn tiny ghost danger" data-stage-del="${i}"
+              aria-label="${esc(I18N.t("common.delete"))}">${icon("close")}</button>
+      <div class="pst-bar" role="img"
+           aria-label="${esc(I18N.t("prop.stage_target"))} ${fmt(live ? live.pct : 0, 0)}%">
+        <i style="--w:${live ? live.pct : 0}%"></i>
+      </div>
+    </div>`;
+  }).join("");
+
+  return `<section class="card pr-sec pst-card" id="prop-stages">
+    <h4 class="set-h">${icon("flag")} ${I18N.t("prop.stages")}</h4>
+    <p class="sub">${I18N.t("prop.stages_hint")}</p>
+    <label class="pr-check pst-on">
+      <input type="checkbox" id="pst-enable" ${st.enabled ? "checked" : ""} />
+      <span>${I18N.t("prop.stages_track")}</span>
+    </label>
+    <div class="pst-rows" id="pst-rows">${rows
+      || `<p class="sub">${esc(I18N.t("prop.stages_empty"))}</p>`}</div>
+    <div class="pst-acts">
+      <button type="button" class="btn tiny ghost" id="pst-add">${icon("plus")} ${esc(I18N.t("prop.stage_add"))}</button>
+      <!-- Start again from today's balance. A challenge is restarted
+           far more often than it is passed, and without this the only
+           way back to stage one was to clear the browser's storage. -->
+      <button type="button" class="btn tiny ghost" id="pst-reset">${icon("refresh")} ${esc(I18N.t("prop.stages_restart"))}</button>
+    </div>
+    <p class="sub pst-foot" id="pst-foot">${esc(propStagesFootText(st, read, bal))}</p>
+  </section>`;
+}
+
+/** One line under the ladder saying what it is measuring against. */
+function propStagesFootText(st, read, bal) {
+  if (!st.enabled) return I18N.t("prop.stages_off");
+  if (!read || !read.known) return I18N.t("prop.stages_nobal");
+  return I18N.t("prop.stages_from", {
+    start: fmt(st.start, 2),
+    now: fmt(bal, 2),
+    gain: (read.gain > 0 ? "+" : "") + fmt(read.gain, 2) + "%",
+  });
+}
+
+function bindPropStages() {
+  const card = $("prop-stages");
+  if (!card) return;
+  const acc = S.snap?.mt5?.account || {};
+  const commit = (next, repaint) => {
+    savePropStages(next);
+    if (repaint !== false) {
+      const host = $("prop-stages");
+      if (host) {
+        host.outerHTML = propStagesHtml();
+        bindPropStages();
+      }
+    }
+  };
+  const on = $("pst-enable");
+  if (on) on.onchange = () => {
+    const st = propStagesState();
+    /* Switching tracking on is the moment the ladder starts, so the
+       starting balance is taken THEN. Taken at save time it would be
+       whatever the account held when the trader last edited a target,
+       which is a different number and a wrong one. */
+    const start = Number(acc.balance);
+    commit({
+      ...st, enabled: on.checked,
+      start: on.checked && (!st.start || st.index === 0) && Number.isFinite(start) ? start : st.start,
+      login: acc.login || st.login,
+      told: "",
+    });
+  };
+  const add = $("pst-add");
+  if (add) add.onclick = () => {
+    const st = propStagesState();
+    commit({ ...st, stages: st.stages.concat([{ name: "", target: 5 }]) });
+  };
+  const reset = $("pst-reset");
+  if (reset) reset.onclick = async () => {
+    const yes = await askConfirm({
+      title: I18N.t("prop.stages_restart"),
+      body: I18N.t("prop.stages_restart_ask"),
+      ok: I18N.t("prop.stages_restart"),
+    });
+    if (!yes) return;
+    const st = propStagesState();
+    const start = Number(acc.balance);
+    commit({ ...st, index: 0, told: "", start: Number.isFinite(start) && start > 0 ? start : st.start });
+  };
+  card.querySelectorAll("[data-stage-del]").forEach((b) => {
+    b.onclick = () => {
+      const st = propStagesState();
+      const i = Number(b.dataset.stageDel);
+      commit({ ...st, stages: st.stages.filter((_, k) => k !== i) });
+    };
+  });
+  /* Typed edits are saved WITHOUT repainting. Rebuilding the card on
+     every keystroke takes the caret out of the field the trader is
+     typing in, which makes a text box impossible to use. */
+  card.querySelectorAll("[data-stage-name],[data-stage-target]").forEach((inp) => {
+    inp.oninput = () => {
+      const st = propStagesState();
+      const stages = st.stages.slice();
+      const i = Number(inp.dataset.stageName ?? inp.dataset.stageTarget);
+      if (!stages[i]) return;
+      if (inp.dataset.stageName !== undefined) stages[i] = { ...stages[i], name: inp.value };
+      else stages[i] = { ...stages[i], target: Number(inp.value) || stages[i].target };
+      commit({ ...st, stages }, false);
+    };
+  });
+}
+
+/**
+ * The announcement.
+ *
+ * Passing a stage is the single best thing that happens on this desk
+ * and it used to happen in silence. Losing the account is the single
+ * worst, and it must NOT be dressed up - no confetti, no colour, a
+ * plain face and the number that did it.
+ */
+function paintPropStageVerdict() {
+  const lib = typeof AurionPropStages !== "undefined" ? AurionPropStages : null;
+  if (!lib) return;
+  const st = propStagesState();
+  if (!st.enabled) return;
+  const read = propStagesNow();
+  if (!read || !read.known) return;
+  const told = st.told;
+  const what = read.verdict === "failed" ? "failed"
+    : read.verdict === "funded" ? "funded"
+    : (read.current && read.current.state === "passed" ? "stage" : "");
+  if (!what) return;
+  const seal = what + ":" + read.index + ":" + read.stages.filter((x) => x.state === "passed").length;
+  if (told === seal) return;
+  savePropStages({ ...st, told: seal });
+  showPropStageModal(what, read);
+  /* A passed stage moves the ladder on by itself, measured from the
+     balance that passed it. Leaving the trader to press a button for
+     this is leaving the next stage's target wrong until they do. */
+  if (what === "stage") {
+    const acc = S.snap?.mt5?.account || {};
+    const next = lib.advance({ ...st, told: seal }, Number(acc.balance));
+    savePropStages(next);
+  }
+}
+
+function showPropStageModal(kind, read) {
+  const host = document.createElement("div");
+  const good = kind !== "failed";
+  host.className = "ovr pst-ovr" + (good ? " is-good" : " is-bad");
+  const title = kind === "funded" ? I18N.t("prop.won_title")
+    : kind === "failed" ? I18N.t("prop.lost_title") : I18N.t("prop.passed_title");
+  const body = kind === "funded" ? I18N.t("prop.won_body")
+    : kind === "failed" ? I18N.t("prop.lost_body") : I18N.t("prop.passed_body");
+  /* The confetti is markup, not a canvas. Twenty-four spans with a
+     CSS animation cost nothing, stop dead under prefers-reduced-motion
+     and cannot leave a loop running behind a closed dialog - which a
+     particle canvas on a desk that never reloads certainly would. */
+  const bits = good
+    ? `<div class="pst-confetti" aria-hidden="true">${Array.from({ length: 24 }, (_, i) =>
+      `<i style="--i:${i}"></i>`).join("")}</div>`
+    : "";
+  host.innerHTML = `${bits}<div class="ovr-card pst-card-ovr" role="dialog" aria-modal="true"
+      aria-labelledby="pst-ovr-t">
+    <div class="pst-face ${good ? "is-happy" : "is-sad"}" aria-hidden="true">${icon(good ? "smile" : "frown")}</div>
+    <h2 class="ovr-title" id="pst-ovr-t">${esc(title)}</h2>
+    <p class="pst-say">${esc(body)}</p>
+    <dl class="ovr-facts">
+      <div><dt>${esc(I18N.t("prop.stage_gain"))}</dt>
+        <dd class="mono">${read.gain === null ? "\u2014" : (read.gain > 0 ? "+" : "") + fmt(read.gain, 2) + "%"}</dd></div>
+      <div><dt>${esc(I18N.t("prop.stages"))}</dt>
+        <dd class="mono">${read.stages.filter((x) => x.state === "passed").length} / ${read.stages.length}</dd></div>
+    </dl>
+    <button type="button" class="btn block" id="pst-ovr-ok">${esc(I18N.t("common.ok"))}</button>
+  </div>`;
+  overlayHost().appendChild(host);
+  document.documentElement.classList.add("ovr-open");
+  const close = () => {
+    host.remove();
+    if (!document.querySelector(".ovr")) document.documentElement.classList.remove("ovr-open");
+  };
+  const ok = host.querySelector("#pst-ovr-ok");
+  if (ok) { ok.onclick = close; ok.focus(); }
+  host.addEventListener("keydown", (e) => { if (e.key === "Escape") close(); });
+}
+
 function propFormHtml() {
   const p = S.snap?.prop || {};
   const pr = p.profile || {};
@@ -9773,6 +10048,7 @@ function propFormHtml() {
         <p class="sub pr-throttle-note">${I18N.t(pr.throttle_entries ? "risk.throttle_on" : "risk.throttle_off")}</p>
       </section>
     </fieldset>
+    ${propStagesHtml()}
     ${locked ? "" : `<p class="sub pr-live-note" id="pr-live-note">${I18N.t("risk.live_note")}</p>`}`;
 }
 
@@ -15479,6 +15755,7 @@ async function bindSymbolPicker() {
 }
 
 function bindPropForm() {
+  bindPropStages();
   const preset = $("pr-preset");
   if (preset) {
     preset.onchange = async () => {
@@ -17430,6 +17707,71 @@ function propRefusalLabel(code) {
   return I18N.has(key) ? I18N.t(key) : String(code || "");
 }
 
+/**
+ * The challenge ladder, replayed.
+ *
+ * Asked for: when a backtest is run in prop mode, show the stages and
+ * a progress bar for each, and turn one green as it is passed.
+ *
+ * The run produces ONE profit figure, so the ladder is walked with
+ * it: the first stage takes as much of the gain as its target needs,
+ * the next takes what is left, and so on. That is what sequential
+ * targets mean - phase two does not start until phase one is banked -
+ * and it is why this cannot simply colour every stage whose target is
+ * below the total.
+ *
+ * A run with no profit figure draws nothing. A ladder measured
+ * against a number the engine did not report would be decoration.
+ */
+function btPropStages(bt, pr) {
+  const lib = typeof AurionPropStages !== "undefined" ? AurionPropStages : null;
+  if (!lib) return "";
+  const st = propStagesState();
+  if (!st.enabled || !st.stages.length) return "";
+  const gain = btGainPct(bt, pr);
+  if (gain === null) return "";
+  const dead = Boolean(pr && pr.locked);
+  let left = gain;
+  const rows = st.stages.map((sg, i) => {
+    const target = Number(sg.target) || 0;
+    const got = Math.max(0, Math.min(target, left));
+    left -= got;
+    const pct = target > 0 ? (got / target) * 100 : 0;
+    const passed = target > 0 && got >= target - 1e-9;
+    /* A breach kills the stage that was running when it happened and
+       leaves the ones already banked alone - which is exactly what a
+       firm does. */
+    const state = passed ? "passed" : (dead ? "failed" : (pct > 0 ? "running" : "ahead"));
+    return `<div class="pst-row is-${state} is-read" data-stage="${i}">
+      <span class="pst-dot" aria-hidden="true">${state === "passed" ? icon("check")
+        : state === "failed" ? icon("close") : `<b>${i + 1}</b>`}</span>
+      <span class="pst-label">${esc(sg.name || I18N.t("prop.stage_n", { n: i + 1 }))}</span>
+      <b class="mono pst-num">${fmt(Math.min(target, Math.max(0, got)), 2)}% / ${fmt(target, 2)}%</b>
+      <div class="pst-bar" role="img"
+           aria-label="${esc(sg.name || I18N.t("prop.stage_n", { n: i + 1 }))} ${fmt(pct, 0)}%">
+        <i style="--w:${pct}%"></i>
+      </div>
+    </div>`;
+  }).join("");
+  return `<div class="pst-ladder">
+    <h5>${esc(I18N.t("prop.stages"))}</h5>
+    <div class="pst-rows">${rows}</div>
+  </div>`;
+}
+
+/** The run's gain as a percentage, from whichever field reports it. */
+function btGainPct(bt, pr) {
+  for (const v of [pr && pr.profit_pct, pr && pr.gain_pct, bt && bt.profit_pct]) {
+    const n = Number(v);
+    if (Number.isFinite(n)) return n;
+  }
+  const net = Number(bt && bt.metrics && bt.metrics.net);
+  const base = Number((bt && (bt.start_balance || bt.balance))
+    || (S.snap?.mt5?.account || {}).balance);
+  if (Number.isFinite(net) && Number.isFinite(base) && base > 0) return (net / base) * 100;
+  return null;
+}
+
 function btPropVerdict(bt) {
   const pr = bt && bt.prop;
   if (!pr || !pr.applied) return "";
@@ -17457,6 +17799,7 @@ function btPropVerdict(bt) {
     ${stop ? `<p class="bt-prop-stop">${icon("close")} ${esc(I18N.t("bt.prop_halted", {
       why: propReasonText(stop.code, stop.args, stop.why), at: String(stop.at || ""),
     }))}</p>` : ""}
+    ${btPropStages(bt, pr)}
     ${btPropGauges(pr)}
     ${dead && pr.lock_reason ? `<p class="sub">${esc(propReasonText(pr.lock_code, pr.lock_args, pr.lock_reason))}${pr.locked_at ? ` · ${esc(String(pr.locked_at))}` : ""}</p>` : ""}
     ${passed && pr.target_hit_at ? `<p class="sub">${esc(I18N.t("bt.prop_target_at"))} ${esc(String(pr.target_hit_at))}</p>` : ""}
@@ -21020,6 +21363,11 @@ async function refresh(rebuild = false) {
         }
       } else S.snap = S.snap || null;
       headerState();
+      /* The challenge, checked on every snapshot. It is the only
+         thing on this desk that can be true for a whole minute
+         before anybody looks at the page it is written on, so it
+         announces itself rather than waiting to be visited. */
+      try { paintPropStageVerdict(); } catch (e) { /* never block a refresh */ }
       if (wantRebuild && !S.mountedView) show(S.view, { animate: false });
       else syncLive();
     } while (S._refreshAgain);

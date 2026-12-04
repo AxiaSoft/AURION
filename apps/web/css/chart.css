@@ -825,7 +825,25 @@ html[dir="rtl"] .tv-flyout { transform: translateX(6px) }
   display: flex; align-items: stretch; gap: 4px;
   border-bottom: 1px solid var(--line);
 }
-.tvd-bar .tvd-tabs { flex: 1 1 auto; border-bottom: 0 }
+/* min-inline-size:0, and that one word is the whole fix.
+   A flex item's automatic minimum size is its CONTENT size, so a strip
+   holding Watchlist, Activity, Objects, Properties and Trade refused
+   to shrink below the width of all five - it did not scroll, it
+   overflowed, and it pushed the close button out of the panel with
+   it. The strip already had overflow-x:auto; it was never allowed to
+   reach it. */
+.tvd-bar .tvd-tabs { flex: 1 1 auto; min-inline-size: 0; border-bottom: 0 }
+/* And the strip says that it scrolls. A row that is cut off at the
+   edge with no gradient reads as a row that is broken, which is how
+   this was reported. The fade is painted on the bar, not on the
+   scroller, so it does not travel with the content. */
+.tvd-bar { position: relative }
+.tvd-bar::after {
+  content: ""; position: absolute; inset-block: 0; inset-inline-end: 34px;
+  inline-size: 22px; pointer-events: none;
+  background: linear-gradient(var(--tvd-fade, 90deg), transparent, var(--tv-veil));
+}
+html[dir="rtl"] .tvd-bar { --tvd-fade: 270deg }
 .tvd-bar .tvd-close { align-self: center; margin-inline-end: 4px }
 .tvd-close {
   flex: none; inline-size: 30px; block-size: 30px;

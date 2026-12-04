@@ -2594,9 +2594,78 @@ class CandleChart {
         this.paintBand(L, out[def.band[0]], out[def.band[1]], this.plotColor(def.plots[0].color, ind));
       }
       def.plots.forEach((plot) => {
+        /* Dots, not a line. Parabolic SAR is a sequence of stops, one
+           per bar, and joining them draws a line through the flip -
+           a diagonal across the chart where the indicator actually
+           jumped from under price to over it. */
+        if (plot.kind === "dots") {
+          this.paintSeriesDots(L, out[plot.key], this.plotColor(plot.color, ind));
+          return;
+        }
+        /* A line that changes colour with the side it is on. Supertrend
+           is a stop: drawn in one colour it says where, and says
+           nothing about which way, which is half of what it is for. */
+        if (plot.color === "directional" && out.dir) {
+          this.paintDirectionalLine(L, out[plot.key], out.dir, L.yOf);
+          return;
+        }
         this.paintSeriesLine(L, out[plot.key], this.plotColor(plot.color, ind), plot.dash, L.yOf);
       });
     }
+  }
+
+  /** One small dot per bar, for indicators that are a series of levels. */
+  paintSeriesDots(L, values, color) {
+    if (!values) return;
+    const ctx = this.ctx;
+    const r = Math.max(1, Math.min(2.6, L.bw * 0.14));
+    ctx.save();
+    ctx.fillStyle = color;
+    for (let i = 0; i < values.length; i++) {
+      const v = values[i];
+      if (v === null || !Number.isFinite(v)) continue;
+      ctx.beginPath();
+      ctx.arc(L.xOf(i), L.yOf(v), r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  /**
+   * A line drawn in the colour of the trend it is reporting.
+   *
+   * Broken at every flip rather than drawn as one path: a continuous
+   * stroke from the last long stop to the first short one is a
+   * near-vertical segment across the candles that no part of the
+   * indicator ever took.
+   */
+  paintDirectionalLine(L, values, dir, yOf) {
+    if (!values || !dir) return;
+    const ctx = this.ctx;
+    const T = chartTheme();
+    ctx.save();
+    ctx.lineWidth = 1.6;
+    ctx.setLineDash([]);
+    let open = false, side = 0;
+    for (let i = 0; i < values.length; i++) {
+      const v = values[i];
+      const d = dir[i];
+      if (v === null || !Number.isFinite(v) || !d) {
+        if (open) { ctx.stroke(); open = false; }
+        continue;
+      }
+      if (!open || d !== side) {
+        if (open) ctx.stroke();
+        ctx.beginPath();
+        ctx.strokeStyle = d > 0 ? T.up : T.down;
+        ctx.moveTo(L.xOf(i), yOf(v));
+        open = true; side = d;
+        continue;
+      }
+      ctx.lineTo(L.xOf(i), yOf(v));
+    }
+    if (open) ctx.stroke();
+    ctx.restore();
   }
 
   paintBand(L, upper, lower, color) {
@@ -2689,6 +2758,10 @@ class CandleChart {
       def.plots.forEach((plot) => {
         const values = out[plot.key];
         if (!values) return;
+        if (plot.kind === "dots") {
+          this.paintSeriesDots({ ...L, yOf }, values, this.plotColor(plot.color, ind));
+          return;
+        }
         if (plot.kind === "histogram") {
           const w = Math.max(1, L.bw * 0.6);
           values.forEach((v, i) => {
