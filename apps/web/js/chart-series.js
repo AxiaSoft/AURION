@@ -630,9 +630,13 @@
         ny_open: [0, 24], ny_close: [0, 24],
       },
       plots: [
-        { key: "asia", kind: "zone", color: "violet" },
-        { key: "london", kind: "zone", color: "accent2" },
-        { key: "newyork", kind: "zone", color: "gold" },
+        /* Named, because a coloured block behind the candles that
+           nobody can read is decoration. The chart prints the label
+           in the band's own colour whenever the run is wide enough
+           to hold it. */
+        { key: "asia", kind: "zone", color: "violet", label: "ASIA" },
+        { key: "london", kind: "zone", color: "accent2", label: "LONDON" },
+        { key: "newyork", kind: "zone", color: "gold", label: "NEW YORK" },
       ],
       calc: (rows, p) => sessions(rows, p),
     },

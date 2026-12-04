@@ -2113,6 +2113,16 @@ class CandleChart {
       if (!def || def.pane !== "main" || ind.visible === false) continue;
       const out = this.indicatorValues(ind, rows, start);
       for (const plot of def.plots) {
+        /* A zone is not a price.
+           Reported: switching the sessions indicator on gave the chart
+           "a strange height" and the candles stopped looking real. The
+           cause is here. A zone plot is an on/off flag per bar - 1 and
+           0 - and those two numbers were being folded into the price
+           range like any other series, so a chart of gold at 2000 was
+           scaled from 0 to 2000 and every candle collapsed into a line
+           at the top. A band that says WHEN has no opinion about
+           price and must never move the axis. */
+        if (plot.kind === "zone") continue;
         for (const v of (out[plot.key] || [])) {
           if (v === null || !Number.isFinite(v)) continue;
           mn = Math.min(mn, v); mx = Math.max(mx, v);
@@ -2617,23 +2627,67 @@ class CandleChart {
       const zones = def.plots.filter((p) => p.kind === "zone");
       if (!zones.length) continue;
       const out = this.indicatorValues(ind, L.rows, L.start);
+      /* How many bands are lit at once decides how deep each one is
+         drawn: three overlapping washes at the same alpha turn the
+         overlap into a muddy block, and the overlap - London and New
+         York together - is the part worth seeing. */
+      const top = L.plotT;
+      const height = Math.max(1, L.plotB - L.plotT);
       ctx.save();
+      let slot = 0;
       for (const plot of zones) {
         const on = out[plot.key];
         if (!Array.isArray(on)) continue;
-        ctx.fillStyle = this.plotColor(plot.color, ind);
-        ctx.globalAlpha = 0.10;
+        const col = this.plotColor(plot.color, ind);
+        const runs = [];
         let from = -1;
         for (let i = 0; i <= on.length; i++) {
           const lit = i < on.length && Boolean(on[i]);
           if (lit && from < 0) from = i;
-          if (!lit && from >= 0) {
-            const x0 = L.xOf(from) - L.bw / 2;
-            const x1 = L.xOf(i - 1) + L.bw / 2;
-            ctx.fillRect(x0, L.plotT, Math.max(1, x1 - x0), L.plotB - L.plotT);
-            from = -1;
+          if (!lit && from >= 0) { runs.push([from, i - 1]); from = -1; }
+        }
+        for (const [a, b] of runs) {
+          const x0 = Math.round(L.xOf(a) - L.bw / 2) + 0.5;
+          const x1 = Math.round(L.xOf(b) + L.bw / 2) + 0.5;
+          const w = Math.max(1, x1 - x0);
+          /* The rectangle itself. One fill for the whole run rather
+             than one per bar - abutting translucent rectangles leave
+             a seam at every edge, and a nine-hour session drawn bar
+             by bar reads as a striped block instead of a session. */
+          ctx.globalAlpha = 0.085;
+          ctx.fillStyle = col;
+          ctx.fillRect(x0, top, w, height);
+          /* Its two edges, which is what makes it a rectangle and not
+             a smudge: the open and the close of the session are exact
+             times and the chart should say so. */
+          ctx.globalAlpha = 0.55;
+          ctx.strokeStyle = col;
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(x0, top); ctx.lineTo(x0, top + height);
+          ctx.moveTo(x0 + w, top); ctx.lineTo(x0 + w, top + height);
+          ctx.stroke();
+          /* A cap along the top, so the three sessions are told apart
+             at a glance without reading the labels. Each band gets
+             its own row, which is also how an overlap stays legible. */
+          const capY = top + 1 + slot * 4;
+          ctx.globalAlpha = 0.9;
+          ctx.fillStyle = col;
+          ctx.fillRect(x0, capY, w, 2);
+          /* The name, only when it fits. Clipped text is worse than
+             no text, and a one-bar sliver of a session at the edge of
+             the window is exactly where it would not fit. */
+          const text = String(plot.label || plot.key || "").toUpperCase();
+          if (text && w >= 58) {
+            ctx.globalAlpha = 0.85;
+            ctx.font = "600 9px IBM Plex Mono, Vazirmatn, monospace";
+            ctx.textAlign = "center";
+            ctx.textBaseline = "top";
+            ctx.fillStyle = col;
+            ctx.fillText(text, x0 + w / 2, capY + 4);
           }
         }
+        slot += 1;
       }
       ctx.restore();
     }

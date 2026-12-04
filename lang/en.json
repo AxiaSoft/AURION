@@ -1628,7 +1628,15 @@
     "equity_title": "Account over the run",
     "step_what": "What to test",
     "step_rules": "By whose rules",
-    "step_when": "Over what period"
+    "step_when": "Over what period",
+    "robot_cfg": "Backtest robot settings",
+    "robot_cfg_hint": "The settings this backtest replays under. They belong to the backtest only — the robot that is trading is never changed from this page.",
+    "robot_cfg_safe": "Backtest only. Nothing here is applied to the live robot.",
+    "robot_cfg_use": "Run with the backtest's own robot settings",
+    "robot_cfg_live": "This run uses the live robot's settings, exactly as it trades.",
+    "robot_cfg_own": "This run uses the backtest's own settings, not the live robot's.",
+    "robot_cfg_reset": "Follow the live robot again",
+    "robot_cfg_reset_done": "Backtest settings copied from the live robot."
   },
   "chart": {
     "regime_hint": "The slider above shows direction and regime per chart — move between charts with the arrows.",
