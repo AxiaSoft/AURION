@@ -22391,6 +22391,22 @@ async function fetchLicenseSettled(tries, waitMs) {
  *
  * Returns true when the page is on its way out, so the caller stops.
  */
+/**
+ * Take a full-screen takeover down, and let the page scroll again.
+ *
+ * The install screen is removed from four places - cancelled, dismissed,
+ * restarted later, finished - and the scroll lock has to come off at
+ * every one of them. Checking whether any takeover is left rather than
+ * clearing the flag blindly, because the install screen can be sitting
+ * on top of the end-of-support lock, and the lock still needs it.
+ */
+function closeOverlay(el) {
+  if (el) el.remove();
+  if (!document.querySelector(".ovr")) {
+    document.documentElement.classList.remove("ovr-open");
+  }
+}
+
 async function runUpdateInstall(upd) {
   const steps = [
     ["download", I18N.t("upd.inst_download")],
@@ -22399,36 +22415,63 @@ async function runUpdateInstall(upd) {
     ["wait", I18N.t("upd.inst_wait")],
   ];
   const host = document.createElement("div");
-  host.className = "upd-install";
+  /* Two classes: `ovr` is the takeover shell this screen shares with
+     the end-of-support lock, `upd-install` is what is peculiar to an
+     install. They used to be one black rectangle each, written in hex
+     - #06070b on #e8ecf4 - from before the desk had themes, so on a
+     light skin the whole product turned black for the length of an
+     update and turned back afterwards. Both now draw from the same
+     tokens as every other surface. */
+  host.className = "ovr upd-install";
   host.setAttribute("role", "status");
   host.setAttribute("aria-live", "polite");
   const count = Number((upd && upd.files && upd.files.length) || 0);
   host.innerHTML = `
-    <div class="upd-install-card">
-      <div class="upd-install-spin" aria-hidden="true"></div>
-      <h2 class="upd-install-title">${esc(I18N.t("upd.inst_title"))}</h2>
-      <p class="upd-install-ver">
-        <bdi class="mono">${esc(updateStamp(upd))}</bdi>${
-        /* The stamp is latin and the sentence beside it may be Persian or
-           Arabic. Run together they reorder into nonsense, so the stamp is
-           isolated and only the stamp is monospaced - a proportional
-           sentence set in mono spaces its Persian letters wrongly. */
-        count ? ' <span class="upd-install-count">\u2014 '
-          + esc(I18N.t("upd.inst_changed", { n: fmtNum(count, 0) })) + "</span>" : ""}</p>
-      <div class="upd-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100">
-        <div class="upd-bar-fill"></div>
+    <div class="ovr-card upd-install-card">
+      <div class="ovr-head">
+        <!-- The ring is a separate element from the glyph on purpose:
+             stop() removes the ring when the install fails, and a
+             spinner that is also the icon would take the icon with
+             it and leave a hole where the subject of the screen was. -->
+        <div class="ovr-mark upd-install-mark">
+          <span class="upd-install-spin" aria-hidden="true"></span>
+          <span class="ovr-mark-glyph" aria-hidden="true">${icon("download")}</span>
+        </div>
+        <div class="ovr-head-txt">
+          <h2 class="ovr-title upd-install-title">${esc(I18N.t("upd.inst_title"))}</h2>
+          <p class="upd-install-ver">
+            <bdi class="mono ovr-stamp">${esc(updateStamp(upd))}</bdi>${
+            /* The stamp is latin and the sentence beside it may be Persian or
+               Arabic. Run together they reorder into nonsense, so the stamp is
+               isolated and only the stamp is monospaced - a proportional
+               sentence set in mono spaces its Persian letters wrongly. */
+            count ? ' <span class="upd-install-count">'
+              + esc(I18N.t("upd.inst_changed", { n: fmtNum(count, 0) })) + "</span>" : ""}</p>
+        </div>
       </div>
       <p class="upd-bar-line">
         <span class="upd-bar-phase">${esc(I18N.t("upd.inst_phase_download"))}</span>
         <span class="upd-bar-count mono"></span>
       </p>
+      <div class="upd-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100">
+        <div class="upd-bar-fill"></div>
+      </div>
+      <!-- A timeline rather than a list of dots. The four steps happen
+           in order and only one is ever current, which a connected
+           rail says at a glance and four loose bullets do not. -->
       <ol class="upd-install-steps">${
-        steps.map(([id, label]) => `<li data-step="${id}"><span class="upd-step-dot"></span>${esc(label)}</li>`).join("")
+        steps.map(([id, label]) => `<li data-step="${id}"><span class="upd-step-dot">${
+          icon("check")}</span><span class="upd-step-txt">${esc(label)}</span></li>`).join("")
       }</ol>
       <p class="sub upd-install-note">${esc(I18N.t("upd.inst_note"))}</p>
       <div class="upd-install-msg" hidden></div>
     </div>`;
   document.body.appendChild(host);
+  /* The desk underneath must not scroll behind a takeover, and on iOS
+     it does unless the root says otherwise. The lock screen already
+     did this; the install screen did not, so a stray touch scrolled
+     the settings page around behind the progress bar. */
+  document.documentElement.classList.add("ovr-open");
 
   const stepEl = (id) => host.querySelector(`[data-step="${id}"]`);
   const mark = (id, state) => {
@@ -22570,7 +22613,7 @@ async function runUpdateInstall(upd) {
     say(`<p class="err">${esc(I18N.t("upd.install_failed"))} \u2014 ${esc(why)}</p>${partial}${buttons}`, true);
 
     return await new Promise((resolve) => {
-      const done = (value) => { host.remove(); resolve(value); };
+      const done = (value) => { closeOverlay(host); resolve(value); };
       host.querySelector("[data-upd-cancel]")?.addEventListener("click", async () => {
         /* A cancel that leaves files half-replaced is not a cancel,
            and saying nothing about it would let a trader walk away
@@ -22594,7 +22637,7 @@ async function runUpdateInstall(upd) {
         done(false);
       });
       host.querySelector("[data-upd-retry]")?.addEventListener("click", async () => {
-        host.remove();
+        closeOverlay(host);
         /* Straight back into the same install. The apply skips every
            file that already matches, so a retry after a part-applied
            failure picks up where it stopped rather than starting the
@@ -22612,7 +22655,7 @@ async function runUpdateInstall(upd) {
     setBar(100, I18N.t("upd.already_current"), "");
     stop();
     say(`<p class="ok">${icon("check")} ${esc(I18N.t("upd.already_current"))}</p>`);
-    setTimeout(() => host.remove(), 2600);
+    setTimeout(() => closeOverlay(host), 2600);
     return false;
   }
 
@@ -22675,7 +22718,7 @@ async function runUpdateInstall(upd) {
        they agree with each other; reloading now would pair a new desk
        with an old engine, which is the one combination nobody has
        tested. Leave it exactly as it is until the restart. */
-    host.remove();
+    closeOverlay(host);
   };
 
   const restartBtn = host.querySelector("#upd-inst-restart");
@@ -23756,31 +23799,47 @@ function showSupportLock(st) {
   const isOwner = !knownRole || Boolean(S.user.is_owner || S.user.role === "owner");
   const host = document.createElement("div");
   host.id = "sup-lock";
-  host.className = "sup-lock";
+  /* The same takeover shell as the install screen - they are two
+     frames of one story, and the trader walks straight from this one
+     into that one. Both were written in hex before the desk had
+     themes, which is why a light-skinned desk went black to tell the
+     owner it had stopped. */
+  host.className = "ovr sup-lock";
   host.setAttribute("role", "alertdialog");
   host.setAttribute("aria-modal", "true");
   host.setAttribute("aria-labelledby", "sup-lock-title");
   host.innerHTML = `
-    <div class="sup-lock-card">
-      <div class="sup-lock-mark" aria-hidden="true">${icon("lock")}</div>
-      <h2 id="sup-lock-title">${esc(I18N.t("sup.eos_title"))}</h2>
-      <p class="lede">${esc(I18N.t("sup.eos_body", { n: fmtNum(supportGraceDays(), 0) }))}</p>
-      <dl class="sup-lock-facts">
+    <div class="ovr-card sup-lock-card">
+      <div class="ovr-head">
+        <div class="ovr-mark sup-lock-mark"><span class="ovr-mark-glyph" aria-hidden="true">${icon("lock")}</span></div>
+        <div class="ovr-head-txt">
+          <h2 class="ovr-title" id="sup-lock-title">${esc(I18N.t("sup.eos_title"))}</h2>
+          <p class="lede">${esc(I18N.t("sup.eos_body", { n: fmtNum(supportGraceDays(), 0) }))}</p>
+        </div>
+      </div>
+      <dl class="sup-lock-facts ovr-facts">
         <div><dt>${esc(I18N.t("sup.eos_installed"))}</dt><dd><bdi class="mono">${esc(S.version || "")}</bdi></dd></div>
-        <div><dt>${esc(I18N.t("sup.eos_latest"))}</dt><dd><bdi class="mono">${esc((st && st.latest_version) || I18N.t("sup.eos_latest_head"))}</bdi></dd></div>
+        <div><dt>${esc(I18N.t("sup.eos_latest"))}</dt><dd><bdi class="mono is-new">${esc((st && st.latest_version) || I18N.t("sup.eos_latest_head"))}</bdi></dd></div>
         <div><dt>${esc(I18N.t("sup.eos_deadline"))}</dt><dd><bdi>${esc(supportDate(st && st.deadline))}</bdi></dd></div>
       </dl>
       <p class="sup-lock-halt">${icon("shield")} ${esc(I18N.t("sup.eos_halted"))}</p>
       <div class="sup-lock-actions">
         ${isOwner
-          ? `<button type="button" class="btn block" id="sup-lock-go">${icon("download")} ${esc(I18N.t("sup.eos_action"))}</button>`
+          ? `<button type="button" class="btn primary block" id="sup-lock-go">${icon("download")} ${esc(I18N.t("sup.eos_action"))}</button>`
           : `<p class="sup-lock-ask">${esc(I18N.t("sup.eos_owner_only"))}</p>`}
         <button type="button" class="btn block ghost" id="sup-lock-flat">${esc(I18N.t("sup.eos_flatten"))}</button>
       </div>
+      <!-- What a locked desk can STILL do, said rather than left to be
+           discovered. The lock is deliberately not total - closing
+           positions and the kill switch stay open, because a
+           maintenance policy must never trap somebody in a trade -
+           and a screen that lists only what has stopped reads as
+           though it had. -->
+      <p class="sup-lock-still">${icon("check")} ${esc(I18N.t("sup.eos_still"))}</p>
       <p class="sup-lock-msg" hidden></p>
     </div>`;
   document.body.appendChild(host);
-  document.documentElement.classList.add("sup-locked");
+  document.documentElement.classList.add("sup-locked", "ovr-open");
 
   const msgEl = host.querySelector(".sup-lock-msg");
   const say = (text, bad) => {
