@@ -247,7 +247,9 @@ def test_an_unchanged_series_is_converted_to_wire_format_once():
 def test_the_backtest_does_not_build_the_series_before_it_needs_it():
     src = (ROOT / "aurion/runtime/trader.py").read_text("utf-8")
     at = src.index("    async def backtest(self, body")
-    body = src[at: at + 4000]
+    # To the next def, not +4000: a comment added above the line this
+    # looks for used to be enough to fail it.
+    body = src[at: src.index("\n    async def ", at + 10)]
     assert "held = self.bridge.candles_of(symbol, timeframe)" in body
     assert "bars = [c.to_dict() for c in self.bridge.candles_of(" not in body, \
         "a quarter of a million dicts built to read a length and one stamp"
