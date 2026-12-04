@@ -27,6 +27,37 @@ from .types import (
 #: it. Short on purpose: this runs inside a request the desk is waiting
 #: on, and the expert's own ladder (AURION_HIST_TRIES) is the patient
 #: one. Four tries at 0.4s is under two seconds added to a cold series.
+#: One UTC day's worth of seconds, and the date text for it.
+#:
+#: `datetime.fromtimestamp(t, tz=utc).isoformat()` is the single most
+#: expensive thing done per bar on the download path - 1.3 us, which
+#: on six months of M1 is a third of a second per pass and the pass
+#: happens once per round of a backtest's pull. The date part is the
+#: same for every bar of a day and the time part is arithmetic, so
+#: the date is built once per day and the rest is a format string.
+#:
+#: The output is byte-for-byte what datetime.isoformat() produced -
+#: "2026-01-14T09:35:00+00:00" - because that text is a key: it is
+#: what the series is sorted and merged by, what the archive stores,
+#: and what the desk matches bars on. A faster stamp that spelled
+#: itself differently would silently split every series in half.
+_STAMP_DAYS: dict[int, str] = {}
+
+
+def _utc_stamp(t: int) -> str:
+    """`t` as an ISO-8601 UTC stamp, the way datetime spells it."""
+    day, rest = divmod(int(t), 86400)
+    date = _STAMP_DAYS.get(day)
+    if date is None:
+        date = datetime.fromtimestamp(day * 86400, tz=timezone.utc).strftime("%Y-%m-%d")
+        if len(_STAMP_DAYS) > 4096:
+            _STAMP_DAYS.clear()
+        _STAMP_DAYS[day] = date
+    hh, rem = divmod(rest, 3600)
+    mm, ss = divmod(rem, 60)
+    return f"{date}T{hh:02d}:{mm:02d}:{ss:02d}+00:00"
+
+
 _RANGE_TRIES = 4
 _RANGE_WAIT_SECONDS = 0.4
 
@@ -283,21 +314,25 @@ class NativeMT5:
         if len(rates) > want:
             rates = rates[-want:]
         out: list[Candle] = []
+        names = rates.dtype.names if hasattr(rates, "dtype") else ()
+        has_spread = "spread" in names
+        has_real = "real_volume" in names
+        stamp = _utc_stamp
         for row in rates:
             t = int(row["time"])
             out.append(
                 Candle(
                     symbol=symbol,
                     timeframe=timeframe,
-                    time=datetime.fromtimestamp(t, tz=timezone.utc).isoformat(),
+                    time=stamp(t),
                     time_msc=t * 1000,
                     open=float(row["open"]),
                     high=float(row["high"]),
                     low=float(row["low"]),
                     close=float(row["close"]),
                     volume=float(row["tick_volume"]),
-                    spread=float(row["spread"]) if "spread" in row.dtype.names else 0.0,
-                    real_volume=float(row["real_volume"]) if "real_volume" in row.dtype.names else 0.0,
+                    spread=float(row["spread"]) if has_spread else 0.0,
+                    real_volume=float(row["real_volume"]) if has_real else 0.0,
                 )
             )
         return out
