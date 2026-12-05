@@ -171,21 +171,29 @@ ok(!/\["replay", tt\("chart\.replay"/.test(toolsJs), "the side panel no longer h
 ok(/data-cell-replay=/.test(toolsJs), "each chart arms its own replay from its own header");
 ok(/function cellFootHtml/.test(toolsJs) && /host = cellFoot\(1\)/.test(toolsJs),
   "and the transport is drawn into that chart's footer");
-ok(/id="tvr-start"/.test(toolsJs), "with a start button");
-ok(/id: "tvr-from"/.test(toolsJs) && /id: "tvr-to"/.test(toolsJs),
-  "and two date fields - the window is chosen before the replay, as asked");
-ok(/AurionWhen\.dateField/.test(toolsJs),
-  "using the desk's own picker rather than the browser's, like every other date on the desk");
+/* The window picker is gone too.
+
+   Reported: "I do not understand what the choose-a-window button is
+   for - it does the same thing as replay, I would rather just press
+   replay - remove it." It was a dialog asking for two dates in front
+   of a chart that had already loaded exactly the history the replay
+   would use, so pressing replay now simply replays that history. */
+ok(!/id="tvr-start"/.test(toolsJs) && !/id="tvr-from"/.test(toolsJs),
+  "there is no window to fill in before a replay can start");
+ok(/function startMainReplay/.test(toolsJs) && /startReplay\(b\.min/.test(toolsJs),
+  "pressing replay replays the history the chart already holds");
+ok(/seekReplay\(Math\.floor\(n \* 0\.66\)\)/.test(toolsJs),
+  "...starting where there is something to step through, as the companion charts do");
 ok(/id="tvr-stop"/.test(toolsJs), "there is an exit-replay button");
 ok(/stopReplay\(\)/.test(toolsJs), "which actually leaves replay");
-ok(/to \+ "T23:59:59"/.test(toolsJs),
-  "the end date covers its whole day - otherwise picking one day replays one candle");
+ok(/b\.max \+ "T23:59:59"/.test(toolsJs),
+  "the last day is covered to its end - otherwise the newest candles are left out");
 for (const k of ["rewind", "back", "play", "fwd"]) {
   ok(toolsJs.includes(`"${k}"`), `the transport has a ${k} control`);
 }
 ok(/data-replay-speed/.test(toolsJs), "and a speed, because a replay is watched, not scrubbed");
-ok(/function replayHalt/.test(toolsJs) && /replayHalt\(\);\s*\n\s*closeReplayModal\(\);\s*\n\s*ui\.chart = chart/.test(toolsJs),
-  "the clock is stopped, and the picker closed, when another chart is mounted");
+ok(/function replayHalt/.test(toolsJs) && /replayHalt\(\);\s*\n\s*ui\.chart = chart/.test(toolsJs),
+  "the clock is stopped when another chart is mounted");
 ok(/AurionChartUI\.replayHalt/.test(appJs),
   "and when the desk tears the workspace down - an interval outliving its chart runs all session");
 ok(/onReplayEnd/.test(toolsJs) && /onReplayEnd:/.test(appJs),

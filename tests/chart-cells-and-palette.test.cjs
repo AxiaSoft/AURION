@@ -62,13 +62,17 @@ check("the palette draws no container of its own",
   })(),
   "a panel, a border and a frost behind the tools is exactly the container that was asked to go");
 
-check("it floats over the chart instead of taking a column",
-  /position:\s*absolute/.test(rule(".tv .tv-rail") || "") &&
-  /grid-template-columns:\s*0 1fr/.test(rule(".tv-body") || ""),
-  "the 46px column is what made the tools part of the furniture");
+/* It keeps its column. Floating it was tried and reported straight
+   back: "now its buttons are in the way of the chart and of the
+   positions panel." The container look is what had to go, not the
+   column - the tools are bare, the strip is not. */
+check("it keeps a column of its own rather than lying over the chart",
+  !/position:\s*absolute/.test(rule(".tv .tv-rail") || "") &&
+  /grid-template-columns:[^;]*var\(--tv-rail\)/.test(rule(".tv-body") || ""),
+  "a floating palette put opaque buttons over the candles and over the positions list");
 
-check("...and the chart is padded clear of it, so no candle hides under a button",
-  /padding-inline-start:\s*56px/.test(rule(".tv-stage") || ""));
+check("...so nothing has to be padded out of its way",
+  !/padding-inline-start:\s*56px/.test(rule(".tv-stage") || ""));
 
 check("it cannot scroll sideways, in any state",
   (() => {
@@ -80,10 +84,11 @@ check("it cannot scroll sideways, in any state",
 check("...it scrolls down instead, which is the direction a column is read in",
   /overflow-y:\s*auto/.test(rule(".tv .tv-rail") || ""));
 
-check("each tool carries its own plate, so a floating strip stays legible",
+check("a tool is bare until it is hovered or armed",
   (() => {
     const r = rule(".tv .tv-rail .tvr-btn") || "";
-    return /backdrop-filter/.test(r) && /border-radius/.test(r);
+    return !/backdrop-filter/.test(r) && /background:\s*transparent/.test(r)
+      && /border-radius/.test(r);
   })());
 
 check("the phone's bottom sheet is left alone",
@@ -152,13 +157,13 @@ check("each chart carries its own instrument and interval",
   })());
 
 check("the instrument opens the searchable list, not a drop-down of everything",
-  /function openCellSymbols/.test(TOOLS) && /menuSymbols\(q \|\| ""\)/.test(TOOLS));
+  /function openCellSymbols/.test(TOOLS) && /menuSymbols\(q \|\| "", mine, taken\)/.test(TOOLS));
 
 check("changing the main chart's instrument re-charts the desk",
   /if \(symbol !== ui\.ctx\.symbol && ui\.ctx\.onSymbol\) ui\.ctx\.onSymbol\(symbol\)/.test(TOOLS));
 
 check("changing a companion's only refills that frame",
-  /pickCellSymbol[\s\S]{0,700}ui\.ctx\.onSplit\(SPLIT_BY_ID/.test(TOOLS));
+  /pickCellSymbol[\s\S]{0,1400}ui\.ctx\.onSplit\(SPLIT_BY_ID/.test(TOOLS));
 
 check("a companion opens on the current instrument one step coarser",
   /function nextTimeframe/.test(TOOLS) &&

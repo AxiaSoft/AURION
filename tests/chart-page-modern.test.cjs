@@ -40,13 +40,13 @@ section("The header states the price");
    That became the only honest place for it once the stage could hold
    four charts: a price beside the back button belongs to none of
    them in particular. Each cell has its own [data-cell-last], and the
-   main one also carries the day's change. */
+   change is per-cell too, so that four panes read alike. */
 check("the price is in the header of the chart it belongs to",
-  /data-cell-last="\$\{n\}"/.test(TOOLS) && /id="tv-cell-chg"/.test(TOOLS),
+  /data-cell-last="\$\{n\}"/.test(TOOLS) && /data-cell-chg="\$\{n\}"/.test(TOOLS),
   "the trader had to read the last price off an axis the crosshair had moved");
 
 check("it shows nothing rather than a zero until there is a price",
-  /class="tv-cell-chg mono" id="tv-cell-chg"></.test(TOOLS) &&
+  /class="tv-cell-chg mono" data-cell-chg="\$\{n\}"><\/span>/.test(TOOLS) &&
   /\.tv-cell-chg:empty\s*\{\s*display:\s*none/.test(CSS),
   "a seeded zero in a price field is read as a price");
 

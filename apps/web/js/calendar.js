@@ -441,10 +441,16 @@ const Calendar = {
                 .join("")}
             </div>
           </div>
+          <!-- "Market closed", and the missing-source warning, belong
+               up here beside the calendar switch.
+               Asked for in those words. They had a strip of their own
+               under the header, which put a whole row on the page for
+               a tag that is a fact about the month being looked at -
+               and on the one page where the top container is the thing
+               the trader reads. -->
+          ${this._statusHtml()}
         </div>
       </header>
-
-      ${this._statusHtml()}
 
       <div class="cal-main">
         <section class="cal-pane card" id="cal-pane">

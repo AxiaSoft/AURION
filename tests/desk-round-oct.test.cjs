@@ -1,0 +1,226 @@
+/* The six things reported this round.
+ *
+ *   1. the backtest's robot settings, removed entirely
+ *   2. the live market list shows which instrument is selected, and
+ *      the symbol drawer prints no prices
+ *   3. no "strategy not found" notice, and the code page stays shut
+ *      once it is shut - plus a code page worth looking at
+ *   4. "market closed" belongs in the calendar's top container
+ *   5. History exports a PDF, not a spreadsheet
+ *   6. the sessions indicator tells the truth, in a box
+ */
+const fs = require("node:fs");
+const path = require("node:path");
+const root = path.resolve(__dirname, "..");
+const read = (p) => fs.readFileSync(path.join(root, p), "utf8");
+const APP = read("apps/web/js/app.js");
+const CSS = read("apps/web/css/app.css");
+const CAL = read("apps/web/js/calendar.js");
+const CHARTS = read("apps/web/js/charts.js");
+const TRADER = read("engine/aurion/runtime/trader.py");
+const PACKS = ["en", "fa", "ar"].map((c) => [c, JSON.parse(read(`lang/${c}.json`))]);
+
+global.window = global.window || {};
+require(path.join(root, "apps/web/js/chart-series.js"));
+const Series = global.window.AurionSeries || global.AurionSeries;
+
+let bad = 0;
+const check = (name, cond, why) => {
+  if (cond) { console.log("  ok   " + name); return; }
+  bad += 1;
+  console.log("  x    " + name + (why ? "\n       " + why : ""));
+};
+const section = (t) => console.log("\n" + t);
+
+/* ───────────────── 1. the backtest, as it was ─────────────────── */
+section("The backtest has no robot settings of its own");
+
+check("no switch, no page, no stored override",
+  !/bt-robot-use|bt-robot-go|btRobotCfg|openBtRobotFocus|LS_BT_ROBOT/.test(APP));
+check("the engine takes no per-run override either",
+  !/_backtest_robot_cfg|robot_override/.test(TRADER));
+check("the replay still runs under the live robot's settings",
+  /getattr\(self, "volume_mode", "auto"\)/.test(TRADER) && /int\(self\._total_cap\(\)\)/.test(TRADER),
+  "which is what makes a backtest comparable to the real thing");
+check("robot-only mode, which is a different thing, is untouched",
+  /function btRobot\(\)/.test(APP) && /bt\.robot_only/.test(APP));
+
+/* ─────────────── 2. the market list and the drawer ─────────────── */
+section("The live market list says which instrument is on the chart");
+
+check("the selection is marked after the list is built, not only while",
+  /function markWatchRow\(/.test(APP),
+  "the list is rebuilt only when the set of instruments changes, so a tick "
+  + "drawn at build time never moved again");
+check("...on every repaint of the list",
+  /for \(const sym of symbols\) patchWatchRow\(sym\);\s*\n\s*markWatchRow\(box\);/.test(APP));
+check("...and the moment a row is pressed, before the candles are fetched",
+  /S\.symbol = sym;\s*\n\s*markWatchRow\(wl\);/.test(APP));
+check("...and when the picker is used",
+  /onPick\(name\);\s*\n\s*if \(typeof markWatchRow === "function"\) markWatchRow\(\);/.test(APP));
+
+check("the symbol drawer prints no prices",
+  !/sympick-px|symbolTickText|paintSymbolTicks/.test(APP) && !/sympick-px/.test(CSS),
+  "a bid on the closed button went stale the instant a new symbol was picked");
+
+/* ─────────────────── 3. strategies and the editor ───────────────── */
+section("No lost-strategy notice, and a code page that stays shut");
+
+check("the broken-strategy card is gone", !/strategyFaultCards|st-broken/.test(APP));
+check("deleting a strategy clears its fault in the engine",
+  /self\._clear_strategy_fault\(name\)/.test(TRADER.slice(TRADER.indexOf("async def delete_strategy"))));
+check("a fault whose file is gone is never published",
+  /"faults": sorted\([\s\S]{0,400}\.exists\(\)/.test(TRADER));
+
+check("closing the code page is remembered",
+  /S\._stCodeShut = !want;/.test(APP),
+  "re-entering the strategy view put the editor straight back on screen");
+check("...and the auto-open honours it",
+  /if \(name && !S\._stCodeShut\) setStrategyCodeOpen\(true\);/.test(APP));
+check("...while pressing Edit asks for it again",
+  /S\._stCodeShut = false;\s*\n\s*setStrategyEditMode\(r\.name/.test(APP));
+
+section("...and the code page is an editor");
+
+check("it numbers its lines", /function paintStrategyGutter\(/.test(APP) && /id="st-gutter"/.test(APP));
+check("the gutter scrolls with the text",
+  /gut\.scrollTop = src\.scrollTop/.test(APP));
+check("it says where the caret is",
+  /function paintStrategyCaret\(/.test(APP) && /strategies\.ln_col/.test(APP));
+check("Tab indents instead of leaving the field",
+  /function strategyEditorKeys\(/.test(APP) && /e\.key === "Tab"/.test(APP),
+  "a textarea that tabs away cannot be used to write Python at all");
+check("Enter keeps the indent, and deepens it after a colon",
+  /\/:\\s\*\$\/\.test\(line\)/.test(APP));
+check("Ctrl+S saves", /e\.key === "s" \|\| e\.key === "S"/.test(APP));
+check("there are a few options and not a plugin list",
+  ["st-ide-wrap", "st-ide-bigger", "st-ide-smaller", "st-ide-tab"]
+    .every((id) => APP.includes(`id="${id}"`)));
+check("wrapping puts the gutter away rather than letting it lie",
+  /if \(gut\) gut\.hidden = ST_IDE\.wrap;/.test(APP),
+  "one number per line is a lie the moment a line takes two");
+check("it has a status bar, the way an editor ends",
+  /st-page-bar/.test(APP) && /\.st-page-bar\{/.test(CSS));
+check("the page makes room for it",
+  /\.st-page\{[\s\S]{0,200}grid-template-rows:auto minmax\(0,1fr\) auto/.test(CSS));
+for (const key of ["wrap", "indent", "ln_col", "save_hint", "code_chars"]) {
+  check(`strategies.${key} is in all three packs`,
+    PACKS.every(([, p]) => typeof (p.strategies || {})[key] === "string"));
+}
+
+/* ──────────────────────── 4. the calendar ──────────────────────── */
+section("Market closed is said in the top container");
+
+check("the chips are inside the header, beside the calendar switch",
+  (() => {
+    const head = CAL.slice(CAL.indexOf('<header class="cal-top card">'), CAL.indexOf("</header>"));
+    return head.includes("this._statusHtml()") && head.includes('id="cal-sys"');
+  })());
+check("...and no longer on a strip of their own below it",
+  !/<\/header>\s*\n\s*\n?\s*\$\{this\._statusHtml\(\)\}/.test(CAL));
+check("the closed tag is still the one the session state produces",
+  /cal-chip is-closed/.test(CAL) && /calendar\.closed/.test(CAL));
+
+/* ───────────────────────── 5. the history ──────────────────────── */
+section("History exports a PDF");
+
+check("the spreadsheet route is not called any more",
+  !/api\/export\/excel/.test(APP));
+check("the button exports a PDF", /historyExportPdf\(/.test(APP));
+check("...through the backtest's own writer, not a second one",
+  /AurionBtPdf\.export\(\{\}, \{ data: \(t, code\) => histPdfData/.test(APP),
+  "two PDF writers is two sets of layout bugs");
+check("the report sums the ledger, not the formatted table",
+  /S\._histRaw = raw;/.test(APP) && /function histPdfRows\(/.test(APP),
+  "the view model blanks profit on entry rows and rounds the rest");
+check("it carries the ledger's own headings, not a run's",
+  /docTitle: t\("history\.pdf_title"\)/.test(APP) && /facts: \[/.test(APP));
+check("the writer accepts them",
+  /d\.docTitle \|\| t\("bt\.pdf_title"\)/.test(read("apps/web/js/bt-pdf.js"))
+  && /\.\.\.\(d\.facts \|\|/.test(read("apps/web/js/bt-pdf.js")));
+check("the button says PDF in all three languages",
+  PACKS.every(([, p]) => /PDF/i.test(String(p.history.export))));
+
+/* ──────────────────────── 6. the sessions ──────────────────────── */
+section("The sessions indicator tells the truth, in a box");
+
+const def = Series.INDICATOR_BY_ID.sessions;
+const bars = (day, hours) => hours.map((h) => ({
+  t: new Date(Date.UTC(2026, day[0], day[1], h)).toISOString(), o: 1, h: 1, l: 1, c: 1, v: 1,
+}));
+
+check("London is 08-17 UTC in winter",
+  (() => {
+    const out = def.calc(bars([0, 7], [7, 8, 16, 17]), def.params);
+    return out.london.join("") === "0110";
+  })(),
+  "a fixed UTC window is an hour out for seven months of the year");
+check("...and 07-16 UTC in summer, because the clocks went forward",
+  (() => {
+    const out = def.calc(bars([6, 7], [6, 7, 15, 16]), def.params);
+    return out.london.join("") === "0110";
+  })());
+check("New York follows its own clock too",
+  (() => {
+    const w = def.calc(bars([0, 7], [13, 22]), def.params).newyork;
+    const s = def.calc(bars([6, 7], [12, 21]), def.params).newyork;
+    return w.join("") === "10" && s.join("") === "10";
+  })());
+check("Tokyo does not, because Japan keeps no summer time",
+  (() => {
+    const w = def.calc(bars([0, 7], [0, 9]), def.params).asia;
+    const s = def.calc(bars([6, 7], [0, 9]), def.params).asia;
+    return w.join("") === "10" && s.join("") === "10";
+  })());
+check("nothing is drawn over a closed weekend",
+  (() => {
+    const sat = def.calc([{ t: "2026-01-10T12:00:00Z" }], def.params);
+    const sun = def.calc([{ t: "2026-01-11T12:00:00Z" }], def.params);
+    return [sat, sun].every((o) => !o.asia[0] && !o.london[0] && !o.newyork[0]);
+  })(),
+  "three coloured blocks across two days nobody traded is the plainest form of the lie");
+check("Sunday evening in New York is open again, and Tokyo is first in",
+  Series.marketOpen(Date.parse("2026-01-11T23:00:00Z"))
+  && def.calc([{ t: "2026-01-12T01:00:00Z" }], def.params).asia[0] === 1,
+  "the week opens at 17:00 New York on a Sunday, not at midnight UTC on the Monday");
+check("the overlap is still an overlap",
+  (() => {
+    const o = def.calc([{ t: "2026-01-07T14:00:00Z" }], def.params);
+    return o.london[0] === 1 && o.newyork[0] === 1;
+  })());
+check("a bar with no clock is in no session",
+  (() => {
+    const o = def.calc([{ o: 1, h: 1, l: 1, c: 1 }], def.params);
+    return !o.asia[0] && !o.london[0] && !o.newyork[0];
+  })());
+
+check("the bands are boxes, not full-height curtains",
+  (() => {
+    const at = CHARTS.indexOf("  paintZoneIndicators(L) {");
+    const body = CHARTS.slice(at, CHARTS.indexOf("  paintMainIndicators(L) {", at));
+    return !/fillRect\(x0, top, w, height\)/.test(body)
+      && /const laneH =/.test(body)
+      && /roundRect/.test(body);
+  })(),
+  "a wash over every price on the chart, three deep where sessions overlap");
+check("each session gets a lane of its own, so an overlap stays readable",
+  (() => {
+    const at = CHARTS.indexOf("  paintZoneIndicators(L) {");
+    const body = CHARTS.slice(at, CHARTS.indexOf("  paintMainIndicators(L) {", at));
+    return /const y = top \+ slot \* \(laneH \+ gap\);/.test(body);
+  })());
+check("a run of bars is still one box, not one per bar",
+  (() => {
+    const at = CHARTS.indexOf("  paintZoneIndicators(L) {");
+    const body = CHARTS.slice(at, CHARTS.indexOf("  paintMainIndicators(L) {", at));
+    return /runs\.push\(\[from, i - 1\]\)/.test(body);
+  })());
+check("the label sits inside its box, and only when it fits",
+  (() => {
+    const at = CHARTS.indexOf("  paintZoneIndicators(L) {");
+    const body = CHARTS.slice(at, CHARTS.indexOf("  paintMainIndicators(L) {", at));
+    return /w >= 58 && laneH >= 11/.test(body);
+  })());
+
+console.log(`\n${bad ? bad + " failed" : "all good"}`);
+process.exit(bad ? 1 : 0);

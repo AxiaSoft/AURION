@@ -69,19 +69,17 @@ function strategiesView() {
   return appJs.slice(at, end);
 }
 
-// ── 1. the broken-file card ───────────────────────────────────────────
-check("the strategies view still shows the broken-file card", () => {
+// ── 1. no broken-file card ───────────────────────────────────────────
+/* It was deleted: a strategy the trader had removed went on being
+   named there after a restart, and the notice was asked for in full
+   - "do not show this error at all". See tests/strategy-faults. */
+check("the strategies view shows no broken-file card", () => {
   const view = strategiesView();
-  if (!view.includes("strategyFaultCards()")) throw new Error("the fault card is not rendered");
-  if (view.indexOf("strategyFaultCards()") > view.indexOf("strategyUploadCard()")) {
-    throw new Error("the fault card belongs above the uploader");
-  }
+  if (/strategyFaultCards|st-broken/.test(view)) throw new Error("the fault card is still rendered");
 });
 
-check("the card prints the engine's exact message, not a summary", () => {
-  const fn = body("strategyFaultCards");
-  if (!/esc\(r\.error/.test(fn)) throw new Error("the error text is not shown verbatim");
-  if (!/esc\(r\.file/.test(fn)) throw new Error("the file is not named");
+check("and nothing builds one", () => {
+  if (/function strategyFaultCards/.test(appJs)) throw new Error("the builder is still in app.js");
 });
 
 // ── 2. the editor behind a button ─────────────────────────────────────

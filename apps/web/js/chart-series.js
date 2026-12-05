@@ -619,10 +619,18 @@
          legal floor is 0 - the generic field would have refused
          midnight. */
       id: "sessions", group: "sessions", pane: "main", short: "SESS",
+      /* LOCAL hours in each centre's own time zone, not UTC.
+         Reported: the indicator "lies about the markets", and it did
+         for half the year - fixed UTC windows are right in summer and
+         an hour out all winter, because London and New York keep
+         summer time and Tokyo does not. The hours below are the ones
+         a trader in that city would name; the conversion to the
+         bar's clock is done per bar, so the bands move with the
+         clocks instead of pretending nothing happened. */
       params: {
-        asia_open: 0, asia_close: 9,
-        london_open: 7, london_close: 16,
-        ny_open: 12, ny_close: 21,
+        asia_open: 9, asia_close: 18,
+        london_open: 8, london_close: 17,
+        ny_open: 8, ny_close: 17,
       },
       bounds: {
         asia_open: [0, 24], asia_close: [0, 24],
@@ -864,13 +872,81 @@
     return a < b ? (h >= a && h < b) : (h >= a || h < b);
   }
 
+  /* Each centre's own zone. Summer time is the whole reason these are
+     named rather than written as UTC offsets: Europe/London is UTC+0
+     in January and UTC+1 in July, and a band that does not know that
+     is wrong for seven months of the year. */
+  const SESSION_TZ = {
+    asia: "Asia/Tokyo",
+    london: "Europe/London",
+    newyork: "America/New_York",
+  };
+
+  const TZ_FMT = {};
+  function tzParts(ms, tz) {
+    let f = TZ_FMT[tz];
+    if (f === undefined) {
+      try {
+        f = new Intl.DateTimeFormat("en-GB", {
+          timeZone: tz, hour12: false,
+          weekday: "short", hour: "2-digit", minute: "2-digit",
+        });
+      } catch (e) { f = null; }
+      TZ_FMT[tz] = f;
+    }
+    if (!f) return null;
+    const out = {};
+    for (const part of f.formatToParts(new Date(ms))) out[part.type] = part.value;
+    const hour = Number(out.hour);
+    return {
+      /* "24" is midnight in some engines' en-GB output. */
+      h: (hour === 24 ? 0 : hour) + Number(out.minute || 0) / 60,
+      day: String(out.weekday || ""),
+    };
+  }
+
+  function barMs(row) {
+    const t = row && row.t;
+    if (!t) return null;
+    const d = t instanceof Date ? t : new Date(t);
+    const ms = d.getTime();
+    return Number.isFinite(ms) ? ms : null;
+  }
+
+  /**
+   * Is the FX market open at this instant?
+   *
+   * Friday 17:00 New York to Sunday 17:00 New York it is not, and a
+   * session band drawn across a closed weekend is the plainest form
+   * of the lie that was reported: three coloured blocks over two days
+   * on which not one of those three centres was trading.
+   */
+  function marketOpen(ms) {
+    const p = tzParts(ms, "America/New_York");
+    if (!p) return true;
+    if (p.day === "Sat") return false;
+    if (p.day === "Fri" && p.h >= 17) return false;
+    if (p.day === "Sun" && p.h < 17) return false;
+    return true;
+  }
+
   function sessions(rows, p) {
     p = p || {};
-    const band = (open, close) => rows.map((r) => (inWindow(utcHour(r), open, close) ? 1 : 0));
+    const band = (tz, open, close) => rows.map((r) => {
+      const ms = barMs(r);
+      if (ms === null) return 0;
+      if (!marketOpen(ms)) return 0;
+      const parts = tzParts(ms, tz);
+      /* No Intl database on this engine: fall back to the bar's UTC
+         hour rather than drawing nothing, and be an hour out in
+         winter instead of absent all year. */
+      const h = parts ? parts.h : utcHour(r);
+      return inWindow(h, open, close) ? 1 : 0;
+    });
     return {
-      asia: band(p.asia_open, p.asia_close),
-      london: band(p.london_open, p.london_close),
-      newyork: band(p.ny_open, p.ny_close),
+      asia: band(SESSION_TZ.asia, p.asia_open, p.asia_close),
+      london: band(SESSION_TZ.london, p.london_open, p.london_close),
+      newyork: band(SESSION_TZ.newyork, p.ny_open, p.ny_close),
     };
   }
 
@@ -892,6 +968,7 @@
     stochastic, vwap, trueRange, heikin, renko, lineBreak, regression,
     hma, vwma, ichimoku, psar, adx, cci, williams, obv, mfi, cmf,
     keltner, supertrend, roc, awesome, sessions, inWindow, utcHour,
+    marketOpen, tzParts,
     closes, highs, lows, hlc3,
     INDICATORS, INDICATOR_BY_ID: BY_ID, SERIES_TYPES,
   };

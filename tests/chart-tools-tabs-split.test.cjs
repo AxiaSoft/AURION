@@ -47,15 +47,17 @@ check("the rule that drew it names the transport it was written for",
   "it was a bare .tvr-btn 550 lines below the rail's own rule, so it won by source "
   + "order - the box around every tool was the replay transport's chrome, leaking");
 
-/* The palette floats over the chart now - the panel it used to sit
-   in was the "container" the trader asked to be rid of - so each
-   button carries its own faint plate instead of a border. That is
-   still "no border, just lighten it a little"; the plate is what
-   keeps it legible with candles moving underneath. */
-check("a tool at rest has no border at all",
+/* The palette is a column again - floating it put its buttons over
+   the candles and over the positions list, which is what the trader
+   reported next. What he asked to lose was the panel look: the
+   container's fill and frame, and the border round each tool. Those
+   are gone; a tool at rest is bare, and only hover and armed light
+   it. */
+check("a tool at rest has no border and no plate",
   (() => {
     const r = rule(".tv .tv-rail .tvr-btn");
-    return r && !/border: 1px/.test(r) && /backdrop-filter/.test(r);
+    return r && !/border: 1px/.test(r) && !/backdrop-filter/.test(r)
+      && /background: transparent/.test(r);
   })());
 
 check("...and is lit by a lighter patch instead, on hover and when armed",
