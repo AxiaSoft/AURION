@@ -338,5 +338,17 @@ check("glass off means opaque on the chart page, not blur-less and see-through",
 check("the side panel has no watchlist",
   !/tvd-watch/.test(TOOLS) && !/function paintWatch\(/.test(TOOLS));
 
+/* 10. changing a companion chart's instrument actually changes it. */
+check("the desk reads a cell's instrument off the button, not off .value",
+  /function cellSymbolOf\(el\)/.test(APP)
+  && /el\.dataset && el\.dataset\.value/.test(APP)
+  && !/querySelector\("\[data-cell-sym\]"\)\?\.value/.test(APP),
+  "the picker is a button with a searchable menu; .value on it is undefined");
+check("both the split painter and the per-snapshot sync use that reader",
+  (APP.match(/cellSymbolOf\(/g) || []).length >= 4);
+check("a cell defaulted to the desk's instrument shows it as well as stores it",
+  /function setCellSymbolLabel\(el, symbol\)/.test(APP)
+  && /el\.dataset\.value = symbol;/.test(APP));
+
 console.log(`\n${bad ? bad + " failed" : "all good"}`);
 process.exit(bad ? 1 : 0);

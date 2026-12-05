@@ -20294,6 +20294,30 @@ function cachedCandlesFor(symbol, timeframe) {
 
 const SPLIT_BARS = 400;
 
+/**
+ * The instrument one cell is set to.
+ *
+ * One reader for both paths. The control is a button with the value
+ * on its dataset - it opens a searchable menu rather than dropping a
+ * list of hundreds - and reading .value off it silently answered
+ * undefined, which is how changing the instrument on a companion
+ * chart came to do nothing at all.
+ */
+function cellSymbolOf(el) {
+  if (!el) return "";
+  return String((el.dataset && el.dataset.value) || el.value || "").trim();
+}
+
+/** Set a cell's instrument, value and caption together. */
+function setCellSymbolLabel(el, symbol) {
+  if (!el || !symbol) return;
+  el.dataset.value = symbol;
+  /* The caret is an <svg> child, so only the leading text node is
+     rewritten - exactly as pickCellSymbol does it on the other side. */
+  if (el.childNodes[0] && el.childNodes[0].nodeType === 3) el.childNodes[0].nodeValue = symbol;
+  else el.insertBefore(document.createTextNode(symbol), el.firstChild);
+}
+
 function paintChartSplit(sp, cells) {
   if (!Array.isArray(cells)) return;
   S._split = { id: sp && sp.id, cells };
@@ -20307,9 +20331,18 @@ function paintChartSplit(sp, cells) {
     const sel = cell.canvas.closest(".tv-cell");
     const symSel = sel && sel.querySelector("[data-cell-sym]");
     const tfSel = sel && sel.querySelector("[data-cell-tf]");
-    if (symSel && !symSel.value && S.chartFocus) symSel.value = S.chartFocus.symbol;
+    /* The instrument is a BUTTON that opens a searchable menu, not a
+       <select>. Reported: changing the instrument on one of the other
+       charts did nothing. Nothing is exactly what happened - this
+       read symSel.value, which on a button is undefined, so the
+       chosen instrument was dropped on the floor and the cell was
+       reloaded on whatever the desk was already charting. The chosen
+       value lives on the element as data-value; cellStates() in
+       chart-tools.js has always read it from there. The interval
+       really is a <select>, and keeps .value. */
+    if (symSel && !cellSymbolOf(symSel) && S.chartFocus) setCellSymbolLabel(symSel, S.chartFocus.symbol);
     if (tfSel && !tfSel.value && S.chartFocus) tfSel.value = S.chartFocus.timeframe;
-    const symbol = (symSel && symSel.value) || (S.chartFocus || {}).symbol || "";
+    const symbol = cellSymbolOf(symSel) || (S.chartFocus || {}).symbol || "";
     const timeframe = (tfSel && tfSel.value) || (S.chartFocus || {}).timeframe || "M15";
     if (!symbol) return;
     loadSplitCell(cell.canvas, symbol, timeframe);
@@ -20560,7 +20593,7 @@ function syncChartSplit() {
   st.cells.forEach((cell) => {
     if (!cell || !cell.on || !cell.canvas || !cell.canvas.isConnected) return;
     const sel = cell.canvas.closest(".tv-cell");
-    const symbol = sel?.querySelector("[data-cell-sym]")?.value || "";
+    const symbol = cellSymbolOf(sel?.querySelector("[data-cell-sym]"));
     const timeframe = sel?.querySelector("[data-cell-tf]")?.value || "";
     if (!symbol) return;
     loadSplitCell(cell.canvas, symbol, timeframe);
