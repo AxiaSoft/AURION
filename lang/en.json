@@ -361,11 +361,17 @@
     "rf_rung_at": "at {pct}% of the way to target",
     "file_name": "Strategy file name",
     "source": "Strategy source code",
-    "broken_title": "A strategy file will not load",
-    "broken_hint": "The file is still in your strategies folder. Fix the code and upload it again, or delete it.",
     "view_code": "View code",
     "hide_code": "Hide code",
-    "code_lines": "{n} lines"
+    "code_lines": "{n} lines",
+    "editor_opts": "Editor options",
+    "wrap": "Wrap",
+    "text_smaller": "Smaller text",
+    "text_bigger": "Larger text",
+    "indent": "Indent",
+    "ln_col": "Ln {ln}, Col {col}",
+    "code_chars": "{n} characters",
+    "save_hint": "Ctrl+S to save"
   },
   "sys": {
     "tz_title": "Time zone",
@@ -646,7 +652,7 @@
   },
   "history": {
     "title": "History",
-    "export": "Export Excel",
+    "export": "Export PDF",
     "reset": "Reset dashboard history",
     "reset_confirm": "Archive and wipe the AURION ledger? MetaTrader history is never imported.",
     "from": "From",
@@ -665,10 +671,14 @@
     "backtest_hint": "Uses only candles from the AurionBridge chart you pick. The live desk does not switch to this tape.",
     "live_ledger": "Live closed trades",
     "trades": "Trades",
-    "export_done": "File “{name}” downloaded",
+    "export_done": "PDF saved",
     "fees": "Swap + commission",
     "source": "Source",
-    "no_strategy": "manual"
+    "no_strategy": "manual",
+    "pdf_title": "Trade history",
+    "pdf_about": "This statement",
+    "account": "Account",
+    "record": "Wins / losses"
   },
   "settings": {
     "title": "Settings",
@@ -1621,15 +1631,7 @@
     "equity_title": "Account over the run",
     "step_what": "What to test",
     "step_rules": "By whose rules",
-    "step_when": "Over what period",
-    "robot_cfg": "Backtest robot settings",
-    "robot_cfg_hint": "The settings this backtest replays under. They belong to the backtest only - the robot that is trading is never changed from this page.",
-    "robot_cfg_safe": "Backtest only. Nothing here is applied to the live robot.",
-    "robot_cfg_use": "Run with the backtest's own robot settings",
-    "robot_cfg_live": "This run uses the live robot's settings, exactly as it trades.",
-    "robot_cfg_own": "This run uses the backtest's own settings, not the live robot's.",
-    "robot_cfg_reset": "Follow the live robot again",
-    "robot_cfg_reset_done": "Backtest settings copied from the live robot."
+    "step_when": "Over what period"
   },
   "chart": {
     "regime_hint": "The slider above shows direction and regime per chart - move between charts with the arrows.",

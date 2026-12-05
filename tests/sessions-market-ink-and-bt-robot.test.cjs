@@ -63,16 +63,27 @@ check("a zone is kept out of the price range",
 check("...and the reason is written where the next reader will look",
   /A zone is not a price/.test(CHARTS));
 
-check("the band is drawn as a rectangle, with both of its edges",
+/* It is a box, and a box of its own height.
+   Reported next: the bands "must be drawn as a box, without taking
+   the whole height". A full-height wash tints every price on the
+   chart, and where two sessions overlap it tints it twice. */
+check("the band is a box with an edge, not a full-height wash",
   (() => {
     const at = CHARTS.indexOf("paintZoneIndicators(L) {");
     const body = CHARTS.slice(at, CHARTS.indexOf("paintMainIndicators(L) {", at));
-    return /ctx\.fillRect\(x0, top, w, height\)/.test(body)
-      && /ctx\.stroke\(\)/.test(body)
-      && /ctx\.moveTo\(x0, top\)/.test(body);
+    return !/ctx\.fillRect\(x0, top, w, height\)/.test(body)
+      && /const laneH =/.test(body)
+      && /ctx\.stroke\(\)/.test(body);
   })(),
   "a translucent wash with no edges is a smudge; the open and the close of a "
   + "session are exact times and the chart has to say so");
+
+check("each session has a lane of its own, so the overlap reads",
+  (() => {
+    const at = CHARTS.indexOf("paintZoneIndicators(L) {");
+    const body = CHARTS.slice(at, CHARTS.indexOf("paintMainIndicators(L) {", at));
+    return /const y = top \+ slot \* \(laneH \+ gap\);/.test(body);
+  })());
 
 check("one fill per run of bars, not one per bar",
   (() => {
@@ -83,9 +94,6 @@ check("one fill per run of bars, not one per bar",
   "abutting translucent rectangles seam at every edge, and a nine-hour session "
   + "drawn bar by bar reads as a striped block");
 
-check("each session is capped in its own row so an overlap stays legible",
-  /const capY = top \+ 1 \+ slot \* 4;/.test(CHARTS));
-
 check("the three sessions carry names, and the name is only printed when it fits",
   /label: "NEW YORK"/.test(SERIES) && /w >= 58/.test(CHARTS),
   "clipped text is worse than no text, and the sliver of a session at the edge "
@@ -93,46 +101,26 @@ check("the three sessions carry names, and the name is only printed when it fits
 
 console.log("\n2. The market selector is live");
 
-check("every row carries its own bid",
-  /data-sym-px="\$\{esc\(r\.symbol\)\}"/.test(APP));
+/* The prices that were printed on every row and on the closed
+   button are gone. Reported: "in the symbols drawer there are some
+   prices written - remove them." They also made the button lie for a
+   moment after a pick: the name changed with the click and the price
+   only on the next tick, which is the selector appearing to ignore
+   the selection. */
+check("no price is printed in the drawer or on the button",
+  !/data-sym-px|symbolTickText|paintSymbolTicks/.test(APP) && !/sympick-px/.test(CSS));
 
-check("and so does the closed button, for both selectors",
-  (APP.match(/data-sym-px="\$\{esc\(cur\)\}"/g) || []).length === 2,
-  "the markets toolbar and the form field are two separate templates");
+/* What the live market list does have to say is which instrument is
+   on the chart, and it has to say it when the pick is made. */
+check("the selected row is marked after every repaint of the list",
+  /function markWatchRow\(/.test(APP)
+  && /for \(const sym of symbols\) patchWatchRow\(sym\);\s*\n\s*markWatchRow\(box\);/.test(APP),
+  "the list is rebuilt only when the set of instruments changes, so a tick "
+  + "drawn at build time never moved again");
 
-check("a tick patches the prices rather than re-rendering the list",
-  (() => {
-    const at = APP.indexOf("function paintSymbolTicks()");
-    const body = APP.slice(at, at + 1200);
-    return /querySelectorAll\("\[data-sym-px\]"\)/.test(body)
-      && /el\.textContent = text;/.test(body)
-      && !/innerHTML/.test(body);
-  })(),
-  "rebuilding the list would close the popover and throw away whatever had "
-  + "been typed into its search");
-
-check("the whole document is swept, not the stage",
-  /document\.querySelectorAll\("\[data-sym-px\]"\)/.test(APP),
-  "an open popover is portaled onto <body>, away from the view that owns it");
-
-check("a rise and a fall are told apart, not just shown as a new number",
-  /el\.classList\.toggle\("is-up", now > prev\)/.test(APP)
-  && /\.sympick-px\.is-up\{color:var\(--candle-up/.test(CSS));
-
-check("the price column does not reflow on every tick",
-  (() => {
-    const r = rule(".sympick-px");
-    return r && /tabular-nums/.test(r);
-  })());
-
-check("the painter runs on the live-price path",
-  (() => {
-    const at = APP.indexOf("function paintLivePrice(symbol) {");
-    return APP.slice(at, at + 700).includes("paintSymbolTicks()");
-  })());
-
-check("...guarded, because the live-price harness lifts that function out alone",
-  /if \(typeof paintSymbolTicks === "function"\) paintSymbolTicks\(\);/.test(APP));
+check("...and the moment a row or the picker is used",
+  /S\.symbol = sym;\s*\n\s*markWatchRow\(wl\);/.test(APP)
+  && /onPick\(name\);\s*\n\s*if \(typeof markWatchRow === "function"\) markWatchRow\(\);/.test(APP));
 
 console.log("\n3. Black ink or white ink on the order buttons");
 
@@ -218,37 +206,41 @@ check("the gradient is mirrored too",
 check("the original sweep is untouched, because English was never wrong",
   /@keyframes updSweep\{\s*0%\{transform:translateX\(-110%\)\}/.test(CSS));
 
-console.log("\n5. The backtest runs on robot settings of its own");
+/* The backtest's own robot settings are gone.
 
-check("the live settings are the default, because that is 'the way it really trades'",
-  /function liveRobotCfg\(\)/.test(APP) && /st\.volume_mode/.test(APP) && /st\.min_ai_confidence/.test(APP));
+   Reported, in these words: "remove the backtest robot settings
+   completely - the backtest should be as it was before." So the
+   switch, the focused settings page, the stored override and the
+   engine's per-run override are all out; a replay runs under the
+   live robot's settings, which is what a backtest is for. */
+check("the backtest page offers no robot settings of its own",
+  !/bt-robot-use|bt-robot-go|openBtRobotFocus|btRobotCfg|LS_BT_ROBOT/.test(APP));
 
-check("the override is stored in the browser and nowhere else",
-  /const LS_BT_ROBOT = "aurion\.bt\.robot";/.test(APP));
+check("...and no focused page to set them on",
+  !/S\._setFocus === "btrobot"/.test(APP) && !/set-btrobot/.test(APP));
 
-check("the page that edits it never calls the API",
+check("the run carries no override in its body",
+  !/body\.robot =/.test(APP));
+
+check("the engine takes none either",
+  !/_backtest_robot_cfg|robot_override/.test(TRADER));
+
+check("the replay is still sized by the desk's live settings",
   (() => {
-    const at = APP.indexOf("function bindBtRobotFocus()");
-    const body = APP.slice(at, APP.indexOf("\n}\n", at));
-    return !/API\.(post|put|patch)/.test(body) && /setBtRobotCfg/.test(body);
+    const at = TRADER.indexOf("async def _run_backtest");
+    const body = TRADER.slice(at, at + 9000);
+    return /getattr\(self, "volume_mode", "auto"\)/.test(body)
+      && /int\(self\._total_cap\(\)\)/.test(body);
   })(),
-  "that absence is the guarantee: there is no call on this page that could "
-  + "reconfigure the robot which is trading");
+  "the way it is traded in reality is the only setting a backtest should have");
 
-check("the backtest page offers the way in, beside the prop one",
-  /id="bt-robot-go"/.test(APP) && /openBtRobotFocus\(\)/.test(APP));
+check("the words went with it",
+  PACKS.every(([, p]) => !Object.keys(p.bt || {}).some((k) => k.startsWith("robot_cfg"))));
 
-check("...and a switch that says which settings the next run will use",
-  /id="bt-robot-use"/.test(APP) && /bt\.robot_cfg_live/.test(APP) && /bt\.robot_cfg_own/.test(APP));
-
-check("the settings page is a focused mode, like the prop page",
-  /S\._setFocus === "btrobot"/.test(APP) && /id="set-btrobot"/.test(APP));
-
-check("both focused pages leave by the same door",
-  (() => {
-    const at = APP.indexOf("function closeSetFocus()");
-    return at > 0 && /function closePropFocus\(\) \{ closeSetFocus\(\); \}/.test(APP);
-  })());
+/* The way back is shared with the prop page, which stays. */
+check("the prop page still leaves by the same door",
+  /function closeSetFocus\(\)/.test(APP)
+  && /function closePropFocus\(\) \{ closeSetFocus\(\); \}/.test(APP));
 
 check("the way back is a round button fixed to the viewport",
   (() => {
@@ -257,64 +249,10 @@ check("the way back is a round button fixed to the viewport",
   })(),
   "scrolling a long form should never leave the trader hunting for the exit");
 
-check("...it carries an icon and a name for a screen reader",
-  (() => {
-    const at = APP.indexOf("function focusBackFabHtml()");
-    const body = APP.slice(at, at + 500);
-    return /icon\("back"\)/.test(body) && /aria-label=/.test(body);
-  })());
-
 check("...and it points the right way in Persian and Arabic",
   /html\[dir="rtl"\] \.set-back-fab svg\{transform:scaleX\(-1\)\}/.test(CSS));
 
-check("it is on both pages, not only the new one",
-  (APP.match(/\$\{focusBackFabHtml\(\)\}/g) || []).length === 2);
-
-check("the run carries the override in its body",
-  /if \(btRobotOn\(\)\) body\.robot = \{ \.\.\.btRobotCfg\(\) \};/.test(APP));
-
-console.log("\n   ...and the engine applies it to the run and not to itself");
-
-check("the engine clamps what arrives rather than trusting it",
-  /def _backtest_robot_cfg\(raw: Any\)/.test(TRADER) && /return out or None/.test(TRADER));
-
-check("an empty dict is not an override",
-  /"override with nothing" is not an override/.test(TRADER));
-
-check("the replay is sized by the override when there is one, by the desk otherwise",
-  (() => {
-    const at = TRADER.indexOf("async def _run_backtest");
-    const body = TRADER.slice(at, at + 9000);
-    return /\(robot_cfg or \{\}\)\.get\("volume_mode"\) or getattr\(self, "volume_mode", "auto"\)/.test(body)
-      && /\(robot_cfg or \{\}\)\.get\("max_open_trades"\) or self\._total_cap\(\)/.test(body);
-  })());
-
-check("the confidence floor follows it too",
-  /if robot_cfg and robot_cfg\.get\("min_confidence"\) is not None:/.test(TRADER));
-
-check("nothing on that path writes the robot's own settings",
-  (() => {
-    const at = TRADER.indexOf("robot_cfg = _backtest_robot_cfg(body.get(\"robot\"))");
-    const body = TRADER.slice(at, at + 9000);
-    return at > 0
-      && !/self\.volume_mode =/.test(body)
-      && !/self\.manual_volume =/.test(body)
-      && !/self\.max_open_trades =/.test(body);
-  })(),
-  "the live robot must be unchanged by any backtest, which is the condition "
-  + "the whole feature was asked for under");
-
-check("the accepted run says it was produced under an override",
-  /"robot_override": bool\(robot_cfg\)/.test(TRADER),
-  "a result from settings nobody is trading must never read as one that was");
-
 console.log("\nThe words, in all three languages, and the stamps");
-
-for (const key of ["robot_cfg", "robot_cfg_hint", "robot_cfg_safe", "robot_cfg_use",
-  "robot_cfg_live", "robot_cfg_own", "robot_cfg_reset", "robot_cfg_reset_done"]) {
-  check(`bt.${key} is in en, fa and ar`,
-    PACKS.every(([, p]) => typeof (p.bt || {})[key] === "string" && p.bt[key].trim()));
-}
 
 check("the language token was re-synced after the keys were added",
   (() => {

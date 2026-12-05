@@ -1,33 +1,29 @@
 /**
- * A strategy file that will not load has to be visible on the desk.
+ * The broken-strategy card is gone, and so is what kept it alive.
  *
  *     node tests/strategy-faults.test.js
  *
- * Reported, twice: a strategy was uploaded, accepted, and then was not
- * there. A file that fails to import is simply absent from the engine's
- * book, so the strategies page showed no card, no row and no error —
- * the upload looked lost rather than the code looking broken. The only
- * record was a line in a log nobody reads.
+ * It used to name any .py in the strategies folder that would not
+ * import. Reported: a strategy that had been deleted was still being
+ * named there after the desk was closed and reopened - "an error
+ * comes up on the strategy page saying this strategy was not found;
+ * do not show this error at all."
  *
- * The engine now publishes `strategy.faults`, and this is the card that
- * says it. Run for real: the card is sliced out of app.js, rendered in
- * JSDOM against a fake snapshot, and read back out of the DOM.
+ * So the card is deleted, its strings are out of the packs, and the
+ * engine no longer reports a fault for a file nobody has: deleting a
+ * strategy clears its fault, and the snapshot only carries faults
+ * whose file is still on disk.
  */
 
 const fs = require("node:fs");
 const path = require("node:path");
-const vm = require("node:vm");
-
-let jsdom = null;
-try { jsdom = require("jsdom"); } catch { /* optional */ }
-if (!jsdom) { console.log("SKIP  strategy-faults (jsdom not installed)"); process.exit(0); }
-const { JSDOM } = jsdom;
 
 const ROOT = path.resolve(__dirname, "..");
 const APP = fs.readFileSync(path.join(ROOT, "apps/web/js/app.js"), "utf8");
 const CSS = fs.readFileSync(path.join(ROOT, "apps/web/css/app.css"), "utf8");
-const FA = JSON.parse(fs.readFileSync(path.join(ROOT, "lang/fa.json"), "utf8"));
-const EN = JSON.parse(fs.readFileSync(path.join(ROOT, "lang/en.json"), "utf8"));
+const TRADER = fs.readFileSync(path.join(ROOT, "engine/aurion/runtime/trader.py"), "utf8");
+const PACKS = ["en", "fa", "ar"].map((c) =>
+  [c, JSON.parse(fs.readFileSync(path.join(ROOT, `lang/${c}.json`), "utf8"))]);
 
 let pass = 0;
 const failures = [];
@@ -43,124 +39,50 @@ const check = (name, fn) => {
 };
 const must = (c, m) => { if (!c) throw new Error(m); };
 
-/* ------------------------------------------------------- the rig ---- */
-
-const slice = (from, to) => {
-  const i = APP.indexOf(from);
-  if (i < 0) throw new Error("cannot find in app.js: " + from);
-  const j = APP.indexOf(to, i + from.length);
-  if (j < 0) throw new Error("unterminated slice at: " + from);
-  return APP.slice(i, j);
-};
-
-const FN = slice("function strategyFaultCards() {", "function strategyUploadCard() {");
-
-// Run the real function against a fake snapshot.
-const render = (faults, lang = EN) => {
-  const sandbox = {
-    S: { snap: { strategy: faults === null ? {} : { faults } } },
-    I18N: { t: (k) => k.split(".").reduce((o, p) => (o || {})[p], lang) ?? k },
-    esc: (s) => String(s == null ? "" : s)
-      .replace(/&/g, "&amp;").replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;").replace(/"/g, "&quot;"),
-  };
-  vm.createContext(sandbox);
-  vm.runInContext(FN + "\nvar __out = strategyFaultCards();", sandbox);
-  return sandbox.__out;
-};
-
-const dom = (html) => new JSDOM(`<!doctype html><body>${html}</body>`).window.document;
-
-const ONE = [{ name: "bad", file: "bad.py", error: "'bad.py' failed while loading at line 2: ValueError: nope" }];
-
-/* --------------------------------------------------------- checks ---- */
-
-check("nothing is drawn when every strategy loaded", () => {
-  must(render([]) === "", "an empty fault list still rendered a card");
-  must(render(null) === "", "a snapshot with no faults key rendered a card");
-  must(render(undefined) === "", "an undefined fault list rendered a card");
-  return "silent when healthy";
+check("the desk has no broken-strategy card at all", () => {
+  must(!/function strategyFaultCards/.test(APP), "the builder is still there");
+  must(!/strategyFaultCards\(\)/.test(APP), "something still calls it");
+  must(!/st-broken/.test(APP), "the markup is still there");
+  return "no card, no call, no markup";
 });
 
-check("a broken file is named, with its reason", () => {
-  const d = dom(render(ONE));
-  const card = d.getElementById("st-broken");
-  must(card, "no card rendered");
-  must(card.textContent.includes("bad.py"), "the file name is not shown");
-  must(card.textContent.includes("line 2"), "the reason is not shown");
-  must(card.textContent.includes("ValueError"), "the exception type is not shown");
-  return "file + reason";
+check("its styles went with it", () => {
+  must(!/\.st-broken/.test(CSS), "dead rules left in the sheet");
+  return "sheet clean";
 });
 
-check("every broken file gets its own row", () => {
-  const many = [
-    { name: "a", file: "a.py", error: "boom a" },
-    { name: "b", file: "b.py", error: "boom b" },
-    { name: "c", file: "c.py", error: "boom c" },
-  ];
-  const d = dom(render(many));
-  const rows = d.querySelectorAll(".st-broken-row");
-  must(rows.length === 3, `rendered ${rows.length} rows, expected 3`);
-  return "3 rows";
-});
-
-check("a row survives a missing file name", () => {
-  const d = dom(render([{ name: "orphan", error: "boom" }]));
-  must(d.querySelector(".st-broken-row"), "no row rendered");
-  must(d.body.textContent.includes("orphan"), "fell back to nothing at all");
-  return "falls back to the name";
-});
-
-check("the message cannot inject markup", () => {
-  const nasty = [{ name: "x", file: "x.py", error: "<img src=x onerror=alert(1)>" }];
-  const html = render(nasty);
-  must(!html.includes("<img"), "an unescaped error string reached the page");
-  const d = dom(html);
-  must(d.querySelectorAll("img").length === 0, "the payload became a real element");
-  return "escaped";
-});
-
-check("the copy is translated, not a raw key", () => {
-  for (const [label, pack] of [["en", EN], ["fa", FA]]) {
-    const text = dom(render(ONE, pack)).body.textContent;
-    must(!text.includes("strategies.broken_title"), `${label}: the title key leaked`);
-    must(!text.includes("strategies.broken_hint"), `${label}: the hint key leaked`);
-    must(pack.strategies.broken_title, `${label}: no broken_title string`);
+check("and its words are out of all three packs", () => {
+  for (const [code, p] of PACKS) {
+    must(!(p.strategies || {}).broken_title, `${code}: broken_title is still there`);
+    must(!(p.strategies || {}).broken_hint, `${code}: broken_hint is still there`);
   }
-  return "en + fa";
+  return "en + fa + ar";
 });
 
-check("the Persian copy names no physical side and no instrument", () => {
-  const text = `${FA.strategies.broken_title} ${FA.strategies.broken_hint}`;
-  for (const word of ["چپ", "راست", "XAUUSD", "EURUSD"]) {
-    must(!text.includes(word), `the copy says "${word}"`);
-  }
-  return "clean";
+check("deleting a strategy clears any fault recorded against it", () => {
+  const at = TRADER.indexOf("async def delete_strategy");
+  must(at > 0, "delete_strategy is missing");
+  const body = TRADER.slice(at, at + 2000);
+  must(/self\._clear_strategy_fault\(name\)/.test(body),
+    "a deleted strategy goes on being reported as broken");
+  return "cleared on delete";
 });
 
-check("the card is wired into the strategies view", () => {
-  const view = slice("  strategies() {", "\n  },");
-  must(view.includes("strategyFaultCards()"), "the view never calls strategyFaultCards()");
-  const faults = view.indexOf("strategyFaultCards()");
-  const upload = view.indexOf("strategyUploadCard()");
-  must(faults > -1 && upload > -1, "could not locate both cards");
-  must(faults < upload, "the fault card should come before the uploader, not after");
-  return "above the uploader";
+check("a fault for a file that is gone is not published", () => {
+  const at = TRADER.indexOf('"faults": sorted(');
+  must(at > 0, "the snapshot no longer carries faults at all");
+  const body = TRADER.slice(at, at + 600);
+  must(/\.exists\(\)/.test(body),
+    "faults outlive the files they were recorded for");
+  return "filtered by what is on disk";
 });
 
-check("the styles it uses exist and use tokens, not raw colour", () => {
-  for (const sel of [".st-broken{", ".st-broken-row{", ".st-broken-why{"]) {
-    must(CSS.includes(sel), "missing rule: " + sel);
-  }
-  const block = CSS.slice(CSS.indexOf(".st-broken{"), CSS.indexOf(".st-upload{"));
-  must(/var\(--bad\)/.test(block), "the fault tone is not the semantic token");
-  must(!/rgb\(var\(--bad\)\s*\//.test(block), "invalid rgb(var(--tok) / a) form");
-  must(!/#[0-9a-f]{3,6}/i.test(block), "a raw hex colour was used instead of a token");
-  must(/border-inline-start/.test(block), "a physical side was used instead of a logical one");
-  return "tokens only";
+/* The engine keeps recording them - the log is the right place for a
+   file that will not import, and the desk is not. */
+check("the engine still notes them for its log", () => {
+  must(/def _note_strategy_fault/.test(TRADER), "the engine stopped noticing");
+  return "still logged";
 });
-
-/* ---------------------------------------------------------- report ---- */
 
 console.log("");
 if (failures.length) {

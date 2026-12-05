@@ -470,7 +470,7 @@
     if (st.mark) g.drawImage(st.mark, PW / 2 - 24, mid - 150, 48, 48);
     text(g, "AURION", PW / 2, mid - 88,
       { size: 20, weight: 700, align: "center", ltr: true });
-    text(g, t("bt.pdf_title"), PW / 2, mid - 66,
+    text(g, d.docTitle || t("bt.pdf_title"), PW / 2, mid - 66,
       { size: 10, col: C.mute, align: "center", rtl, max: PW - 120 });
 
     // The rule, and the language sitting on it.
@@ -487,7 +487,7 @@
       { size: 10, col: C.mute, align: "center", rtl, max: PW - 120 });
 
     // What is in this section, so the divider earns its page.
-    const items = [t("bt.pdf_run"), t("bt.pdf_charts"), t("bt.trades_title")]
+    const items = [d.runTitle || t("bt.pdf_run"), t("bt.pdf_charts"), t("bt.trades_title")]
       .concat(d.prop ? [t("bt.prop_result")] : []);
     let ly = mid + 76;
     for (const item of items) {
@@ -502,18 +502,20 @@
   function summaryPage(st, d) {
     const { g, rtl, t } = st;
     paper(g);
-    let y = header(g, st, t("bt.pdf_title"), d.stamp);
+    let y = header(g, st, d.docTitle || t("bt.pdf_title"), d.stamp);
     const L = 36, W = PW - 72;
     const sx = (indent) => (rtl ? PW - 36 - indent : 36 + indent);
 
     // What was run.
     card(g, L, y, W, 74);
-    text(g, t("bt.pdf_run"), sx(14), y + 22, { size: 11, weight: 700, rtl });
+    text(g, d.runTitle || t("bt.pdf_run"), sx(14), y + 22, { size: 11, weight: 700, rtl });
     const facts = [
-      [t("markets.symbol"), d.symbol],
-      [t("markets.timeframe"), d.timeframe],
-      [t("bt.strategy"), d.strategy],
-      [t("bt.prov_window"), d.window],
+      ...(d.facts || [
+        [t("markets.symbol"), d.symbol],
+        [t("markets.timeframe"), d.timeframe],
+        [t("bt.strategy"), d.strategy],
+        [t("bt.prov_window"), d.window],
+      ]),
     ];
     facts.forEach((f, i) => {
       const col = i % 2, row = Math.floor(i / 2);

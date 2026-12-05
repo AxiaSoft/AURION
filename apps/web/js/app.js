@@ -4819,59 +4819,13 @@ function searchSymbols(query) {
     .map((x) => x.it);
 }
 
-/* ---------------------------------------------------------------
-   A market selector that is actually live.
+/* The selectors list the instruments, and nothing else.
 
-   Reported: "the market selector is not live, in the moment." It
-   listed the instruments and their timeframe and nothing else, so
-   choosing between them meant picking one, reading the quote the
-   page then showed, and going back for the next - the one question
-   a market list exists to answer was the one it would not answer.
-
-   Every row now carries its own bid, and so does the closed button.
-   They are not re-rendered on each tick: the list is patched in
-   place by paintSymbolTicks, because rebuilding it would close the
-   popover and throw away whatever had been typed into its search.
-   --------------------------------------------------------------- */
-
-/** This symbol's bid, formatted, or a dash when no tick has arrived. */
-function symbolTickText(symbol) {
-  if (!symbol) return "";
-  const t = ((S.snap && S.snap.ticks) || {})[symbol];
-  const bid = Number(t && t.bid);
-  return Number.isFinite(bid) && bid > 0 ? price(bid, symbol) : "\u2014";
-}
-
-/* The last price each selector printed, so a tick can be shown as a
-   rise or a fall rather than only as a new number. Keyed by symbol
-   and kept outside the DOM, which is rebuilt under it. */
-const SYMPICK_LAST = {};
-
-/**
- * Write the current bid into every selector on the page.
- *
- * `document` rather than a root: an open popover is portaled onto
- * <body>, away from the view that owns it, so a stage-scoped pass
- * would update the button and leave the open list frozen - which is
- * the exact moment the prices matter most.
- */
-function paintSymbolTicks() {
-  if (typeof document === "undefined") return;
-  for (const el of document.querySelectorAll("[data-sym-px]")) {
-    const sym = el.getAttribute("data-sym-px") || "";
-    if (!sym) continue;
-    const text = symbolTickText(sym);
-    if (el.textContent === text) continue;
-    const prev = SYMPICK_LAST[sym];
-    const now = Number((((S.snap && S.snap.ticks) || {})[sym] || {}).bid);
-    el.textContent = text;
-    if (Number.isFinite(prev) && Number.isFinite(now) && now !== prev) {
-      el.classList.toggle("is-up", now > prev);
-      el.classList.toggle("is-down", now < prev);
-    }
-    if (Number.isFinite(now)) SYMPICK_LAST[sym] = now;
-  }
-}
+   A bid was printed on every row and on the closed button for a
+   while. Reported back: "in the symbols drawer there are some prices
+   written - remove them." They also made the button lie for a
+   moment after a pick, because the name changed with the click and
+   the price only on the next tick. */
 
 function symbolPickerHtml(id, selected) {
   const items = liveSymbols();
@@ -4894,7 +4848,6 @@ function symbolPickerHtml(id, selected) {
     <button type="button" class="ctrl sympick-btn" id="${id}-btn"
             aria-haspopup="listbox" aria-expanded="false">
       <span class="sympick-cur">${esc(cur || I18N.t("markets.symbol"))}</span>
-      <b class="sympick-px mono" data-sym-px="${esc(cur)}">${esc(symbolTickText(cur))}</b>
       ${icon("chevron")}
     </button>
     <div class="sympick-pop" id="${id}-pop" hidden>
@@ -4916,7 +4869,6 @@ function symbolRowsHtml(rows, cur) {
       data-sym="${esc(r.symbol)}" aria-selected="${r.symbol === cur}">
     <span class="sympick-n">${esc(r.symbol)}</span>
     <span class="sympick-d">${esc(r.timeframe || "")}</span>
-    <b class="sympick-px mono" data-sym-px="${esc(r.symbol)}">${esc(symbolTickText(r.symbol))}</b>
   </li>`).join("");
 }
 
@@ -5030,7 +4982,12 @@ function bindInstrumentPicker(id, opts) {
     close();
     const label = btn.querySelector(".sympick-cur");
     if (label) label.textContent = name;
+    /* Said on the page before anything is fetched. The switch is a
+       round trip to the engine, and a selector that only catches up
+       when the candles land reads as a control that ignored the
+       click. */
     if (typeof onPick === "function") onPick(name);
+    if (typeof markWatchRow === "function") markWatchRow();
   };
 
   btn.onclick = (e) => { e.stopPropagation(); if (pop.hidden) open(); else close(); };
@@ -5154,7 +5111,6 @@ function symbolFieldHtml(id, selected) {
     <button type="button" class="ctrl sympick-btn" id="${pick}-btn"
             aria-haspopup="listbox" aria-expanded="false">
       <span class="sympick-cur">${esc(cur || I18N.t("markets.symbol"))}</span>
-      <b class="sympick-px mono" data-sym-px="${esc(cur)}">${esc(symbolTickText(cur))}</b>
       ${icon("chevron")}
     </button>
     <div class="sympick-pop" id="${pick}-pop" hidden>
@@ -7647,123 +7603,6 @@ function btProp() {
   return S._btProp === true;
 }
 
-/* ===========================================================================
-   Robot settings that belong to the backtest and to nothing else
-   ---------------------------------------------------------------------------
-   Asked for in these words: "make the backtest trade according to the
-   robot's settings, the way it is traded in reality, and add a section
-   in the backtest that goes into the robot settings so a run can be
-   made with the settings chosen there - like the way it goes to the
-   prop settings page - but these robot settings must not be applied to
-   the real robot, they must be backtest-only."
-
-   The replay already honoured the LIVE lot mode, lot size and
-   open-trade cap, which is what "the way it is traded in reality"
-   means and is the right default. What was missing is the other half:
-   a way to answer "what if the robot were set up differently" without
-   touching the robot that is running.
-
-   So these settings live in the browser, never in the engine's
-   configuration, and travel with the run as a one-off override in the
-   request body. Nothing here is ever POSTed to /api/auto or /api/robot,
-   which is the whole guarantee: the live robot cannot be changed from
-   this page even by accident, because there is no call that would do
-   it. The engine applies the override to that single replay and keeps
-   its own settings; see trader.backtest.
-   =========================================================================== */
-
-const LS_BT_ROBOT = "aurion.bt.robot";
-const LS_BT_ROBOT_ON = "aurion.bt.robot.on";
-
-/** What the live robot is set to right now - the honest default. */
-function liveRobotCfg() {
-  const st = (S.snap && S.snap.strategy) || {};
-  return {
-    volume_mode: String(st.volume_mode || "auto") === "manual" ? "manual" : "auto",
-    manual_volume: Number(st.manual_volume ?? 0.1) || 0.1,
-    max_open_trades: Math.max(1, Math.round(Number(st.max_open_trades ?? 2) || 2)),
-    min_confidence: Number(st.min_ai_confidence ?? 0.35) || 0.35,
-  };
-}
-
-/** Clamp a stored or typed override into something the engine will accept. */
-function cleanRobotCfg(raw) {
-  const base = liveRobotCfg();
-  const o = raw && typeof raw === "object" ? raw : {};
-  const num = (v, fallback, lo, hi) => {
-    const n = Number(v);
-    return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : fallback;
-  };
-  return {
-    volume_mode: String(o.volume_mode || base.volume_mode) === "manual" ? "manual" : "auto",
-    manual_volume: num(o.manual_volume, base.manual_volume, 0.01, 1000),
-    max_open_trades: Math.round(num(o.max_open_trades, base.max_open_trades, 1, 20)),
-    min_confidence: num(o.min_confidence, base.min_confidence, 0.05, 0.95),
-  };
-}
-
-/** The backtest's own robot settings, seeded from the live ones. */
-function btRobotCfg() {
-  if (!S._btRobotCfg) {
-    let stored = null;
-    try { stored = JSON.parse(localStorage.getItem(LS_BT_ROBOT) || "null"); } catch { stored = null; }
-    S._btRobotCfg = cleanRobotCfg(stored);
-  }
-  return S._btRobotCfg;
-}
-
-function setBtRobotCfg(patch) {
-  S._btRobotCfg = cleanRobotCfg({ ...btRobotCfg(), ...(patch || {}) });
-  try { localStorage.setItem(LS_BT_ROBOT, JSON.stringify(S._btRobotCfg)); } catch { /* */ }
-  return S._btRobotCfg;
-}
-
-/** Throw the overrides away and follow the live robot again. */
-function resetBtRobotCfg() {
-  S._btRobotCfg = liveRobotCfg();
-  try { localStorage.setItem(LS_BT_ROBOT, JSON.stringify(S._btRobotCfg)); } catch { /* */ }
-  return S._btRobotCfg;
-}
-
-/** Are the overrides armed for the next run? Off means "use the live ones". */
-function btRobotOn() {
-  if (S._btRobotOn == null) {
-    try { S._btRobotOn = localStorage.getItem(LS_BT_ROBOT_ON) === "1"; } catch { S._btRobotOn = false; }
-  }
-  return S._btRobotOn === true;
-}
-
-function setBtRobotOn(on) {
-  S._btRobotOn = Boolean(on);
-  try { localStorage.setItem(LS_BT_ROBOT_ON, S._btRobotOn ? "1" : "0"); } catch { /* */ }
-}
-
-/** The one-line summary printed under the switch on the backtest page. */
-function btRobotSummaryHtml() {
-  const c = btRobotOn() ? btRobotCfg() : liveRobotCfg();
-  const lot = c.volume_mode === "manual"
-    ? `${I18N.t("strategies.lot_manual")} ${fmt(c.manual_volume, 2)}`
-    : I18N.t("strategies.lot_auto");
-  const bits = [
-    lot,
-    `${I18N.t("risk.max_trades")}: ${fmt(c.max_open_trades, 0)}`,
-    `${I18N.t("strategies.min_conf")}: ${Math.round(c.min_confidence * 100)}%`,
-  ];
-  return `<div class="bt-robot-caps">${bits
-    .map((b) => `<span class="pill tiny">${esc(b)}</span>`)
-    .join("")}</div>`;
-}
-
-/* The settings page, opened as the backtest's own robot page.
-   Same shape as openPropFocus - a mode on Settings, remembering where
-   the trader came from - because the two pages answer the same kind of
-   question and must come back the same way. */
-function openBtRobotFocus() {
-  S._setFocus = "btrobot";
-  S._setFocusFrom = S.view || "backtest";
-  show("settings");
-}
-
 /** Whichever focused settings page is open, this is the way out of it. */
 function closeSetFocus() {
   const back = S._setFocusFrom || "backtest";
@@ -7805,23 +7644,14 @@ function strategyItems() {
   return items;
 }
 
-function strategyFaultCards() {
-  /* A strategy file that will not import is simply absent from the book,
-     so the desk showed nothing: no card, no row, no error. The trader
-     uploaded something, it was accepted, and then it was not there -
-     which reads as a lost upload rather than a fault in the code. The
-     engine now reports what failed and why; this is where it is said. */
-  const rows = S.snap?.strategy?.faults;
-  if (!Array.isArray(rows) || !rows.length) return "";
-  return `<div class="card st-broken" id="st-broken">
-      <h3>${I18N.t("strategies.broken_title")}</h3>
-      <p class="sub">${I18N.t("strategies.broken_hint")}</p>
-      ${rows.map((r) => `<div class="st-broken-row">
-        <b class="mono">${esc(r.file || r.name || "")}</b>
-        <span class="mono st-broken-why">${esc(r.error || "")}</span>
-      </div>`).join("")}
-    </div>`;
-}
+/* There is no broken-strategy card.
+
+   It said "a strategy file will not load", named the file and
+   printed the import error. Reported: a strategy that had been
+   deleted went on being named there after a restart, and the trader
+   asked for the notice to go entirely - "do not show this error at
+   all". A file that will not import is now simply not a strategy;
+   the engine keeps its log, and the desk stays quiet. */
 
 function strategyUploadCard() {
   if (!licFeat("strategy_upload")) return lockedUpgradeCard("strategy_upload");
@@ -7988,6 +7818,12 @@ function setStrategyCodeOpen(open) {
   const btn = $("st-code-btn");
   if (!wrap || !btn) return;
   const want = Boolean(open);
+  /* Remembered, because the page opens itself whenever a strategy is
+     being edited. Reported: closing the code page, leaving the
+     strategy view and coming back put it straight back on screen -
+     the edit was still in progress, so the auto-open fired again and
+     the trader's close had never been recorded anywhere. */
+  S._stCodeShut = !want;
   wrap.hidden = !want;
   btn.setAttribute("aria-expanded", want ? "true" : "false");
   btn.textContent = I18N.t(want ? "strategies.hide_code" : "strategies.view_code");
@@ -8020,18 +7856,180 @@ function setStrategyCodeOpen(open) {
    ------------------------------------------------------------------ */
 function strategyEditorPageHtml() {
   const t = (k) => I18N.t(k);
+  /* The small set of controls a code page actually needs: wrap, text
+     size and the indent width. Deliberately short - this is an editor
+     for a two-hundred-line strategy file, not an IDE with a plugin
+     list, and every control here is one the trader can see the effect
+     of on the line they are looking at. */
   return `<div class="st-page-top">
       <div class="st-page-id">
+        <span class="st-page-dot" aria-hidden="true"></span>
         <b>${esc(t("strategies.source"))}</b>
         <span class="sub mono" id="st-page-file"></span>
+        <span class="st-page-lang">Python</span>
       </div>
       <div class="st-page-tools">
+        <div class="st-ide-opts" role="group" aria-label="${esc(t("strategies.editor_opts"))}">
+          <button type="button" class="st-ide-opt" id="st-ide-wrap" aria-pressed="false"
+                  title="${esc(t("strategies.wrap"))}">${esc(t("strategies.wrap"))}</button>
+          <span class="st-ide-sep" aria-hidden="true"></span>
+          <button type="button" class="st-ide-opt" id="st-ide-smaller"
+                  title="${esc(t("strategies.text_smaller"))}" aria-label="${esc(t("strategies.text_smaller"))}">A-</button>
+          <button type="button" class="st-ide-opt" id="st-ide-bigger"
+                  title="${esc(t("strategies.text_bigger"))}" aria-label="${esc(t("strategies.text_bigger"))}">A+</button>
+          <span class="st-ide-sep" aria-hidden="true"></span>
+          <label class="st-ide-tab">
+            <span>${esc(t("strategies.indent"))}</span>
+            <select class="st-ide-sel" id="st-ide-tab">
+              <option value="2">2</option>
+              <option value="4" selected>4</option>
+              <option value="8">8</option>
+            </select>
+          </label>
+        </div>
         <span class="sub st-page-note" id="st-page-note"></span>
         <button type="button" class="btn tiny" id="st-page-save">${esc(t("strategies.upload"))}</button>
         <button type="button" class="btn tiny ghost" id="st-page-close">${esc(t("strategies.hide_code"))}</button>
       </div>
     </div>
-    <div class="st-page-body" id="st-page-body"></div>`;
+    <div class="st-page-body" id="st-page-body">
+      <div class="st-gutter" id="st-gutter" aria-hidden="true"></div>
+    </div>
+    <div class="st-page-bar">
+      <span class="st-bar-l" id="st-bar-pos">${esc(t("strategies.ln_col", { ln: "1", col: "1" }))}</span>
+      <span class="st-bar-l" id="st-bar-len"></span>
+      <span class="st-bar-sp"></span>
+      <span class="st-bar-l">UTF-8</span>
+      <span class="st-bar-l">${esc(t("strategies.save_hint"))}</span>
+    </div>`;
+}
+
+/* ---- the editor's own behaviour ----------------------------------
+   Line numbers, a caret position, Tab that indents instead of
+   leaving the field, and the three options in the header. All of it
+   hangs off the one #st-src textarea, which is still the element
+   every other part of the page reads and writes. */
+
+const ST_IDE = { wrap: false, size: 13, tab: 4 };
+
+function stIdeSrc() { return $("st-src"); }
+
+/** Redraw the line-number gutter and keep it level with the text. */
+function paintStrategyGutter() {
+  const src = stIdeSrc();
+  const gut = $("st-gutter");
+  if (!src || !gut) return;
+  const n = Math.max(1, (src.value || "").split("\n").length);
+  if (Number(gut.dataset.n || 0) !== n) {
+    gut.dataset.n = String(n);
+    let out = "";
+    for (let i = 1; i <= n; i += 1) out += i + "\n";
+    gut.textContent = out;
+  }
+  gut.scrollTop = src.scrollTop;
+}
+
+/** Which line and column the caret is on, for the status bar. */
+function paintStrategyCaret() {
+  const src = stIdeSrc();
+  const out = $("st-bar-pos");
+  if (!src || !out) return;
+  const upto = (src.value || "").slice(0, src.selectionStart || 0);
+  const lines = upto.split("\n");
+  out.textContent = I18N.t("strategies.ln_col", {
+    ln: String(lines.length),
+    col: String((lines[lines.length - 1] || "").length + 1),
+  });
+  const len = $("st-bar-len");
+  if (len) {
+    len.textContent = I18N.t("strategies.code_chars", { n: String((src.value || "").length) });
+  }
+}
+
+function applyStrategyIdeOpts() {
+  const src = stIdeSrc();
+  const gut = $("st-gutter");
+  if (!src) return;
+  src.wrap = ST_IDE.wrap ? "soft" : "off";
+  src.style.whiteSpace = ST_IDE.wrap ? "pre-wrap" : "pre";
+  src.style.fontSize = ST_IDE.size + "px";
+  src.style.tabSize = String(ST_IDE.tab);
+  if (gut) gut.style.fontSize = ST_IDE.size + "px";
+  const wrapBtn = $("st-ide-wrap");
+  if (wrapBtn) {
+    wrapBtn.setAttribute("aria-pressed", ST_IDE.wrap ? "true" : "false");
+    wrapBtn.classList.toggle("on", ST_IDE.wrap);
+  }
+  /* Wrapped lines break the one-number-per-line gutter, so it is put
+     away rather than left lying about a file it no longer describes. */
+  if (gut) gut.hidden = ST_IDE.wrap;
+  paintStrategyGutter();
+}
+
+/**
+ * Tab indents, Shift+Tab outdents, Enter keeps the indent.
+ *
+ * A textarea that moves the focus on Tab cannot be used to write
+ * Python at all, which is the one language this editor is for.
+ */
+function strategyEditorKeys(e) {
+  const src = stIdeSrc();
+  if (!src) return;
+  const pad = " ".repeat(ST_IDE.tab);
+  if (e.key === "Tab") {
+    e.preventDefault();
+    const a = src.selectionStart, b = src.selectionEnd;
+    const val = src.value;
+    const from = val.lastIndexOf("\n", a - 1) + 1;
+    if (a !== b || e.shiftKey) {
+      const block = val.slice(from, b);
+      const next = e.shiftKey
+        ? block.replace(new RegExp("^ {1," + ST_IDE.tab + "}", "gm"), "")
+        : block.replace(/^/gm, pad);
+      src.value = val.slice(0, from) + next + val.slice(b);
+      src.selectionStart = from;
+      src.selectionEnd = from + next.length;
+    } else {
+      src.value = val.slice(0, a) + pad + val.slice(b);
+      src.selectionStart = src.selectionEnd = a + pad.length;
+    }
+  } else if (e.key === "Enter") {
+    const a = src.selectionStart;
+    const val = src.value;
+    const from = val.lastIndexOf("\n", a - 1) + 1;
+    const line = val.slice(from, a);
+    const lead = (/^[ \t]*/.exec(line) || [""])[0];
+    const deeper = /:\s*$/.test(line) ? pad : "";
+    if (!lead && !deeper) return;
+    e.preventDefault();
+    const ins = "\n" + lead + deeper;
+    src.value = val.slice(0, a) + ins + val.slice(src.selectionEnd);
+    src.selectionStart = src.selectionEnd = a + ins.length;
+  } else if ((e.ctrlKey || e.metaKey) && (e.key === "s" || e.key === "S")) {
+    // The reflex of everyone who has ever edited code. Without it the
+    // browser offers to save the desk as an HTML file.
+    e.preventDefault();
+    $("st-page-save")?.click();
+    return;
+  } else {
+    return;
+  }
+  paintStrategyGutter();
+  paintStrategyCaret();
+  paintStrategyCodeNote();
+}
+
+function bindStrategyIde() {
+  const src = stIdeSrc();
+  if (!src || src.dataset.ide === "1") return;
+  src.dataset.ide = "1";
+  src.setAttribute("spellcheck", "false");
+  src.setAttribute("autocapitalize", "off");
+  src.setAttribute("autocomplete", "off");
+  src.addEventListener("input", () => { paintStrategyGutter(); paintStrategyCaret(); });
+  src.addEventListener("scroll", () => { const g = $("st-gutter"); if (g) g.scrollTop = src.scrollTop; });
+  for (const ev of ["click", "keyup", "select"]) src.addEventListener(ev, paintStrategyCaret);
+  src.addEventListener("keydown", strategyEditorKeys);
 }
 
 function mountStrategyEditorPage(wrap) {
@@ -8051,12 +8049,22 @@ function mountStrategyEditorPage(wrap) {
     /* Save is the uploader's own button pressed from here, so there is
        one upload path and one set of error messages, not two. */
     $("st-page-save").onclick = () => { $("st-up")?.click(); };
+    $("st-ide-wrap").onclick = () => { ST_IDE.wrap = !ST_IDE.wrap; applyStrategyIdeOpts(); };
+    $("st-ide-bigger").onclick = () => { ST_IDE.size = Math.min(20, ST_IDE.size + 1); applyStrategyIdeOpts(); };
+    $("st-ide-smaller").onclick = () => { ST_IDE.size = Math.max(10, ST_IDE.size - 1); applyStrategyIdeOpts(); };
+    $("st-ide-tab").onchange = (e) => {
+      ST_IDE.tab = Math.max(2, Math.min(8, Number(e.target.value) || 4));
+      applyStrategyIdeOpts();
+    };
     page.addEventListener("keydown", (e) => {
       if (e.key === "Escape") { e.stopPropagation(); setStrategyCodeOpen(false); }
     });
   }
   const body = $("st-page-body");
   if (body && wrap.parentElement !== body) body.appendChild(wrap);
+  bindStrategyIde();
+  applyStrategyIdeOpts();
+  paintStrategyCaret();
   paintStrategyEditorPage();
 }
 
@@ -8128,7 +8136,7 @@ function restoreStrategyEditor(refill) {
   if (els.msg) els.msg.textContent = name ? `${I18N.t("strategies.editing")}: ${name}` : "";
   // Editing a strategy is the one case where the code IS the task, so
   // the editor opens itself; leaving the uploader closes it again.
-  if (name) setStrategyCodeOpen(true);
+  if (name && !S._stCodeShut) setStrategyCodeOpen(true);
   else if (strategyCodeIsOpen() && !(els.src && els.src.value.trim())) setStrategyCodeOpen(false);
   paintStrategyCodeNote();
 }
@@ -8137,6 +8145,7 @@ async function startStrategyEdit(name) {
   const r = await API.get("/api/strategies/source?name=" + encodeURIComponent(name));
   if (!r.ok) { toast(errText(r)); return; }
   if (S.view !== "strategies") await show("strategies", { animate: false, closeMenu: false });
+  S._stCodeShut = false;
   setStrategyEditMode(r.name, r.source, r.file);
   $("st-src")?.focus();
   $("st-upload")?.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -11269,7 +11278,6 @@ const views = {
      * themselves instead of leaning on sibling margins. */
     return `<div class="cmd">
       <div class="grid g-2" id="st-live-grid">${strategyLiveCards()}</div>
-      ${strategyFaultCards()}
       ${strategyUploadCard()}
     </div>`;
   },
@@ -11551,27 +11559,6 @@ const views = {
             </div>
           </div>
         </div>
-        <!-- The robot's own settings, for this run only.
-             Beside the prop switch because they are the same kind of
-             decision - "by whose rules" - and because the route to the
-             page that sets them belongs next to the switch that arms
-             them. Unticked, the replay uses whatever the live robot is
-             set to, which is what makes a backtest comparable to the
-             real thing; ticked, it uses the numbers on that page and
-             the live robot is not touched either way. -->
-        <div class="bt-prop bt-robot-row" id="bt-robot-row">
-          <label class="chk">
-            <input type="checkbox" id="bt-robot-use"${btRobotOn() ? " checked" : ""}>
-            <span>${esc(I18N.t("bt.robot_cfg_use"))}</span>
-          </label>
-          <button class="btn tiny ghost" id="bt-robot-go" type="button">${icon("bolt")} ${esc(I18N.t("bt.robot_cfg"))}</button>
-          <div class="bt-prop-reveal is-on" id="bt-robot-reveal">
-            <div class="bt-prop-reveal-in">
-              <p class="sub bt-prop-hint">${esc(I18N.t(btRobotOn() ? "bt.robot_cfg_own" : "bt.robot_cfg_live"))}</p>
-              ${btRobotSummaryHtml()}
-            </div>
-          </div>
-        </div>
         </section>
         <section class="bt-step">
         <h4 class="bt-step-h"><i>3</i>${esc(I18N.t("bt.step_when"))}</h4>
@@ -11618,7 +11605,7 @@ const views = {
       </section>
       <div class="card">
         <div class="row" style="margin-bottom:12px;flex-wrap:wrap">
-          <button class="btn tiny" id="h-exp" type="button">${I18N.t("history.export")}</button>
+          <button class="btn tiny" id="h-exp" type="button">${icon("download")} ${I18N.t("history.export")}</button>
           <button class="btn tiny ghost" id="h-rst" type="button">${I18N.t("history.reset")}</button>
         </div>
         <h3>${I18N.t("history.live_ledger")}</h3>
@@ -11727,56 +11714,6 @@ const views = {
      * the form, its bindings and its live-apply path have to be the
      * same ones - a second copy of the prop form is two places to fix
      * every prop bug. */
-    /* The backtest's own robot settings. Same focused shape as the
-       prop page and reached the same way, but a form of its own
-       rather than the live robot panel: everything on that panel
-       POSTs as you touch it, and the one thing this page must never
-       do is change the robot that is trading. See btRobotCfg. */
-    if (S._setFocus === "btrobot") {
-      const c = btRobotCfg();
-      return `<div class="set-desk stx is-focus">
-        ${focusBackFabHtml()}
-        <div class="set-main">
-          <section class="set-block" id="set-btrobot">
-            <header class="stx-head set-focus-head">
-              <button class="btn tiny ghost set-back" id="set-focus-back" type="button">
-                ${icon("back")} ${esc(I18N.t("risk.back_to_bt"))}
-              </button>
-              <h2 class="set-title">${I18N.t("bt.robot_cfg")}</h2>
-              <p class="stx-why sub">${I18N.t("bt.robot_cfg_hint")}</p>
-            </header>
-            <p class="sub btr-warn">${icon("shield")} ${esc(I18N.t("bt.robot_cfg_safe"))}</p>
-            <div class="btr-form">
-              <div class="field">
-                <span id="btr-vm-label">${I18N.t("strategies.lot_title")}</span>
-                <div class="pc-seg" id="btr-vm" role="group" aria-labelledby="btr-vm-label">
-                  <button type="button" data-btr-vm="auto" class="${c.volume_mode !== "manual" ? "on" : ""}">${I18N.t("strategies.lot_auto")}</button>
-                  <button type="button" data-btr-vm="manual" class="${c.volume_mode === "manual" ? "on" : ""}">${I18N.t("strategies.lot_manual")}</button>
-                </div>
-              </div>
-              <label class="field" id="btr-vol-field"${c.volume_mode === "manual" ? "" : " hidden"}>
-                <span>${I18N.t("strategies.lot_value")}</span>
-                <input class="ctrl mono" id="btr-vol" type="number" step="0.01" min="0.01" max="1000" value="${esc(String(c.manual_volume))}">
-              </label>
-              <label class="field">
-                <span>${I18N.t("risk.max_trades")}</span>
-                <input class="ctrl mono" id="btr-max" type="number" step="1" min="1" max="20" value="${esc(String(c.max_open_trades))}">
-              </label>
-              <div class="field conf-field">
-                <span class="conf-head">${I18N.t("strategies.min_conf")}<b class="mono conf-pct" id="btr-conf-pct">${Math.round(c.min_confidence * 100)}%</b></span>
-                <input id="btr-conf" type="range" step="0.01" min="0.05" max="0.95" value="${esc(String(c.min_confidence))}"
-                       aria-label="${esc(I18N.t("strategies.min_conf"))}">
-              </div>
-            </div>
-            <div class="btr-foot">
-              <button class="btn tiny ghost" id="btr-reset" type="button">${icon("refresh")} ${esc(I18N.t("bt.robot_cfg_reset"))}</button>
-              <button class="btn tiny" id="btr-done" type="button">${icon("flask")} ${esc(I18N.t("risk.back_to_bt"))}</button>
-            </div>
-          </section>
-        </div>
-      </div>`;
-    }
-
     if (S._setFocus === "prop") {
       return `<div class="set-desk stx is-focus">
         ${focusBackFabHtml()}
@@ -13054,18 +12991,33 @@ function paintWatchlist() {
     return;
   }
   for (const sym of symbols) patchWatchRow(sym);
+  markWatchRow(box);
+}
+
+/**
+ * Say which row is the instrument on the chart.
+ *
+ * Reported: the live market list did not show the selection. It was
+ * marked at build time only, and the list is rebuilt solely when the
+ * set of instruments changes - so switching between two symbols that
+ * were both already listed left the tick on whichever one happened
+ * to be current when the list was drawn, sometimes for the rest of
+ * the session.
+ */
+function markWatchRow(box) {
+  const host = box || $("live-ticks");
+  if (!host) return;
+  for (const row of host.querySelectorAll("[data-wl]")) {
+    const on = row.getAttribute("data-wl") === S.symbol;
+    row.classList.toggle("is-on", on);
+    row.setAttribute("aria-current", on ? "true" : "false");
+  }
 }
 
 /** Everything on screen that shows this symbol's price, now. */
 function paintLivePrice(symbol) {
   if (!symbol) return;
   patchWatchRow(symbol);
-  /* The selectors, whichever page they are on and whether or not
-     this is the symbol they are set to: an open list shows every
-     instrument and all of them are moving. Guarded because the
-     live-price test harness lifts this function out on its own,
-     where no selector exists to paint. */
-  if (typeof paintSymbolTicks === "function") paintSymbolTicks();
   if (symbol === S.symbol) {
     const lbl = $("tick-lbl");
     if (lbl) {
@@ -14410,58 +14362,6 @@ function paintActionInk(root) {
   }
 }
 
-/**
- * The backtest's own robot page.
- *
- * Every handler here writes to localStorage and nowhere else. There
- * is deliberately no API call in this function: that absence is what
- * guarantees the page cannot change the robot that is trading real
- * money, which is the condition the page was asked for under.
- */
-function bindBtRobotFocus() {
-  const seg = $("btr-vm");
-  if (seg) seg.onclick = (e) => {
-    const btn = e.target.closest && e.target.closest("[data-btr-vm]");
-    if (!btn) return;
-    const mode = btn.getAttribute("data-btr-vm") === "manual" ? "manual" : "auto";
-    setBtRobotCfg({ volume_mode: mode });
-    for (const b of seg.querySelectorAll("[data-btr-vm]")) {
-      b.classList.toggle("on", b.getAttribute("data-btr-vm") === mode);
-    }
-    const field = $("btr-vol-field");
-    if (field) field.hidden = mode !== "manual";
-  };
-  const vol = $("btr-vol");
-  if (vol) vol.onchange = () => {
-    setBtRobotCfg({ manual_volume: vol.value });
-    vol.value = String(btRobotCfg().manual_volume);
-  };
-  const max = $("btr-max");
-  if (max) max.onchange = () => {
-    setBtRobotCfg({ max_open_trades: max.value });
-    max.value = String(btRobotCfg().max_open_trades);
-  };
-  const conf = $("btr-conf");
-  if (conf) conf.oninput = () => {
-    const c = setBtRobotCfg({ min_confidence: conf.value });
-    const pct = $("btr-conf-pct");
-    if (pct) pct.textContent = Math.round(c.min_confidence * 100) + "%";
-  };
-  const reset = $("btr-reset");
-  if (reset) reset.onclick = () => {
-    resetBtRobotCfg();
-    /* Re-rendered rather than patched field by field: "follow the
-       live robot again" changes every control on the page at once,
-       and five separate writes is five chances to leave one stale. */
-    show("settings");
-    toast(I18N.t("bt.robot_cfg_reset_done"));
-  };
-  for (const id of ["set-focus-back", "set-focus-fab", "btr-done"]) {
-    const b = $(id);
-    if (b) b.onclick = () => closeSetFocus();
-  }
-}
-
 function bindView(view) {
   if (view === "command") {
     const b = $("go-settings"); if (b) b.onclick = () => show("settings");
@@ -14528,6 +14428,8 @@ function bindView(view) {
       if (!sym || sym === S.symbol) return;
       const cur = document.querySelector("#sym .sympick-cur");
       if (cur) cur.textContent = sym;
+      S.symbol = sym;
+      markWatchRow(wl);
       pickMarket(sym, S.timeframe);
     };
     const cv = $("cv");
@@ -14848,23 +14750,6 @@ function bindView(view) {
     };
     const propGo = $("bt-prop-go");
     if (propGo) propGo.onclick = () => openPropFocus();
-    const robotGo = $("bt-robot-go");
-    if (robotGo) robotGo.onclick = () => openBtRobotFocus();
-    const robotUse = $("bt-robot-use");
-    if (robotUse) robotUse.onchange = () => {
-      setBtRobotOn(robotUse.checked);
-      /* Repaint the one line that changes rather than the page: this
-         switch sits in the middle of a form the trader is filling in,
-         and re-rendering it would take the focus off whatever they
-         were typing. */
-      const rev = $("bt-robot-reveal");
-      if (rev) {
-        const hint = rev.querySelector(".bt-prop-hint");
-        if (hint) hint.textContent = I18N.t(robotUse.checked ? "bt.robot_cfg_own" : "bt.robot_cfg_live");
-        const caps = rev.querySelector(".bt-robot-caps");
-        if (caps) caps.outerHTML = btRobotSummaryHtml();
-      }
-    };
     const stopBt = $("bt-stop");
     if (stopBt) stopBt.onclick = () => cancelBacktest();
     const goBt = $("h-bt");
@@ -14901,32 +14786,7 @@ function bindView(view) {
   }
   if (view === "history") {
     loadHistory();
-    $("h-exp").onclick = async () => {
-      const btn = $("h-exp");
-      if (btn) btn.disabled = true;
-      try {
-        const r = await API.post("/api/export/excel", { lang: I18N.lang });
-        const name = r.ok ? r.data?.filename : "";
-        if (!name) {
-          toast(errText(r));
-          return;
-        }
-        // Fetch the workbook as a blob: the /api/exports route is behind
-        // auth.middleware, which only accepts an Authorization header.
-        const d = await API.download("/api/exports/" + encodeURIComponent(name), name);
-        if (!d.ok) {
-          toast(d.error === "auth_required"
-            ? I18N.t("errors.session_expired")
-            : errText(d));
-        } else {
-          toast(I18N.t("history.export_done", { name }));
-        }
-      } catch (err) {
-        toast((err && err.message) || I18N.t("errors.generic"));
-      } finally {
-        if (btn) btn.disabled = false;
-      }
-    };
+    $("h-exp").onclick = () => historyExportPdf($("h-exp"));
     $("h-rst").onclick = async () => {
       const ok = await askConfirm({
         title: I18N.t("history.reset"),
@@ -14956,10 +14816,6 @@ function bindView(view) {
     /* The focused prop page has no rail, no sheet and none of the
        other sections, so binding them would be binding nothing. Only
        the prop form and the way back exist here. */
-    if (S._setFocus === "btrobot") {
-      bindBtRobotFocus();
-      return;
-    }
     if (S._setFocus === "prop") {
       bindPropForm();
       bindPropEnable();
@@ -18976,11 +18832,6 @@ async function startBacktest(opts) {
     // The engine reads the desk's own prop profile when this is set,
     // whatever the live prop switch says. See trader.backtest_run.
     if (prop) body.prop = true;
-    /* The robot settings this run is to be replayed under, when the
-       trader armed the backtest's own. Sent with the run and applied
-       to the run: the engine keeps its live configuration, which is
-       why a test can be made of a setup nobody is trading. */
-    if (btRobotOn()) body.robot = { ...btRobotCfg() };
     if (from) body.from = from;
     if (to) body.to = to;
     const r = await postBacktestWhenHistoryIsReady(body);
@@ -19422,6 +19273,127 @@ function bindPnl() {
   }
 }
 
+/* ------------------------------------------------------------------
+   The trade history, as a PDF.
+
+   Asked for: "in History, put a PDF export in place of the Excel
+   one, like the backtest's PDF." So it IS the backtest's PDF - the
+   same writer, the same three languages in one file, the same
+   summary-then-trades shape - handed a ledger instead of a replay.
+   A spreadsheet of closed deals is a thing to compute with; what a
+   trader sends to a prop firm, an accountant or themselves at the
+   end of a month is a document.
+   ------------------------------------------------------------------ */
+
+function histPdfRows() {
+  const raw = Array.isArray(S._histRaw) ? S._histRaw : [];
+  return raw;
+}
+
+function histPdfData(t, code) {
+  const F = btPdfFormat(code);
+  const raw = histPdfRows();
+
+  let net = 0, wins = 0, losses = 0, gross = 0, loss = 0;
+  const curve = [];
+  let running = 0;
+  for (const r of raw.slice().reverse()) {
+    const v = Number(r.net ?? r.profit) || 0;
+    net += v;
+    if (v >= 0) { wins += 1; gross += v; } else { losses += 1; loss += Math.abs(v); }
+    running += v;
+    curve.push(running);
+  }
+  const n = raw.length;
+  const pf = loss > 0 ? gross / loss : null;
+  let peak = curve.length ? curve[0] : 0, dd = 0;
+  for (const v of curve) { if (v > peak) peak = v; if (peak - v > dd) dd = peak - v; }
+
+  const tiles = [
+    { k: t("history.net"), v: F.num(net), col: net >= 0 ? "#2bd47d" : "#f4596c" },
+    { k: t("history.winrate"), v: `${F.num(n ? (wins / n) * 100 : 0)}%` },
+    { k: t("history.trades"), v: F.num(n, 0) },
+    { k: t("history.pf"), v: pf === null ? "-" : F.num(pf, 2) },
+    { k: t("history.record"), v: `${F.num(wins, 0)} / ${F.num(losses, 0)}` },
+    { k: t("bt.dd"), v: F.num(dd) },
+  ];
+
+  const rows = raw.map((x, i) => {
+    const side = String(x.type || x.side || "").toLowerCase();
+    const v = Number(x.net ?? x.profit) || 0;
+    return {
+      band: i % 2 === 1,
+      when: F.when(x.ts || x.time || x.ts_close),
+      side: btPdfSide(side, t),
+      buy: side === "buy",
+      lots: F.num(x.volume, 2),
+      entry: F.price(x.price_open, x.symbol),
+      exit: F.price(x.price_close, x.symbol),
+      pips: String(x.symbol || "-"),
+      pnl: F.num(v),
+      win: v >= 0,
+      why: String(x.strategy || x.source || x.comment || ""),
+    };
+  });
+
+  const first = raw.length ? raw[raw.length - 1] : null;
+  const last = raw.length ? raw[0] : null;
+  const span = first && last
+    ? `${F.when(first.ts || first.time)} → ${F.when(last.ts || last.time)}`
+    : "-";
+
+  return {
+    docTitle: t("history.pdf_title"),
+    runTitle: t("history.pdf_about"),
+    /* The ledger's own four facts. A report of every closed deal on
+       the account has no one symbol, no one timeframe and no one
+       strategy, and printing the backtest's headings over blanks
+       would be a document describing a run that never happened. */
+    facts: [
+      [t("history.account"), String((S.snap?.account || {}).login || "-")],
+      [t("history.trades"), F.num(n, 0)],
+      [t("bt.prov_window"), span],
+      [t("history.net"), F.num(net)],
+    ],
+    symbol: "",
+    timeframe: "",
+    strategy: "",
+    window: span,
+    stamp: F.stamp(),
+    tiles,
+    prop: null,
+    notes: [],
+    rows,
+    tradeCount: n,
+    curve,
+    startTxt: `${t("bt.start")} ${F.num(0)}`,
+    finalTxt: `${t("bt.final")} ${F.num(net)}`,
+    bars: [],
+  };
+}
+
+async function historyExportPdf(btn) {
+  const was = btn ? btn.textContent : "";
+  if (!histPdfRows().length) { toast(I18N.t("status.no_history")); return; }
+  if (btn) { btn.disabled = true; btn.textContent = I18N.t("bt.pdf_working"); }
+  try {
+    const blob = await AurionBtPdf.export({}, { data: (t, code) => histPdfData(t, code) });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `aurion-history-${new Date().toISOString().slice(0, 10)}.pdf`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 20000);
+    toast(I18N.t("bt.pdf_done"));
+  } catch (e) {
+    toast(I18N.t("bt.pdf_failed"));
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = was; }
+  }
+}
+
 async function loadHistory() {
   const box = $("h-body");
   if (!box) return;
@@ -19451,6 +19423,9 @@ async function loadHistory() {
     paintPnl();
     bindPnl();
   }
+  // Kept for the PDF: the report sums money and must not read the
+  // view model, where profit is blanked on entry rows and rounded.
+  S._histRaw = raw;
   const rows = raw.map(historyRowView);
   if (!rows.length) {
     S._histRows = "";

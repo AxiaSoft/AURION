@@ -193,14 +193,25 @@ check("the bands are painted BEHIND the candles",
   "painted with the other indicators it would be a sheet lying over the price, "
   + "the drawings and the position lines");
 
-check("a run of bars is one rectangle, not one per bar",
+check("a run of bars is one box, not one per bar",
   (() => {
     /* The METHOD, not the call site that appears before it. */
     const at = CHARTS.indexOf("  paintZoneIndicators(L) {");
-    const body = CHARTS.slice(at, at + 2400);
-    return /let from = -1;/.test(body) && (body.match(/fillRect\(/g) || []).length === 1;
+    const body = CHARTS.slice(at, at + 3600);
+    return /let from = -1;/.test(body) && (body.match(/ctx\.fill\(\)/g) || []).length === 1;
   })(),
-  "abutting translucent rectangles seam at every edge, so a nine-hour session reads as stripes");
+  "abutting translucent boxes seam at every edge, so a nine-hour session reads as stripes");
+
+/* And it is a box: a lane along the top rather than a curtain over
+   every price. Reported in those words - "it must be drawn as a box,
+   without taking the whole height". */
+check("a band does not take the whole height of the chart",
+  (() => {
+    const at = CHARTS.indexOf("  paintZoneIndicators(L) {");
+    const body = CHARTS.slice(at, at + 3600);
+    return /const laneH =/.test(body) && !/fillRect\(x0, top, w, height\)/.test(body);
+  })(),
+  "three full-height washes tint every candle, and the overlap twice");
 
 check("the normal indicator pass skips a zone so it is not drawn twice",
   /if \(plot\.kind === "zone"\) return;/.test(CHARTS));

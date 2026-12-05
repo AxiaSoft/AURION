@@ -2627,18 +2627,32 @@ class CandleChart {
       const zones = def.plots.filter((p) => p.kind === "zone");
       if (!zones.length) continue;
       const out = this.indicatorValues(ind, L.rows, L.start);
-      /* How many bands are lit at once decides how deep each one is
-         drawn: three overlapping washes at the same alpha turn the
-         overlap into a muddy block, and the overlap - London and New
-         York together - is the part worth seeing. */
-      const top = L.plotT;
-      const height = Math.max(1, L.plotB - L.plotT);
+      /* A ribbon, not a curtain.
+         Reported: the bands "must be drawn as a box, without taking
+         the whole height". Full-height washes behind the candles put
+         a tint over every price on the chart and three of them put a
+         tint over a tint; what the trader needs from a session is
+         WHEN it ran, which is a horizontal fact and needs no height
+         at all. So each session gets a short lane of its own along
+         the top of the plot, and the lanes stack rather than
+         overlap - London and New York sharing four hours is then two
+         boxes side by side in the same column, which is the honest
+         picture and a readable one. */
+      const lane = 16;
+      const gap = 3;
+      const top = L.plotT + 6;
+      const room = Math.max(0, L.plotB - top - 6);
+      /* On a very short pane the lanes shrink before they are
+         dropped: half a ribbon still says when the session ran. */
+      const laneH = Math.max(6, Math.min(lane, (room - gap * (zones.length - 1)) / zones.length));
       ctx.save();
       let slot = 0;
       for (const plot of zones) {
         const on = out[plot.key];
-        if (!Array.isArray(on)) continue;
+        if (!Array.isArray(on)) { slot += 1; continue; }
         const col = this.plotColor(plot.color, ind);
+        const y = top + slot * (laneH + gap);
+        if (y + laneH > L.plotB) break;
         const runs = [];
         let from = -1;
         for (let i = 0; i <= on.length; i++) {
@@ -2650,41 +2664,33 @@ class CandleChart {
           const x0 = Math.round(L.xOf(a) - L.bw / 2) + 0.5;
           const x1 = Math.round(L.xOf(b) + L.bw / 2) + 0.5;
           const w = Math.max(1, x1 - x0);
-          /* The rectangle itself. One fill for the whole run rather
-             than one per bar - abutting translucent rectangles leave
-             a seam at every edge, and a nine-hour session drawn bar
-             by bar reads as a striped block instead of a session. */
-          ctx.globalAlpha = 0.085;
+          /* One rounded box per run. Per-bar rectangles leave a seam
+             at every edge where the compositor rounds, and a
+             nine-hour session then reads as a striped block. */
+          const r = Math.min(4, laneH / 2, w / 2);
+          ctx.beginPath();
+          if (typeof ctx.roundRect === "function") ctx.roundRect(x0, y, w, laneH, r);
+          else ctx.rect(x0, y, w, laneH);
+          ctx.globalAlpha = 0.22;
           ctx.fillStyle = col;
-          ctx.fillRect(x0, top, w, height);
-          /* Its two edges, which is what makes it a rectangle and not
-             a smudge: the open and the close of the session are exact
-             times and the chart should say so. */
-          ctx.globalAlpha = 0.55;
+          ctx.fill();
+          ctx.globalAlpha = 0.75;
           ctx.strokeStyle = col;
           ctx.lineWidth = 1;
-          ctx.beginPath();
-          ctx.moveTo(x0, top); ctx.lineTo(x0, top + height);
-          ctx.moveTo(x0 + w, top); ctx.lineTo(x0 + w, top + height);
           ctx.stroke();
-          /* A cap along the top, so the three sessions are told apart
-             at a glance without reading the labels. Each band gets
-             its own row, which is also how an overlap stays legible. */
-          const capY = top + 1 + slot * 4;
-          ctx.globalAlpha = 0.9;
-          ctx.fillStyle = col;
-          ctx.fillRect(x0, capY, w, 2);
-          /* The name, only when it fits. Clipped text is worse than
-             no text, and a one-bar sliver of a session at the edge of
-             the window is exactly where it would not fit. */
+          /* The name inside its own box, which is where a label
+             belongs when the box is only sixteen pixels tall. Text
+             that does not fit is not drawn: a clipped word is worse
+             than none, and a one-bar sliver at the edge of the
+             window is exactly where it would not fit. */
           const text = String(plot.label || plot.key || "").toUpperCase();
-          if (text && w >= 58) {
-            ctx.globalAlpha = 0.85;
+          if (text && w >= 58 && laneH >= 11) {
+            ctx.globalAlpha = 0.95;
             ctx.font = "600 9px IBM Plex Mono, Vazirmatn, monospace";
             ctx.textAlign = "center";
-            ctx.textBaseline = "top";
+            ctx.textBaseline = "middle";
             ctx.fillStyle = col;
-            ctx.fillText(text, x0 + w / 2, capY + 4);
+            ctx.fillText(text, x0 + w / 2, y + laneH / 2 + 0.5);
           }
         }
         slot += 1;

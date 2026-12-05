@@ -2321,14 +2321,6 @@ input[type=range]{width:100%;accent-color:var(--cyan);height:28px;cursor:pointer
   display:inline-block;margin-inline-start:8px;font-size:10px;padding:2px 8px;border-radius:999px;
   border:1px solid rgba(232,192,122,.4);color:var(--gold);
 }
-.st-broken{margin-top:14px;border-inline-start:3px solid var(--bad)}
-.st-broken-row{
-  display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline;
-  padding:8px 0;border-top:1px solid var(--line)
-}
-.st-broken-row:first-of-type{border-top:0}
-.st-broken-row b{color:var(--ink)}
-.st-broken-why{font-size:12px;color:var(--bad);overflow-wrap:anywhere}
 
 .st-upload{margin-top:14px}
 .st-upload input[type=file]{font-size:13px;color:var(--muted)}
@@ -2648,7 +2640,7 @@ input[type=range]{width:100%;accent-color:var(--cyan);height:28px;cursor:pointer
    not part of vh, and the last few lines of code were under it. */
 .st-page{
   position:fixed; inset:0; z-index:6400;
-  display:grid; grid-template-rows:auto minmax(0,1fr);
+  display:grid; grid-template-rows:auto minmax(0,1fr) auto;
   block-size:100dvh;
   background:rgb(var(--s1));
   background-image:linear-gradient(180deg, rgb(var(--s2) / .65), rgb(var(--s1)));
@@ -2665,15 +2657,91 @@ input[type=range]{width:100%;accent-color:var(--cyan);height:28px;cursor:pointer
 .st-page-id .sub{overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
 .st-page-tools{display:flex; align-items:center; gap:8px; flex-wrap:wrap}
 .st-page-note{opacity:.7; font-variant-numeric:tabular-nums}
-.st-page-body{display:flex; min-block-size:0; padding:10px 12px 14px}
+.st-page-body{
+  display:flex; min-block-size:0; gap:0;
+  padding:0;
+  background:rgb(var(--s1));
+}
 .st-page-body > #st-code-wrap{display:flex; flex:1 1 auto; min-block-size:0; min-width:0}
+
+/* The line numbers. A plain pre column scrolled in step with the
+   textarea - no second editor, no library, and nothing that can
+   disagree with the text it is numbering because it is generated
+   from that same string. */
+.st-gutter{
+  flex:none; overflow:hidden;
+  padding:12px 10px 12px 14px;
+  margin:0;
+  font-family:"IBM Plex Mono",ui-monospace,monospace;
+  font-size:13px; line-height:1.6;
+  text-align:end; white-space:pre;
+  color:var(--faint); opacity:.65;
+  background:rgb(var(--s2) / .45);
+  border-inline-end:1px solid var(--line);
+  user-select:none;
+  font-variant-numeric:tabular-nums;
+}
+.st-gutter[hidden]{display:none}
+
+/* The editor's own options: a toolbar of plain chips, not buttons
+   competing with Save. */
+.st-ide-opts{
+  display:flex; align-items:center; gap:4px;
+  padding:3px; border-radius:10px;
+  border:1px solid var(--line);
+  background:rgb(var(--s1) / .6);
+}
+.st-ide-opt{
+  min-block-size:26px; padding:0 9px;
+  border:0; border-radius:8px;
+  background:transparent; color:var(--muted);
+  font:inherit; font-size:11.5px; font-weight:600; cursor:pointer;
+  transition:background .12s ease, color .12s ease;
+}
+.st-ide-opt:hover{background:rgb(var(--s8) / .9); color:var(--ink)}
+.st-ide-opt.on{background:rgb(var(--accent-rgb) / .2); color:var(--accent-readable, var(--accent))}
+.st-ide-sep{inline-size:1px; block-size:16px; background:var(--line)}
+.st-ide-tab{display:flex; align-items:center; gap:6px; padding-inline:6px; font-size:11.5px; color:var(--muted)}
+.st-ide-sel{
+  min-block-size:24px; padding:0 4px;
+  border:1px solid var(--line); border-radius:7px;
+  background:rgb(var(--s1)); color:var(--ink); font:inherit; font-size:11.5px;
+}
+.st-page-dot{
+  inline-size:9px; block-size:9px; border-radius:999px; flex:none;
+  background:var(--accent); box-shadow:0 0 0 3px rgb(var(--accent-rgb) / .16);
+}
+.st-page-lang{
+  padding:2px 8px; border-radius:999px;
+  border:1px solid var(--line); background:rgb(var(--s2) / .7);
+  font-size:11px; color:var(--muted);
+}
+/* The status bar, the way every editor ends: where the caret is, how
+   big the file is, and how to save without reaching for the mouse. */
+.st-page-bar{
+  display:flex; align-items:center; gap:14px;
+  padding:5px 14px;
+  border-block-start:1px solid var(--line);
+  background:rgb(var(--s2) / .6);
+  font-size:11.5px; color:var(--muted);
+  font-variant-numeric:tabular-nums;
+}
+.st-page-bar .st-bar-sp{flex:1 1 auto}
+html[dir="rtl"] .st-gutter{text-align:start}
 /* The editor fills the page. The card-bound height is a floor there and
    a ceiling here, so both are stated rather than one being tuned to
    suit the other. */
 .st-page-body .st-src{
   flex:1 1 auto; min-block-size:0; block-size:100%;
   margin-top:0; resize:none;
+  padding:12px 14px;
+  border:0; border-radius:0;
+  background:transparent;
+  line-height:1.6;
+  tab-size:4;
+  font-family:"IBM Plex Mono",ui-monospace,monospace;
 }
+.st-page-body .st-src:focus{outline:0; box-shadow:none}
 /* Nothing behind the editor page may scroll, or a flick on the textarea
    drags the desk underneath it. */
 body.st-page-open{overflow:hidden}
@@ -2685,7 +2753,9 @@ body.st-page-open{overflow:hidden}
      name and the line count are the first things to give up room. */
   .st-page-id .sub{max-inline-size:40vw}
   .st-page-note{display:none}
-  .st-page-body{padding:8px}
+  .st-page-body{padding:0}
+  .st-ide-opts{display:none}
+  .st-gutter{padding-inline:6px 6px; font-size:12px}
   .st-page-body .st-src{font-size:12px; line-height:1.45}
 }
 
@@ -2994,8 +3064,9 @@ body.st-page-open{overflow:hidden}
 .cal-seg button.on{opacity:1;color:var(--ink);font-weight:600;background:rgb(var(--accent-rgb) / .14)}
 .cal-seg button:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 
-/* status strip ---------------------------------------------------- */
-.cal-status{display:flex;flex-wrap:wrap;gap:8px}
+/* The status chips, now inside the header container beside the
+   calendar switch rather than on a strip of their own below it. */
+.cal-status{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
 /* Filled, never an outline. A chip with a transparent middle reads as a
    placeholder waiting for a value, which is exactly what the desk was
    told it looked like. */
@@ -3338,6 +3409,7 @@ body.st-page-open{overflow:hidden}
   .cal-nav{flex:1 1 auto;justify-content:space-between}
   .cal-now{flex:1 1 auto;text-align:center}
   .cal-segs{width:100%}
+  .cal-status{width:100%}
   .cal-seg{flex:1 1 auto}
   .cal-seg button{flex:1 1 0;padding:0 6px;text-align:center}
   .cal-pane{padding:8px}
@@ -6183,22 +6255,6 @@ html[dir="rtl"] .ct-side span{letter-spacing:0;text-transform:none;font-size:12p
   color:var(--muted);font-size:12px;flex:none;
   font-family:"IBM Plex Mono",monospace;
 }
-/* The live bid, in the row and on the closed button.
-   Tabular figures and a reserved width, so a list of a dozen
-   instruments does not reflow every time one of them ticks - the
-   whole point of showing the prices here is that the eye can scan
-   down a steady column. */
-.sympick-px{
-  flex:none;margin-inline-start:auto;
-  font-family:"IBM Plex Mono",monospace;font-size:12px;font-weight:600;
-  font-variant-numeric:tabular-nums;font-feature-settings:"tnum" 1;
-  color:var(--muted);
-  transition:color .45s ease;
-}
-.sympick-row .sympick-px{margin-inline-start:0}
-.sympick-btn .sympick-px{color:var(--ink);opacity:.8}
-.sympick-px.is-up{color:var(--candle-up, var(--ok))}
-.sympick-px.is-down{color:var(--candle-down, var(--bad))}
 .sympick-none{padding:16px 12px;text-align:center;color:var(--muted);font-size:13px}
 
 /* ------------------------------------------------------------------
@@ -6778,22 +6834,6 @@ html[dir="rtl"] .set-back-fab svg{transform:scaleX(-1)}
 .set-back-fab:hover{transform:translateY(-2px);box-shadow:0 14px 32px rgb(0 0 0 / .4)}
 .set-back-fab:active{transform:translateY(1px)}
 .set-back-fab:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
-
-/* The backtest's own robot settings: a short form, because it is four
-   decisions and not a settings page. */
-.btr-warn{
-  display:flex;align-items:center;gap:8px;
-  margin:0 0 14px;padding:10px 12px;border-radius:12px;
-  background:rgb(var(--accent-rgb) / .09);
-  border:1px solid rgb(var(--accent-rgb) / .22);
-  color:var(--ink);
-}
-.btr-warn svg{inline-size:16px;block-size:16px;flex:none;color:var(--accent)}
-.btr-form{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(220px,1fr))}
-.btr-foot{display:flex;flex-wrap:wrap;gap:10px;margin-block-start:18px}
-/* The settings a run will actually use, said on the backtest page so
-   the trader does not have to open the page to remember them. */
-.bt-robot-caps{display:flex;flex-wrap:wrap;gap:6px;margin-block-start:8px}
 
 /* Prop mode in the backtest form. */
 .bt-prop{
