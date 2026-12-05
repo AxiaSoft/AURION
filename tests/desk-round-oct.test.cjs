@@ -17,6 +17,8 @@ const APP = read("apps/web/js/app.js");
 const CSS = read("apps/web/css/app.css");
 const CAL = read("apps/web/js/calendar.js");
 const CHARTS = read("apps/web/js/charts.js");
+const TOOLS = read("apps/web/js/chart-tools.js");
+const TVCSS = read("apps/web/css/chart.css");
 const TRADER = read("engine/aurion/runtime/trader.py");
 const PACKS = ["en", "fa", "ar"].map((c) => [c, JSON.parse(read(`lang/${c}.json`))]);
 
@@ -242,6 +244,43 @@ check("and hold no gradient either",
 check("the generic button keeps its own look",
   /gradient/.test(rule(".btn")),
   "the override leaked onto every button on the desk");
+
+/* 8. the chart stage: one viewer, one transport, no numbers. */
+check("every replayed chart gets the speed control",
+  /data-cell-cmd="speed"/.test(APP) && /data-cell-speed=/.test(APP)
+  && /cmd === "speed"/.test(APP),
+  "one chart on the stage had the replay options and the other did not");
+check("a speed chosen mid-run re-arms the clock at the new rate",
+  /if \(cv\._rep\.timer\) \{[\s\S]{0,160}cellReplay\(n, "play"\);/.test(APP));
+check("the speed press carries its value through the delegate",
+  /cellReplay\(Number\(b\.dataset\.cellRep\), b\.dataset\.cellCmd, b\.dataset\.cellSpeed\)/.test(APP));
+check("no chart header prints numbers any more",
+  !/data-cell-last/.test(TOOLS) && !/data-cell-chg/.test(TOOLS)
+  && !/paintQuote/.test(TOOLS.replace(/paintQuote is gone[\s\S]{0,120}/, "")),
+  "a price and a percentage beside an interval picker in a 4-chart header");
+check("and the desk no longer computes one for it",
+  !/function paintChartQuote/.test(APP)
+  && !/\n\s*AurionChartUI\.quote\(/.test(APP));
+check("the instrument picker is shaped like the interval picker",
+  /\.tv-cell-sym,\n\.tv-cell-tf \{/.test(TVCSS),
+  "a transparent title next to a plated select");
+check("the interval picker is as wide as its word",
+  /inline-size: fit-content/.test(TVCSS) && !/inline-size: 62px/.test(TVCSS));
+check("a companion chart is drawn on the same surface as the desk chart",
+  (() => {
+    const box = TVCSS.slice(TVCSS.indexOf(".tv-cell-box {"), TVCSS.indexOf(".tv-cell-box canvas"));
+    const main = TVCSS.slice(TVCSS.indexOf(".tv-stage .chart-box {"), TVCSS.indexOf(".tv-stage .chart-box canvas"));
+    return /background: rgba\(0, 0, 0, \.18\)/.test(box) && /background: rgba\(0, 0, 0, \.18\)/.test(main);
+  })(),
+  "the arrangement's charts came up paler than the one on the desk");
+check("and it is given the desk chart's own settings",
+  /function matchDeskChart\(chart\)/.test(APP)
+  && /chart\.setType\(main\.type\)/.test(APP)
+  && /chart\.setGrid\(main\.grid\)/.test(APP)
+  && /chart\.setLogScale\(sc\.log\)/.test(APP),
+  "Heikin-Ashi on a log scale in one frame, default candles in the next");
+check("the companions are re-matched on every snapshot, not only when built",
+  /matchDeskChart\(cell\.canvas\._splitChart\)/.test(APP));
 
 console.log(`\n${bad ? bad + " failed" : "all good"}`);
 process.exit(bad ? 1 : 0);

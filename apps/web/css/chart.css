@@ -563,7 +563,10 @@ html[dir="rtl"] .tv-flyout { transform: translateX(6px) }
   flex: 1;
   height: auto;
   border-radius: 0;
-  background: transparent;
+  /* The same surface a companion cell is given below, so the first
+     chart and the ones an arrangement adds are one viewer with one
+     background rather than a dark chart beside three pale ones. */
+  background: rgba(0, 0, 0, .18);
 }
 /* The canvas is taken out of the layout entirely.
    A canvas has an intrinsic size, and the engine rewrites that size whenever
@@ -2772,9 +2775,20 @@ body.ea-offline .chart-box::after {
 }
 .tv-cell-sym:hover, .tv-cell-tf:hover { background: rgb(255 255 255 / .09) }
 .tv-cell-sym:focus-visible, .tv-cell-tf:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px }
-.tv-cell-tf { flex: none; inline-size: 62px }
-.tv-cell-last { font-size: 12px; font-variant-numeric: tabular-nums }
-.tv-cell-box { position: relative; flex: 1 1 auto; min-block-size: 0 }
+.tv-cell-tf { flex: none; inline-size: fit-content }
+/* The surface a companion chart is drawn on.
+ *
+ * Reported: the charts that come up for an arrangement look like a
+ * different chart viewer - the main one is darker, these are lighter.
+ * They were never a different viewer; they are the same CandleChart
+ * on a box that had no surface of its own, so the cell's own panel
+ * tint showed through where the main chart has the chart surface
+ * under it. The same surface is stated here, so a chart put up by an
+ * arrangement is the desk's chart in a smaller frame. */
+.tv-cell-box {
+  position: relative; flex: 1 1 auto; min-block-size: 0;
+  background: rgba(0, 0, 0, .18);
+}
 .tv-cell-box canvas { position: absolute; inset: 0; inline-size: 100%; block-size: 100% }
 
 
@@ -3020,7 +3034,12 @@ html[data-glass="off"] .tv-rail { background: none }
 .tv-cell-foot .tvr-track { display: none }
 .tv-cell-foot .tvr-seek, .tvr-strip .tvr-seek { flex: 1 1 auto; min-inline-size: 80px; margin: 0 }
 .tv-cell-foot .tvr-keys, .tvr-strip .tvr-keys { flex: none; display: flex; gap: 2px }
-.tv-cell-foot .tvr-speed { flex: none; order: 4 }
+.tv-cell-foot .tvr-speed, .tvr-strip .tvr-speed {
+  flex: none; order: 4; margin: 0; gap: 2px;
+}
+.tv-cell-foot .tvr-speed button, .tvr-strip .tvr-speed button {
+  flex: none; min-block-size: 24px; padding: 0 6px;
+}
 .tv-cell-foot .tvr-exit, .tvr-strip .tvr-exit {
   flex: none; order: 5; inline-size: auto; margin: 0; padding: 0 10px; block-size: 28px;
 }
@@ -3046,26 +3065,48 @@ html[data-glass="off"] .tv-rail { background: none }
 .tvl-row .tv-icon.tiny { opacity: .65 }
 .tvl-row:hover .tv-icon.tiny, .tvl-row .tv-icon.tiny:focus-visible { opacity: 1 }
 
-/* The instrument caption on a chart: a button that reads as a title. */
-.tv-cell-sym {
-  display: inline-flex; align-items: center; gap: 4px;
-  max-inline-size: 45%;
-  padding: 2px 6px; border: 0; border-radius: 8px;
-  background: transparent; color: var(--ink);
-  font: inherit; font-weight: 700; font-size: 12px;
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+/* The instrument picker wears the interval picker's clothes.
+ *
+ * Reported, and fairly: the symbol picker should look like the
+ * interval picker and should never have been changed away from it.
+ * They are the same kind of control - one chart, one choice out of a
+ * list - and they sit next to each other, so a transparent title
+ * beside a plated select read as a heading that happened to be
+ * clickable. Only the shape is shared; the instrument keeps its
+ * searchable menu, because the instrument list is hundreds long and
+ * the interval list is twelve.
+ *
+ * Same plate, same height, same radius, same type size. The
+ * instrument stays the heavier of the two because it is what the
+ * chart IS, and it may be elided - an interval never needs to be. */
+.tv-cell-sym,
+.tv-cell-tf {
+  flex: none;
+  block-size: 24px; padding: 0 6px;
+  border: 0; border-radius: 8px;
+  background: rgb(255 255 255 / .06);
+  color: var(--ink);
+  font: inherit; font-size: 11px;
   cursor: pointer;
 }
-.tv-cell-sym:hover { background: rgb(255 255 255 / .09) }
+.tv-cell-sym {
+  display: inline-flex; align-items: center; gap: 4px;
+  max-inline-size: 45%; font-weight: 700;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.tv-cell-sym:hover, .tv-cell-tf:hover { background: rgb(255 255 255 / .11) }
 .tv-cell-sym .tv-sym-caret { inline-size: 12px; block-size: 12px; flex: none; opacity: .6 }
 .tv-cell-sym .tv-sym-caret.down { transform: rotate(90deg) }
+/* As wide as the word in it, and no wider.
+   It was pinned to 62px for "M15" - a fixed width chosen for the
+   longest label, carried by every chart whatever its interval, next
+   to a price block that has since gone. fit-content with a ceiling
+   keeps it honest at both ends. */
 .tv-cell-tf {
-  flex: none; block-size: 24px; padding: 0 4px;
-  border: 0; border-radius: 8px;
-  background: rgb(255 255 255 / .06); color: var(--muted);
-  font: inherit; font-size: 11px; cursor: pointer;
+  color: var(--muted);
+  inline-size: fit-content; max-inline-size: 76px;
+  padding-inline-end: 4px;
 }
-.tv-cell-last { font-size: 12px }
 
 /* ==========================================================================
    ONE CHART OR FOUR, AND NO DIFFERENCE BETWEEN THEM
