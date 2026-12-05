@@ -75,7 +75,7 @@ console.log("\nThe side panel's tabs");
 
 check("a tab carries an icon",
   /svg\(I\[ico\] \|\| I\.panel, "tvd-tab-i"\)/.test(TOOLS)
-  && /\["watch", tt\("chart\.watchlist", "Watchlist"\), "tvd-watch", "eye"\]/.test(TOOLS));
+  && /\["activity", tt\("chart\.activity", "Activity"\), "tvd-activity", "clock"\]/.test(TOOLS));
 
 check("every tab has one, including the ticket",
   (() => {
@@ -87,8 +87,12 @@ check("every tab has one, including the ticket",
     const body = TOOLS.slice(at, at + 3000);
     const rows = [...body.matchAll(/\["(\w+)", tt\([^;]*?\), "tvd-[\w-]+", "(\w+)"\]/g)];
     const ids = rows.map((m) => m[1]);
-    return ["watch", "activity", "objects", "props", "trade"]
-      .every((id) => ids.includes(id)) && !ids.includes("replay");
+    /* Watch is no longer one of them either: the watchlist was taken
+       out of the panel - the instrument picker in each chart's header
+       answers the same question, searchably. */
+    return ["activity", "objects", "props", "trade"]
+      .every((id) => ids.includes(id))
+      && !ids.includes("replay") && !ids.includes("watch");
   })());
 
 check("the word is kept as the name, not thrown away",

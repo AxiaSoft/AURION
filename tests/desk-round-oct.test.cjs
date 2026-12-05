@@ -279,8 +279,64 @@ check("and it is given the desk chart's own settings",
   && /chart\.setGrid\(main\.grid\)/.test(APP)
   && /chart\.setLogScale\(sc\.log\)/.test(APP),
   "Heikin-Ashi on a log scale in one frame, default candles in the next");
-check("the companions are re-matched on every snapshot, not only when built",
-  /matchDeskChart\(cell\.canvas\._splitChart\)/.test(APP));
+
+/* 9. the selected chart, full screen, and the panel. */
+check("the Properties pane reads the chart that was selected",
+  /const sel = targetChart\(\) \|\| ui\.chart;/.test(TOOLS)
+  && /const d = sel && sel\.selected;/.test(TOOLS),
+  "a setting changed on the picked chart landed on cell one");
+check("and its switches write to that chart too",
+  (() => {
+    const at = TOOLS.indexOf('const pane = e.target.closest && e.target.closest("#tvd-props");');
+    const body = TOOLS.slice(at, at + 1400);
+    return /const pc = targetChart\(\) \|\| c;/.test(body)
+      && /pc\.setGrid\(!on\)/.test(body) && /pc\.setLogScale\(!on\)/.test(body)
+      && !/\bc\.setGrid\(/.test(body);
+  })());
+check("picking a chart repaints the settings for it",
+  /renderProps\(\); \} catch \(e\) \{ \/\* the pane may not be built yet/.test(TOOLS));
+check("a companion keeps the settings it is given by hand",
+  (() => {
+    const at = APP.indexOf("function syncChartSplit()");
+    return !/matchDeskChart/.test(APP.slice(at, at + 900))
+      && /if \(!cv\._splitChart\) \{[\s\S]{0,420}matchDeskChart\(cv\._splitChart\);/.test(APP);
+  })(),
+  "re-matching on every tick undid the trader's own choice a second later");
+
+check("a full-screen chart sends its header to the page bar",
+  /function placeHeaders\(cells\)/.test(TOOLS)
+  && /const up = count <= 1 \? 1 : max;/.test(TOOLS)
+  && /placeHeaders\(\);/.test(TOOLS));
+check("...except the way out of it, which stays on the chart",
+  /btn\.classList\.add\("tv-cell-maxfloat"\)/.test(TOOLS)
+  && /\.tv-cell-maxfloat \{/.test(TVCSS));
+check("the one-chart layout offers no full-screen button at all",
+  /if \(btn\) btn\.hidden = count <= 1;/.test(TOOLS)
+  && /\[data-cell-max\]\[hidden\] \{ display: none \}/.test(TVCSS),
+  "the stage-scoped rule missed it once the header moved into the bar");
+check("the move is animated, and stops being animated when motion is turned down",
+  /@keyframes tvHeadFly/.test(TVCSS)
+  && /\.tv-cell-top\.is-flying \{ animation: tvHeadFly/.test(TVCSS)
+  && /\.tv-cell-top\.is-flying \{ animation: none !important \}/.test(TVCSS)
+  && /function flyHeader\(head\)/.test(TOOLS));
+
+check("the two pickers are one size",
+  /\.tv-cell-sym, \.tv-cell-tf \{ block-size: 24px; font-size: 11px/.test(TVCSS)
+  && /appearance: none; -webkit-appearance: none;/.test(TVCSS),
+  "a native select is drawn with its own padding, so the same CSS was not the same size");
+
+check("glass off means opaque on the chart page, not blur-less and see-through",
+  (() => {
+    const at = TVCSS.indexOf('html[data-glass="off"] .tv-cell,');
+    const body = TVCSS.slice(at, at + 700);
+    return at > 0 && /\.tv-menu,/.test(body) && /\.tv-cell-foot,/.test(body)
+      && /background: rgb\(var\(--s6\)\);/.test(body)
+      && /html\[data-glass="off"\] \.tv-cell-box/.test(TVCSS);
+  })(),
+  "the switch only ever removed the blur; the alpha stayed");
+
+check("the side panel has no watchlist",
+  !/tvd-watch/.test(TOOLS) && !/function paintWatch\(/.test(TOOLS));
 
 console.log(`\n${bad ? bad + " failed" : "all good"}`);
 process.exit(bad ? 1 : 0);

@@ -19821,7 +19821,6 @@ function applyChartLevels(force) {
      on this desk, so it is called whenever the levels move, which is
      what the rest of this function exists to notice. */
   paintChartPositions(allPos, allOrd, symbol);
-  paintChartWatchlist();
   /* The companion charts are fed from the same place and on the same
      beat as the main one, so a split stage does not have one live
      chart and three stale ones. */
@@ -19833,11 +19832,11 @@ function applyChartLevels(force) {
    instrument and an interval in the same strip. paintChartQuote was
    the only caller of AurionChartUI.quote, and both went together. */
 
-/** The live symbols, as a list beside the chart. */
-function paintChartWatchlist() {
-  if (typeof AurionChartUI === "undefined" || !AurionChartUI.watchlist) return;
-  AurionChartUI.watchlist(watchRowsHtml());
-}
+/* The side panel's watchlist is gone, so nothing is handed one. The
+   desk still builds watchRowsHtml() for the live-ticks list on the
+   execution page; only the chart panel's copy of it has been taken
+   out. */
+
 
 /* Collapsed state of the on-chart panel, remembered across views. */
 
@@ -20335,9 +20334,14 @@ async function loadSplitCell(cv, symbol, timeframe) {
   const key = symbol + "." + timeframe;
   if (cv._splitKey === key && cv._splitChart) { paintSplitTick(cv, symbol); return; }
   cv._splitKey = key;
-  if (!cv._splitChart) cv._splitChart = new CandleChart(cv);
+  if (!cv._splitChart) {
+    cv._splitChart = new CandleChart(cv);
+    /* Only here. A chart that has been on screen may have been set
+       by hand since, and the trader's own choice outranks the one it
+       was born with. */
+    matchDeskChart(cv._splitChart);
+  }
   syncChartPrecision(cv._splitChart, symbol);
-  matchDeskChart(cv._splitChart);
   const held = cachedCandlesFor(symbol, timeframe);
   if (held && held.length) {
     cv._splitAll = held;
@@ -20370,6 +20374,12 @@ async function loadSplitCell(cv, symbol, timeframe) {
  * every other frame. Nothing is copied that belongs to ONE chart -
  * the bars, the drawings, the scroll position, the indicators and
  * their parameters - only how a chart is drawn.
+ *
+ * Once only, when the chart is built. Re-applying it on every
+ * snapshot made the arrangement's charts un-settable: a trader who
+ * selected the second chart and turned its grid off had it turned
+ * back on by the next tick, which is exactly the "my settings land on
+ * the other chart" the desk was reported for.
  */
 function matchDeskChart(chart) {
   const main = S.chart;
@@ -20548,7 +20558,6 @@ function syncChartSplit() {
   const st = S._split;
   if (!st || !Array.isArray(st.cells)) return;
   st.cells.forEach((cell) => {
-    if (cell && cell.canvas && cell.canvas._splitChart) matchDeskChart(cell.canvas._splitChart);
     if (!cell || !cell.on || !cell.canvas || !cell.canvas.isConnected) return;
     const sel = cell.canvas.closest(".tv-cell");
     const symbol = sel?.querySelector("[data-cell-sym]")?.value || "";

@@ -759,12 +759,13 @@
        this one moves the chart to then. Activity next to it, because
        the two are the panel's "state of the world" half; Objects and
        Properties are the editing half. */
+    /* No watchlist pane. Asked for directly: take the watchlist out of
+       the side panel. Every instrument it listed is already reachable
+       from the instrument picker in a chart's own header - which is a
+       searchable list rather than whatever happens to be ticking -
+       and the arrangement can hold four of them side by side, which
+       is the watchlist's own job done properly. */
     const tabs = [
-      /* The watchlist first. It is the only pane that answers "what
-         else is moving" - everything else in this panel is about the
-         chart already on screen - and it is how a trader changes
-         chart without going back to the grid or opening a menu. */
-      ["watch", tt("chart.watchlist", "Watchlist"), "tvd-watch", "eye"],
       ["activity", tt("chart.activity", "Activity"), "tvd-activity", "clock"],
       ["objects", tt("chart.objects", "Objects"), "tvd-objects", "layers"],
       ["props", tt("chart.properties", "Properties"), "tvd-props", "settings"],
@@ -869,7 +870,6 @@
            only where that element lives has moved. -->
       ${pane("activity", "tvd-activity", "", `<div class="tv-hint" id="tv-hint" hidden></div>
         <p class="tvd-empty" id="tvd-activity-idle">${esc(tt("chart.activity_idle", "Nothing running. Downloads and strategy analysis are reported here."))}</p>`)}
-      ${pane("watch", "tvd-watch", "tvd-watch-pane", `<div class="tvw" id="tv-watch"></div>`)}
       ${pane("objects", "tvd-objects")}
       ${pane("props", "tvd-props")}
       <!-- The order ticket, and nothing else. It used to be preceded
@@ -1193,7 +1193,7 @@
     const sel = targetChart() || ui.chart;
     return CHART_TYPES.map((t) => `<button type="button" class="tvm-row${t.id === sel.type ? " on" : ""}" data-pick-type="${t.id}">
       ${svg(I[t.icon], "tvm-ico")}<span>${esc(nameOf("type", t))}</span>
-      ${t.id === ui.chart.type ? svg(I.tick, "tvm-tick") : ""}</button>`).join("");
+      ${t.id === (sel || ui.chart).type ? svg(I.tick, "tvm-tick") : ""}</button>`).join("");
   }
 
   function menuIndicators(query) {
@@ -1530,14 +1530,87 @@
    * for it to be distinguished from.
    */
   function placeMainHeader(cells) {
-    const head = document.querySelector('[data-cell-top="1"]');
+    placeHeaders(cells);
+  }
+
+  /**
+   * Where each chart's header lives: its own chart, or the page bar.
+   *
+   * Two cases send a header upstairs, and they are the same case.
+   * With a single chart there is nothing for the header to be
+   * distinguished from, and with one chart maximised there is nothing
+   * else on screen - either way the page bar and the chart header are
+   * two strips describing the one chart, and the lower one is just
+   * height taken off the candles.
+   *
+   * Asked for in those words: when a chart is put full screen,
+   * everything should move up into the header except the full-screen
+   * button itself, and move back down when the arrangement returns.
+   * So the button is left behind, on the chart, as the way back - a
+   * control that moved into the bar with everything else would be a
+   * "leave full screen" button in the one place that gives no hint
+   * which chart it would leave.
+   *
+   * The elements are MOVED, never rebuilt. The selects keep their
+   * values, the replay button keeps its state, and the handlers are
+   * delegated from the stage and the bar alike, so nothing has to be
+   * rebound on the way.
+   */
+  function placeHeaders(cells) {
+    const stage = $("tv-stage");
     const slot = $("tv-solo");
-    const cell = document.querySelector(".tv-cell-main");
-    if (!head || !slot || !cell) return;
-    const solo = Number(cells) <= 1;
-    if (solo && head.parentElement !== slot) slot.appendChild(head);
-    if (!solo && head.parentElement !== cell) cell.insertBefore(head, cell.firstChild);
-    head.classList.toggle("is-solo", solo);
+    if (!stage || !slot) return;
+    const open = [...stage.querySelectorAll(".tv-cell")].filter((el) => !el.hidden);
+    const count = Number(cells) || open.length || 1;
+    const max = Number(stage.dataset.max) || 0;
+    /* One chart on the stage: cell one. One chart maximised: that
+       one. Otherwise every header stays with its own chart. */
+    const up = count <= 1 ? 1 : max;
+
+    open.forEach((cell) => {
+      const n = Number(cell.dataset.cell);
+      const head = document.querySelector(`[data-cell-top="${n}"]`);
+      if (!head) return;
+      const btn = document.querySelector(`[data-cell-max="${n}"]`);
+      /* With a single chart there is no arrangement to come back to,
+         so there is nothing for the button to say. Reported: the
+         full-screen button is still there in the one-chart layout. */
+      if (btn) btn.hidden = count <= 1;
+      const solo = n === up;
+      if (solo) {
+        if (btn && btn.parentElement !== cell) {
+          btn.classList.add("tv-cell-maxfloat");
+          cell.appendChild(btn);
+        }
+        if (head.parentElement !== slot) { slot.appendChild(head); flyHeader(head); }
+      } else {
+        if (btn && btn.classList.contains("tv-cell-maxfloat")) {
+          btn.classList.remove("tv-cell-maxfloat");
+          head.appendChild(btn);
+        }
+        if (head.parentElement !== cell) { cell.insertBefore(head, cell.firstChild); flyHeader(head); }
+      }
+      head.classList.toggle("is-solo", solo);
+    });
+  }
+
+  /* The move, made visible.
+   *
+   * A header that teleports between two strips reads as a header that
+   * disappeared and a different one that appeared. One short class,
+   * removed when the animation ends, is enough for the eye to follow
+   * the same row from one place to the other - and it is a class
+   * rather than an inline style so that the reduced-motion block at
+   * the foot of the sheet can switch the whole thing off in one
+   * place. */
+  function flyHeader(head) {
+    if (!head || !head.classList) return;
+    head.classList.remove("is-flying");
+    /* Reading a layout property restarts the animation; without it a
+       second move inside the same frame plays nothing. */
+    void head.offsetWidth;
+    head.classList.add("is-flying");
+    setTimeout(() => head.classList.remove("is-flying"), 420);
   }
 
   /**
@@ -1561,6 +1634,10 @@
     ui.sel = want;
     cells.forEach((el) => el.classList.toggle("is-sel", Number(el.dataset.cell) === want));
     stage.querySelectorAll(".tv-cell[hidden]").forEach((el) => el.classList.remove("is-sel"));
+    /* The settings on screen now describe a different chart. Without
+       this the Properties pane went on showing cell one's grid and
+       scale while every press applied to the chart just picked. */
+    try { renderProps(); } catch (e) { /* the pane may not be built yet */ }
   }
 
   /**
@@ -1670,6 +1747,9 @@
         btn.setAttribute("aria-label", label);
       }
     });
+    /* Full screen moves this chart's own header into the page bar,
+       and leaving puts it back. */
+    placeHeaders();
     /* Every canvas on the stage has just changed size. */
     if (ui.chart && typeof ui.chart.resize === "function") ui.chart.resize();
     if (ui.ctx && ui.ctx.onSplit) ui.ctx.onSplit(SPLIT_BY_ID[splitRead()], cellStates(stage));
@@ -2552,7 +2632,14 @@
   function renderProps() {
     const host = $("tvd-props");
     if (!host) return;
-    const d = ui.chart.selected;
+    /* The chart the trader picked, not the one the workspace was
+       opened on. Reported: selecting a chart in the arrangement and
+       then changing a setting changed the OTHER chart - the one that
+       happened to be cell one. The menus already asked targetChart();
+       this pane did not, so the two halves of the same settings
+       disagreed about which chart they were for. */
+    const sel = targetChart() || ui.chart;
+    const d = sel && sel.selected;
     if (!d) {
       /* An empty pane, nine times out of ten.
        *
@@ -2570,7 +2657,7 @@
        * one that does not involve a popover closing the moment you
        * change something. The selected-object editor is unchanged
        * and still takes over the moment there is a selection. */
-      const c = ui.chart;
+      const c = sel;
       host.innerHTML = `
         <p class="tvd-note sub">${esc(tt("chart.no_selection",
           "Select an object on the chart, or in the Objects list, to edit it."))}</p>
@@ -3333,22 +3420,24 @@
          * chart methods; only the delegation root differs. */
         const pane = e.target.closest && e.target.closest("#tvd-props");
         if (!pane) return;
+        /* The selected chart, exactly as the gear menu does it. */
+        const pc = targetChart() || c;
         const tg = e.target.closest("[data-toggle]");
         if (tg) {
           const on = tg.getAttribute("aria-pressed") === "true";
           const what = tg.dataset.toggle;
-          if (what === "grid") c.setGrid(!on);
-          if (what === "auto") c.setAutoScale(!on);
-          if (what === "log") c.setLogScale(!on);
-          if (what === "percent") c.setPercentScale(!on);
-          if (what === "snaptime") c.setSnapTime(!on);
+          if (what === "grid") pc.setGrid(!on);
+          if (what === "auto") pc.setAutoScale(!on);
+          if (what === "log") pc.setLogScale(!on);
+          if (what === "percent") pc.setPercentScale(!on);
+          if (what === "snaptime") pc.setSnapTime(!on);
           renderProps();
           return;
         }
         const cross = e.target.closest("[data-cross]");
-        if (cross) { c.setCrosshair(cross.dataset.cross); markTool(); renderProps(); return; }
+        if (cross) { pc.setCrosshair(cross.dataset.cross); markTool(); renderProps(); return; }
         const mag = e.target.closest("[data-magnet]");
-        if (mag) { c.setMagnet(mag.dataset.magnet); markTool(); renderProps(); }
+        if (mag) { pc.setMagnet(mag.dataset.magnet); markTool(); renderProps(); }
       });
 
       document.addEventListener("input", (e) => {
@@ -3722,7 +3811,6 @@
     loadDockState();
     markTool();
     startClock();
-    paintWatch();
     refresh();
   }
 
@@ -3753,29 +3841,7 @@
     ui.clockTimer = 0;
   }
 
-  /* -------------------------------------------------------- watchlist --
-   *
-   * The rows are rendered by the desk, which owns the ticks, and
-   * handed over as HTML through UI.watchlist(). This side owns only
-   * where they go and what a press on one means - switch the chart -
-   * so the panel cannot drift from the quote source the rest of the
-   * desk reads.
-   */
-  function paintWatch(html) {
-    const box = $("tv-watch");
-    if (!box) return;
-    if (typeof html === "string") ui.watchHtml = html;
-    const body = ui.watchHtml || "";
-    box.innerHTML = body
-      || `<p class="tvd-empty">${esc(tt("chart.watch_empty", "No live symbols yet. Attach an expert in MetaTrader and its instrument appears here."))}</p>`;
-    box.querySelectorAll("[data-wl]").forEach((row) => {
-      row.onclick = () => {
-        const sym = row.dataset.wl;
-        if (!sym || sym === (ui.ctx && ui.ctx.symbol)) return;
-        if (ui.ctx && typeof ui.ctx.onSymbol === "function") ui.ctx.onSymbol(sym);
-      };
-    });
-  }
+  /* The watchlist painter went with the pane it filled. */
 
   /* paintQuote is gone with the header's numbers. The desk still has
      every tick; nothing in this file prints one any more. */
@@ -3832,7 +3898,7 @@
        in the background for the rest of the session. */
     replayHalt, renderReplay,
     /* Fed by the desk, which owns the ticks and the precision. */
-    watchlist: paintWatch, stopClock,
+    stopClock,
     /* Exported so the tab strip's keyboard map can be exercised against
        a rendered panel without standing up a whole chart engine. */
     dockKey,

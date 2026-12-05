@@ -137,6 +137,29 @@ html[data-glass="off"] .tv-dock {
   background: rgb(var(--s6));
   backdrop-filter: none; -webkit-backdrop-filter: none;
 }
+/* ...and everything else on this page that was left see-through.
+ *
+ * Reported: parts of the chart page are still translucent with
+ * liquid glass switched off. The global switch only removes the
+ * BLUR - a surface written as rgb(var(--s6) / .35) keeps its alpha
+ * whatever the blur does, so with the frosting gone those panels
+ * stopped looking frosted and started looking unfinished, with the
+ * wallpaper reading straight through a menu. Off means opaque here:
+ * same colours, alpha dropped. */
+html[data-glass="off"] .tv-cell,
+html[data-glass="off"] .tv-cell-top,
+html[data-glass="off"] .tv-cell-foot,
+html[data-glass="off"] .tv-kit,
+html[data-glass="off"] .tv-menu,
+html[data-glass="off"] .tv-flyout,
+html[data-glass="off"] .tv-round,
+html[data-glass="off"] .tv-cell-maxfloat,
+html[data-glass="off"] .tv-seg {
+  background: rgb(var(--s6));
+  backdrop-filter: none; -webkit-backdrop-filter: none;
+}
+html[data-glass="off"] .tv-cell-box,
+html[data-glass="off"] .tv-stage .chart-box { background: rgb(var(--s8)) }
 /* The frosting is dropped under prefers-reduced-motion as well. That
    is stated in the single reduced-motion block near the foot of this
    file rather than in a second one here, so the sheet has exactly one
@@ -1914,6 +1937,9 @@ html:fullscreen body { background: var(--bg) }
 
 @media (prefers-reduced-motion: reduce) {
   .tv-menu, .tv-flyout, .tv-body, .tv-nav, .tv-switch i { transition: none !important }
+  /* The header's flight between the chart and the page bar. The move
+     itself still happens; it simply happens at once. */
+  .tv-cell-top.is-flying { animation: none !important }
   .tv, .tv-rail, .tv-toolscrim { transition: none !important }
   /* And the glass. The chrome is frosted with a backdrop-filter - see
      the glass block at the top of this file - which is a composite of
@@ -3102,11 +3128,21 @@ html[data-glass="off"] .tv-rail { background: none }
    longest label, carried by every chart whatever its interval, next
    to a price block that has since gone. fit-content with a ceiling
    keeps it honest at both ends. */
+/* One size for both, which is the whole point of the pair.
+   Reported after the last round: the instrument button came out
+   smaller than the interval select, and the interval select longer
+   than it needs to be. A native select is drawn with its own
+   padding and its own arrow well, so "the same CSS" was not the same
+   size; the appearance is reset here so that the two controls are
+   measured by their text alone. */
 .tv-cell-tf {
   color: var(--muted);
-  inline-size: fit-content; max-inline-size: 76px;
-  padding-inline-end: 4px;
+  appearance: none; -webkit-appearance: none;
+  inline-size: fit-content; max-inline-size: 72px;
+  text-align: center;
+  padding: 0 6px;
 }
+.tv-cell-sym, .tv-cell-tf { block-size: 24px; font-size: 11px; line-height: 24px }
 
 /* ==========================================================================
    ONE CHART OR FOUR, AND NO DIFFERENCE BETWEEN THEM
@@ -3141,8 +3177,44 @@ html[data-glass="off"] .tv-rail { background: none }
 .tv-stage[data-split="1"] .tv-cell-top:not(.is-solo) { display: none }
 
 /* One chart fills the stage on its own, so there is nothing to make
-   full screen and the switch is not offered. */
+   full screen and the switch is not offered.
+   The stage-scoped rule alone was not enough: with a single chart the
+   header is moved up into the page bar, which is outside .tv-stage,
+   so the button went on being drawn there. placeHeaders() sets
+   [hidden] on it, which holds wherever the header has been moved to. */
 .tv-stage[data-split="1"] [data-cell-max] { display: none }
+[data-cell-max][hidden] { display: none }
+
+/* ---- full screen: the header goes up, the way back stays down ------- */
+
+/* A chart put full screen hands its header to the page bar, the same
+   way a single chart does - so everything (instrument, interval,
+   replay) is in one strip at the top and the candles get the height
+   back. The full-screen button is the exception, asked for as one:
+   it stays on the chart, as the way out of it. */
+.tv-cell-maxfloat {
+  position: absolute;
+  inset-block-start: 8px; inset-inline-end: 8px;
+  z-index: 4;
+  background: rgb(var(--s6) / .86);
+  border: 1px solid var(--tvx-edge, rgb(255 255 255 / .07));
+  box-shadow: 0 6px 18px -8px rgb(0 0 0 / .6);
+}
+.tv-cell { position: relative }
+
+/* The move, made visible. Short, and it only ever plays on the row
+   that actually changed parents - see flyHeader() in chart-tools.js.
+   Opacity and a small slide: a header that slid the full distance
+   would be a 300px flight across a bar nobody is looking at. */
+@keyframes tvHeadFly {
+  from { opacity: 0; transform: translateY(-6px) }
+  to   { opacity: 1; transform: none }
+}
+.tv-cell-top.is-flying { animation: tvHeadFly .26s cubic-bezier(.2, .7, .3, 1) both }
+/* The chart under it resizes at the same moment, so the frame is
+   given the same easing and the two read as one movement. */
+.tv-cell { transition: background .2s ease, border-color .2s ease }
+.tv-cell.is-max { transition: none }
 
 /* ---- several charts: every pane identical ---------------------------- */
 

@@ -54,39 +54,19 @@ check("and nothing on the desk still tries to fill them",
   !/paintChartQuote/.test(APP.replace(/paintChartQuote was/g, "")) 
   && !/quote: paintQuote/.test(TOOLS));
 
-/* ──────────────────────── the watchlist ───────────────────────── */
-section("A watchlist beside the chart, and it switches the chart");
+/* ─────────────────── no watchlist in the panel ────────────────── */
+section("The side panel has no watchlist");
 
-check("the panel has a watchlist tab, and it is the first one",
-  (() => {
-    const at = TOOLS.indexOf("const tabs = [");
-    const body = TOOLS.slice(at, at + 600);
-    return /\["watch", tt\("chart.watchlist"/.test(body)
-      && body.indexOf('"watch"') < body.indexOf('"activity"');
-  })(),
-  "it is the only pane that answers 'what else is moving'");
-
-check("the pane exists and is filled by the desk, not by the panel",
-  /\$\{pane\("watch", "tvd-watch", "tvd-watch-pane", `<div class="tvw" id="tv-watch"><\/div>`\)\}/.test(TOOLS)
-  && /watchlist: paintWatch/.test(TOOLS)
-  && /AurionChartUI\.watchlist\(watchRowsHtml\(\)\)/.test(APP),
-  "two renderers of one list drift apart - the desk owns the ticks");
-
-check("pressing a row puts that symbol on the chart",
-  (() => {
-    const at = TOOLS.indexOf("function paintWatch(");
-    const body = TOOLS.slice(at, at + 1200);
-    return /ui\.ctx\.onSymbol\(sym\)/.test(body)
-      && /sym === \(ui\.ctx && ui\.ctx\.symbol\)/.test(body);
-  })(),
-  "and the symbol already on screen is not offered as a destination");
-
-check("an empty list says why it is empty",
-  /chart\.watch_empty/.test(TOOLS),
-  "a blank pane reads as a broken pane");
-
-check("the row already on the chart is marked and not pressable",
-  /\.tvw \.wl-row\.is-on \{[^}]*cursor: default/.test(CSS));
+/* Asked for directly: remove the watchlist from the side panel. The
+   instruments it listed are reachable from the instrument picker in
+   each chart's header - a searchable list rather than whatever is
+   ticking - and the arrangement can show four at once. */
+check("there is no watchlist tab and no pane for it",
+  !/\["watch", tt\("chart.watchlist"/.test(TOOLS) && !/tvd-watch/.test(TOOLS),
+  "a second, worse instrument list beside a searchable one");
+check("and nothing hands it rows any more",
+  !/watchlist: paintWatch/.test(TOOLS) && !/function paintWatch\(/.test(TOOLS)
+  && !/AurionChartUI\.watchlist\(/.test(APP));
 
 /* ────────────────────────── the clock ─────────────────────────── */
 section("A market clock, in UTC, that does not outlive its chart");
