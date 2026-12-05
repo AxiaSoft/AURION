@@ -51,3 +51,11 @@
 [2026-12-05T00:26:26.304Z] supervisor: the engine has not answered 3 checks in a row - starting it (attempt 1 of 5)
 [2026-12-05T00:29:55.701Z] supervisor: the engine is not answering but still holds port 39311 - it is busy, not gone; not starting a second one
 [2026-12-05T00:30:15.725Z] supervisor: the engine has not answered 3 checks in a row - starting it (attempt 1 of 5)
+[2026-12-05T00:43:52.275Z] supervisor: the engine is not answering but still holds port 43769 - it is busy, not gone; not starting a second one
+[2026-12-05T00:44:12.302Z] supervisor: the engine has not answered 3 checks in a row - starting it (attempt 1 of 5)
+[2026-12-05T00:47:35.635Z] supervisor: the engine is not answering but still holds port 36801 - it is busy, not gone; not starting a second one
+[2026-12-05T00:47:55.659Z] supervisor: the engine has not answered 3 checks in a row - starting it (attempt 1 of 5)
+[2026-12-05T00:55:18.138Z] supervisor: the engine is not answering but still holds port 44703 - it is busy, not gone; not starting a second one
+[2026-12-05T00:55:38.168Z] supervisor: the engine has not answered 3 checks in a row - starting it (attempt 1 of 5)
+[2026-12-05T00:59:56.844Z] supervisor: the engine is not answering but still holds port 33883 - it is busy, not gone; not starting a second one
+[2026-12-05T01:00:16.867Z] supervisor: the engine has not answered 3 checks in a row - starting it (attempt 1 of 5)

@@ -19821,7 +19821,6 @@ function applyChartLevels(force) {
      on this desk, so it is called whenever the levels move, which is
      what the rest of this function exists to notice. */
   paintChartPositions(allPos, allOrd, symbol);
-  paintChartQuote(symbol);
   paintChartWatchlist();
   /* The companion charts are fed from the same place and on the same
      beat as the main one, so a split stage does not have one live
@@ -19829,38 +19828,10 @@ function applyChartLevels(force) {
   syncChartSplit();
 }
 
-/**
- * The last price and the day's change, in the chart header.
- *
- * The price comes from the tick, not from the last candle: the candle
- * is as old as the timeframe, and on H4 that is a header reporting a
- * price from this afternoon. The change is measured against the first
- * bar of the current day in the chart's own series, which is the one
- * reference every quote board agrees on, and is simply left out when
- * the series does not reach back that far - an invented denominator
- * would be worse than no percentage.
- */
-function paintChartQuote(symbol) {
-  if (typeof AurionChartUI === "undefined" || !AurionChartUI.quote) return;
-  const t = ((S.snap && S.snap.ticks) || {})[symbol] || {};
-  const bid = Number(t.bid);
-  const rows = (S.chart && typeof S.chart.rows === "function") ? S.chart.rows() : [];
-  const last = Number.isFinite(bid) ? bid
-    : (rows.length ? Number(rows[rows.length - 1].c) : NaN);
-  if (!Number.isFinite(last)) { AurionChartUI.quote(null); return; }
-  let pct = NaN;
-  const today = new Date().toISOString().slice(0, 10);
-  for (let i = rows.length - 1; i >= 0; i--) {
-    const r = rows[i];
-    const stamp = r && (r.t || r.time || "");
-    if (!String(stamp).startsWith(today)) {
-      const open = Number(rows[Math.min(i + 1, rows.length - 1)].o);
-      if (Number.isFinite(open) && open) pct = ((last - open) / open) * 100;
-      break;
-    }
-  }
-  AurionChartUI.quote({ last, lastText: price(last, symbol), pct });
-}
+/* The header's price and day change are gone - the chart's own axis
+   is where the last price belongs, and the header had to fit an
+   instrument and an interval in the same strip. paintChartQuote was
+   the only caller of AurionChartUI.quote, and both went together. */
 
 /** The live symbols, as a list beside the chart. */
 function paintChartWatchlist() {
@@ -20342,7 +20313,7 @@ function paintChartSplit(sp, cells) {
     const symbol = (symSel && symSel.value) || (S.chartFocus || {}).symbol || "";
     const timeframe = (tfSel && tfSel.value) || (S.chartFocus || {}).timeframe || "M15";
     if (!symbol) return;
-    loadSplitCell(cell.canvas, symbol, timeframe, cell.last);
+    loadSplitCell(cell.canvas, symbol, timeframe);
   });
 }
 
@@ -20355,22 +20326,23 @@ function paintChartSplit(sp, cells) {
  * trader spinning the interval picker from leaving four requests in
  * the air that land out of order.
  */
-async function loadSplitCell(cv, symbol, timeframe, lastEl) {
+async function loadSplitCell(cv, symbol, timeframe) {
   /* A cell that is replaying is showing history on purpose. Feeding
      it the live series would silently take the trader back to now in
      the middle of a replay, which is the one thing a replay must
      never do. */
   if (cv._rep) return;
   const key = symbol + "." + timeframe;
-  if (cv._splitKey === key && cv._splitChart) { paintSplitTick(cv, symbol, lastEl); return; }
+  if (cv._splitKey === key && cv._splitChart) { paintSplitTick(cv, symbol); return; }
   cv._splitKey = key;
   if (!cv._splitChart) cv._splitChart = new CandleChart(cv);
   syncChartPrecision(cv._splitChart, symbol);
+  matchDeskChart(cv._splitChart);
   const held = cachedCandlesFor(symbol, timeframe);
   if (held && held.length) {
     cv._splitAll = held;
     cv._splitChart.setBars(held);
-    paintSplitTick(cv, symbol, lastEl);
+    paintSplitTick(cv, symbol);
     return;
   }
   try {
@@ -20383,19 +20355,44 @@ async function loadSplitCell(cv, symbol, timeframe, lastEl) {
     if (!bars.length) return;
     cv._splitAll = bars;
     cv._splitChart.setBars(bars);
-    paintSplitTick(cv, symbol, lastEl);
+    paintSplitTick(cv, symbol);
   } catch (e) { /* a cell with no bars stays empty rather than lying */ }
 }
 
+/**
+ * Give a companion chart the desk chart's own settings.
+ *
+ * Reported: the charts an arrangement puts up look like a second,
+ * different chart viewer rather than the one on the desk. They are
+ * the same engine - but a bare CandleChart comes up on the shipped
+ * defaults, so a trader who had set the desk to Heikin-Ashi with the
+ * grid off and a log scale got candles on a gridded linear chart in
+ * every other frame. Nothing is copied that belongs to ONE chart -
+ * the bars, the drawings, the scroll position, the indicators and
+ * their parameters - only how a chart is drawn.
+ */
+function matchDeskChart(chart) {
+  const main = S.chart;
+  if (!chart || !main) return;
+  try {
+    if (typeof chart.setType === "function") chart.setType(main.type);
+    if (typeof chart.setGrid === "function") chart.setGrid(main.grid);
+    if (typeof chart.setCrosshair === "function") chart.setCrosshair(main.crosshair);
+    const sc = main.scale || {};
+    if (typeof chart.setLogScale === "function") chart.setLogScale(sc.log);
+    if (typeof chart.setPercentScale === "function") chart.setPercentScale(sc.percent);
+    if (typeof chart.setInvertScale === "function") chart.setInvertScale(sc.invert);
+  } catch (e) { /* a companion on the defaults is still a chart */ }
+}
+
 /** The live price on a companion cell, from the same tick stream. */
-function paintSplitTick(cv, symbol, lastEl) {
+function paintSplitTick(cv, symbol) {
   const t = S.snap?.ticks?.[symbol];
   if (!t) return;
+  /* The tick goes into the chart and nowhere else. The header prints
+     no number any more, so the live price arrives where it is read
+     from: the candle at the live edge and the price axis beside it. */
   try { cv._splitChart.setTick(t); } catch (e) { /* */ }
-  if (lastEl) {
-    const px = Number(t.bid ?? t.last ?? t.ask);
-    if (Number.isFinite(px)) lastEl.textContent = price(px, symbol);
-  }
 }
 
 /** Walk the open cells on every snapshot, so they stay live. */
@@ -20453,6 +20450,26 @@ function cellReplay(n, cmd, value) {
       }, Math.max(90, Math.round(900 / (cv._rep.speed || 1))));
     }
   }
+  /* Speed, the same five steps the first chart offers. Reported: one
+     of the two charts being replayed had the replay options - the
+     playback speed among them - and the other did not. A transport
+     that is missing its speed control is not a smaller transport, it
+     is a different one, and a trader stepping between two charts on
+     the same stage should not have to learn which is which. */
+  if (cmd === "speed") {
+    const x = Number(value);
+    if (Number.isFinite(x) && x > 0) {
+      cv._rep.speed = x;
+      /* Running clocks are re-armed at the new rate; a paused replay
+         simply remembers it for the next press of play. */
+      if (cv._rep.timer) {
+        clearInterval(cv._rep.timer);
+        cv._rep.timer = 0;
+        cellReplay(n, "play");
+        return;
+      }
+    }
+  }
   if (cmd === "fwd") cv._rep.at = Math.min(all.length - 1, cv._rep.at + 1);
   if (cmd === "back") cv._rep.at = Math.max(1, cv._rep.at - 1);
   if (cmd === "rewind") cv._rep.at = Math.max(1, Math.floor(all.length * 0.2));
@@ -20494,6 +20511,11 @@ function paintCellReplay(n) {
       <input type="range" class="tvr-seek" data-cell-seek="${n}" min="1" max="${Math.max(1, all.length - 1)}"
              value="${st.at}" aria-label="${esc(I18N.t("chart.replay_seek"))}">
       <b class="mono tvr-at-s">${esc(when)}</b>
+      <div class="tvr-speed" role="group" aria-label="${esc(I18N.t("chart.replay_speed"))}">
+        ${[0.5, 1, 2, 4, 8].map((x) => `<button type="button" data-cell-rep="${n}" data-cell-cmd="speed"
+          data-cell-speed="${x}" class="${st.speed === x ? "on" : ""}"
+          aria-pressed="${st.speed === x}">${x}x</button>`).join("")}
+      </div>
       <button type="button" class="tvr-exit" data-cell-rep="${n}" data-cell-cmd="exit">${esc(I18N.t("chart.replay_exit"))}</button>
     </div>`;
 }
@@ -20513,7 +20535,7 @@ function bindCellReplay() {
   stage.addEventListener("click", (e) => {
     const b = e.target.closest("[data-cell-rep]");
     if (!b) return;
-    cellReplay(Number(b.dataset.cellRep), b.dataset.cellCmd);
+    cellReplay(Number(b.dataset.cellRep), b.dataset.cellCmd, b.dataset.cellSpeed);
   });
   stage.addEventListener("input", (e) => {
     const r = e.target.closest("[data-cell-seek]");
@@ -20526,12 +20548,13 @@ function syncChartSplit() {
   const st = S._split;
   if (!st || !Array.isArray(st.cells)) return;
   st.cells.forEach((cell) => {
+    if (cell && cell.canvas && cell.canvas._splitChart) matchDeskChart(cell.canvas._splitChart);
     if (!cell || !cell.on || !cell.canvas || !cell.canvas.isConnected) return;
     const sel = cell.canvas.closest(".tv-cell");
     const symbol = sel?.querySelector("[data-cell-sym]")?.value || "";
     const timeframe = sel?.querySelector("[data-cell-tf]")?.value || "";
     if (!symbol) return;
-    loadSplitCell(cell.canvas, symbol, timeframe, cell.last);
+    loadSplitCell(cell.canvas, symbol, timeframe);
   });
 }
 

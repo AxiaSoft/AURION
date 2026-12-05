@@ -41,38 +41,18 @@ section("The header states the price");
    four charts: a price beside the back button belongs to none of
    them in particular. Each cell has its own [data-cell-last], and the
    change is per-cell too, so that four panes read alike. */
-check("the price is in the header of the chart it belongs to",
-  /data-cell-last="\$\{n\}"/.test(TOOLS) && /data-cell-chg="\$\{n\}"/.test(TOOLS),
-  "the trader had to read the last price off an axis the crosshair had moved");
-
-check("it shows nothing rather than a zero until there is a price",
-  /class="tv-cell-chg mono" data-cell-chg="\$\{n\}"><\/span>/.test(TOOLS) &&
-  /\.tv-cell-chg:empty\s*\{\s*display:\s*none/.test(CSS),
-  "a seeded zero in a price field is read as a price");
-
-check("no tick and no bars means the price is cleared, not dashed",
-  /if \(lastEl\) lastEl\.textContent = "";[\s\S]{0,200}chg\.textContent = ""/.test(TOOLS));
-
-check("the price comes from the tick before the candle",
-  (() => {
-    const at = APP.indexOf("function paintChartQuote(");
-    const body = APP.slice(at, at + 1400);
-    return /const bid = Number\(t\.bid\)/.test(body)
-      && body.indexOf("Number.isFinite(bid) ? bid") < body.indexOf("rows[rows.length - 1].c");
-  })(),
-  "on H4 the last candle is a price from this afternoon");
-
-check("the change is measured against the day's open, or not at all",
-  (() => {
-    const at = APP.indexOf("function paintChartQuote(");
-    const body = APP.slice(at, at + 1600);
-    return /let pct = NaN;/.test(body) && /startsWith\(today\)/.test(body);
-  })(),
-  "an invented denominator is worse than no percentage");
-
-check("the percentage carries its sign in the text, not only in a colour",
-  /const sign = pct > 0 \? "\+" : "";/.test(TOOLS)
-  && /\.tv-quote-chg\.up/.test(CSS) && /\.tv-quote-chg\.down/.test(CSS));
+/* The price and the change are no longer in a chart's header at all.
+   Asked for directly: remove the numbers from each chart's header.
+   The last price is on the chart's own axis, at its own height on the
+   scale, which is where a trader reads it from anyway - and the two
+   number fields were what made a four-chart header too tight to hold
+   an instrument and an interval comfortably. */
+check("no chart header prints a price or a day change",
+  !/data-cell-last/.test(TOOLS) && !/data-cell-chg/.test(TOOLS),
+  "a quote board glued to the side of a chart that already draws the price");
+check("and nothing on the desk still tries to fill them",
+  !/paintChartQuote/.test(APP.replace(/paintChartQuote was/g, "")) 
+  && !/quote: paintQuote/.test(TOOLS));
 
 /* ──────────────────────── the watchlist ───────────────────────── */
 section("A watchlist beside the chart, and it switches the chart");

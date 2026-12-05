@@ -617,8 +617,16 @@
                 title="${esc(tt("chart.switch_symbol", "Switch instrument"))}">${esc(cur)}${svg(I.chevron, "tv-sym-caret down")}</button>
         <select class="tv-cell-tf" data-cell-tf="${n}"
                 aria-label="${esc(tt("markets.timeframe", "Timeframe"))}">${tfs}</select>
-        <b class="mono tv-cell-last" data-cell-last="${n}"></b>
-        <span class="tv-cell-chg mono" data-cell-chg="${n}"></span>
+        <!-- No price and no percentage here.
+             Asked for in those words: the numbers in each chart's
+             header are to go. They were a quote board glued to the
+             side of a chart that already draws the last price on its
+             own axis, in the right place on the scale, and they were
+             the two widest things in a strip that also has to hold an
+             instrument, an interval and two buttons - which is what
+             made the interval picker look squeezed and over-long at
+             once. The tick stream is unchanged; it simply has one
+             fewer place to print. -->
         <span class="tv-spacer"></span>
         <!-- Replay belongs to a chart, not to the workspace: with four
              of them on the stage there is no such thing as "the"
@@ -1626,7 +1634,6 @@
       symbol: el.querySelector("[data-cell-sym]")?.dataset.value || "",
       timeframe: el.querySelector("[data-cell-tf]")?.value || "",
       canvas: el.querySelector("[data-cell-cv]"),
-      last: el.querySelector("[data-cell-last]"),
     }));
   }
 
@@ -3770,35 +3777,8 @@
     });
   }
 
-  /**
-   * The last price and the change, in the header.
-   *
-   * Hidden rather than dashed while there is no tick: a chart whose
-   * header says "—" looks broken, and one with no price block at all
-   * looks like a chart that has not been quoted yet, which is what it
-   * is.
-   */
-  function paintQuote(q) {
-    /* In the main chart's own header, beside its instrument, because
-       that is where the price of THAT chart belongs once there can be
-       four of them on the stage. The companions are painted by the
-       desk through the same [data-cell-last] hook. */
-    const lastEl = document.querySelector('[data-cell-last="1"]');
-    const chg = document.querySelector('[data-cell-chg="1"]');
-    const last = q && Number(q.last);
-    if (!Number.isFinite(last)) {
-      if (lastEl) lastEl.textContent = "";
-      if (chg) { chg.textContent = ""; chg.className = "tv-cell-chg mono"; chg.dataset.cellChg = "1"; }
-      return;
-    }
-    if (lastEl) lastEl.textContent = q.lastText || String(last);
-    if (!chg) return;
-    const pct = Number(q.pct);
-    if (!Number.isFinite(pct)) { chg.textContent = ""; chg.className = "tv-cell-chg mono"; return; }
-    const sign = pct > 0 ? "+" : "";
-    chg.textContent = `${sign}${pct.toFixed(2)}%`;
-    chg.className = "tv-cell-chg mono " + (pct > 0 ? "up" : pct < 0 ? "down" : "flat");
-  }
+  /* paintQuote is gone with the header's numbers. The desk still has
+     every tick; nothing in this file prints one any more. */
 
   function loadDockState() {
     const tv = $("tv");
@@ -3852,7 +3832,7 @@
        in the background for the rest of the session. */
     replayHalt, renderReplay,
     /* Fed by the desk, which owns the ticks and the precision. */
-    watchlist: paintWatch, quote: paintQuote, stopClock,
+    watchlist: paintWatch, stopClock,
     /* Exported so the tab strip's keyboard map can be exercised against
        a rendered panel without standing up a whole chart engine. */
     dockKey,
