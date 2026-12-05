@@ -222,5 +222,26 @@ check("the label sits inside its box, and only when it fits",
     return /w >= 58 && laneH >= 11/.test(body);
   })());
 
+/* 7. the buy and sell buttons wear the candle colours, flat. */
+const rule = (sel) => {
+  const at = CSS.indexOf(sel + "{");
+  return at < 0 ? "" : CSS.slice(at, CSS.indexOf("}", at));
+};
+check("buy is the candle's up colour",
+  /background:var\(--candle-up/.test(rule(".ct-side.buy")));
+check("sell is the candle's down colour",
+  /background:var\(--candle-down/.test(rule(".ct-side.sell")));
+check("the ticket's buttons hold no gradient",
+  !/gradient/.test(rule(".ct-side.buy") + rule(".ct-side.sell")),
+  "a button that is two colours at once has no colour to match the chart");
+check("the execution page's pair match them",
+  /background:var\(--candle-up/.test(rule("#ex-buy"))
+  && /background:var\(--candle-down/.test(rule("#ex-sell")));
+check("and hold no gradient either",
+  !/gradient/.test(rule("#ex-buy") + rule("#ex-sell")));
+check("the generic button keeps its own look",
+  /gradient/.test(rule(".btn")),
+  "the override leaked onto every button on the desk");
+
 console.log(`\n${bad ? bad + " failed" : "all good"}`);
 process.exit(bad ? 1 : 0);

@@ -1580,6 +1580,15 @@ tr:hover td{background:rgb(var(--wash) / .02)}
 }
 .exx-danger .pfx-head h3{color:var(--bad)}
 .exx-danger .btn.danger{min-inline-size:min(100%, 260px)}
+/* The manual ticket's own pair, the same two colours and the same
+   flat fill. They were a plain .btn and a .btn.danger - the accent
+   gradient and a fixed pink - which is the same argument with the
+   chart in a second place. The ink is measured in JS; see
+   paintActionInk. */
+#ex-buy{background:var(--candle-up, #26d07c)}
+#ex-sell{background:var(--candle-down, #f4475b)}
+#ex-buy,#ex-sell{color:var(--act-ink, #061014)}
+#ex-buy:hover,#ex-sell:hover{box-shadow:none;filter:brightness(1.06)}
 .kv span{color:var(--muted);overflow-wrap:anywhere}
 .kv b{min-width:0;text-align:end}
 .bar{height:6px;border-radius:99px;background:rgb(var(--wash) / .06);overflow:hidden}
@@ -6087,17 +6096,19 @@ html[dir="rtl"] .ct-risk span{direction:rtl}
 .ct-side span{font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;opacity:.85}
 html[dir="rtl"] .ct-side span{letter-spacing:0;text-transform:none;font-size:12px}
 .ct-side b{font-size:14px;font-weight:600}
-.ct-side.buy{background:linear-gradient(135deg,var(--accent),var(--accent-2) 60%,var(--accent-3))}
-/* Sell is the theme's own down colour, not a fixed pink: a trader who
-   recoloured the candles is reading every other loss on the desk in
-   that colour, and the one button that sends a short was the single
-   place still arguing. */
-.ct-side.sell{
-  background:linear-gradient(135deg,
-    color-mix(in srgb, var(--candle-down, #e8536f) 78%, #fff),
-    var(--candle-down, #e8536f) 60%,
-    color-mix(in srgb, var(--candle-down, #e8536f) 86%, #000));
-}
+/* Buy is the candle's up colour and sell is its down colour, flat.
+ *
+ * Asked for in these words: the buy and sell buttons must be the same
+ * colour as the candles, and no gradient inside them. Buy had been
+ * painted in the accent - so on a violet skin the button that opens a
+ * long was violet while every long on the chart was green - and both
+ * were three-stop gradients, which means the button has no one
+ * colour: it is lighter at the top corner than at the bottom one, the
+ * readable-ink measurement below has to pick a single answer for a
+ * surface that does not have one, and the two buttons read as
+ * decoration rather than as the two directions of the market. */
+.ct-side.buy{background:var(--candle-up, #26d07c)}
+.ct-side.sell{background:var(--candle-down, #f4475b)}
 .ct-side span,.ct-side b{color:inherit}
 .ct-side:hover{filter:brightness(1.06)}
 .ct-side:active{transform:translateY(1px)}
