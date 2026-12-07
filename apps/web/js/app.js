@@ -1698,9 +1698,22 @@ function themeBuilderHtml() {
   /* A colour row shows the colour in force, which is not the same as the
      colour chosen: with nothing chosen the swatch has to show what the theme
      is already using, or the trader is editing blind. */
+  /* A choice the light cut is holding back is not a colour in force.
+     Reported: switching the desk from dark to light changes the
+     candles on the chart, but personalisation goes on showing the
+     old colours. It was showing the STORED colour, and in the light
+     cut the stored colour is deliberately not published - the light
+     theme ships as it was drawn (see the light-mode lock in
+     themes.js) and the trader's pair comes back on the way out to
+     dark. So the swatch read one colour while the chart drew
+     another, with nothing on screen to explain the difference. */
+  const held = (() => {
+    try { return Boolean(AurionTheme.lightLocked && AurionTheme.lightLocked()); }
+    catch { return false; }
+  })();
   const colourRow = (key, label, hint) => {
     const chosen = colours[key] || "";
-    const shown = chosen || themeColourNow(key);
+    const shown = (chosen && !held) ? chosen : themeColourNow(key);
     /* A button, not <input type="color">. The native control opens an
        operating-system window over the desk, which hides the surface being
        recoloured - and its input event fires faster than the page can
@@ -2663,9 +2676,14 @@ function renderSettingsKnobs() {
   if (clearBtn) clearBtn.hidden = !picture;
 
   const colours = AurionTheme.colours(AurionTheme.effective());
+  const heldNow = (() => {
+    try { return Boolean(AurionTheme.lightLocked && AurionTheme.lightLocked()); }
+    catch { return false; }
+  })();
   document.querySelectorAll("[data-colour]").forEach((sw) => {
     const key = sw.dataset.colour;
-    sw.style.background = colours[key] || themeColourNow(key);
+    /* The colour in force, not the colour stored - see colourRow. */
+    sw.style.background = (!heldNow && colours[key]) || themeColourNow(key);
     const row = sw.closest("[data-colrow]");
     const clear = row && row.querySelector("[data-colclear]");
     if (clear) clear.hidden = !colours[key];
@@ -5826,9 +5844,20 @@ function bindCloseButtons(root) {
       /* Say something immediately. The order still has to reach the
          terminal and come back; without this the button simply goes
          dead and the trader presses it again. */
-      const was = b.textContent;
-      b.textContent = I18N.t("exec.closing");
+      /* An icon-only button says it is working with its own look, not
+         with a word.
+         Reported: pressing the X on a position in the chart's
+         positions dock put a line of text behind it. It did: this
+         replaced the button's contents - an SVG inside a 26px square -
+         with the word "Closing...", which cannot fit and spilled out
+         over the row underneath. A button whose accessible name is
+         already "Close position" does not need to say so again in
+         ink; .is-busy carries it. */
+      const iconOnly = Boolean(b.querySelector("svg"));
+      const was = b.innerHTML;
+      if (!iconOnly) b.textContent = I18N.t("exec.closing");
       b.classList.add("is-busy");
+      b.setAttribute("aria-busy", "true");
       try {
         const ticket = +b.dataset.close;
         const r = await API.post("/api/order", { action: "close", ticket });
@@ -5853,7 +5882,8 @@ function bindCloseButtons(root) {
            again. */
         b.disabled = false;
         b.classList.remove("is-busy");
-        if (b.textContent === I18N.t("exec.closing")) b.textContent = was;
+        b.removeAttribute("aria-busy");
+        if (!iconOnly && b.textContent === I18N.t("exec.closing")) b.innerHTML = was;
       }
     };
   });
@@ -17855,6 +17885,41 @@ function btPdfData(bt, t, code) {
     };
   }
 
+  /* The challenge ladder, when the trader is running one.
+   *
+   * Asked for: when the prop stages are switched on, the backtest's
+   * PDF should report them too. It is measured against THIS RUN, not
+   * against the live account - the document is about the run, and a
+   * ladder read off today's balance would be a figure from a
+   * different account in the middle of a page of backtest numbers.
+   * The run's own opening equity is the start, its closing equity is
+   * where it got to, and the targets are the ones the trader
+   * entered. */
+  let stages = null;
+  try {
+    const lib = typeof AurionPropStages !== "undefined" ? AurionPropStages : null;
+    const st = propStagesState();
+    if (lib && st.enabled && st.stages.length && curve.length > 1 && start > 0) {
+      const read = lib.evaluate(
+        { stages: st.stages, index: 0, start },
+        { balance: final, locked: Boolean(pr && pr.locked) },
+      );
+      stages = {
+        title: t("prop.stages"),
+        from: t("prop.stages_from", {
+          start: F.num(start), now: F.num(final),
+          gain: `${read.gain >= 0 ? "+" : ""}${F.num(read.gain, 2)}%`,
+        }),
+        rows: read.stages.map((s, i) => ({
+          label: s.name || t("prop.stage_n", { n: i + 1 }),
+          target: `${F.num(s.target, 2)}%`,
+          pct: Math.max(0, Math.min(100, Number(s.pct) || 0)),
+          state: s.state,
+        })),
+      };
+    }
+  } catch (e) { /* a run without a ladder is still a run */ }
+
   const notes = [];
   if (pr && Array.isArray(pr.notes)) {
     pr.notes.forEach((n, i) => {
@@ -17893,6 +17958,7 @@ function btPdfData(bt, t, code) {
     stamp: F.stamp(),
     tiles,
     prop,
+    stages,
     notes,
     rows,
     tradeCount: trades.length,
@@ -20517,6 +20583,14 @@ function cellReplay(n, cmd, value) {
   if (cmd === "back") cv._rep.at = Math.max(1, cv._rep.at - 1);
   if (cmd === "rewind") cv._rep.at = Math.max(1, Math.floor(all.length * 0.2));
   if (cmd === "seek") cv._rep.at = Math.max(1, Math.min(all.length - 1, Number(value) || 1));
+  /* A date, not a bar number: the first bar on or after the day
+     chosen, and the nearest end when the window does not reach it. */
+  if (cmd === "date") {
+    const want = String(value || "");
+    let i = all.findIndex((b) => String((b && (b.time || b.t)) || "").slice(0, 10) >= want);
+    if (i < 0) i = all.length - 1;
+    cv._rep.at = Math.max(1, Math.min(all.length - 1, i));
+  }
   paintCellReplay(n);
 }
 
@@ -20537,37 +20611,29 @@ function paintCellReplay(n) {
   const st = cv._rep;
   cv._splitChart.setBars(all.slice(0, st.at + 1));
   const bar = all[st.at] || {};
-  const when = String(bar.time || bar.t || "").replace("T", " ");
-  const playing = Boolean(st.timer);
-  const key = (cmd, label, path, cls) =>
-    `<button type="button" class="tvr-btn${cls ? " " + cls : ""}" data-cell-rep="${n}" data-cell-cmd="${cmd}"
-       title="${esc(label)}" aria-label="${esc(label)}">${chartIcon(path)}</button>`;
-  const I = (typeof AurionChartUI !== "undefined" && AurionChartUI.ICONS) || {};
+  const day = (b) => String((b && (b.time || b.t)) || "").slice(0, 10);
   foot.hidden = false;
-  foot.innerHTML = `<div class="tvr-live tvr-strip">
-      <div class="tvr-keys">
-        ${key("rewind", I18N.t("chart.replay_rewind"), I.rewind)}
-        ${key("back", I18N.t("chart.replay_back"), I.stepBack)}
-        ${key("play", playing ? I18N.t("chart.replay_pause") : I18N.t("chart.replay_play"), playing ? I.pause : I.play, "is-main")}
-        ${key("fwd", I18N.t("chart.replay_fwd"), I.stepFwd)}
-      </div>
-      <input type="range" class="tvr-seek" data-cell-seek="${n}" min="1" max="${Math.max(1, all.length - 1)}"
-             value="${st.at}" aria-label="${esc(I18N.t("chart.replay_seek"))}">
-      <b class="mono tvr-at-s">${esc(when)}</b>
-      <div class="tvr-speed" role="group" aria-label="${esc(I18N.t("chart.replay_speed"))}">
-        ${[0.5, 1, 2, 4, 8].map((x) => `<button type="button" data-cell-rep="${n}" data-cell-cmd="speed"
-          data-cell-speed="${x}" class="${st.speed === x ? "on" : ""}"
-          aria-pressed="${st.speed === x}">${x}x</button>`).join("")}
-      </div>
-      <button type="button" class="tvr-exit" data-cell-rep="${n}" data-cell-cmd="exit">${esc(I18N.t("chart.replay_exit"))}</button>
-    </div>`;
+  /* The same transport the workspace chart has, built by the same
+     function. Reported: the two looked nothing alike, the progress
+     bar could not be dragged and had no trail. */
+  foot.innerHTML = AurionChartUI.replayBarHtml({
+    at: st.at,
+    total: all.length,
+    time: bar.time || bar.t || "",
+    playing: Boolean(st.timer),
+    speed: st.speed,
+    min: day(all[0]),
+    max: day(all[all.length - 1]),
+    attr: (cmd) => `data-cell-rep="${n}" data-cell-cmd="${cmd}"`,
+    seekAttr: `data-cell-seek="${n}"`,
+    dateAttr: `data-cell-date="${n}"`,
+    dateId: `cell-rep-date-${n}`,
+  });
 }
 
-/** One icon, drawn the way the workspace draws them. */
-function chartIcon(path) {
-  if (typeof AurionChartUI === "undefined" || !AurionChartUI.svg) return "";
-  return AurionChartUI.svg(path);
-}
+/* chartIcon is gone with the hand-built transport: the shared
+   builder in chart-tools.js draws its own icons. */
+
 
 /* One listener for every companion transport, delegated off the stage
    because the footers are written and rewritten under it. */
@@ -20578,12 +20644,16 @@ function bindCellReplay() {
   stage.addEventListener("click", (e) => {
     const b = e.target.closest("[data-cell-rep]");
     if (!b) return;
-    cellReplay(Number(b.dataset.cellRep), b.dataset.cellCmd, b.dataset.cellSpeed);
+    cellReplay(Number(b.dataset.cellRep), b.dataset.cellCmd, b.dataset.speed);
   });
   stage.addEventListener("input", (e) => {
     const r = e.target.closest("[data-cell-seek]");
-    if (!r) return;
-    cellReplay(Number(r.dataset.cellSeek), "seek", r.value);
+    if (r) { cellReplay(Number(r.dataset.cellSeek), "seek", r.value); return; }
+    /* The desk's date picker, not the browser's: the value lives on
+       a hidden input inside the .tvr-date wrapper and arrives as a
+       bubbling "input" from it. */
+    const d = e.target.closest("[data-cell-date]");
+    if (d) cellReplay(Number(d.dataset.cellDate), "date", e.target.value);
   });
 }
 

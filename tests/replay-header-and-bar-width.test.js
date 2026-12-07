@@ -137,7 +137,11 @@ check("the trade ticket stays where it is", tabsNow().includes("trade"), tabsNow
 check("the transport is in the chart's footer",
   !w.document.querySelector('[data-cell-foot="1"]').hidden &&
   !!w.document.querySelector('[data-cell-foot="1"] #tvr-seek'));
-check("the transport is there to be used", !!$("tvr-seek") && !!$("tvr-stop"));
+/* The exit is marked by its command now, not by an id: every
+   arrangement renders the same transport, and an id can only belong
+   to one of them. */
+check("the transport is there to be used",
+  !!$("tvr-seek") && !!w.document.querySelector('[data-replay="exit"]'));
 for (const k of ["rewind", "back", "play", "fwd"]) {
   check(`the transport has ${k}`, !!w.document.querySelector(`[data-replay="${k}"]`));
 }
@@ -168,7 +172,7 @@ check("the empty part of the frame is real space, not stretched candles",
 check("entering replay keeps the zoom the trader was on", chart.span === 120, String(chart.span));
 
 // ── 6. leaving gives the ticket back ─────────────────────────────────
-click($("tvr-stop"));
+click(w.document.querySelector('[data-replay="exit"]'));
 check("leaving ends the replay", !chart.replay);
 check("the trade ticket is still there", tabsNow().includes("trade"));
 check("the footer empties and folds away",

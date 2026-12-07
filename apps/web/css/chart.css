@@ -1850,6 +1850,20 @@ html:fullscreen body { background: var(--bg) }
      moment there is a screen wide enough to mean it. */
   .tv-stage { grid-template-columns: 1fr; grid-template-rows: 1fr }
   .tv-cell { display: none }
+  /* ---- the chart-tool buttons in the bar, on a phone ---------------
+     No room for the words, and the row scrolls sideways rather than
+     pushing the panel switches off the bar. The buttons stay here:
+     hiding them would hide the menus with them, because the bar is
+     where they now live when one chart is on the stage. */
+  .tv-kit-inline { overflow-x: auto; scrollbar-width: none }
+  .tv-kit-inline::-webkit-scrollbar { display: none }
+  .tv-kit-inline .tv-btn { inline-size: 30px; block-size: 30px }
+
+  /* ---- the replay transport, on a phone --------------------------- */
+  .tvr-strip .tvr-date { inline-size: 118px }
+  .tvr-strip .tvr-speed button:nth-child(1),
+  .tvr-strip .tvr-speed button:nth-child(5) { display: none }
+
 }
 
 @media (max-width: 560px) {
@@ -3128,6 +3142,34 @@ html[data-glass="off"] .tv-rail { background: none }
    longest label, carried by every chart whatever its interval, next
    to a price block that has since gone. fit-content with a ceiling
    keeps it honest at both ends. */
+/* ---- the two pickers, in the desk's own picker language -----------
+ *
+ * Asked for: make the interval and instrument pickers look like the
+ * ones on the markets page, at a sensible size. Those are .sympick-btn
+ * and .dd-btn - a bordered control with the value at the start, a
+ * caret at the end, 650 weight and a little letter-spacing - and the
+ * pair here were a pair of flat tinted chips invented for this page
+ * alone. Same language, smaller gauge: a chart header has four
+ * controls in it and the markets bar has two.
+ */
+.tv-cell-sym,
+.tv-cell-tf {
+  display: inline-flex; align-items: center; gap: 6px;
+  block-size: 28px; padding: 0 9px;
+  border: 1px solid var(--line); border-radius: var(--radius-m, 10px);
+  background: rgb(var(--s8) / .55);
+  color: var(--ink);
+  font: inherit; font-size: 11.5px; font-weight: 650; letter-spacing: .02em;
+  cursor: pointer;
+}
+.tv-cell-sym:hover, .tv-cell-tf:hover {
+  background: rgb(var(--s6) / .9);
+  border-color: var(--border-accent, var(--line));
+}
+.tv-cell-sym { min-inline-size: 88px; max-inline-size: 170px; justify-content: space-between }
+.tv-cell-tf { min-inline-size: 64px; max-inline-size: 92px; text-align: start }
+.tv-cell-top.is-solo .tv-cell-sym { min-inline-size: 118px; max-inline-size: 240px }
+
 /* One size for both, which is the whole point of the pair.
    Reported after the last round: the instrument button came out
    smaller than the interval select, and the interval select longer
@@ -3136,13 +3178,10 @@ html[data-glass="off"] .tv-rail { background: none }
    size; the appearance is reset here so that the two controls are
    measured by their text alone. */
 .tv-cell-tf {
-  color: var(--muted);
   appearance: none; -webkit-appearance: none;
-  inline-size: fit-content; max-inline-size: 72px;
-  text-align: center;
-  padding: 0 6px;
+  inline-size: fit-content;
 }
-.tv-cell-sym, .tv-cell-tf { block-size: 24px; font-size: 11px; line-height: 24px }
+.tv-cell-sym, .tv-cell-tf { block-size: 28px; font-size: 11.5px; line-height: 28px }
 
 /* ==========================================================================
    ONE CHART OR FOUR, AND NO DIFFERENCE BETWEEN THEM
@@ -3247,3 +3286,118 @@ html[data-glass="off"] .tv-rail { background: none }
 /* An instrument already on the stage is shown as taken rather than
    hidden: a trader looking for it needs to see where it went. */
 .tvm-row.is-busy { opacity: .45; cursor: not-allowed }
+
+
+/* ==========================================================================
+   The arrangement, the tools, the transport and the kit in the bar
+   --------------------------------------------------------------------------
+   Four reported things, all about what belongs on screen when the
+   stage holds more than one chart.
+   ========================================================================== */
+
+/* ---- the tools, above two charts ------------------------------------
+   The rail draws on the workspace chart and nothing else, so beside
+   four panes it is twenty controls that act on a quarter of the
+   screen. Reported in those words: in the multi-chart arrangement the
+   tools do not really work - hide them above two charts. A chart put
+   full screen gets them back, because then there is one chart again. */
+.tv.no-tools .tv-rail,
+.tv.no-tools .tv-toolsfab { display: none }
+/* The rail's track is a variable, so the column closes by setting it
+   to zero rather than by restating the whole track list - which would
+   be a second .tv-body grid rule to keep in step with the dock's. */
+.tv.no-tools { --tv-rail: 0px }
+
+/* ---- the chart-tool buttons, in the page bar ------------------------ */
+
+.tv-kit-inline {
+  display: none;
+  align-items: center; gap: 4px;
+  min-inline-size: 0;
+}
+.tv-kit-inline.is-on { display: flex }
+.tv-kit-inline .tv-btn { block-size: 30px }
+/* Undo, redo and the head-gap come across as their own little group,
+   not as the panel's bottom row stretched across the bar. */
+.tv-kit-inline .tv-kit-row {
+  display: flex; gap: 2px; padding: 0;
+  border: 0; border-inline-start: 1px solid var(--line);
+  margin-inline-start: 4px; padding-inline-start: 6px;
+}
+@media (max-width: 1100px) {
+  /* The words go before the buttons do. */
+  .tv-kit-inline .tvb-label { display: none }
+  .tv-kit-inline .tv-btn { inline-size: 32px; justify-content: center }
+}
+
+/* ---- the transport, one shape in every arrangement ------------------ */
+
+.tvr-strip { flex-wrap: wrap; row-gap: 6px }
+/* The scrubber: a trail with the range input lying over it, so the
+   bar can be dragged anywhere along its length and the part already
+   played is visible behind the thumb. Reported: the progress bar
+   could not be dragged and had no trail. */
+.tvr-scrub {
+  position: relative;
+  flex: 1 1 160px; min-inline-size: 120px;
+  block-size: 20px; display: flex; align-items: center;
+}
+.tvr-scrub .tvr-track {
+  position: absolute; inset-inline: 0; inset-block-start: 8px;
+  block-size: 4px; border-radius: 999px;
+  background: rgb(var(--s9) / .6);
+  overflow: hidden;
+  display: block;
+}
+.tvr-scrub .tvr-track > i {
+  display: block; block-size: 100%;
+  background: var(--accent); border-radius: 999px;
+}
+.tvr-scrub .tvr-seek {
+  position: relative; z-index: 2;
+  inline-size: 100%; margin: 0;
+  background: transparent;
+  appearance: none; -webkit-appearance: none;
+}
+.tvr-scrub .tvr-seek::-webkit-slider-runnable-track { background: transparent; block-size: 20px }
+.tvr-scrub .tvr-seek::-moz-range-track { background: transparent; block-size: 20px }
+.tvr-scrub .tvr-seek::-webkit-slider-thumb {
+  appearance: none; -webkit-appearance: none;
+  inline-size: 13px; block-size: 13px; margin-block-start: 3px;
+  border-radius: 50%; border: 2px solid var(--accent);
+  background: var(--ink); cursor: grab;
+}
+.tvr-scrub .tvr-seek::-moz-range-thumb {
+  inline-size: 13px; block-size: 13px;
+  border-radius: 50%; border: 2px solid var(--accent);
+  background: var(--ink); cursor: grab;
+}
+.tvr-strip .tvr-count { flex: none; font-size: 10.5px; color: var(--muted) }
+.tvr-strip .tvr-date {
+  flex: none; inline-size: 132px; block-size: 26px;
+  padding: 0 8px; font-size: 11px;
+  border: 1px solid var(--line); border-radius: var(--radius-sm, 8px);
+  background: rgb(var(--s8) / .55); color: var(--ink);
+}
+/* Responsive, because this strip sits under a chart that may be a
+   quarter of a phone screen. The order is: keep the keys and the
+   scrubber, drop the extras. */
+@media (max-width: 900px) {
+  .tvr-strip .tvr-count { display: none }
+}
+@media (max-width: 560px) {
+  .tvr-strip { padding: 6px }
+  .tvr-strip .tvr-at-s { inline-size: 100%; order: 9 }
+  .tvr-strip .tvr-date { flex: 1 1 100%; inline-size: auto; order: 10 }
+}
+
+/* ---- the layout save button ----------------------------------------
+   It was a .tv-btn.primary - the chart page's own button - sitting in
+   a menu beside a text field, which is the one place on this page
+   where the desk's own .btn is the right answer. Reported: make the
+   save-layout button match the rest of the system's buttons. */
+.tvl-save .btn.primary.tvl-savebtn {
+  flex: none; block-size: 32px; padding: 0 12px;
+  display: inline-flex; align-items: center; gap: 6px;
+}
+.tvl-save .btn.primary.tvl-savebtn svg { inline-size: 15px; block-size: 15px }

@@ -72,17 +72,22 @@ check("the band is a box with an edge, not a full-height wash",
     const at = CHARTS.indexOf("paintZoneIndicators(L) {");
     const body = CHARTS.slice(at, CHARTS.indexOf("paintMainIndicators(L) {", at));
     return !/ctx\.fillRect\(x0, top, w, height\)/.test(body)
-      && /const laneH =/.test(body)
+      && /L\.yOf\(hi\)/.test(body)
       && /ctx\.stroke\(\)/.test(body);
   })(),
   "a translucent wash with no edges is a smudge; the open and the close of a "
   + "session are exact times and the chart has to say so");
 
-check("each session has a lane of its own, so the overlap reads",
+/* The lanes are gone. Asked for since: the session must be a box
+   on the candles rather than a ribbon above them, so an overlap now
+   reads from two boxes that cover different runs of bars at
+   different heights, not from two slots in a strip. */
+check("the box is bounded by the session's own bars",
   (() => {
     const at = CHARTS.indexOf("paintZoneIndicators(L) {");
     const body = CHARTS.slice(at, CHARTS.indexOf("paintMainIndicators(L) {", at));
-    return /const y = top \+ slot \* \(laneH \+ gap\);/.test(body);
+    return !/const laneH =/.test(body)
+      && /L\.yOf\(lo\)/.test(body) && /const pad = 3;/.test(body);
   })());
 
 check("one fill per run of bars, not one per bar",

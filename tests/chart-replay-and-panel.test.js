@@ -184,7 +184,12 @@ ok(/function startMainReplay/.test(toolsJs) && /startReplay\(b\.min/.test(toolsJ
   "pressing replay replays the history the chart already holds");
 ok(/seekReplay\(Math\.floor\(n \* 0\.66\)\)/.test(toolsJs),
   "...starting where there is something to step through, as the companion charts do");
-ok(/id="tvr-stop"/.test(toolsJs), "there is an exit-replay button");
+/* The id is gone with the hand-built strip: every arrangement now
+   renders the one transport from replayBarHtml, which marks its exit
+   with the command rather than with an id unique to the workspace
+   chart. The handler matches both. */
+ok(/data-replay="exit"|replay="exit"/.test(toolsJs) || /id="tvr-stop"/.test(toolsJs),
+  "there is an exit-replay button");
 ok(/stopReplay\(\)/.test(toolsJs), "which actually leaves replay");
 ok(/b\.max \+ "T23:59:59"/.test(toolsJs),
   "the last day is covered to its end - otherwise the newest candles are left out");

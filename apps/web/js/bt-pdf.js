@@ -590,6 +590,40 @@
       y += h + 8;
     }
 
+    /* The challenge ladder, when one is being tracked.
+       Asked for: with the prop stages switched on, the run's PDF
+       should report them. Each stage is a bar of its own, measured
+       against the run - passed, running, still ahead, or failed -
+       because a ladder reported only as "stage 2 of 3" says nothing
+       about how close the run came to the next line. */
+    if (d.stages && d.stages.rows && d.stages.rows.length) {
+      const rows = d.stages.rows;
+      const h = 54 + rows.length * 30;
+      card(g, L, y, W, h);
+      text(g, d.stages.title, sx(14), y + 22, { size: 11, weight: 700, rtl });
+      if (d.stages.from) {
+        para(g, d.stages.from, sx(14), y + 34, W - 28,
+          { size: 8.5, col: C.mute, rtl, maxLines: 1 });
+      }
+      let gy = y + 48;
+      for (const s of rows) {
+        text(g, s.label, sx(14), gy + 10, { size: 9, rtl, max: W - 150 });
+        text(g, s.target, rtl ? L + 14 : L + W - 14, gy + 10,
+          { size: 9, mono: true, ltr: true, align: rtl ? "left" : "right", max: 90, col: C.mute });
+        g.fillStyle = "rgba(255,255,255,.1)";
+        rounded(g, L + 14, gy + 16, W - 28, 5, 3);
+        g.fill();
+        if (s.pct > 0) {
+          g.fillStyle = s.state === "failed" ? C.bad
+            : (s.state === "passed" ? C.ok : C.warn);
+          rounded(g, L + 14, gy + 16, Math.max(2, (W - 28) * (s.pct / 100)), 5, 3);
+          g.fill();
+        }
+        gy += 30;
+      }
+      y += h + 8;
+    }
+
     // The caveats.
     if (d.notes.length) {
       const h = 22 + d.notes.length * 26;
