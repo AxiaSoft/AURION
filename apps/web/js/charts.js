@@ -4273,6 +4273,31 @@ class CandleChart {
     if (isVolumeProfile(kind)) {
       const blocks = this.vpBlocks(L, d);
       blocks.forEach((bl) => this.paintVolumeProfile(L, d, bl, color));
+      /* The line the trader drew, kept.
+       *
+       * Asked for: "I want the volume profile drawn more precisely -
+       * first a line I draw across the candles, and then its profile,
+       * and the line stays." It is the right way round: the histogram
+       * is an answer about a stretch of the chart, and until the
+       * stretch is visible on the chart the answer is floating beside
+       * the bars with nothing tying it to them. The segment runs
+       * between the two anchors at the prices they were placed at, so
+       * dragging either end both moves the line and re-cuts the
+       * profile, and the two ends carry a dot each so they can be
+       * found and grabbed. */
+      if (a && b && d.vpLine !== false) {
+        ctx.save();
+        ctx.globalAlpha = (ctx.globalAlpha || 1) * 0.9;
+        this.strokePath([a, b]);
+        ctx.setLineDash([]);
+        ctx.fillStyle = color;
+        [a, b].forEach((pt) => {
+          ctx.beginPath();
+          ctx.arc(pt.x, pt.y, 3.5, 0, Math.PI * 2);
+          ctx.fill();
+        });
+        ctx.restore();
+      }
       // No blocks means the anchor is off screen or the window holds
       // no bars. Nothing is drawn, and the anchor handle the caller
       // paints is what keeps the drawing findable.

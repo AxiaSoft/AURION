@@ -183,7 +183,7 @@ test("a drawing in progress is not interrupted by the shape underneath", () => {
 
 /* ---------------------------------------------------------------------- */
 
-test("the tool lets go of the pointer after one shape, by default", () => {
+test("the tool stays armed until it is put down, by default", () => {
   /* This check used to assert the opposite, and the reasoning it was
      written with still stands on its own terms: someone marking up a
      session draws twenty lines and should not re-click the tool twenty
@@ -194,23 +194,35 @@ test("the tool lets go of the pointer after one shape, by default", () => {
      finishing a line and reaching for a level drew a second line over
      the first, and nothing but the rail said which mode was on.
      The preference and its switch are untouched; only the default
-     moved, so the twenty-line case is one click away and then sticks. */
+     moved, so the twenty-line case is one click away and then sticks.
+
+     And it has now been reversed back, on request and in these words:
+     "the drawing tools must not cut out until I have finished." Both
+     complaints are real and they point in opposite directions, so the
+     later one decides the default. The pin on the rail still says in
+     words which way it is pointing, Escape still disarms, and the
+     sticky list below covers the tools where it is never in doubt. */
   const ui = fs.readFileSync(path.join(__dirname, "chart-tools.js"), "utf8");
-  assert.match(ui, /function toolLocked\(\)\s*{\s*return read\(LS_TOOLLOCK, "0"\) === "1"/);
+  assert.match(ui, /function toolLocked\(\)\s*{\s*return read\(LS_TOOLLOCK, "1"\) === "1"/);
   assert.match(ui, /if \(!toolLocked\(\) && chart\.tool !== "cursor"\) pickTool\("cursor"\)/);
   assert.match(ui, /id="tv-toollock"/, "and there is still a switch for it on the rail");
   assert.match(ui, /function setToolLock/, "and it is still remembered between sessions");
 });
 
-test("the eraser obeys the same rule", () => {
-  /* The one tool where staying armed is actively dangerous: a second
-     click after a deletion deletes a second drawing. */
+test("the eraser reports every deletion, and stays armed", () => {
+  /* It still reports - onToolDone is what repaints the rail and the
+     object list - but it no longer disarms on it. Reported: "the
+     eraser switches itself off every time I rub something out."
+     Rubbing out is never one shape. */
   const src = fs.readFileSync(path.join(__dirname, "charts.js"), "utf8");
   const i = src.lastIndexOf('if (this.tool === "eraser")');
   assert.ok(i > 0, "the eraser branch moved");
   const body = src.slice(i, i + 900);
   assert.match(body, /removeObject/, "wrong branch");
-  assert.match(body, /onToolDone/, "the eraser deletes a shape and stays in erase mode");
+  assert.match(body, /onToolDone/, "the eraser deletes a shape and says nothing about it");
+  const ui = fs.readFileSync(path.join(__dirname, "chart-tools.js"), "utf8");
+  assert.match(ui, /STICKY_TOOLS = \[[^\]]*"eraser"/,
+    "the eraser disarms itself after every rub-out again");
 });
 
 test("escape disarms the tool", () => {

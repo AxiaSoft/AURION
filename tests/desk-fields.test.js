@@ -179,7 +179,10 @@ const SEARCHES = [
   ["prop guide", appJs, 'id="prop-guide-q"'],
   ["EA chart grid", appJs, 'id="ch-q"'],
   ["terminal filter", appJs, 'id="log-q"'],
-  ["chart symbol menu", chartJs, 'id="tv-sym-q"'],
+  /* The instrument drawer's field. Its id is passed in now - the
+     instrument sheet and the interval sheet are one renderer - so the
+     box is found by that renderer's own search band. */
+  ["chart picker drawer", chartJs, 'o.searchId || "tv-pick-q"'],
   ["chart indicator menu", chartJs, 'id="tv-ind-q"'],
 ];
 

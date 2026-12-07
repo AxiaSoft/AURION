@@ -189,16 +189,20 @@ check("the workspace symbol caption is a real control, not a label", () => {
   if (!/data-cell-sym[\s\S]{0,300}aria-haspopup/.test(flat)) {
     throw new Error("the control does not announce that it opens a menu");
   }
-  if (!/function openCellSymbols/.test(chartJs) || !/menuSymbols\(/.test(chartJs)) {
+  /* pickSymbolsHtml, not menuSymbols: the instrument and the interval
+     are one drawer each now - the markets section's sheet - rather
+     than the chart page's generic menu with a search box on top. */
+  if (!/function openCellSymbols/.test(chartJs) || !/pickSymbolsHtml\(/.test(chartJs)) {
     throw new Error("it does not open the searchable instrument list");
   }
 });
 
-check("the symbol menu has a search box and rows that can be picked", () => {
-  const fn = /function menuSymbols\(query, cur, taken\) \{[\s\S]*?\n  \}/.exec(chartJs);
-  if (!fn) throw new Error("menuSymbols is missing");
+check("the symbol drawer has a search box and rows that can be picked", () => {
+  const fn = /function pickSymbolsHtml\(query, cur, taken\) \{[\s\S]*?\n  \}/.exec(chartJs);
+  if (!fn) throw new Error("pickSymbolsHtml is missing");
   const body = fn[0];
   if (!/tv-sym-q/.test(body)) throw new Error("no search input");
+  if (!/pickerHtml\(/.test(body)) throw new Error("it is not the markets section's drawer");
   if (!/data-pick-sym/.test(body)) throw new Error("rows cannot be picked");
   if (!/toUpperCase|toLowerCase/.test(body)) throw new Error("the filter is case-sensitive");
 });
