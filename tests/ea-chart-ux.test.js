@@ -631,12 +631,17 @@ if (!jsdom) {
  * touched it.
  * ------------------------------------------------------------------ */
 
-check("the tool returns to the cursor after one shape, by default", () => {
+/* Reversed again, on request: "the drawing tools must not cut out
+   until I have finished." The pin is what the paragraph above is
+   about and it is untouched - it is remembered, it is on the rail,
+   and it says in words which way it points. Only the side it starts
+   on has moved back. */
+check("the tool stays armed until it is put down, by default", () => {
   const src = fs.readFileSync(path.join(WEB, "js", "chart-tools.js"), "utf8");
   const m = src.match(/function toolLocked\(\)\s*\{[^}]*\}/);
   if (!m) throw new Error("toolLocked() is gone");
-  if (!/read\(LS_TOOLLOCK,\s*"0"\)/.test(m[0])) {
-    throw new Error("the default is back to staying armed: " + m[0]);
+  if (!/read\(LS_TOOLLOCK,\s*"1"\)/.test(m[0])) {
+    throw new Error("the default is back to disarming after one shape: " + m[0]);
   }
   if (!/LS_TOOLLOCK/.test(src) || !/function setToolLock/.test(src)) {
     throw new Error("the pin that overrides the default was removed with it");

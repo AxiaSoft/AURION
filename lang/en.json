@@ -1965,6 +1965,7 @@
     "vp_l_rows": "Row count",
     "vp_l_ticks": "Price per row",
     "vp_ticks": "Price per row",
+    "vp_line": "Keep the line you drew",
     "vp_extend": "Keep following new bars",
     "vp_fit": "Height follows the bars",
     "vp_devpoc": "Developing point of control",

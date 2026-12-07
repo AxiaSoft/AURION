@@ -20407,9 +20407,13 @@ function paintChartSplit(sp, cells) {
        chart-tools.js has always read it from there. The interval
        really is a <select>, and keeps .value. */
     if (symSel && !cellSymbolOf(symSel) && S.chartFocus) setCellSymbolLabel(symSel, S.chartFocus.symbol);
-    if (tfSel && !tfSel.value && S.chartFocus) tfSel.value = S.chartFocus.timeframe;
+    /* The interval is a button with the same shape as the instrument
+       now - both open the markets section's drawer - so it is read
+       off the dataset, not off .value, which on a button is
+       undefined. */
+    if (tfSel && !cellSymbolOf(tfSel) && S.chartFocus) tfSel.dataset.value = S.chartFocus.timeframe;
     const symbol = cellSymbolOf(symSel) || (S.chartFocus || {}).symbol || "";
-    const timeframe = (tfSel && tfSel.value) || (S.chartFocus || {}).timeframe || "M15";
+    const timeframe = cellSymbolOf(tfSel) || (S.chartFocus || {}).timeframe || "M15";
     if (!symbol) return;
     loadSplitCell(cell.canvas, symbol, timeframe);
   });
@@ -20432,7 +20436,22 @@ async function loadSplitCell(cv, symbol, timeframe) {
   if (cv._rep) return;
   const key = symbol + "." + timeframe;
   if (cv._splitKey === key && cv._splitChart) { paintSplitTick(cv, symbol); return; }
+  const was = cv._splitKey;
   cv._splitKey = key;
+  /* A new instrument in this frame means every number in it belongs
+     to the old one until the new bars land.
+     Reported: changing one chart's instrument in an arrangement
+     leaves the previous instrument's price on it. It did - the last
+     tick was still in the chart, so the live-edge marker and the
+     price axis went on quoting a market this frame is no longer
+     showing, for as long as the fetch took. The bars are cleared for
+     the same reason: a candle from the old series is the same lie
+     drawn larger. */
+  if (was && was !== key && cv._splitChart) {
+    cv._splitAll = [];
+    try { cv._splitChart.setTick(null); } catch (e) { /* */ }
+    try { cv._splitChart.setBars([]); } catch (e) { /* */ }
+  }
   if (!cv._splitChart) {
     cv._splitChart = new CandleChart(cv);
     /* Only here. A chart that has been on screen may have been set
@@ -20547,9 +20566,13 @@ function cellReplay(n, cmd, value) {
   }
   if (!cv._rep) return;
   if (cmd === "exit") { stop(); return; }
+  if (cmd === "pause") { clearInterval(cv._rep.timer); cv._rep.timer = 0; }
   if (cmd === "play") {
     if (cv._rep.timer) { clearInterval(cv._rep.timer); cv._rep.timer = 0; }
     else {
+      /* At the end of the window, play starts again rather than
+         arming a clock that halts in the same second. */
+      if (cv._rep.at >= all.length - 1) cv._rep.at = 1;
       cv._rep.timer = setInterval(() => {
         const st = cv._rep;
         if (!st || !cv.isConnected) { stop(); return; }
@@ -20581,7 +20604,11 @@ function cellReplay(n, cmd, value) {
   }
   if (cmd === "fwd") cv._rep.at = Math.min(all.length - 1, cv._rep.at + 1);
   if (cmd === "back") cv._rep.at = Math.max(1, cv._rep.at - 1);
-  if (cmd === "rewind") cv._rep.at = Math.max(1, Math.floor(all.length * 0.2));
+  /* Rewind means the start of the window, on both charts. It used to
+     mean "a fifth of the way in" here and "bar zero" on the other
+     one, which is exactly the sort of difference that made the two
+     players feel like two products. */
+  if (cmd === "rewind") cv._rep.at = 1;
   if (cmd === "seek") cv._rep.at = Math.max(1, Math.min(all.length - 1, Number(value) || 1));
   /* A date, not a bar number: the first bar on or after the day
      chosen, and the nearest end when the window does not reach it. */
@@ -20613,6 +20640,34 @@ function paintCellReplay(n) {
   const bar = all[st.at] || {};
   const day = (b) => String((b && (b.time || b.t)) || "").slice(0, 10);
   foot.hidden = false;
+
+  /* A running clock repaints this several times a second. Rebuilding
+     the strip each time destroyed the scrubber under the pointer -
+     which is half of "the progress bar cannot be dragged" - so once
+     the transport is on screen only its numbers are written. */
+  const strip = foot.querySelector(".tvr-strip");
+  if (strip && strip.dataset.playing === String(Boolean(st.timer))
+      && strip.dataset.speed === String(st.speed)) {
+    const when = String(bar.time || bar.t || "").replace("T", " ");
+    const clock = strip.querySelector(".tvr-at-s");
+    if (clock) { clock.textContent = when.slice(11, 16) || "--:--"; clock.title = when; }
+    const count = strip.querySelector(".tvr-count");
+    if (count) count.textContent = `${st.at + 1} / ${all.length}`;
+    const seek = strip.querySelector(".tvr-seek");
+    if (seek && document.activeElement !== seek) seek.value = String(st.at);
+    const scrub = strip.querySelector(".tvr-scrub");
+    if (scrub) {
+      const pct = all.length > 1 ? (st.at / (all.length - 1)) * 100 : 100;
+      scrub.style.setProperty("--tvr-at", pct.toFixed(3) + "%");
+    }
+    const date = strip.querySelector(".tvr-date input[type=hidden]");
+    if (date && date.value !== day(bar)) {
+      date.value = day(bar);
+      const face = strip.querySelector(".tvr-date .dt-text");
+      if (face) face.textContent = day(bar);
+    }
+    return;
+  }
   /* The same transport the workspace chart has, built by the same
      function. Reported: the two looked nothing alike, the progress
      bar could not be dragged and had no trail. */
@@ -20629,6 +20684,11 @@ function paintCellReplay(n) {
     dateAttr: `data-cell-date="${n}"`,
     dateId: `cell-rep-date-${n}`,
   });
+  const made = foot.querySelector(".tvr-strip");
+  if (made) {
+    made.dataset.playing = String(Boolean(st.timer));
+    made.dataset.speed = String(st.speed);
+  }
 }
 
 /* chartIcon is gone with the hand-built transport: the shared
@@ -20664,7 +20724,7 @@ function syncChartSplit() {
     if (!cell || !cell.on || !cell.canvas || !cell.canvas.isConnected) return;
     const sel = cell.canvas.closest(".tv-cell");
     const symbol = cellSymbolOf(sel?.querySelector("[data-cell-sym]"));
-    const timeframe = sel?.querySelector("[data-cell-tf]")?.value || "";
+    const timeframe = cellSymbolOf(sel?.querySelector("[data-cell-tf]"));
     if (!symbol) return;
     loadSplitCell(cell.canvas, symbol, timeframe);
   });

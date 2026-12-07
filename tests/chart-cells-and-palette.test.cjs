@@ -157,7 +157,13 @@ check("each chart carries its own instrument and interval",
   })());
 
 check("the instrument opens the searchable list, not a drop-down of everything",
-  /function openCellSymbols/.test(TOOLS) && /menuSymbols\(q \|\| "", mine, taken\)/.test(TOOLS));
+  /function openCellSymbols/.test(TOOLS) && /pickSymbolsHtml\(q \|\| "", mine, taken\)/.test(TOOLS));
+/* And the interval opens the same sheet, rather than the operating
+   system's own list: asked for as "make these two drawers the ones
+   the markets section has". */
+check("the interval opens that same drawer",
+  /function openCellTimeframes\(btn\)/.test(TOOLS)
+  && /pickTimeframesHtml\(btn\.dataset\.value \|\| ""\)/.test(TOOLS));
 
 check("changing the main chart's instrument re-charts the desk",
   /if \(symbol !== ui\.ctx\.symbol && ui\.ctx\.onSymbol\) ui\.ctx\.onSymbol\(symbol\)/.test(TOOLS));

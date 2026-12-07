@@ -603,8 +603,7 @@
   function cellTopHtml(n, o) {
     o = o || {};
     const cur = o.symbol || "";
-    const tfs = TIMEFRAMES.map((t) =>
-      `<option value="${t.id}"${t.id === o.timeframe ? " selected" : ""}>${esc(t.short)}</option>`).join("");
+    const tfNow = TIMEFRAMES.find((t) => t.id === o.timeframe) || TIMEFRAMES[0] || { id: "", short: "" };
     /* The instrument opens the searchable list rather than being a
        <select>: a desk can have dozens of charts attached and a drop
        list with no search is a list nobody can get to the end of.
@@ -615,8 +614,17 @@
                 aria-haspopup="menu" aria-expanded="false"
                 aria-label="${esc(tt("chart.switch_symbol", "Switch instrument"))}"
                 title="${esc(tt("chart.switch_symbol", "Switch instrument"))}">${esc(cur)}${svg(I.chevron, "tv-sym-caret down")}</button>
-        <select class="tv-cell-tf" data-cell-tf="${n}"
-                aria-label="${esc(tt("markets.timeframe", "Timeframe"))}">${tfs}</select>
+        <!-- A button, not a <select>.
+             Reported: the instrument and interval drawers on the chart
+             page are still not the drawer the markets section has. One
+             of them could not be: a native select paints the operating
+             system's own list, which is the very thing the desk
+             replaced everywhere else. Both are buttons now and both
+             open the same searchable drawer. -->
+        <button type="button" class="tv-cell-tf" data-cell-tf="${n}" data-value="${esc(tfNow.id)}"
+                aria-haspopup="menu" aria-expanded="false"
+                aria-label="${esc(tt("markets.timeframe", "Timeframe"))}"
+                title="${esc(tt("markets.timeframe", "Timeframe"))}">${esc(tfNow.short)}${svg(I.chevron, "tv-sym-caret down")}</button>
         <!-- No price and no percentage here.
              Asked for in those words: the numbers in each chart's
              header are to go. They were a quote board glued to the
@@ -1093,10 +1101,24 @@
    * is remembered, so the twenty-line case is one click away and then
    * stays that way for good.
    */
-  /* Tools that stay armed whatever the pin says. See onToolDone. */
-  const STICKY_TOOLS = ["brush", "highlighter"];
+  /* Tools that stay armed whatever the pin says. See onToolDone.
+     The eraser is one of them and was reported as the clearest case:
+     "the eraser switches itself off every time I rub something out".
+     Rubbing out is never one shape - a trader clearing a chart does
+     it four or five times in a row, and disarming between each meant
+     re-arming between each. */
+  const STICKY_TOOLS = ["brush", "highlighter", "eraser"];
 
-  function toolLocked() { return read(LS_TOOLLOCK, "0") === "1"; }
+  /* And the pin now starts ON.
+   *
+   * It was flipped off once, for a good reason at the time: finishing
+   * a line and reaching for a stop drew a second line. Reported since,
+   * plainly: "the drawing tools must not cut out until I have
+   * finished." Both complaints are real and they point in opposite
+   * directions, so the later one wins and the pin - which is on the
+   * rail, is remembered, and says in words which way it is pointing -
+   * is how the other is answered. Escape still disarms. */
+  function toolLocked() { return read(LS_TOOLLOCK, "1") === "1"; }
 
   function setToolLock(on) {
     write(LS_TOOLLOCK, on ? "1" : "0");
@@ -1110,6 +1132,28 @@
     if (m) m.remove();
     document.querySelectorAll('.tv-btn[aria-haspopup]').forEach((b) => b.setAttribute("aria-expanded", "false"));
     ui.menu = null;
+  }
+
+  /**
+   * Re-render a menu without losing the trader's place in it.
+   *
+   * Returns a function to call after the innerHTML has been
+   * replaced. Reported: changing one thing in the chart-tool menus
+   * threw the list back to the top, so the second change had to be
+   * hunted for again.
+   */
+  function keepPlace(el) {
+    if (!el) return () => {};
+    const tops = [...el.querySelectorAll("*")].filter((n) => n.scrollTop > 0)
+      .map((n) => [n.className, n.scrollTop]);
+    const own = el.scrollTop;
+    return () => {
+      el.scrollTop = own;
+      tops.forEach(([cls, top]) => {
+        const again = el.querySelector("." + String(cls).trim().split(/\s+/).join("."));
+        if (again) again.scrollTop = top;
+      });
+    };
   }
 
   function openMenu(anchor, name, body, cls) {
@@ -1141,43 +1185,46 @@
     return el;
   }
 
-  function menuTimeframes() {
-    const by = { minutes: [], hours: [], days: [] };
-    TIMEFRAMES.forEach((t) => by[t.group].push(t));
-    const section = (key, label) => `<div class="tvm-sec">${esc(label)}</div>` +
-      by[key].map((t) => `<button type="button" class="tvm-row${t.id === ui.ctx.timeframe ? " on" : ""}" data-pick-tf="${t.id}">
-        <span class="tvm-key">${esc(t.short)}</span><span>${esc(nameOf("tf", t))}</span>
-        ${t.id === ui.ctx.timeframe ? svg(I.tick, "tvm-tick") : ""}</button>`).join("");
-    return section("minutes", tt("chart.tf_minutes", "Minutes")) +
-      section("hours", tt("chart.tf_hours", "Hours")) +
-      section("days", tt("chart.tf_days", "Days and longer")) +
-      `<p class="tvm-note">${esc(tt("chart.tf_note", "These are the intervals MetaTrader serves for this symbol."))}</p>`;
-  }
+  /* menuTimeframes and menuSymbols are gone: the instrument and the
+     interval are one drawer each now (pickSymbolsHtml and
+     pickTimeframesHtml above), opened from the chart headers and from
+     the page bar alike. Two renderings of the same list is how they
+     drifted apart in the first place. */
 
   /**
-   * Pick the charted instrument, with a search box.
+   * The drawer the markets section uses, built here.
    *
-   * The symbol used to be a label: the only way to chart something else
-   * was to go back to the list and click a different card. With several
-   * EAs attached that is a lot of clicking, and with many it is a lot of
-   * scrolling, which is why this filters.
-   *
-   * The list is the attached charts, because those are the only symbols
-   * the terminal is actually sending bars for -- offering anything else
-   * would be offering a chart that cannot be drawn.
+   * Reported twice, the second time as "you still have not made the
+   * instrument and interval drawers on the chart page the same as the
+   * drawer in the markets section". They were: a search box glued to
+   * the top of the generic chart menu, with the chart menu's own rows.
+   * The markets drawer is a different thing to read - a titled sheet,
+   * a search field in its own band, a scrolling list of rows that each
+   * carry a name and a quiet detail, and the current one ticked. This
+   * renders that shape; .tv-pick in the stylesheet gives it the
+   * markets sheet's metrics, and both pickers open it.
    */
-  /**
-   * The instrument list.
-   *
-   * `cur` is what this chart is showing; `taken` is what the OTHER
-   * charts on the stage are showing. Asked for: "make it so the same
-   * instrument cannot be seen in two panes." A pane showing what the
-   * pane beside it already shows is a split that has thrown away one
-   * of its halves, so those rows are offered as already-in-use
-   * rather than silently missing - a trader looking for EURUSD needs
-   * to see that it is on screen, not that it has vanished.
-   */
-  function menuSymbols(query, cur, taken) {
+  function pickerHtml(o) {
+    const rows = (o.rows || []).map((r) => `<button type="button"
+        class="tvp-row${r.on ? " on" : ""}${r.busy ? " is-busy" : ""}"
+        ${r.attr || ""}${r.busy ? " disabled" : ""}>
+        <span class="tvp-n">${esc(r.name)}</span>
+        <span class="tvp-d">${esc(r.detail || "")}</span>
+        ${r.on ? svg(I.tick, "tvp-tick") : ""}</button>`).join("");
+    return `<div class="tvp">
+      <div class="tvp-head">${esc(o.title || "")}</div>
+      ${o.search === false ? "" : `<div class="tvp-search dsk-search sm">${svg(I.search)}
+        <input class="dsk-search-i" type="search" id="${esc(o.searchId || "tv-pick-q")}"
+               value="${esc(o.query || "")}" autocomplete="off" spellcheck="false"
+               placeholder="${esc(o.placeholder || "")}" aria-label="${esc(o.placeholder || "")}" />
+      </div>`}
+      <div class="tvp-list" role="listbox">${rows
+        || `<p class="tvp-none">${esc(o.empty || "")}</p>`}</div>
+    </div>`;
+  }
+
+  /** The instrument drawer's rows. */
+  function pickSymbolsHtml(query, cur, taken) {
     const all = (ui.ctx && ui.ctx.symbols) || [];
     const q = String(query || "").trim().toUpperCase();
     const hits = q
@@ -1186,20 +1233,40 @@
       : all;
     if (cur === undefined) cur = ui.ctx && ui.ctx.symbol;
     const used = taken instanceof Set ? taken : new Set();
-    const rows = hits.map((s) => {
-      const here = s.symbol === cur;
-      const busy = !here && used.has(s.symbol);
-      return `<button type="button" class="tvm-row${here ? " on" : ""}${busy ? " is-busy" : ""}"
-        data-pick-sym="${esc(s.symbol)}"${busy ? " disabled" : ""}>
-        <span class="tvm-key">${esc(s.symbol)}</span>
-        <span>${busy ? esc(tt("chart.sym_busy", "already on the stage")) : esc(s.timeframe || "")}</span>
-        ${here ? svg(I.tick, "tvm-tick") : ""}</button>`;
-    }).join("");
-    return `<div class="tvm-search dsk-search sm">${svg(I.search)}
-        <input class="dsk-search-i" type="search" id="tv-sym-q" value="${esc(query || "")}" autocomplete="off"
-               placeholder="${esc(tt("chart.search_sym", "Search instrument"))}" />
-      </div>
-      ${rows || `<p class="tvm-note">${esc(tt("chart.no_sym", "No attached chart matches that."))}</p>`}`;
+    return pickerHtml({
+      title: tt("markets.symbol", "Instrument"),
+      searchId: "tv-sym-q",
+      query,
+      placeholder: tt("chart.search_sym", "Search instrument"),
+      empty: tt("chart.no_sym", "No attached chart matches that."),
+      rows: hits.map((s) => {
+        const here = s.symbol === cur;
+        const busy = !here && used.has(s.symbol);
+        return {
+          name: s.symbol,
+          detail: busy ? tt("chart.sym_busy", "already on the stage") : (s.label || s.timeframe || ""),
+          on: here,
+          busy,
+          attr: `data-pick-sym="${esc(s.symbol)}"`,
+        };
+      }),
+    });
+  }
+
+  /** The interval drawer's rows, named the way the menu named them. */
+  function pickTimeframesHtml(cur) {
+    const label = { minutes: tt("chart.tf_minutes", "Minutes"),
+      hours: tt("chart.tf_hours", "Hours"), days: tt("chart.tf_days", "Days and longer") };
+    return pickerHtml({
+      title: tt("markets.timeframe", "Timeframe"),
+      search: false,
+      rows: TIMEFRAMES.map((t) => ({
+        name: t.short,
+        detail: nameOf("tf", t) + " · " + (label[t.group] || ""),
+        on: t.id === cur,
+        attr: `data-pick-tf="${esc(t.id)}"`,
+      })),
+    });
   }
 
   function menuTypes() {
@@ -1627,6 +1694,9 @@
    * act on the selected pane.
    */
   function placeKit(solo) {
+    /* The buttons are about to change parents; a menu anchored to
+       one of them would be left pointing at where it used to be. */
+    if (ui.menu) closeMenu();
     const pop = $("tv-kit-pop");
     const bar = $("tv-kit-inline");
     const btn = $("tv-kit");
@@ -1764,7 +1834,7 @@
       n: Number(el.dataset.cell),
       on: !el.hidden,
       symbol: el.querySelector("[data-cell-sym]")?.dataset.value || "",
-      timeframe: el.querySelector("[data-cell-tf]")?.value || "",
+      timeframe: el.querySelector("[data-cell-tf]")?.dataset.value || "",
       canvas: el.querySelector("[data-cell-cv]"),
     }));
   }
@@ -1853,7 +1923,7 @@
       .map((b) => b.dataset.value)
       .filter(Boolean));
     const draw = (q) => {
-      const el = openMenu(btn, "cell-sym-" + n, menuSymbols(q || "", mine, taken));
+      const el = openMenu(btn, "cell-sym-" + n, pickSymbolsHtml(q || "", mine, taken), "tv-pick");
       const field = el.querySelector("#tv-sym-q");
       if (field) {
         field.focus();
@@ -1872,6 +1942,47 @@
     draw("");
   }
 
+  /**
+   * The interval drawer, opened from one cell's header.
+   *
+   * The same sheet as the instrument, because they sit side by side
+   * and a trader reads them as a pair. Cell one is the workspace, so
+   * its interval re-charts the desk; a companion only reloads itself.
+   */
+  function openCellTimeframes(btn) {
+    const n = Number(btn.dataset.cellTf);
+    const el = openMenu(btn, "cell-tf-" + n, pickTimeframesHtml(btn.dataset.value || ""), "tv-pick");
+    el.addEventListener("click", (e) => {
+      const row = e.target.closest("[data-pick-tf]");
+      if (!row) return;
+      e.stopPropagation();
+      closeMenu();
+      pickCellTimeframe(n, row.dataset.pickTf);
+    });
+  }
+
+  function pickCellTimeframe(n, id) {
+    const def = TIMEFRAMES.find((t) => t.id === id);
+    if (!def) return;
+    const btn = document.querySelector(`[data-cell-tf="${n}"]`);
+    if (btn) setPickerLabel(btn, def.id, def.short);
+    if (n === 1) {
+      if (id !== ui.ctx.timeframe && ui.ctx.onTimeframe) ui.ctx.onTimeframe(id);
+      return;
+    }
+    const stage = $("tv-stage");
+    if (stage && ui.ctx.onSplit) ui.ctx.onSplit(SPLIT_BY_ID[splitRead()], cellStates(stage));
+  }
+
+  /** Value and face together, on either of the two header pickers. */
+  function setPickerLabel(btn, value, text) {
+    if (!btn) return;
+    btn.dataset.value = value;
+    const face = String(text === undefined ? value : text);
+    if (btn.childNodes[0] && btn.childNodes[0].nodeType === 3) btn.childNodes[0].nodeValue = face;
+    else btn.insertBefore(document.createTextNode(face), btn.firstChild);
+  }
+
   function pickCellSymbol(n, symbol) {
     if (!symbol) return;
     /* Already on the stage, in another pane. The row is disabled, so
@@ -1881,11 +1992,7 @@
       .find((b) => Number(b.dataset.cellSym) !== n && b.dataset.value === symbol
         && !b.closest(".tv-cell[hidden]"));
     if (other) return;
-    const btn = document.querySelector(`[data-cell-sym="${n}"]`);
-    if (btn) {
-      btn.dataset.value = symbol;
-      btn.childNodes[0] ? (btn.childNodes[0].nodeValue = symbol) : (btn.textContent = symbol);
-    }
+    setPickerLabel(document.querySelector(`[data-cell-sym="${n}"]`), symbol);
     if (n === 1) {
       /* Re-charting the instrument already shown would tear the
          workspace down and rebuild it for no visible change. */
@@ -1916,7 +2023,8 @@
   /* =============================================================== rail == */
 
   function markTool() {
-    const c = ui.chart;
+    const c = targetChart() || ui.chart;
+    if (!c) return;
     const active = c.tool === "cursor" && c.crosshair === "dot" ? "dotcursor" : c.tool;
     document.querySelectorAll("#tv-rail [data-tool]").forEach((b) => {
       b.classList.toggle("on", b.dataset.tool === active);
@@ -1951,7 +2059,7 @@
    * only after the first click.
    */
   function markRailState() {
-    const c = ui.chart;
+    const c = targetChart() || ui.chart;
     if (!c) return;
     const any = c.drawings.length > 0;
     const allLocked = any && c.drawings.every((d) => d.locked);
@@ -2000,8 +2108,31 @@
     if (clear) clear.disabled = !any;
   }
 
+  /**
+   * Give a chart the workspace's drawing manners.
+   *
+   * A companion chart is the same engine with no handlers on it, so
+   * it drew a shape and then sat there armed with nothing listening.
+   * Reported: "I cannot apply anything to the chart I selected - only
+   * to the one I came in on - and I cannot draw on it from the tool
+   * menu either." Arming a tool now adopts whichever chart is
+   * selected, once, so the rail acts on the pane the trader picked.
+   */
+  function armChart(c) {
+    if (!c || c.__tvArmed) return c;
+    c.__tvArmed = true;
+    c.opts = c.opts || {};
+    c.opts.onToolDone = () => {
+      if (STICKY_TOOLS.indexOf(c.tool) >= 0) return;
+      if (!toolLocked() && c.tool !== "cursor") pickTool("cursor");
+    };
+    c.opts.onEdit = () => showDock("props");
+    return c;
+  }
+
   function pickTool(id) {
-    const c = ui.chart;
+    /* The selected pane, not the workspace's own chart. */
+    const c = armChart(targetChart() || ui.chart);
     const tool = TOOL_BY_ID[id];
     if (!tool) return;
     if (tool.mode) {
@@ -2027,10 +2158,25 @@
       groupBtn.title = nameOf("tool", tool) + (tool.key ? " (" + tool.key.toUpperCase() + ")" : "");
       groupBtn.setAttribute("aria-label", nameOf("tool", tool));
     }
+    /* One armed pane at a time. Leaving a tool on a chart the trader
+       has since clicked away from is how a stray line appears on the
+       chart nobody was looking at. */
+    stageCharts().forEach((other) => {
+      if (other !== c && other.tool && other.tool !== "cursor") other.setTool("cursor");
+    });
     closeFlyout();
     // Choosing a tool is the end of the errand the sheet was opened for.
     toggleTools(false);
     markTool();
+  }
+
+  /** Every chart on the stage, the workspace's own included. */
+  function stageCharts() {
+    const out = ui.chart ? [ui.chart] : [];
+    document.querySelectorAll("[data-cell-cv]").forEach((cv) => {
+      if (cv._splitChart) out.push(cv._splitChart);
+    });
+    return out;
   }
 
   function closeFlyout() {
@@ -2353,6 +2499,8 @@
           <button type="button" data-prop-off="vpRight" class="${d.vpRight ? "" : "on"}">${esc(tt("chart.left", "Left"))}</button>
           <button type="button" data-prop-on="vpRight" class="${d.vpRight ? "on" : ""}">${esc(tt("chart.right", "Right"))}</button>
         </span></div>
+      <label class="tvo-row"><span>${esc(tt("chart.vp_line", "Keep the line you drew"))}</span>
+        <input type="checkbox" data-prop-bool="vpLine" ${d.vpLine === false ? "" : "checked"} /></label>
       <label class="tvo-row"><span>${esc(tt("chart.vp_extend", "Keep following new bars"))}</span>
         <input type="checkbox" data-prop-bool="vpExtend" ${d.vpExtend ? "checked" : ""} /></label>
       <label class="tvo-row"><span>${esc(tt("chart.vp_fit", "Height follows the bars"))}</span>
@@ -2587,6 +2735,11 @@
      a button, and choosing in its popover fires a bubbling "input"
      on that hidden field - so the delegates below listen for exactly
      what they would have listened for anyway. */
+  /* The speeds the chip cycles through. 0.5x is for reading one
+     candle at a time; 8x is for getting back to where something
+     happened. */
+  const REPLAY_SPEEDS = [0.5, 1, 2, 4, 8];
+
   function dateCell(o, day) {
     const label = tt("chart.replay_date", "Jump to a date");
     const when = typeof AurionWhen !== "undefined" ? AurionWhen : null;
@@ -2600,19 +2753,48 @@
     })}</span>`;
   }
 
+  /**
+   * The transport, rebuilt.
+   *
+   * Reported: "the replay player is in a very bad way - knock it down
+   * and build it again, better and more modern." So this is not the
+   * old strip with another control bolted on. What a trader does in a
+   * replay is: run it, stop it, nudge it a bar, and go somewhere.
+   * Those are the four things, in that order of size.
+   *
+   *   - one round primary key in the middle of the left group for
+   *     play and pause, with the two step keys either side of it and
+   *     rewind outside them, so the thing pressed most often is the
+   *     biggest target on the bar;
+   *   - a scrubber that fills the row: a trail, the part already
+   *     played, a tick at each end and a real range input over all of
+   *     it, so it can be grabbed anywhere and dragged with a thumb;
+   *   - the clock and the bar count read as one block under the
+   *     scrubber's right end rather than as two loose numbers;
+   *   - speed as a single cycling chip instead of five buttons
+   *     competing with the transport - the five are still there, one
+   *     press apart, and the chip says which one is on;
+   *   - the date behind a calendar key, open on demand;
+   *   - exit as a plain icon on the far end, where a close always is.
+   *
+   * Both callers render through this one builder, so the workspace
+   * chart's transport and a companion's cannot drift apart again.
+   */
   function replayBarHtml(o) {
     o = o || {};
     const total = Math.max(1, Number(o.total) || 1);
     const at = Math.max(0, Math.min(total - 1, Number(o.at) || 0));
-    const pct = total > 1 ? Math.round((at / (total - 1)) * 100) : 100;
+    const pct = total > 1 ? (at / (total - 1)) * 100 : 100;
     const speed = Number(o.speed) || 1;
     const attr = typeof o.attr === "function" ? o.attr : (() => "");
     const key = (cmd, label, path, cls) =>
-      `<button type="button" class="tvr-btn${cls ? " " + cls : ""}" ${attr(cmd)}
+      `<button type="button" class="tvr-key${cls ? " " + cls : ""}" ${attr(cmd)}
          title="${esc(label)}" aria-label="${esc(label)}">${svg(path)}</button>`;
     const when = String(o.time || "").replace("T", " ");
+    const clock = when.slice(11, 16) || "--:--";
     const day = String(o.time || "").slice(0, 10);
-    return `<div class="tvr-live tvr-strip">
+    const nextSpeed = REPLAY_SPEEDS[(REPLAY_SPEEDS.indexOf(speed) + 1) % REPLAY_SPEEDS.length];
+    return `<div class="tvr-live tvr-strip${o.playing ? " is-playing" : ""}">
       <div class="tvr-keys">
         ${key("rewind", tt("chart.replay_rewind", "Back to the start"), I.rewind)}
         ${key("back", tt("chart.replay_back", "Previous candle"), I.stepBack)}
@@ -2621,20 +2803,24 @@
           o.playing ? I.pause : I.play, "is-main")}
         ${key("fwd", tt("chart.replay_fwd", "Next candle"), I.stepFwd)}
       </div>
-      <div class="tvr-scrub">
-        <div class="tvr-track"><i style="width:${pct}%"></i></div>
+      <div class="tvr-scrub" style="--tvr-at:${pct.toFixed(3)}%">
+        <div class="tvr-track"><i></i></div>
         <input type="range" class="tvr-seek" ${o.seekAttr || ""}
-               min="0" max="${total - 1}" value="${at}"
-               aria-label="${esc(tt("chart.replay_seek", "Replay position"))}" />
+               min="0" max="${total - 1}" value="${at}" step="1"
+               aria-label="${esc(tt("chart.replay_seek", "Replay position"))}"
+               aria-valuetext="${esc(when)}" />
       </div>
-      <b class="mono tvr-at-s">${esc(when)}</b>
-      <span class="sub mono tvr-count">${at + 1} / ${total}</span>
-      <div class="tvr-speed" role="group" aria-label="${esc(tt("chart.replay_speed", "Speed"))}">
-        ${[0.5, 1, 2, 4, 8].map((x) => `<button type="button" ${attr("speed")} data-speed="${x}"
-          class="${speed === x ? "on" : ""}" aria-pressed="${speed === x}">${x}x</button>`).join("")}
+      <div class="tvr-read">
+        <b class="mono tvr-at-s" title="${esc(when)}">${esc(clock)}</b>
+        <span class="mono tvr-count">${at + 1} / ${total}</span>
       </div>
+      <button type="button" class="tvr-speed-chip" ${attr("speed")} data-speed="${nextSpeed}"
+              title="${esc(tt("chart.replay_speed", "Speed"))}"
+              aria-label="${esc(tt("chart.replay_speed", "Speed"))}">${speed}&times;</button>
       ${dateCell(o, day)}
-      <button type="button" class="tvr-exit" ${attr("exit")}>${esc(tt("chart.replay_exit", "Exit replay"))}</button>
+      <button type="button" class="tvr-key tvr-exit" ${attr("exit")}
+              title="${esc(tt("chart.replay_exit", "Exit replay"))}"
+              aria-label="${esc(tt("chart.replay_exit", "Exit replay"))}">${svg(I.close)}</button>
     </div>`;
   }
 
@@ -2741,10 +2927,15 @@
     if (!st) return;
     const foot = cellFoot(1);
     if (!foot) return;
+    const when = String(st.time || "").replace("T", " ");
     const at = foot.querySelector(".tvr-at-s");
-    if (at) at.textContent = String(st.time || "").replace("T", " ");
+    if (at) { at.textContent = when.slice(11, 16) || "--:--"; at.title = when; }
     const seek = $("tvr-seek");
-    if (seek && document.activeElement !== seek) seek.value = String(st.at);
+    if (seek) {
+      seek.max = String(Math.max(1, st.total - 1));
+      seek.setAttribute("aria-valuetext", when);
+      if (document.activeElement !== seek) seek.value = String(st.at);
+    }
     const n = foot.querySelector(".tvr-count");
     if (n) n.textContent = `${st.at + 1} / ${st.total}`;
     /* The picker's value is the hidden input inside it; its face is
@@ -2761,8 +2952,13 @@
         if (face) face.textContent = want;
       }
     }
-    const bar = foot.querySelector(".tvr-track > i");
-    if (bar) bar.style.width = (st.total > 1 ? Math.round((st.at / (st.total - 1)) * 100) : 100) + "%";
+    /* One number drives the trail, through a custom property on the
+       scrubber, so the fill and the thumb cannot disagree. */
+    const scrub = foot.querySelector(".tvr-scrub");
+    if (scrub) {
+      const pct = st.total > 1 ? (st.at / (st.total - 1)) * 100 : 100;
+      scrub.style.setProperty("--tvr-at", pct.toFixed(3) + "%");
+    }
   }
 
   function renderProps() {
@@ -3217,6 +3413,12 @@
     /* ---- rail ---------------------------------------------------------- */
     const rail = $("tv-rail");
     if (rail) rail.onclick = (e) => {
+      /* Every switch on this rail acts on the pane the trader picked,
+         the same pane pickTool arms. Reading ui.chart here was what
+         made the magnet, the bulk locks and Clear all apply to the
+         chart the workspace was opened on however many times another
+         one had been selected. */
+      const chart = armChart(targetChart() || ui.chart);
       const more = e.target.closest("[data-flyout]");
       if (more) {
         const open = more.getAttribute("aria-expanded") === "true";
@@ -3285,6 +3487,11 @@
     const kitPop = $("tv-kit-pop");
     function showKit(on) {
       if (!kitPop || !kitBtn) return;
+      /* A menu opened from this panel is anchored to a button inside
+         it. Closing the panel under it leaves a sheet floating over
+         the chart attached to nothing, which is what "the rest
+         closes and its window stays" describes. They go together. */
+      if (!on && ui.menu) closeMenu();
       kitPop.hidden = !on;
       kitBtn.setAttribute("aria-expanded", on ? "true" : "false");
       kitBtn.classList.toggle("on", Boolean(on));
@@ -3311,7 +3518,9 @@
       if (menu) {
         const name = menu.dataset.menu;
         if (ui.menu === name) { closeMenu(); return; }
-        if (name === "tf") openMenu(menu, name, menuTimeframes());
+        /* The same drawer the chart headers open, so there is one
+           instrument sheet and one interval sheet on this page. */
+        if (name === "tf") openMenu(menu, name, pickTimeframesHtml(ui.ctx.timeframe), "tv-pick");
         if (name === "type") openMenu(menu, name, menuTypes());
         if (name === "indicators") {
           const el = openMenu(menu, name, menuIndicators(""), "wide");
@@ -3435,6 +3644,12 @@
 
         const tg = e.target.closest("[data-toggle]");
         if (tg) {
+          /* Changing a setting repaints the menu in place and leaves
+             it open - the trader is usually changing two or three -
+             and keepPlace() puts the list back where it was, because
+             a sheet that jumps to the top on every press is a sheet
+             you lose your place in. */
+          const back = keepPlace(menu);
           const on = tg.getAttribute("aria-pressed") === "true";
           const what = tg.dataset.toggle;
           if (what === "grid") tc.setGrid(!on);
@@ -3449,6 +3664,7 @@
             else c.setSignals(c.signals, !on);
           }
           menu.innerHTML = menuSettings();
+          back();
           return;
         }
         const cross = e.target.closest("[data-cross]");
@@ -3533,7 +3749,16 @@
         const key = e.target.closest && e.target.closest("[data-replay]");
         if (key) {
           const what = key.dataset.replay;
-          if (what === "play") { replayPlay(); return; }
+          if (what === "play") {
+            /* Pressing play at the end of the window starts again
+               rather than doing nothing, which is what it did: the
+               clock armed, found no next bar and halted inside the
+               same second. */
+            const st = typeof c.replayState === "function" ? c.replayState() : null;
+            if (st && st.done) c.seekReplay(0);
+            replayPlay();
+            return;
+          }
           if (what === "pause") { replayHalt(); renderReplay(); return; }
           /* A manual step pauses. Pressing "next candle" while the
              clock is running fights it, and the bar you stepped to is
@@ -3548,7 +3773,9 @@
 
         const sp = e.target.closest && e.target.closest("[data-replay-speed]");
         if (sp) {
-          replayUI.speed = Number(sp.dataset.speed || sp.dataset.replaySpeed) || 1;
+          /* The chip carries the speed it will move to, so pressing
+             it cycles 0.5 - 1 - 2 - 4 - 8 and round again. */
+          replayUI.speed = Number(sp.dataset.speed) || 1;
           if (replayUI.timer) replayPlay();
           else renderReplay();
           return;
@@ -3652,7 +3879,12 @@
         }
         const seek = e.target.closest("#tvr-seek");
         if (seek && c.replay) {
-          replayHalt();
+          /* Dragging the bar does NOT stop the run.
+             Reported as part of "the player is in a bad way": every
+             touch of the scrubber silently paused it, so scrubbing
+             back a few bars to look at something and letting go left
+             a player that had to be started again. The clock keeps
+             its own time; only the position moves. */
           c.seekReplay(Number(seek.value) || 0);
           replayTouch();
         }
@@ -3946,18 +4178,7 @@
          the moment it leaves. That is exactly how the instrument
          button came to do nothing. The desk contains both places. */
       const desk = ui.root || stage;
-      desk.addEventListener("change", (e) => {
-        const tf = e.target.closest("[data-cell-tf]");
-        if (!tf) return;
-        /* Cell one IS the workspace. Its interval is the one that used
-           to live in the header, so changing it re-charts the desk
-           rather than filling a companion frame. */
-        if (e.target.closest(".tv-cell-main")) {
-          if (ctx.onTimeframe) ctx.onTimeframe(tf.value);
-          return;
-        }
-        if (ui.ctx.onSplit) ui.ctx.onSplit(SPLIT_BY_ID[splitRead()], cellStates(stage));
-      });
+
       /* Pointer-down, not click: choosing the pane has to happen
          before the gesture that follows it - a drag on a companion
          chart is a pan of THAT chart, and selecting it afterwards
@@ -3973,6 +4194,8 @@
         if (rep) { toggleCellReplay(Number(rep.dataset.cellReplay)); return; }
         const sym = e.target.closest("[data-cell-sym]");
         if (sym) { e.stopPropagation(); openCellSymbols(sym); return; }
+        const tf = e.target.closest("[data-cell-tf]");
+        if (tf) { e.stopPropagation(); openCellTimeframes(tf); return; }
       });
     }
 

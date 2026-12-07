@@ -424,5 +424,68 @@ check("a run with prop phases switched on reports them in its PDF",
   /stages,/.test(APP) && /propStagesState\(\)/.test(APP)
   && /d\.stages && d\.stages\.rows/.test(PDF));
 
+/* ───────────────── 12. the eight reported after that ──────────── */
+section("The thirteenth round");
+
+check("the instrument and the interval are the markets section's drawer",
+  /function pickerHtml\(o\)/.test(TOOLS)
+  && /function pickSymbolsHtml\(/.test(TOOLS)
+  && /function pickTimeframesHtml\(/.test(TOOLS)
+  && !/function menuSymbols\(/.test(TOOLS)
+  && /\.tv-menu\.tv-pick \{/.test(TVCSS),
+  "they were the chart page's own menu with a search box glued on top");
+check("the interval is a button, not a native select",
+  /<button type="button" class="tv-cell-tf"/.test(TOOLS)
+  && !/<select class="tv-cell-tf"/.test(TOOLS)
+  && /function openCellTimeframes\(btn\)/.test(TOOLS),
+  "a <select> paints the operating system's list, which is the thing the desk replaced");
+check("and the desk reads it the way it reads the instrument",
+  /cellSymbolOf\(sel\?\.querySelector\("\[data-cell-tf\]"\)\)/.test(APP)
+  && !/\[data-cell-tf\]"\)\?\.value/.test(APP));
+
+check("the rail acts on the chart the trader selected",
+  /function armChart\(c\)/.test(TOOLS)
+  && /const c = armChart\(targetChart\(\) \|\| ui\.chart\);/.test(TOOLS)
+  && /const chart = armChart\(targetChart\(\) \|\| ui\.chart\);/.test(TOOLS),
+  "the tools, the magnet and the bulk locks all read ui.chart, so they only ever reached cell one");
+check("only one pane is left armed",
+  /function stageCharts\(\)/.test(TOOLS) && /other\.setTool\("cursor"\)/.test(TOOLS));
+
+check("the replay transport was rebuilt rather than patched",
+  /class="tvr-key/.test(TOOLS)
+  && /tvr-speed-chip/.test(TOOLS)
+  && /--tvr-at:/.test(TOOLS)
+  && /\.tvr-scrub \.tvr-track > i \{[\s\S]{0,120}inline-size: var\(--tvr-at\)/.test(TVCSS));
+check("dragging the bar no longer stops the run",
+  (() => {
+    const at = TOOLS.indexOf('const seek = e.target.closest("#tvr-seek");');
+    return at > 0 && !/replayHalt\(\)/.test(TOOLS.slice(at, at + 700));
+  })());
+check("play at the end of the window starts it again",
+  /if \(st && st\.done\) c\.seekReplay\(0\)/.test(TOOLS)
+  && /if \(cv\._rep\.at >= all\.length - 1\) cv\._rep\.at = 1;/.test(APP));
+check("a running companion transport is written to, not rebuilt under the pointer",
+  /strip\.dataset\.playing === String\(Boolean\(st\.timer\)\)/.test(APP));
+
+check("a cell changing instrument drops the old instrument's price",
+  /cv\._splitChart\.setTick\(null\)/.test(APP)
+  && /was && was !== key/.test(APP),
+  "the last tick stayed in the frame, so the axis quoted a market the frame no longer showed");
+
+check("the chart-tool menus are animated, and go with the panel that owns them",
+  /transform: translateY\(-10px\) scale\(\.96\)/.test(TVCSS)
+  && /if \(!on && ui\.menu\) closeMenu\(\);/.test(TOOLS)
+  && /function keepPlace\(el\)/.test(TOOLS));
+
+check("the eraser stays armed, and so does every drawing tool by default",
+  /STICKY_TOOLS = \[[^\]]*"eraser"/.test(TOOLS)
+  && /read\(LS_TOOLLOCK, "1"\)/.test(TOOLS));
+
+check("a volume profile keeps the line it was drawn with",
+  /d\.vpLine !== false/.test(CHARTS)
+  && /data-prop-bool="vpLine"/.test(TOOLS)
+  && PACKS.every(([, p]) => p.chart && p.chart.vp_line),
+  "the histogram floated beside the bars with nothing tying it to them");
+
 console.log(`\n${bad ? bad + " failed" : "all good"}`);
 process.exit(bad ? 1 : 0);

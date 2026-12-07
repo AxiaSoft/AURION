@@ -1859,10 +1859,12 @@ html:fullscreen body { background: var(--bg) }
   .tv-kit-inline::-webkit-scrollbar { display: none }
   .tv-kit-inline .tv-btn { inline-size: 30px; block-size: 30px }
 
-  /* ---- the replay transport, on a phone --------------------------- */
-  .tvr-strip .tvr-date { inline-size: 118px }
-  .tvr-strip .tvr-speed button:nth-child(1),
-  .tvr-strip .tvr-speed button:nth-child(5) { display: none }
+  /* ---- the replay transport, on a phone ---------------------------
+     The transport and the scrubber are the strip; everything else
+     goes, in the order a trader would give it up. */
+  .tvr-strip { gap: 7px; padding: 6px 8px }
+  .tvr-strip .tvr-date { display: none }
+  .tvr-strip .tvr-count { display: none }
 
 }
 
@@ -1970,6 +1972,10 @@ html:fullscreen body { background: var(--bg) }
   /* The waiting veil keeps its text and its progress bar; only the
      turning stops. A spinner is the one part of it nobody needs. */
   .chart-veil-spin { animation: none }
+  /* The menus grow out of the button that was pressed; with motion
+     turned down they simply appear, like everything else here. */
+  .tv-menu { transition: opacity var(--dur-1, .12s) linear !important; transform: none !important }
+
 }
 
 /* A drawing that contradicts itself - a long whose stop is above its entry -
@@ -3330,66 +3336,113 @@ html[data-glass="off"] .tv-rail { background: none }
   .tv-kit-inline .tv-btn { inline-size: 32px; justify-content: center }
 }
 
-/* ---- the transport, one shape in every arrangement ------------------ */
+/* ---- the transport, rebuilt -----------------------------------------
+ *
+ * One strip, one shape, every arrangement. The left group is the
+ * transport proper with play as a filled round key between its two
+ * step keys; the scrubber takes the rest of the row; the readout, the
+ * speed chip, the date and the way out sit at the end in that order,
+ * and drop off in that order as the strip narrows.
+ */
 
-.tvr-strip { flex-wrap: wrap; row-gap: 6px }
-/* The scrubber: a trail with the range input lying over it, so the
-   bar can be dragged anywhere along its length and the part already
-   played is visible behind the thumb. Reported: the progress bar
-   could not be dragged and had no trail. */
+.tvr-strip {
+  display: flex; align-items: center; gap: 10px;
+  flex-wrap: nowrap;
+  padding: 7px 10px;
+  min-inline-size: 0;
+}
+.tvr-strip .tvr-keys { display: flex; align-items: center; gap: 2px; flex: none }
+.tvr-strip .tvr-key {
+  display: inline-grid; place-items: center;
+  inline-size: 28px; block-size: 28px; padding: 0;
+  border: 0; border-radius: 50%;
+  background: transparent; color: var(--muted);
+  cursor: pointer;
+  transition: background var(--dur-1, .12s) var(--ease-1), color var(--dur-1, .12s) var(--ease-1);
+}
+.tvr-strip .tvr-key svg { inline-size: 15px; block-size: 15px }
+.tvr-strip .tvr-key:hover { background: rgb(var(--wash) / .08); color: var(--ink) }
+/* Play and pause: the one key that is pressed over and over. */
+.tvr-strip .tvr-key.is-main {
+  inline-size: 34px; block-size: 34px;
+  background: var(--accent); color: var(--on-accent, var(--ink));
+  box-shadow: 0 2px 10px rgb(var(--accent-rgb) / .35);
+}
+.tvr-strip .tvr-key.is-main svg { inline-size: 17px; block-size: 17px }
+.tvr-strip .tvr-key.is-main:hover { filter: brightness(1.08); color: var(--on-accent, var(--ink)) }
+.tvr-strip.is-playing .tvr-key.is-main { box-shadow: 0 2px 14px rgb(var(--accent-rgb) / .5) }
+
+/* The scrubber: a trail, the played part, and a real range input over
+   both so it can be grabbed anywhere along its length. --tvr-at is the
+   single number the fill and the thumb are both drawn from. */
 .tvr-scrub {
   position: relative;
-  flex: 1 1 160px; min-inline-size: 120px;
-  block-size: 20px; display: flex; align-items: center;
+  flex: 1 1 140px; min-inline-size: 90px;
+  block-size: 22px; display: flex; align-items: center;
+  --tvr-at: 0%;
 }
 .tvr-scrub .tvr-track {
-  position: absolute; inset-inline: 0; inset-block-start: 8px;
+  position: absolute; inset-inline: 0; inset-block-start: 9px;
   block-size: 4px; border-radius: 999px;
-  background: rgb(var(--s9) / .6);
+  background: rgb(var(--wash) / .14);
   overflow: hidden;
-  display: block;
 }
 .tvr-scrub .tvr-track > i {
-  display: block; block-size: 100%;
+  display: block; block-size: 100%; inline-size: var(--tvr-at);
   background: var(--accent); border-radius: 999px;
 }
 .tvr-scrub .tvr-seek {
   position: relative; z-index: 2;
-  inline-size: 100%; margin: 0;
+  inline-size: 100%; margin: 0; block-size: 22px;
   background: transparent;
   appearance: none; -webkit-appearance: none;
+  cursor: pointer;
 }
-.tvr-scrub .tvr-seek::-webkit-slider-runnable-track { background: transparent; block-size: 20px }
-.tvr-scrub .tvr-seek::-moz-range-track { background: transparent; block-size: 20px }
+.tvr-scrub .tvr-seek::-webkit-slider-runnable-track { background: transparent; block-size: 22px }
+.tvr-scrub .tvr-seek::-moz-range-track { background: transparent; block-size: 22px }
 .tvr-scrub .tvr-seek::-webkit-slider-thumb {
   appearance: none; -webkit-appearance: none;
-  inline-size: 13px; block-size: 13px; margin-block-start: 3px;
+  inline-size: 12px; block-size: 12px; margin-block-start: 5px;
   border-radius: 50%; border: 2px solid var(--accent);
-  background: var(--ink); cursor: grab;
+  background: var(--surface-floating); box-shadow: 0 1px 4px rgb(0 0 0 / .4);
 }
 .tvr-scrub .tvr-seek::-moz-range-thumb {
-  inline-size: 13px; block-size: 13px;
+  inline-size: 12px; block-size: 12px;
   border-radius: 50%; border: 2px solid var(--accent);
-  background: var(--ink); cursor: grab;
+  background: var(--surface-floating);
 }
-.tvr-strip .tvr-count { flex: none; font-size: 10.5px; color: var(--muted) }
-.tvr-strip .tvr-date {
-  flex: none; inline-size: 132px; block-size: 26px;
-  padding: 0 8px; font-size: 11px;
-  border: 1px solid var(--line); border-radius: var(--radius-sm, 8px);
-  background: rgb(var(--s8) / .55); color: var(--ink);
+.tvr-scrub .tvr-seek:focus-visible { outline: none }
+.tvr-scrub .tvr-seek:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 3px rgb(var(--accent-rgb) / .35) }
+
+/* The clock and the count read as one block, not two loose numbers. */
+.tvr-strip .tvr-read {
+  display: flex; flex-direction: column; align-items: flex-end;
+  line-height: 1.15; flex: none;
 }
-/* Responsive, because this strip sits under a chart that may be a
-   quarter of a phone screen. The order is: keep the keys and the
-   scrubber, drop the extras. */
-@media (max-width: 900px) {
-  .tvr-strip .tvr-count { display: none }
+.tvr-strip .tvr-at-s { font-size: 12px; font-weight: 650 }
+.tvr-strip .tvr-count { font-size: 9.5px; color: var(--faint) }
+
+/* Speed is one chip that cycles, not five buttons competing with the
+   transport for the eye. */
+.tvr-strip .tvr-speed-chip {
+  flex: none;
+  min-inline-size: 38px; block-size: 24px; padding: 0 7px;
+  border: 1px solid var(--line); border-radius: 999px;
+  background: rgb(var(--s8) / .5); color: var(--ink);
+  font: inherit; font-size: 11px; font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
 }
-@media (max-width: 560px) {
-  .tvr-strip { padding: 6px }
-  .tvr-strip .tvr-at-s { inline-size: 100%; order: 9 }
-  .tvr-strip .tvr-date { flex: 1 1 100%; inline-size: auto; order: 10 }
+.tvr-strip .tvr-speed-chip:hover { background: rgb(var(--s6) / .9); border-color: var(--accent) }
+
+/* The date sits behind the desk's own picker button. */
+.tvr-strip .tvr-date { flex: none }
+.tvr-strip .tvr-date .dt-btn {
+  block-size: 26px; padding: 0 8px; font-size: 11px;
+  min-inline-size: 0; max-inline-size: 132px;
 }
+.tvr-strip .tvr-exit { margin-inline-start: 2px }
+.tvr-strip .tvr-exit:hover { background: rgb(var(--bad-rgb, 244 63 94) / .16); color: var(--bad) }
 
 /* ---- the layout save button ----------------------------------------
    It was a .tv-btn.primary - the chart page's own button - sitting in
@@ -3401,3 +3454,81 @@ html[data-glass="off"] .tv-rail { background: none }
   display: inline-flex; align-items: center; gap: 6px;
 }
 .tvl-save .btn.primary.tvl-savebtn svg { inline-size: 15px; block-size: 15px }
+
+
+/* ==========================================================================
+   The two header pickers, as the markets section's drawer
+   --------------------------------------------------------------------------
+   Reported, twice: "you still have not made the instrument and
+   timeframe drawers on the chart page like the drawer in the markets
+   section." The markets drawer is a titled sheet with a search band and
+   a scrolling list of rows, each a name and a quiet detail, the current
+   one ticked - .sympick-pop in the desk's own stylesheet. This gives
+   the chart page's menu those metrics when it is opened as a picker, so
+   the two are the same sheet rather than two sheets that resemble each
+   other.
+   ========================================================================== */
+
+.tv-menu.tv-pick {
+  padding: 0;
+  inline-size: min(288px, 86vw);
+  max-inline-size: none;
+  max-block-size: min(60vh, 340px);
+  overflow: hidden;
+  border-radius: 16px;
+}
+.tv-pick .tvp { display: flex; flex-direction: column; min-block-size: 0; max-block-size: inherit }
+.tv-pick .tvp-head {
+  flex: none;
+  padding: 11px 13px 7px;
+  font-size: 10.5px; font-weight: 700;
+  letter-spacing: .1em; text-transform: uppercase; color: var(--faint);
+}
+.tv-pick .tvp-search { margin: 0 10px 8px; flex: none }
+.tv-pick .tvp-list {
+  flex: 1 1 auto; min-block-size: 0;
+  overflow: auto; overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  padding: 0 6px 8px;
+  scrollbar-width: thin;
+}
+.tv-pick .tvp-row {
+  display: flex; align-items: center; gap: 10px;
+  inline-size: 100%; padding: 9px 10px;
+  border: 0; border-radius: 10px;
+  background: transparent; color: var(--ink);
+  font: inherit; text-align: start; cursor: pointer;
+}
+.tv-pick .tvp-row:hover,
+.tv-pick .tvp-row:focus-visible { background: rgb(var(--wash) / .07); outline: none }
+.tv-pick .tvp-row.on { box-shadow: inset 0 0 0 1px rgb(var(--accent-rgb) / .45) }
+.tv-pick .tvp-row.is-busy { opacity: .45; cursor: default }
+.tv-pick .tvp-n { font-weight: 650; letter-spacing: .02em; flex: none }
+.tv-pick .tvp-d {
+  color: var(--muted); font-size: 11.5px;
+  margin-inline-start: auto;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.tv-pick .tvp-row.on .tvp-d { margin-inline-end: 2px }
+.tv-pick .tvp-tick { inline-size: 14px; block-size: 14px; flex: none; color: var(--accent-readable, var(--accent)) }
+.tv-pick .tvp-none { padding: 16px 12px; text-align: center; color: var(--muted); font-size: 13px }
+
+/* A thumb's row on a phone, exactly as the markets drawer gets. */
+@media (pointer: coarse) {
+  .tv-pick .tvp-row { min-block-size: 48px }
+}
+
+/* ---- the menus, opening ---------------------------------------------
+   Asked for with the move itself: when the chart's menus come up into
+   the header, opening one should be animated. They faded and nudged
+   six pixels, which at a glance is a menu that was simply there. This
+   is the same idea given enough travel and a scale to be read as the
+   sheet growing out of the button that was pressed. */
+.tv-menu {
+  transform-origin: top center;
+  transform: translateY(-10px) scale(.96);
+  transition:
+    opacity var(--dur-2, .18s) var(--ease-1),
+    transform var(--dur-2, .18s) cubic-bezier(.2, .9, .25, 1.1);
+}
+.tv-menu.in { transform: none }

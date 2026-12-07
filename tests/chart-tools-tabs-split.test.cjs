@@ -197,7 +197,10 @@ check("a companion gets its own chart, and never touches the main one",
 check("cached bars are used before anything is downloaded",
   (() => {
     const at = APP.indexOf("async function loadSplitCell(");
-    const body = APP.slice(at, at + 1600);
+    /* The whole function: it grew a block that clears the previous
+       instrument's bars and tick, so a fixed 1600-character window
+       stopped reaching the fetch. */
+    const body = APP.slice(at, APP.indexOf("\n}\n", at));
     return body.indexOf("cachedCandlesFor") < body.indexOf("/api/candles");
   })(),
   "flipping the split on and off should not re-download what is already in memory");
