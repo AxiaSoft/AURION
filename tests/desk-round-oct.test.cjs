@@ -201,15 +201,18 @@ check("the bands are boxes, not full-height curtains",
     const at = CHARTS.indexOf("  paintZoneIndicators(L) {");
     const body = CHARTS.slice(at, CHARTS.indexOf("  paintMainIndicators(L) {", at));
     return !/fillRect\(x0, top, w, height\)/.test(body)
-      && /const laneH =/.test(body)
       && /roundRect/.test(body);
   })(),
   "a wash over every price on the chart, three deep where sessions overlap");
-check("each session gets a lane of its own, so an overlap stays readable",
+/* The lanes are gone: asked for again this round, the session is now
+   drawn as a box around the candles it covers rather than as a strip
+   of ribbon above them, so there is no lane to allot and the overlap
+   reads from the boxes' own edges. */
+check("the box is drawn around the bars it covers, not in a strip above them",
   (() => {
     const at = CHARTS.indexOf("  paintZoneIndicators(L) {");
     const body = CHARTS.slice(at, CHARTS.indexOf("  paintMainIndicators(L) {", at));
-    return /const y = top \+ slot \* \(laneH \+ gap\);/.test(body);
+    return !/const laneH =/.test(body) && /L\.yOf|yOf\(/.test(body);
   })());
 check("a run of bars is still one box, not one per bar",
   (() => {
@@ -217,11 +220,14 @@ check("a run of bars is still one box, not one per bar",
     const body = CHARTS.slice(at, CHARTS.indexOf("  paintMainIndicators(L) {", at));
     return /runs\.push\(\[from, i - 1\]\)/.test(body);
   })());
-check("the label sits inside its box, and only when it fits",
+/* The box now sits on the candles, so the name goes on its top edge
+   rather than inside it - and only when the run is wide enough to
+   carry it and there is room above the high to print it. */
+check("the label sits on its box, and only when it fits",
   (() => {
     const at = CHARTS.indexOf("  paintZoneIndicators(L) {");
     const body = CHARTS.slice(at, CHARTS.indexOf("  paintMainIndicators(L) {", at));
-    return /w >= 58 && laneH >= 11/.test(body);
+    return /w >= 58 && yTop - 3 > L\.plotT/.test(body);
   })());
 
 /* 7. the buy and sell buttons wear the candle colours, flat. */
@@ -247,13 +253,16 @@ check("the generic button keeps its own look",
 
 /* 8. the chart stage: one viewer, one transport, no numbers. */
 check("every replayed chart gets the speed control",
-  /data-cell-cmd="speed"/.test(APP) && /data-cell-speed=/.test(APP)
+  /attr: \(cmd\) => `data-cell-rep="\$\{n\}" data-cell-cmd="\$\{cmd\}"`/.test(APP)
+  && /data-speed=/.test(TOOLS)
   && /cmd === "speed"/.test(APP),
   "one chart on the stage had the replay options and the other did not");
 check("a speed chosen mid-run re-arms the clock at the new rate",
   /if \(cv\._rep\.timer\) \{[\s\S]{0,160}cellReplay\(n, "play"\);/.test(APP));
+/* data-speed, not data-cell-speed: the shared builder writes the
+   value and the caller writes only the routing. */
 check("the speed press carries its value through the delegate",
-  /cellReplay\(Number\(b\.dataset\.cellRep\), b\.dataset\.cellCmd, b\.dataset\.cellSpeed\)/.test(APP));
+  /cellReplay\(Number\(b\.dataset\.cellRep\), b\.dataset\.cellCmd, b\.dataset\.speed\)/.test(APP));
 check("no chart header prints numbers any more",
   !/data-cell-last/.test(TOOLS) && !/data-cell-chg/.test(TOOLS)
   && !/paintQuote/.test(TOOLS.replace(/paintQuote is gone[\s\S]{0,120}/, "")),
@@ -321,7 +330,7 @@ check("the move is animated, and stops being animated when motion is turned down
   && /function flyHeader\(head\)/.test(TOOLS));
 
 check("the two pickers are one size",
-  /\.tv-cell-sym, \.tv-cell-tf \{ block-size: 24px; font-size: 11px/.test(TVCSS)
+  /\.tv-cell-sym, \.tv-cell-tf \{ block-size: 28px; font-size: 11\.5px/.test(TVCSS)
   && /appearance: none; -webkit-appearance: none;/.test(TVCSS),
   "a native select is drawn with its own padding, so the same CSS was not the same size");
 
@@ -349,6 +358,71 @@ check("both the split painter and the per-snapshot sync use that reader",
 check("a cell defaulted to the desk's instrument shows it as well as stores it",
   /function setCellSymbolLabel\(el, symbol\)/.test(APP)
   && /el\.dataset\.value = symbol;/.test(APP));
+
+/* ───────────────── 11. the twelve reported this round ──────────── */
+section("The twelfth round");
+
+const PDF = read("apps/web/js/bt-pdf.js");
+
+check("the session indicator is a box on the candles, not a ribbon over them",
+  !/const lane = 16/.test(CHARTS)
+  && (() => {
+    const at = CHARTS.indexOf("  paintZoneIndicators(L) {");
+    const body = CHARTS.slice(at, CHARTS.indexOf("  paintMainIndicators(L) {", at));
+    return /roundRect/.test(body) && !/const laneH =/.test(body);
+  })(),
+  "it was a 16px strip in the top lane, which says nothing about where the session was");
+
+check("the brush stays armed after a stroke",
+  /const STICKY_TOOLS = \[/.test(TOOLS)
+  && /STICKY_TOOLS\.indexOf/.test(TOOLS));
+
+check("the tool rail is hidden once the stage holds more than two charts",
+  /no-tools", count > 2/.test(TOOLS)
+  && /\.tv\.no-tools \.tv-rail/.test(TVCSS),
+  "the rail draws on one chart, so beside four panes it acts on a quarter of the screen");
+
+check("there is one transport, built once and used by every arrangement",
+  /function replayBarHtml\(o\)/.test(TOOLS)
+  && /replayBarHtml,/.test(TOOLS)
+  && /AurionChartUI\.replayBarHtml\(/.test(APP)
+  && !/function chartIcon\(path\)/.test(APP));
+check("its progress bar can be dragged and shows a trail",
+  /class="tvr-track"/.test(TOOLS)
+  && /input[^>]*class="tvr-seek"[^>]*type="range"|type="range"[^>]*class="tvr-seek"/.test(TOOLS)
+  && /\.tvr-scrub \.tvr-track > i \{/.test(TVCSS));
+check("and it can be sent to a date, through the desk's picker and not the browser's",
+  /AurionWhen/.test(TOOLS) && /dateField\(/.test(TOOLS)
+  && /cmd === "date"/.test(APP)
+  && PACKS.every(([, p]) => p.chart && p.chart.replay_date));
+
+check("the chart-tool menus move into the header when there is one chart to use them on",
+  /function placeKit\(solo\)/.test(TOOLS)
+  && /placeKit\(up > 0\)/.test(TOOLS)
+  && /\.tv-kit-inline\.is-on \{ display: flex \}/.test(TVCSS)
+  && /flyHeader/.test(TOOLS),
+  "inside a full-screened cell the popover had nowhere to open");
+
+check("the pickers are drawn in the markets page's picker language",
+  /picker language/.test(TVCSS) && /\.tv-cell-sym:hover, \.tv-cell-tf:hover/.test(TVCSS));
+
+check("the position close button does not print a word over its icon",
+  /const iconOnly = Boolean\(b\.querySelector\("svg"\)\)/.test(APP)
+  && /if \(!iconOnly\) b\.textContent = I18N\.t\("exec\.closing"\)/.test(APP));
+
+check("the properties pane's magnet is the same magnet as the rail's",
+  !/pc\.magnet/.test(TOOLS) && /\(ui\.chart \|\| c\)\.magnet/.test(TOOLS));
+
+check("save layout is one of the desk's own buttons",
+  /tvl-savebtn/.test(TOOLS) && /class="btn primary tiny tvl-savebtn"/.test(TOOLS));
+
+check("personalisation shows the colour in force, not one the light cut is holding back",
+  /lightLocked/.test(APP)
+  && /\(chosen && !held\) \? chosen : themeColourNow\(key\)/.test(APP));
+
+check("a run with prop phases switched on reports them in its PDF",
+  /stages,/.test(APP) && /propStagesState\(\)/.test(APP)
+  && /d\.stages && d\.stages\.rows/.test(PDF));
 
 console.log(`\n${bad ? bad + " failed" : "all good"}`);
 process.exit(bad ? 1 : 0);

@@ -678,6 +678,16 @@
            moment the stage holds more than one. -->
       <div class="tv-solo" id="tv-solo"></div>
       <span class="tv-spacer"></span>
+      <!-- Where the chart-tool buttons go when there is one chart to
+           talk about: a single chart on the stage, or one of several
+           put full screen. Asked for in those words - the chart's
+           settings menus should all come up into the header, the way
+           they were before the page could hold four charts, and the
+           move should be animated. They are MOVED out of the panel
+           below and back again; the panel keeps its button and its
+           place for every arrangement that has more than one chart
+           to be ambiguous about. -->
+      <div class="tv-kit-inline" id="tv-kit-inline"></div>
       <!-- The panel. One button, and everything that used to crowd
            this bar is inside it, still as the same menus. -->
       <button type="button" class="tv-btn tv-kit-btn" id="tv-kit" aria-haspopup="true" aria-expanded="false"
@@ -1083,6 +1093,9 @@
    * is remembered, so the twenty-line case is one click away and then
    * stays that way for good.
    */
+  /* Tools that stay armed whatever the pin says. See onToolDone. */
+  const STICKY_TOOLS = ["brush", "highlighter"];
+
   function toolLocked() { return read(LS_TOOLLOCK, "0") === "1"; }
 
   function setToolLock(on) {
@@ -1415,7 +1428,7 @@
         <input type="text" id="tv-layout-name" class="tvl-name" maxlength="${lib.NAME_MAX}"
                autocomplete="off" placeholder="${esc(suggestion)}"
                aria-label="${esc(tt("chart.layout_name", "Layout name"))}" />
-        <button type="button" class="tv-btn primary" id="tv-layout-save"
+        <button type="button" class="btn primary tiny tvl-savebtn" id="tv-layout-save"
                 title="${esc(tt("common.save", "Save"))}">${svg(I.save)}<span class="tvb-label">${esc(tt("common.save", "Save"))}</span></button>
       </div>
       <p class="tvm-note">${esc(tt("chart.layout_hint", "The interval, the candle type, the indicators and the scales. Drawings stay with their instrument."))}</p>
@@ -1592,6 +1605,47 @@
       }
       head.classList.toggle("is-solo", solo);
     });
+
+    placeKit(up > 0);
+    /* The tools are the workspace chart's, and only the workspace
+       chart can be drawn on. Reported: in a multi-chart arrangement
+       the drawing tools do not really do anything - hide them above
+       two charts. At four, a rail of twenty tools beside four panes
+       is a column of controls that act on a quarter of the screen,
+       which is worse than not offering them. */
+    const tv = $("tv");
+    if (tv) tv.classList.toggle("no-tools", count > 2 && !max);
+  }
+
+  /**
+   * The chart-tool buttons: in the page bar, or in their panel.
+   *
+   * Same move as the headers above and for the same reason. With one
+   * chart in view there is no question which chart a menu would act
+   * on, so the menus belong in the bar where they were before the
+   * stage could be split; with several, they stay in the panel and
+   * act on the selected pane.
+   */
+  function placeKit(solo) {
+    const pop = $("tv-kit-pop");
+    const bar = $("tv-kit-inline");
+    const btn = $("tv-kit");
+    if (!pop || !bar) return;
+    if (solo) {
+      if (pop.childElementCount) {
+        while (pop.firstChild) bar.appendChild(pop.firstChild);
+        flyHeader(bar);
+      }
+      pop.hidden = true;
+      if (btn) { btn.hidden = true; btn.setAttribute("aria-expanded", "false"); }
+    } else {
+      if (bar.childElementCount) {
+        while (bar.firstChild) pop.appendChild(bar.firstChild);
+        flyHeader(pop);
+      }
+      if (btn) btn.hidden = false;
+    }
+    bar.classList.toggle("is-on", Boolean(solo));
   }
 
   /* The move, made visible.
@@ -1606,6 +1660,7 @@
   function flyHeader(head) {
     if (!head || !head.classList) return;
     head.classList.remove("is-flying");
+    /* Any element that has just changed parents, not only a header. */
     /* Reading a layout property restarts the animation; without it a
        second move inside the same frame plays nothing. */
     void head.offsetWidth;
@@ -2508,6 +2563,81 @@
       title="${esc(label)}" aria-label="${esc(label)}">${svg(path)}</button>`;
   }
 
+  /**
+   * One replay transport, for every chart on the stage.
+   *
+   * Reported: the replay in the chart opened from the list and the
+   * replay in a chart of an arrangement look nothing alike, the
+   * progress bar cannot be dragged, and it has no trail behind it.
+   * They were two transports written at different times - one for a
+   * 250px panel, one for a footer strip - and they drifted exactly as
+   * far apart as that sounds.
+   *
+   * This builds both. The caller supplies the numbers and the data
+   * attributes its own delegate listens for; everything a trader sees
+   * is decided here, once, so the two cannot disagree again. The
+   * scrubber is a real range input lying over its own trail, so the
+   * bar can be dragged from anywhere along it and the played part is
+   * visible behind the thumb.
+   */
+  /* The desk has one date picker and it is not the browser's: the
+     native control cannot be styled, reads in the machine's locale
+     rather than the desk's, and renders as a different thing on
+     every platform. AurionWhen.dateField gives a hidden <input> plus
+     a button, and choosing in its popover fires a bubbling "input"
+     on that hidden field - so the delegates below listen for exactly
+     what they would have listened for anyway. */
+  function dateCell(o, day) {
+    const label = tt("chart.replay_date", "Jump to a date");
+    const when = typeof AurionWhen !== "undefined" ? AurionWhen : null;
+    if (!when || !when.dateField) return "";
+    return `<span class="tvr-date" ${o.dateAttr || ""} title="${esc(label)}">${when.dateField({
+      id: o.dateId || "tvr-date",
+      value: day,
+      min: o.min || "",
+      max: o.max || "",
+      label,
+    })}</span>`;
+  }
+
+  function replayBarHtml(o) {
+    o = o || {};
+    const total = Math.max(1, Number(o.total) || 1);
+    const at = Math.max(0, Math.min(total - 1, Number(o.at) || 0));
+    const pct = total > 1 ? Math.round((at / (total - 1)) * 100) : 100;
+    const speed = Number(o.speed) || 1;
+    const attr = typeof o.attr === "function" ? o.attr : (() => "");
+    const key = (cmd, label, path, cls) =>
+      `<button type="button" class="tvr-btn${cls ? " " + cls : ""}" ${attr(cmd)}
+         title="${esc(label)}" aria-label="${esc(label)}">${svg(path)}</button>`;
+    const when = String(o.time || "").replace("T", " ");
+    const day = String(o.time || "").slice(0, 10);
+    return `<div class="tvr-live tvr-strip">
+      <div class="tvr-keys">
+        ${key("rewind", tt("chart.replay_rewind", "Back to the start"), I.rewind)}
+        ${key("back", tt("chart.replay_back", "Previous candle"), I.stepBack)}
+        ${key(o.playing ? "pause" : "play",
+          o.playing ? tt("chart.replay_pause", "Pause") : tt("chart.replay_play", "Play"),
+          o.playing ? I.pause : I.play, "is-main")}
+        ${key("fwd", tt("chart.replay_fwd", "Next candle"), I.stepFwd)}
+      </div>
+      <div class="tvr-scrub">
+        <div class="tvr-track"><i style="width:${pct}%"></i></div>
+        <input type="range" class="tvr-seek" ${o.seekAttr || ""}
+               min="0" max="${total - 1}" value="${at}"
+               aria-label="${esc(tt("chart.replay_seek", "Replay position"))}" />
+      </div>
+      <b class="mono tvr-at-s">${esc(when)}</b>
+      <span class="sub mono tvr-count">${at + 1} / ${total}</span>
+      <div class="tvr-speed" role="group" aria-label="${esc(tt("chart.replay_speed", "Speed"))}">
+        ${[0.5, 1, 2, 4, 8].map((x) => `<button type="button" ${attr("speed")} data-speed="${x}"
+          class="${speed === x ? "on" : ""}" aria-pressed="${speed === x}">${x}x</button>`).join("")}
+      </div>
+      ${dateCell(o, day)}
+      <button type="button" class="tvr-exit" ${attr("exit")}>${esc(tt("chart.replay_exit", "Exit replay"))}</button>
+    </div>`;
+  }
+
   function startMainReplay() {
     const c = ui.chart;
     if (!c) return;
@@ -2556,37 +2686,27 @@
       return;
     }
 
-    const pct = st.total > 1 ? Math.round((st.at / (st.total - 1)) * 100) : 100;
-    const playing = Boolean(replayUI.timer);
-    host.innerHTML = `
-      <div class="tvr-live">
-        <div class="tvr-at">
-          <b class="mono" id="tvr-at">${esc(String(st.time || "").replace("T", " "))}</b>
-          <span class="sub mono">${st.at + 1} / ${st.total}</span>
-        </div>
-        <div class="tvr-track"><i style="width:${pct}%"></i></div>
-        <input type="range" class="tvr-seek" id="tvr-seek" min="0" max="${Math.max(0, st.total - 1)}"
-               value="${st.at}" aria-label="${esc(tt("chart.replay_seek", "Replay position"))}" />
-        <div class="tvr-keys">
-          ${replayBtn("rewind", tt("chart.replay_rewind", "Back to the start"), I.rewind)}
-          ${replayBtn("back", tt("chart.replay_back", "Previous candle"), I.stepBack)}
-          ${replayBtn(playing ? "pause" : "play",
-            playing ? tt("chart.replay_pause", "Pause") : tt("chart.replay_play", "Play"),
-            playing ? I.pause : I.play, "is-main")}
-          ${replayBtn("fwd", tt("chart.replay_fwd", "Next candle"), I.stepFwd)}
-        </div>
-        <div class="tvr-speed" role="group" aria-label="${esc(tt("chart.replay_speed", "Speed"))}">
-          ${[0.5, 1, 2, 4, 8].map((x) => `<button type="button" data-replay-speed="${x}"
-            class="${replayUI.speed === x ? "on" : ""}" aria-pressed="${replayUI.speed === x}">${x}x</button>`).join("")}
-        </div>
-        ${st.done ? `<p class="tvd-note sub">${esc(tt("chart.replay_end", "The end of the window. Rewind, or leave replay."))}</p>` : ""}
-        <!-- The way out, and it is deliberately the plainest control
-             in the panel rather than an icon among the transport
-             keys. Asked for as its own item: "and put an exit-replay
-             button". Leaving restores the whole series, including
-             every candle that closed while the replay was running. -->
-        <button type="button" class="tvr-exit" id="tvr-stop">${esc(tt("chart.replay_exit", "Exit replay"))}</button>
-      </div>`;
+    const b = replayBounds();
+    host.innerHTML = replayBarHtml({
+      at: st.at,
+      total: st.total,
+      time: st.time,
+      playing: Boolean(replayUI.timer),
+      speed: replayUI.speed,
+      min: b.min,
+      max: b.max,
+      /* This chart's transport speaks data-replay, which the handler
+         below has always listened for. */
+      attr: (cmd) => (cmd === "speed" ? 'data-replay-speed="1"' : `data-replay="${cmd}"`),
+      seekAttr: 'id="tvr-seek"',
+      dateId: "tvr-date",
+    });
+    if (st.done) {
+      const note = document.createElement("p");
+      note.className = "tvd-note sub";
+      note.textContent = tt("chart.replay_end", "The end of the window. Rewind, or leave replay.");
+      host.appendChild(note);
+    }
   }
 
   /** Stop the clock. Called on pause, on leaving, and on unmount. */
@@ -2619,13 +2739,29 @@
     const c = ui.chart;
     const st = c && typeof c.replayState === "function" ? c.replayState() : null;
     if (!st) return;
-    const at = $("tvr-at");
+    const foot = cellFoot(1);
+    if (!foot) return;
+    const at = foot.querySelector(".tvr-at-s");
     if (at) at.textContent = String(st.time || "").replace("T", " ");
     const seek = $("tvr-seek");
     if (seek && document.activeElement !== seek) seek.value = String(st.at);
-    const n = seek && seek.parentNode ? seek.parentNode.querySelector(".tvr-at .sub") : null;
+    const n = foot.querySelector(".tvr-count");
     if (n) n.textContent = `${st.at + 1} / ${st.total}`;
-    const bar = document.querySelector(".tvr-track > i");
+    /* The picker's value is the hidden input inside it; its face is
+       the button's .dt-text, so both are set through setValue. */
+    const day = foot.querySelector(".tvr-date input[type=hidden]");
+    if (day) {
+      const want = String(st.time || "").slice(0, 10);
+      if (day.value !== want) {
+        /* Written straight in rather than through setValue: that
+           fires an "input", and an input from the thing being
+           repainted is a seek back into the repaint. */
+        day.value = want;
+        const face = foot.querySelector(".tvr-date .dt-text");
+        if (face) face.textContent = want;
+      }
+    }
+    const bar = foot.querySelector(".tvr-track > i");
     if (bar) bar.style.width = (st.total > 1 ? Math.round((st.at / (st.total - 1)) * 100) : 100) + "%";
   }
 
@@ -2675,9 +2811,9 @@
         <div class="tvm-sec">${esc(tt("chart.drawing", "Drawing"))}</div>
         <div class="tvm-choice">
           ${["off", "weak", "strong"].map((m) => `<button type="button" data-magnet="${m}"
-            class="${c.magnet === m ? "on" : ""}">${esc(tt("chart.magnet_" + m, m))}</button>`).join("")}
+            class="${(ui.chart || c).magnet === m ? "on" : ""}">${esc(tt("chart.magnet_" + m, m))}</button>`).join("")}
         </div>
-        ${toggleRow("snaptime", tt("chart.snap_time", "Snap to bar"), c.snapTime)}`;
+        ${toggleRow("snaptime", tt("chart.snap_time", "Snap to bar"), (ui.chart || c).snapTime)}`;
       return;
     }
     const fields = fieldsFor(d.kind).map((f) => (FIELD[f] ? FIELD[f](d) : "")).join("");
@@ -3060,6 +3196,14 @@
       // Back to the cursor after one shape, unless the trader pinned the
       // tool on the rail. Either way the shape just drawn is selected, so
       // its colour and thickness are one click away on the style bar.
+      //
+      // The brush is the exception, and it is asked for: "the brush
+      // should not cut out after one stroke - it should stay, so I can
+      // draw with it whenever I want". Freehand is the one tool nobody
+      // uses once. Every other tool draws a thing you then adjust; a
+      // brush draws a mark, and the next mark is a second later - so
+      // disarming after each stroke meant re-arming before each stroke.
+      if (STICKY_TOOLS.indexOf(chart.tool) >= 0) return;
       if (!toolLocked() && chart.tool !== "cursor") pickTool("cursor");
     };
     chart.opts.onEdit = () => showDock("props");
@@ -3374,7 +3518,7 @@
         const c = ui.chart;
         if (!c) return;
 
-        const stop = e.target.closest && e.target.closest("#tvr-stop");
+        const stop = e.target.closest && e.target.closest('#tvr-stop, [data-replay="exit"]');
         if (stop) {
           replayHalt();
           c.stopReplay();
@@ -3404,7 +3548,7 @@
 
         const sp = e.target.closest && e.target.closest("[data-replay-speed]");
         if (sp) {
-          replayUI.speed = Number(sp.dataset.replaySpeed) || 1;
+          replayUI.speed = Number(sp.dataset.speed || sp.dataset.replaySpeed) || 1;
           if (replayUI.timer) replayPlay();
           else renderReplay();
           return;
@@ -3430,14 +3574,24 @@
           if (what === "auto") pc.setAutoScale(!on);
           if (what === "log") pc.setLogScale(!on);
           if (what === "percent") pc.setPercentScale(!on);
-          if (what === "snaptime") pc.setSnapTime(!on);
+          /* Snap-to-bar is the same kind of setting as the magnet:
+             it governs where a drawing lands. */
+          if (what === "snaptime") c.setSnapTime(!on);
           renderProps();
           return;
         }
         const cross = e.target.closest("[data-cross]");
         if (cross) { pc.setCrosshair(cross.dataset.cross); markTool(); renderProps(); return; }
+        /* The magnet is a DRAWING setting, and only the workspace
+           chart can be drawn on - the rail, the tools and the
+           drawings all point at it. Reported: the magnet chosen in
+           the Properties pane did not agree with the magnet button
+           on the tool rail. It could not: the pane had started
+           writing to whichever pane was selected while the rail went
+           on reading and writing the workspace chart. One chart owns
+           it, and both controls now say the same thing about it. */
         const mag = e.target.closest("[data-magnet]");
-        if (mag) { pc.setMagnet(mag.dataset.magnet); markTool(); renderProps(); }
+        if (mag) { c.setMagnet(mag.dataset.magnet); markTool(); renderProps(); }
       });
 
       document.addEventListener("input", (e) => {
@@ -3480,6 +3634,20 @@
              accepts exactly one character at a time. */
           const again = $("tvd-obj-q");
           if (again) { again.focus(); try { again.setSelectionRange(again.value.length, again.value.length); } catch (err) { /* */ } }
+          return;
+        }
+        const day = e.target.id === "tvr-date" ? e.target : null;
+        if (day && c.replay) {
+          /* The first bar on or after the day chosen. A date the
+             window does not reach lands on its nearest end, which is
+             what a trader means by "take me to there". */
+          replayHalt();
+          const all = (c._all || c.bars || []);
+          const want = String(day.value || "");
+          let i = all.findIndex((b) => String(b.time || b.t || "").slice(0, 10) >= want);
+          if (i < 0) i = all.length - 1;
+          c.seekReplay(Math.max(0, i));
+          renderReplay();
           return;
         }
         const seek = e.target.closest("#tvr-seek");
@@ -3897,6 +4065,10 @@
        setInterval that outlives its chart is a chart being stepped
        in the background for the rest of the session. */
     replayHalt, renderReplay,
+    /* One transport for every chart on the stage: the desk draws the
+       companions' footers with the same builder this file uses for
+       the workspace chart's own. */
+    replayBarHtml,
     /* Fed by the desk, which owns the ticks and the precision. */
     stopClock,
     /* Exported so the tab strip's keyboard map can be exercised against

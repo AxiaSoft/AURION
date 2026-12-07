@@ -1937,6 +1937,7 @@
     "replay_back": "Previous candle",
     "replay_rewind": "Back to the start",
     "replay_seek": "Replay position",
+    "replay_date": "Jump to a date",
     "replay_speed": "Speed",
     "replay_end": "The end of the window. Rewind, or leave replay.",
     "search_objects": "Search objects",

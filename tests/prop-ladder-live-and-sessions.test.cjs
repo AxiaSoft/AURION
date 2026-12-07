@@ -197,19 +197,22 @@ check("a run of bars is one box, not one per bar",
   (() => {
     /* The METHOD, not the call site that appears before it. */
     const at = CHARTS.indexOf("  paintZoneIndicators(L) {");
-    const body = CHARTS.slice(at, at + 3600);
+    const body = CHARTS.slice(at, CHARTS.indexOf("  paintMainIndicators(L) {", at));
     return /let from = -1;/.test(body) && (body.match(/ctx\.fill\(\)/g) || []).length === 1;
   })(),
   "abutting translucent boxes seam at every edge, so a nine-hour session reads as stripes");
 
-/* And it is a box: a lane along the top rather than a curtain over
-   every price. Reported in those words - "it must be drawn as a box,
-   without taking the whole height". */
+/* And it is a box: "it must be drawn as a box, without taking the
+   whole height". It was a lane along the top; asked for again since,
+   the box is now around the candles of the session itself - bounded
+   by that run's own high and low, which is still not the height of
+   the chart and now says where the session was. */
 check("a band does not take the whole height of the chart",
   (() => {
     const at = CHARTS.indexOf("  paintZoneIndicators(L) {");
-    const body = CHARTS.slice(at, at + 3600);
-    return /const laneH =/.test(body) && !/fillRect\(x0, top, w, height\)/.test(body);
+    const body = CHARTS.slice(at, CHARTS.indexOf("  paintMainIndicators(L) {", at));
+    return /L\.yOf\(hi\)/.test(body) && /L\.yOf\(lo\)/.test(body)
+      && !/fillRect\(x0, top, w, height\)/.test(body);
   })(),
   "three full-height washes tint every candle, and the overlap twice");
 

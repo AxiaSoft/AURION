@@ -2638,21 +2638,23 @@ class CandleChart {
          overlap - London and New York sharing four hours is then two
          boxes side by side in the same column, which is the honest
          picture and a readable one. */
-      const lane = 16;
-      const gap = 3;
-      const top = L.plotT + 6;
-      const room = Math.max(0, L.plotB - top - 6);
-      /* On a very short pane the lanes shrink before they are
-         dropped: half a ribbon still says when the session ran. */
-      const laneH = Math.max(6, Math.min(lane, (room - gap * (zones.length - 1)) / zones.length));
+      /* On the candles, as a box.
+         Reported: the session indicator must be drawn over the
+         candles, as a rectangle. It was a thin ribbon parked along
+         the top of the plot, which said WHEN a session ran but sat
+         nowhere near the prices it ran over - a trader reading the
+         London box had to look at the top of the pane and then back
+         down at the bars to see what happened inside it. A session
+         box is the drawing every desk means by this: the high and
+         the low the session actually made, over the bars it covers.
+         Where there is no price in the run - an indicator that lit
+         no bars - nothing is drawn rather than a flat line at
+         zero. */
       ctx.save();
-      let slot = 0;
       for (const plot of zones) {
         const on = out[plot.key];
-        if (!Array.isArray(on)) { slot += 1; continue; }
+        if (!Array.isArray(on)) continue;
         const col = this.plotColor(plot.color, ind);
-        const y = top + slot * (laneH + gap);
-        if (y + laneH > L.plotB) break;
         const runs = [];
         let from = -1;
         for (let i = 0; i <= on.length; i++) {
@@ -2661,39 +2663,51 @@ class CandleChart {
           if (!lit && from >= 0) { runs.push([from, i - 1]); from = -1; }
         }
         for (const [a, b] of runs) {
+          let hi = -Infinity;
+          let lo = Infinity;
+          for (let i = a; i <= b; i++) {
+            const r = L.rows[i];
+            if (!r) continue;
+            const h = Number(r.h);
+            const l = Number(r.l);
+            if (Number.isFinite(h) && h > hi) hi = h;
+            if (Number.isFinite(l) && l < lo) lo = l;
+          }
+          if (!Number.isFinite(hi) || !Number.isFinite(lo)) continue;
           const x0 = Math.round(L.xOf(a) - L.bw / 2) + 0.5;
           const x1 = Math.round(L.xOf(b) + L.bw / 2) + 0.5;
           const w = Math.max(1, x1 - x0);
-          /* One rounded box per run. Per-bar rectangles leave a seam
-             at every edge where the compositor rounds, and a
-             nine-hour session then reads as a striped block. */
-          const r = Math.min(4, laneH / 2, w / 2);
+          /* A little air above the high and below the low, so the
+             wicks are inside the box rather than on its edge. */
+          const pad = 3;
+          const yTop = Math.round(L.yOf(hi)) - pad + 0.5;
+          const yBot = Math.round(L.yOf(lo)) + pad + 0.5;
+          const boxH = Math.max(4, yBot - yTop);
+          const r = Math.min(4, boxH / 2, w / 2);
           ctx.beginPath();
-          if (typeof ctx.roundRect === "function") ctx.roundRect(x0, y, w, laneH, r);
-          else ctx.rect(x0, y, w, laneH);
-          ctx.globalAlpha = 0.22;
+          if (typeof ctx.roundRect === "function") ctx.roundRect(x0, yTop, w, boxH, r);
+          else ctx.rect(x0, yTop, w, boxH);
+          /* Faint enough that the candles inside it are read first -
+             the box is the context, not the content. */
+          ctx.globalAlpha = 0.10;
           ctx.fillStyle = col;
           ctx.fill();
-          ctx.globalAlpha = 0.75;
+          ctx.globalAlpha = 0.6;
           ctx.strokeStyle = col;
           ctx.lineWidth = 1;
           ctx.stroke();
-          /* The name inside its own box, which is where a label
-             belongs when the box is only sixteen pixels tall. Text
-             that does not fit is not drawn: a clipped word is worse
-             than none, and a one-bar sliver at the edge of the
-             window is exactly where it would not fit. */
+          /* The name on the top edge of its own box, outside the
+             candles rather than over them, and only where it fits. */
           const text = String(plot.label || plot.key || "").toUpperCase();
-          if (text && w >= 58 && laneH >= 11) {
+          if (text && w >= 58 && yTop - 3 > L.plotT) {
             ctx.globalAlpha = 0.95;
             ctx.font = "600 9px IBM Plex Mono, Vazirmatn, monospace";
             ctx.textAlign = "center";
-            ctx.textBaseline = "middle";
+            ctx.textBaseline = "bottom";
             ctx.fillStyle = col;
-            ctx.fillText(text, x0 + w / 2, y + laneH / 2 + 0.5);
+            ctx.fillText(text, x0 + w / 2, yTop - 2);
           }
         }
-        slot += 1;
       }
       ctx.restore();
     }

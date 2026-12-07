@@ -665,7 +665,11 @@ check("the desk listens for it and disarms", () => {
   const src = fs.readFileSync(path.join(WEB, "js", "chart-tools.js"), "utf8");
   const i = src.indexOf("chart.opts.onToolDone");
   if (i < 0) throw new Error("nothing is wired to onToolDone - the chart reports into a void");
-  const body = src.slice(i, i + 400);
+  /* Wider than it was: the handler now carries the sticky-tool note
+     as well - the brush stays armed between strokes, asked for
+     directly - so the two assertions below sit further down it. */
+  const body = src.slice(i, i + 1200);
+  if (!/STICKY_TOOLS/.test(body)) throw new Error("the brush no longer stays armed between strokes");
   if (!/pickTool\("cursor"\)/.test(body)) throw new Error("the handler no longer returns to the cursor");
   if (!/toolLocked\(\)/.test(body)) throw new Error("the pin is ignored, so it cannot be pinned on");
 });
