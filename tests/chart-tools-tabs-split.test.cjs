@@ -148,8 +148,11 @@ check("the stage lays out from those numbers too",
 
 check("the first cell is never rebuilt",
   (() => {
+    /* To the end of the function, not a fixed number of characters:
+       applySplit has grown a guard and a comment since, and a check
+       that a comment can break is a check nobody trusts. */
     const at = TOOLS.indexOf("function applySplit(id)");
-    const body = TOOLS.slice(at, at + 1400);
+    const body = TOOLS.slice(at, TOOLS.indexOf("\n  }", at));
     /* The main chart is a cell too now, so "the companions" is
        written as :not(.tv-cell-main) - and that is also what keeps
        the first cell out of every sweep. */
@@ -236,8 +239,14 @@ check("a cell with no bars says so rather than lying",
 check("the split is offered first in the menu called Layouts",
   (() => {
     const at = TOOLS.indexOf("function menuLayouts()");
-    const body = TOOLS.slice(at, at + 5200);
-    return body.indexOf("chart.split") < body.indexOf("chart.layout_save");
+    const body = TOOLS.slice(at, TOOLS.indexOf("\n  }", at));
+    const split = body.indexOf("chart.split");
+    const save = body.indexOf("chart.layout_save");
+    /* indexOf answers -1 for something that is not there at all,
+       which is smaller than any real position - so a window that had
+       quietly stopped reaching the save button passed this loudest
+       exactly when it had stopped proving anything. */
+    return split >= 0 && save >= 0 && split < save;
   })(),
   "a trader opening 'Layouts' means what every chart site means by it: more than one chart");
 

@@ -4975,6 +4975,28 @@ function pruneDeadSymbols() {
     S.eaOfflineAt = 0;
     changed = true;
   }
+  /* ---- the arrangement answers at once ------------------------------
+   *
+   * Asked for: "when the EA drops while I am in an arrangement, make
+   * the arrangement react faster."
+   *
+   * It did react - on the next poll, and only as a whole desk. A
+   * trader with four frames open loses the expert behind ONE of them
+   * and the desk is still connected, so nothing here fired at all:
+   * that frame went on showing its last candle, at its last price,
+   * looking exactly like the three beside it that were still live.
+   * The arrangement is where this matters most, because the whole
+   * point of it is comparing frames, and a dead frame that looks
+   * live is worse than no frame.
+   *
+   * So every pane is answered individually, the moment the set of
+   * live instruments changes rather than on the next repaint: the
+   * pane is flagged for the stylesheet to dim and badge, and its
+   * live layers - the forming analysis and the pending order lines -
+   * are dropped, because those are statements about a market that is
+   * no longer reporting. */
+  if (markStagePanesLive(live)) changed = true;
+
   if (S.chartFocus && live.size && !live.has(S.chartFocus.symbol)) {
     /* The chart being looked at is gone - its expert was detached, or
        the terminal closed. The view falls back to the chart list, and
@@ -20771,6 +20793,50 @@ function paintChartSplit(sp, cells) {
  * trader spinning the interval picker from leaving four requests in
  * the air that land out of order.
  */
+/**
+ * Flag each pane of the arrangement with whether its market is still
+ * reporting. Returns true when anything changed, so the caller can
+ * repaint once for the lot.
+ */
+function markStagePanesLive(live) {
+  let changed = false;
+  let cells;
+  try { cells = document.querySelectorAll("[data-cell-cv]"); } catch (e) { return false; }
+  cells.forEach((cv) => {
+    const sym = String(cv._splitKey || "").split(".")[0];
+    /* A pane with no instrument yet is not offline, it is empty. */
+    if (!sym) return;
+    /* An empty live set means the whole desk is down, which the
+       desk-wide flag above already says; the panes follow it so the
+       two can never disagree. */
+    const on = live && live.size ? live.has(sym) : false;
+    const cell = cv.closest ? cv.closest(".tv-cell") : null;
+    const was = cv._paneLive;
+    if (was === on) return;
+    cv._paneLive = on;
+    changed = true;
+    if (cell) {
+      cell.classList.toggle("is-offline", !on);
+      /* The words come from the pack through a data attribute: the
+         badge is drawn by the stylesheet with content: attr(), so
+         there is no element to translate on a language change and
+         nothing to re-render when the arrangement repaints. */
+      if (on) cell.removeAttribute("data-offline-label");
+      else cell.setAttribute("data-offline-label", I18N.t("charts.pane_offline"));
+    }
+    if (on) return;
+    /* Analysis and order lines are claims about a live market. */
+    const c = cv._splitChart;
+    if (!c) return;
+    try { if (typeof c.setLiveSignals === "function") c.setLiveSignals([]); } catch (e) { /* */ }
+    try { if (typeof c.setTick === "function") c.setTick(null); } catch (e) { /* */ }
+    try {
+      if (typeof c.setPending === "function") c.setPending({ sl: 0, tp: 0, entry: 0, kind: "" });
+    } catch (e) { /* */ }
+  });
+  return changed;
+}
+
 async function loadSplitCell(cv, symbol, timeframe) {
   /* A cell that is replaying is showing history on purpose. Feeding
      it the live series would silently take the trader back to now in
@@ -21270,8 +21336,71 @@ function syncChartSplit() {
  * Built per canvas because the little field is appended to that
  * canvas's own box - a pane's text must be asked for on the pane.
  */
+/* ---- the Annotations tools, one dialog each --------------------------
+ *
+ * Asked for: "give each of the Annotations tools its own dedicated
+ * dialog."
+ *
+ * All seven - text, note, callout, label, price label, flag, marker -
+ * used to raise the same single-line field with an OK beside it. That
+ * is the right dialog for exactly one of them. A note is a paragraph
+ * and was being asked for on one line; a marker is one short mark and
+ * was being asked for as a sentence; a flag is a colour; a price label is
+ * a number the chart already knows and was asking the trader to type.
+ *
+ * Each entry below says what that annotation actually needs. The
+ * prompt hands back an object, which the engine merges into the
+ * drawing (see askText in charts.js), so a dialog can contribute more
+ * than words - a flag's colour, say - without the engine needing to
+ * know which dialog produced it.
+ */
+/* No glyph palette, and deliberately.
+ *
+ * The obvious dialog for "Marker" is a grid of emoji, and this desk
+ * does not use emoji anywhere a trader can see - every platform draws
+ * them differently, in colour, ignoring the theme and the accent the
+ * trader chose, and several of the typographic stand-ins are simply
+ * missing from common fonts. The rule is enforced by
+ * tests/no-emoji.test.js and it applies here too: a marker dropped on
+ * a chart is as user-facing as anything gets.
+ *
+ * So a marker is a short mark of the trader's own - a letter, a
+ * number, a word - in the chart's own type, at the chart's own
+ * colour. It gets its own dialog, which is what was asked for; what
+ * it does not get is a palette of other people's pictures. */
+const ANNOTATE_FLAGS = ["#f4475b", "#26d07c", "#e8c07a", "#3ee0c4", "#7c6cff", "#ffffff"];
+
+function annotateSpec(kind) {
+  /* Every key below is in the three packs; the second argument is
+     what the source says it means, for anybody reading this file. */
+  const t = (k, d) => { void d; return I18N.t(k); };
+  switch (kind) {
+    case "note":
+      return { title: t("draw.note", "Note"), lines: 4,
+        hint: t("draw.note_hint", "A longer thought. It stays with the bar you put it on.") };
+    case "callout":
+      return { title: t("draw.callout", "Callout"), lines: 2,
+        hint: t("draw.callout_hint", "A short line with a pointer to the price it is about.") };
+    case "label":
+      return { title: t("draw.label", "Label"), lines: 1,
+        hint: t("draw.label_hint", "A word or two, on the chart itself.") };
+    case "pricelabel":
+      return { title: t("draw.pricelabel", "Price label"), lines: 1, optional: true,
+        hint: t("draw.pricelabel_hint", "Leave it empty to show the price it is placed at.") };
+    case "flag":
+      return { title: t("draw.flag", "Flag"), lines: 1, optional: true,
+        swatches: ANNOTATE_FLAGS, swatchLabel: t("draw.flag_colour", "Flag colour") };
+    case "emoji":
+      return { title: t("draw.marker", "Marker"), lines: 1, optional: true,
+        hint: t("draw.marker_hint", "A short mark - a letter, a number, a word.") };
+    default:
+      return { title: t("draw.text", "Text"), lines: 1 };
+  }
+}
+
 function deskTextPrompt(cv) {
-  return (seed, done) => {
+  return (seed, done, kind) => {
+    const spec = annotateSpec(kind || "text");
     let pop = cv.parentElement && cv.parentElement.querySelector(".chart-text-pop");
     if (!pop) {
       pop = document.createElement("div");
@@ -21279,12 +21408,87 @@ function deskTextPrompt(cv) {
       if (cv === $("cv-desk")) pop.id = "chart-text-pop";
       if (cv.parentElement) cv.parentElement.appendChild(pop);
     }
-    pop.innerHTML = `<input class="ctrl chart-text-in" value="${esc(seed || "")}" /><button class="btn tiny chart-text-ok" type="button">OK</button>`;
+    /* The kind is on the element so the stylesheet can size the one
+       that needs room without widening the one that needs none. */
+    pop.dataset.kind = kind || "text";
+
+    const field = spec.lines > 1
+      ? `<textarea class="ctrl chart-text-in" rows="${spec.lines}"
+           placeholder="${esc(spec.hint || "")}">${esc(seed || "")}</textarea>`
+      : spec.lines === 1
+        ? `<input class="ctrl chart-text-in" value="${esc(seed || "")}"
+             placeholder="${esc(spec.hint || "")}" />`
+        : "";
+
+    const swatches = spec.swatches
+      ? `<div class="ctp-swatches" role="group" aria-label="${esc(spec.swatchLabel || "")}">
+          ${spec.swatches.map((c, i) => `<button type="button" class="ctp-swatch${i === 0 ? " on" : ""}"
+            data-colour="${esc(c)}" style="--c:${esc(c)}" aria-label="${esc(c)}"></button>`).join("")}
+         </div>`
+      : "";
+
+    pop.innerHTML = `
+      <div class="ctp-head">${esc(spec.title)}</div>
+      ${swatches}${field}
+      ${spec.hint && spec.lines === 0 ? `<p class="ctp-hint">${esc(spec.hint)}</p>` : ""}
+      <div class="ctp-foot">
+        <button class="btn tiny ghost chart-text-cancel" type="button">${esc(I18N.t("common.cancel"))}</button>
+        <button class="btn tiny chart-text-ok" type="button">${esc(I18N.t("common.ok"))}</button>
+      </div>`;
     pop.hidden = false;
+
     const inp = pop.querySelector(".chart-text-in");
-    const go = () => { const v = String(inp?.value || "").trim(); pop.hidden = true; done(v); };
-    pop.querySelector(".chart-text-ok").onclick = go;
-    if (inp) { inp.focus(); inp.onkeydown = (ev) => { if (ev.key === "Enter") go(); }; }
+    let colour = spec.swatches ? spec.swatches[0] : "";
+
+    const mark = (sel, el) => {
+      pop.querySelectorAll(sel).forEach((b) => b.classList.toggle("on", b === el));
+    };
+    pop.onclick = (e) => {
+      const c = e.target.closest("[data-colour]");
+      if (c) { colour = c.dataset.colour; mark(".ctp-swatch", c); }
+    };
+
+    let settled = false;
+    const close = () => { settled = true; pop.hidden = true; pop.onclick = null; };
+    const go = () => {
+      if (settled) return;
+      const v = String(inp ? inp.value : "").trim();
+      /* A dialog that contributes something other than words - a
+         flag's colour - still has an answer when the field is empty.
+         Only the kinds whose whole content IS the words are refused
+         when they are blank. */
+      if (!v && !colour && !spec.optional) { close(); return; }
+      close();
+      const out = { text: v };
+      if (colour) out.color = colour;
+      done(out);
+    };
+    const cancel = () => {
+      if (settled) return;
+      close();
+      /* Answered rather than dropped: the engine is waiting on this
+         callback, and a dialog that is simply hidden leaves the tool
+         armed with nothing placed and no way to tell. An empty,
+         property-free answer is refused by askText for every kind
+         that needs content. */
+      done({ text: "", __cancelled: true });
+    };
+    const okBtn = pop.querySelector(".chart-text-ok");
+    if (okBtn) okBtn.onclick = go;
+    const noBtn = pop.querySelector(".chart-text-cancel");
+    if (noBtn) noBtn.onclick = cancel;
+    if (inp) {
+      inp.focus();
+      if (inp.select) inp.select();
+      inp.onkeydown = (ev) => {
+        if (ev.key === "Escape") { ev.preventDefault(); cancel(); return; }
+        /* Enter commits a one-liner. In a textarea it is a newline,
+           which is the entire reason that kind has a textarea, so
+           there it takes Ctrl+Enter. */
+        const multi = inp.tagName === "TEXTAREA";
+        if (ev.key === "Enter" && (!multi || ev.ctrlKey || ev.metaKey)) { ev.preventDefault(); go(); }
+      };
+    } else if (okBtn) okBtn.focus();
   };
 }
 

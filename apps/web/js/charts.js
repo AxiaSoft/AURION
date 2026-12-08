@@ -224,6 +224,11 @@ function chartTheme() {
     badT: tri(bad, "244,71,91"),
     goldT: tri(gold, "232,192,122"),
     violetT: tri(violet, "124,108,255"),
+    /* Which cut of the theme this is. Most of the table has already
+       branched on it by the time it is built, but a painter that has
+       to pick a plate rather than a line colour needs the answer
+       itself - see paintVolumeProfile. */
+    light,
     fib: light ? "#3c4a63" : "#c9d0de",
     tag: light ? "#f0e4bd" : "#1a1408",
     /* How the body of a candle is made, not what colour it is.
@@ -386,6 +391,12 @@ const VP_LEGACY = {
 const VP_KINDS = Object.keys(VP_SPANS);
 
 /** Is this drawing one of the volume profiles? */
+/* The annotations: the drawings whose content is words rather than
+   geometry. Each one is asked for separately - see askText. */
+const ANNOTATIONS = {
+  text: 1, note: 1, callout: 1, label: 1, pricelabel: 1, flag: 1, emoji: 1,
+};
+
 function isVolumeProfile(kind) {
   return Object.prototype.hasOwnProperty.call(VP_SPANS, String(kind || ""));
 }
@@ -4189,15 +4200,43 @@ class CandleChart {
 
     ctx.save();
     ctx.setLineDash([]);
-    /* A plate behind the histogram, so the rows are read against
-       something of their own rather than against the candles. Faint
-       enough to leave the bars underneath visible, which is the
-       point of drawing it over them. */
-    if (d.vpBox) {
-      ctx.globalAlpha = 0.1 * (d.opacity === undefined ? 1 : Number(d.opacity));
-      ctx.fillStyle = color;
-      ctx.fillRect(Math.min(baseX, baseX + dir * full), Math.min(boxTop, boxBot),
-        full, Math.abs(boxBot - boxTop));
+    /* ---- the plate behind the histogram -----------------------------
+     *
+     * Asked for: "put a dark background behind the volume profiles so
+     * the bars show up better."
+     *
+     * There was a plate, and it was two things wrong. It was opt-in
+     * (d.vpBox), so by default the comb was drawn straight over the
+     * candles and every row had a different backdrop - a row crossing
+     * a bright candle body read as a different colour from the row
+     * above it crossing a wick. And when it was turned on it was a
+     * ten-percent wash of the profile's OWN colour, which lightens
+     * the area it is supposed to be separating.
+     *
+     * So: on unless the trader turns it off, and a dark panel rather
+     * than a tint of the histogram. Dark in both cuts of the theme -
+     * on a light desk a near-black plate at low alpha still reads as
+     * "this region belongs to the drawing" and still gives a
+     * coloured bar something constant to sit on, which is the whole
+     * job. A hairline edge so the plate has a boundary instead of
+     * fading into the candles, and the whole thing is drawn before
+     * the value area and the rows, so it is underneath them. */
+    if (d.vpBox !== false) {
+      const op = d.opacity === undefined ? 1 : Number(d.opacity);
+      const px = Math.min(baseX, baseX + dir * full);
+      const py = Math.min(boxTop, boxBot);
+      const pw = full;
+      const ph = Math.abs(boxBot - boxTop);
+      ctx.save();
+      ctx.globalAlpha = (T.light ? 0.5 : 0.62) * op;
+      ctx.fillStyle = T.light ? "#1b1f28" : "#070a10";
+      ctx.fillRect(px, py, pw, ph);
+      ctx.globalAlpha = 0.5 * op;
+      ctx.strokeStyle = T.line;
+      ctx.lineWidth = 1;
+      ctx.strokeRect(Math.round(px) + 0.5, Math.round(py) + 0.5,
+        Math.round(pw) - 1, Math.round(ph) - 1);
+      ctx.restore();
     }
     if (mode === "delta") {
       /* The line the two sides are read against. Without it a mirror
@@ -5840,19 +5879,45 @@ class CandleChart {
     return this.anchorKeys(d).filter((k) => d[k]).length;
   }
 
+  /**
+   * Ask for the words an annotation carries, then place it.
+   *
+   * The caller's prompt is told WHICH annotation is being placed, and
+   * may answer with more than a string.
+   *
+   * Reported: "give each of the Annotations tools its own dialog."
+   * Every one of the seven - text, note, callout, label, price label,
+   * flag, marker - put up the same one-line field, so placing a
+   * marker asked for a sentence and placing a note gave you a box too
+   * small to write one in. The kind goes to the prompt now, and the
+   * prompt may hand back either a plain string (the old contract, and
+   * what window.prompt falls back to) or an object of properties to
+   * merge into the drawing - a body for a note, a glyph for a marker,
+   * a colour for a flag.
+   */
   askText(kind, pt, after) {
-    const finish = (txt) => {
-      /* A marker with no words is a pin, not a mistake, so it is allowed
-         through the same way an empty note is. */
-      if (!txt && kind !== "note" && kind !== "emoji") return;
-      const obj = this.addObject({
+    const finish = (res) => {
+      const got = res && typeof res === "object" ? res : { text: res };
+      /* The dialog was dismissed. Nothing is placed - but the caller
+         still had to answer, or the tool stays armed over a chart
+         with no drawing on it and no way to tell that the press was
+         received. */
+      if (got.__cancelled) return;
+      const txt = String(got.text == null ? "" : got.text);
+      /* A marker with no words is a pin, not a mistake, so it is
+         allowed through the same way an empty note is - and so is
+         anything that came back carrying properties of its own,
+         because then the words are not the whole drawing. */
+      const bare = Object.keys(got).filter((k) => k !== "text").length === 0;
+      if (!txt && bare && kind !== "note" && kind !== "emoji") return;
+      const obj = this.addObject(Object.assign({
         kind, a: pt, text: txt,
         color: chartTheme().gold,
-      });
+      }, got, { kind, a: pt, text: txt }));
       if (typeof after === "function") after(obj);
     };
     if (typeof this.opts.onText === "function") {
-      this.opts.onText("", finish);
+      this.opts.onText("", finish, kind);
       return;
     }
     finish(window.prompt("", "") || "");
@@ -6028,8 +6093,12 @@ class CandleChart {
     /* ---- starting a new drawing --------------------------------------- */
     const pt = this.point(hit);
     const need = this.needs(this.tool);
-    if (this.tool === "text" || this.tool === "emoji" || this.tool === "note" ||
-        this.tool === "label" || this.tool === "flag") {
+    /* All seven Annotations tools come through here. Callout and
+       price label used to fall past it into the geometry below and be
+       placed with no words at all, which is why they were the two
+       that "did nothing" - they were drawn, empty, and an empty
+       callout is an invisible one. */
+    if (ANNOTATIONS[this.tool]) {
       this.askText(this.tool, pt, () => { if (this.opts.onToolDone) this.opts.onToolDone(); });
       return;
     }
@@ -6610,7 +6679,7 @@ class CandleChart {
 
 if (typeof module !== "undefined" && module.exports) {
   module.exports = {
-    SHAPE_POINTS, SHAPE_LABELS, CandleChart, barTime, mergeBar,
+    SHAPE_POINTS, SHAPE_LABELS, CandleChart, barTime, mergeBar, ANNOTATIONS,
     sortBarsByTime, findBarIndex,
     // The volume profile's arithmetic, exported so it can be checked
     // against hand-worked histograms without a canvas.

@@ -82,8 +82,11 @@ check("the guard is bound once, not once per mount",
 
 check("changing the arrangement sweeps them too",
   (() => {
+    /* To the end of the function: applySplit has since grown the
+       guard that refuses an arrangement the desk has not the
+       instruments to fill. */
     const i = TOOLS.indexOf("function applySplit(id) {");
-    return i > 0 && /sweepFloating\(\)/.test(TOOLS.slice(i, i + 400));
+    return i > 0 && /sweepFloating\(\)/.test(TOOLS.slice(i, TOOLS.indexOf("\n  }", i)));
   })(),
   "the rail moves out from under a sheet that is positioned against it");
 
