@@ -1821,7 +1821,9 @@
       "brush": "قلم‌مو",
       "highlighter": "هایلایتر",
       "freearrow": "پیکان دست‌آزاد",
-      "vprofile": "پروفایل حجم"
+      "vprofile": "پروفایل حجم",
+      "vpvisible": "پروفایل محدودهٔ دید",
+      "vpsession": "پروفایل جلسه"
     },
     "type": {
       "candles": "کندل",

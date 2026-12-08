@@ -3054,6 +3054,22 @@ html[data-glass="off"] .tv-rail { background: none }
 .tv-cell-btn.on { background: rgb(var(--accent-rgb) / .18); color: var(--accent) }
 .tv-cell-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px }
 
+/* Replay, in red.
+   Asked for: "make the replay button red." It is the one control in
+   a chart header that takes the chart off live and into history, and
+   a red control is read as "this changes what you are looking at"
+   everywhere else on the desk. Lit when it is armed, so a pane that
+   is replaying can be picked out of four at a glance. */
+.tv-cell-btn[data-cell-replay] { color: var(--bad) }
+.tv-cell-btn[data-cell-replay]:hover {
+  background: rgb(var(--bad-rgb, 244 63 94) / .14); color: var(--bad);
+}
+.tv-cell-btn[data-cell-replay].on,
+.tv-cell-btn[data-cell-replay][aria-pressed="true"] {
+  background: rgb(var(--bad-rgb, 244 63 94) / .18); color: var(--bad);
+}
+.tv-cell-btn[data-cell-replay]:focus-visible { outline-color: var(--bad) }
+
 /* One chart filling the stage, and the way back. The split is not
    changed - the other cells are simply not drawn - so leaving puts
    the arrangement back exactly as it was. */
