@@ -581,12 +581,15 @@ check("the histogram is measured from the line that was drawn",
   && /blockL = Math\.min\(xs\[0\], xs\[1\]\)/.test(CHARTS),
   "bar edges put the comb up to a candle away from its own line");
 
-check("there are four volume profiles, and each draws one histogram",
-  /vpvisible: \{ anchors: 1, span: "visible" \}/.test(CHARTS)
-  && /vpsession: \{ anchors: 1, span: "session" \}/.test(CHARTS)
-  && /if \(spec\.span === "visible"\) return \[\{ i0: 0, i1: last \}\]/.test(CHARTS)
-  && /id: "vpvisible"/.test(TOOLS)
-  && PACKS.every(([, p]) => p.chart.tool.vpvisible && p.chart.tool.vpsession));
+check("the automatic profile models are gone again",
+  !/vpvisible|vpsession/.test(TOOLS)
+  && /vpvisible: "vprofile", vpsession: "vprofile"/.test(CHARTS)
+  && PACKS.every(([, p]) => !p.chart.tool.vpvisible && !p.chart.tool.vpsession),
+  "asked for, then asked to be taken out again - a saved one still has to migrate");
+
+check("the delta profile shows both sides of one line",
+  /ctx\.fillRect\(axisX, y, upW, h\);/.test(CHARTS)
+  && /ctx\.fillRect\(axisX - dnW, y, dnW, h\);/.test(CHARTS));
 
 check("one drawer open at a time, pickers included",
   /function closeAllPickers\(except\)/.test(APP)

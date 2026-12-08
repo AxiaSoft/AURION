@@ -289,7 +289,7 @@ const SHAPE_POINTS = {
   vprofile: 2,
   /* One click each: the span is read from the chart (the window on
      screen) or from the calendar (the day pointed at). */
-  vpvisible: 1, vpsession: 1, vpdelta: 2,
+  vpdelta: 2,
   parallel: 3, channel: 3, flatchannel: 3, pitchfork: 3, schiff: 3, modschiff: 3,
   triangle: 3, rotrect: 3, arc: 3, curve: 3, fibext: 3, fibchannel: 3, fibwedge: 3,
   disjoint: 4, doublecurve: 4, abcd: 4, elliott3: 4,
@@ -361,17 +361,6 @@ const TIME_ONLY = { daterange: true, fibtime: true, vline: true, dateline: true 
 const VP_SPANS = {
   /* The hand-drawn one: two anchors across the bars to be counted. */
   vprofile: { anchors: 2 },
-  /* Asked for: "add the other kinds of volume profile." Two more,
-     and only two, because these are the ones that answer a question
-     the hand-drawn profile cannot:
-       - visible range: what has traded in what I am looking at,
-         re-cut as I scroll and zoom;
-       - session: what has traded in the day I pointed at.
-     Both take ONE anchor, and both draw ONE histogram - which is
-     what was wrong with the five that were removed: session and
-     periodic drew a comb per day, so zooming out multiplied them
-     across the screen. The span is computed, the placement is not:
-     one drawing, one profile, movable and resizable like the other. */
   /* Buying minus selling at each price, as its own drawing.
      Asked for: "add a delta profile too - it belongs to the volume
      profile family; at each price it says buyer or seller, that is
@@ -380,18 +369,18 @@ const VP_SPANS = {
      what each row MEASURES, and that is why it is a kind rather
      than a setting left to be found in a panel. */
   vpdelta: { anchors: 2, reads: "delta" },
-  vpvisible: { anchors: 1, span: "visible" },
-  vpsession: { anchors: 1, span: "session" },
 };
 
 /* The five it replaced. Old charts still hold these on disk and they
    must not become five unreadable drawings; hydrate() turns each one
    into the hand-drawn profile it was trying to be. */
+/* Every automatic model, past and present, becomes the hand-drawn
+   profile on the way in. Visible-range and session were tried a
+   second time and asked to be taken out again; a chart that still
+   holds one must not open with a drawing nothing can paint. */
 const VP_LEGACY = {
-  /* vpvisible and vpsession are real kinds again (see VP_SPANS), so
-     they are no longer rewritten on the way in. The three that have
-     no model behind them still become the hand-drawn profile. */
   vpfixed: "vprofile", vpanchored: "vprofile", vpperiodic: "vprofile",
+  vpvisible: "vprofile", vpsession: "vprofile",
 };
 
 const VP_KINDS = Object.keys(VP_SPANS);
@@ -4010,12 +3999,6 @@ class CandleChart {
    * anchors can be dragged off screen - that must not be confused
    * with a block of zero bars.
    */
-  /** The calendar day of one row, as YYYY-MM-DD, or "". */
-  static dayOf(row) {
-    const s = String((row && row.t) || "");
-    return s.length >= 10 ? s.slice(0, 10) : "";
-  }
-
   vpBlocks(L, d) {
     const spec = VP_SPANS[d.kind];
     if (!spec) return [];
@@ -4023,24 +4006,6 @@ class CandleChart {
     if (last < 0) return [];
     const ga = Number(d.a && d.a.gi);
     const gb = Number(d.b && d.b.gi);
-    /* The window on screen, re-cut on every scroll and every zoom.
-       That is the whole point of it, and it is why it carries an
-       anchor at all: the anchor says "there is a profile here", the
-       span says "of whatever is in view". */
-    if (spec.span === "visible") return [{ i0: 0, i1: last }];
-    /* The day the trader pointed at. One histogram, not one per
-       session: the anchor chooses the session, the rest of the chart
-       is left alone. */
-    if (spec.span === "session") {
-      let at = Number.isFinite(ga) ? ga - L.start : last;
-      at = Math.max(0, Math.min(last, at));
-      const day = CandleChart.dayOf(L.rows[at]);
-      if (!day) return [{ i0: at, i1: at }];
-      let i0 = at, i1 = at;
-      while (i0 > 0 && CandleChart.dayOf(L.rows[i0 - 1]) === day) i0 -= 1;
-      while (i1 < last && CandleChart.dayOf(L.rows[i1 + 1]) === day) i1 += 1;
-      return [{ i0, i1 }];
-    }
     if (!Number.isFinite(ga)) return [];
     // A profile saved by one of the automatic models may carry only
     // one anchor. Treat the missing end as the newest bar, which is
@@ -4156,10 +4121,7 @@ class CandleChart {
         else blockR = Math.max(xs[0], blockL);
       }
     }
-    /* The visible-range profile grows from the right-hand edge by
-       default - that is where every chart puts it, and it is the
-       edge that stays put while the trader scrolls. */
-    const right = d.vpRight === undefined ? d.kind === "vpvisible" : Boolean(d.vpRight);
+    const right = Boolean(d.vpRight);
     const pct = Math.max(5, Math.min(100, Number(d.vpWidth) || 40)) / 100;
     /* The histogram is a share of the span the trader drew, and it
        grows from that span's own edge. Floored at 24px so a profile
@@ -4168,6 +4130,11 @@ class CandleChart {
     const full = room * pct;
     const baseX = right ? blockR : blockL;
     const dir = right ? -1 : 1;
+    /* Where the delta's line stands, and how far each side may reach
+       from it: the middle of the room the histogram is given, so the
+       two halves share a scale and neither can run off the span. */
+    const axisX = baseX + dir * (full / 2);
+    const half = full / 2;
 
     /* What each row shows. Up/Down is the default and the one most
        profiles are read in; Total is one bar; Delta is the one that
@@ -4176,7 +4143,18 @@ class CandleChart {
     /* The delta profile reads in delta unless the trader has said
        otherwise - that is what the drawing IS. */
     const mode = d.vpVolume || spec.reads || (d.vpSplit === false ? "total" : "updown");
-    const scale = mode === "delta" ? (prof.maxAbsDelta || 1) : (prof.max || 1);
+    /* Delta is two bars facing away from one line, so each side is
+       measured against the busiest SIDE of any row - not the busiest
+       row, and not the largest imbalance. One scale for both halves,
+       or the mirror would lie about which was bigger. */
+    let sideScale = 1;
+    if (mode === "delta") {
+      for (let i = 0; i < prof.n; i++) {
+        if (prof.up[i] > sideScale) sideScale = prof.up[i];
+        if (prof.down[i] > sideScale) sideScale = prof.down[i];
+      }
+    }
+    const scale = prof.max || 1;
     const yTop = (price) => L.yOf(price);
     const boxTop = yTop(prof.hi);
     const boxBot = yTop(prof.lo);
@@ -4192,6 +4170,19 @@ class CandleChart {
       ctx.fillStyle = color;
       ctx.fillRect(Math.min(baseX, baseX + dir * full), Math.min(boxTop, boxBot),
         full, Math.abs(boxBot - boxTop));
+    }
+    if (mode === "delta") {
+      /* The line the two sides are read against. Without it a mirror
+         is two unrelated combs. */
+      ctx.save();
+      ctx.globalAlpha = 0.5 * (d.opacity === undefined ? 1 : Number(d.opacity));
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(Math.round(axisX) + 0.5, Math.min(boxTop, boxBot));
+      ctx.lineTo(Math.round(axisX) + 0.5, Math.max(boxTop, boxBot));
+      ctx.stroke();
+      ctx.restore();
     }
     for (let i = 0; i < prof.n; i++) {
       const v = mode === "delta" ? prof.delta[i] : prof.total[i];
@@ -4216,12 +4207,21 @@ class CandleChart {
         const dw = w - upW;
         ctx.fillRect(dir > 0 ? baseX + upW : baseX - w, y, dw, h);
       } else if (mode === "delta") {
-        // Signed: more buying than selling at this price is green,
-        // the other way round is red. The length is how lopsided it
-        // was, not how much traded - two different questions, and
-        // this mode exists to answer the second one.
-        ctx.fillStyle = v >= 0 ? T.up : T.down;
-        ctx.fillRect(dir > 0 ? baseX : baseX - w, y, w, h);
+        /* Both sides of one line, facing away from each other.
+         *
+         * Asked for: "the delta profile must show the buyer and the
+         * seller bar mirrored on the same line - the buyer's to the
+         * right of the line, the seller's to the left." A single
+         * signed bar only said who won the row; this says by how
+         * much, against what, at a glance. Right is right and left
+         * is left whichever edge the histogram grows from, because
+         * that is the reading being asked for. */
+        const upW = (prof.up[i] / sideScale) * half;
+        const dnW = (prof.down[i] / sideScale) * half;
+        ctx.fillStyle = T.up;
+        ctx.fillRect(axisX, y, upW, h);
+        ctx.fillStyle = T.down;
+        ctx.fillRect(axisX - dnW, y, dnW, h);
       } else {
         ctx.fillStyle = color;
         ctx.fillRect(dir > 0 ? baseX : baseX - w, y, w, h);
