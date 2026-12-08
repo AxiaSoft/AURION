@@ -1672,6 +1672,38 @@
   }
   ui.stageShape = stageShape;
 
+  /**
+   * No market twice on one stage.
+   *
+   * Walks the frames in order and leaves the first claim on each
+   * market alone; a later frame holding the same one is moved to an
+   * attached chart nobody has. If every attached chart is already up
+   * - four frames, three charts - the duplicate is left as it is,
+   * because an empty frame is worse than a repeated one and there is
+   * nothing else to put there.
+   *
+   * Cell one is never the one that moves: it is the chart the trader
+   * opened from the EA list, and re-pointing it would be the desk
+   * changing the chart they asked for behind their back.
+   */
+  function dedupeCells(cells) {
+    const n = Number(cells) || 1;
+    if (n < 2) return;
+    const all = ((ui.ctx && ui.ctx.symbols) || []).map((s) => s.symbol).filter(Boolean);
+    const seen = new Set();
+    for (let i = 1; i <= n; i++) {
+      const host = document.querySelector(`[data-cell-sym="${i}"]`);
+      if (!host) continue;
+      const sym = host.dataset.value || "";
+      if (sym && !seen.has(sym)) { seen.add(sym); continue; }
+      const free = all.find((s) => !seen.has(s));
+      if (!free) continue;
+      setPickerLabel(host, free);
+      seen.add(free);
+    }
+    cellsSave();
+  }
+
   function applySplit(id) {
     const want = SPLIT_BY_ID[id] || SPLIT_BY_ID["1"];
     const stage = $("tv-stage");
@@ -1704,6 +1736,13 @@
        on the way down to a single chart would hide the chart that is
        left. */
     if (sp.cells === 1 && stage.dataset.max) maximiseCell(Number(stage.dataset.max));
+    /* Two frames showing one market is not an arrangement, it is the
+       same chart twice. Said again this round: "there must not be a
+       repeated instrument in an arrangement." Picking enforces it by
+       swapping; this is the other way in - frames that were put away
+       keep their market, so coming back up to four can bring a
+       duplicate with it. */
+    dedupeCells(sp.cells);
     placeMainHeader(sp.cells);
     selectCell(sp.cells === 1 ? 1 : (Number(stage.dataset.sel) || 1));
     if (ui.ctx && ui.ctx.onSplit) ui.ctx.onSplit(sp, cellStates(stage));
@@ -2181,12 +2220,23 @@
 
   function pickerUseful() {
     const have = ((ui.ctx || {}).symbols || []).length;
-    const shown = cellsShown();
-    /* Nothing known yet is not the same as nothing available: the
-       desk fills its list after the first paint, and a drawer that
-       never came back would be the worse of the two mistakes. */
+    /* ---- and this is the correction --------------------------------
+     *
+     * This used to return false whenever the arrangement had as many
+     * frames as there are attached charts, on the reasoning that
+     * every row in the drawer would be disabled anyway. Then picking
+     * started SWAPPING instead of refusing, and that reasoning died:
+     * with four charts in four frames the drawer is how a trader
+     * moves gold from the bottom-right frame to the top-left one.
+     * Leaving it out is how "I still cannot change the symbol from
+     * the drawer" happened again - on exactly the four-chart desk
+     * that was supposed to be tidier without it.
+     *
+     * One attached chart is the only case where there is genuinely
+     * nothing to choose and nothing to swap. Then the header writes
+     * the name as text. */
     if (!have) return true;
-    return have > shown;
+    return have > 1;
   }
 
   function mountCellPickers(root) {
@@ -2209,6 +2259,14 @@
       host.dataset.mounted = "1";
       ctx.mountPicker(host, {
         id: host.dataset.pickId,
+        /* The element, not just its id. A desk that has been through
+           a rebuild can have two elements answering to one id for as
+           long as it takes the old one to be swept, and
+           getElementById hands back whichever comes first in the
+           document - which is how a drawer ended up wired to a
+           header that is no longer on screen while the one the
+           trader can see did nothing at all. */
+        root: host,
         current: () => host.dataset.value || "",
         /* ---- nothing in this drawer is refused any more -----------
          *

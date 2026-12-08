@@ -4964,12 +4964,21 @@ function bindInstrumentPicker(id, opts) {
     if (!home || home.id !== id) stale.remove();
   }
 
-  const root = $(id);
+  /* The caller may hand over the element itself. Every chart header
+     on the desk does, because a workspace that has just been rebuilt
+     can hold two elements with one id for a moment, and
+     getElementById answers with the first in the document - which
+     wired the drawer to a header the trader could not see and left
+     the visible one dead. Asked about three times in those words:
+     "I press the drawer and the symbol does not change." */
+  const root = (opts && opts.root) || $(id);
   if (!root || root.classList.contains("is-empty")) return;
-  const btn = $(`${id}-btn`);
-  const pop = $(`${id}-pop`);
-  const input = $(`${id}-q`);
-  const list = $(`${id}-list`);
+  const pick = (suffix, cls) => root.querySelector(`#${id}-${suffix}`)
+    || root.querySelector(cls) || $(`${id}-${suffix}`);
+  const btn = pick("btn", ".sympick-btn");
+  const pop = pick("pop", ".sympick-pop");
+  const input = pick("q", ".sympick-search input");
+  const list = pick("list", ".sympick-list");
   if (!btn || !pop || !input || !list) return;
 
   let rows = [];
@@ -21143,6 +21152,9 @@ function bindChartDesk() {
         if (!host || !o || !o.id) return;
         host.innerHTML = symbolPickerHtml(o.id, o.current ? o.current() : "");
         bindInstrumentPicker(o.id, {
+          /* Bound to THIS host's picker, not to whatever the document
+             says that id means. */
+          root: host.querySelector(".sympick"),
           current: () => (o.current ? o.current() : ""),
           onPick: (sym) => { if (o.onPick) o.onPick(sym); },
         });
