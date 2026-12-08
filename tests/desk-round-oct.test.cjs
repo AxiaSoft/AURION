@@ -302,8 +302,11 @@ check("and its switches write to that chart too",
       && /pc\.setGrid\(!on\)/.test(body) && /pc\.setLogScale\(!on\)/.test(body)
       && !/\bc\.setGrid\(/.test(body);
   })());
-check("picking a chart repaints the settings for it",
-  /renderProps\(\); \} catch \(e\) \{ \/\* the pane may not be built yet/.test(TOOLS));
+/* refresh() now, not renderProps(): the Properties pane was the only
+   part of the panel that noticed the selection moving, so the objects
+   list and the undo buttons went on describing cell one. */
+check("picking a chart repaints the panel for it",
+  /refresh\(\); \} catch \(e\) \{ \/\* the panel may not be built yet/.test(TOOLS));
 check("a companion keeps the settings it is given by hand",
   (() => {
     const at = APP.indexOf("function syncChartSplit()");
@@ -581,12 +584,15 @@ check("the histogram is measured from the line that was drawn",
   && /blockL = Math\.min\(xs\[0\], xs\[1\]\)/.test(CHARTS),
   "bar edges put the comb up to a candle away from its own line");
 
-check("there are four volume profiles, and each draws one histogram",
-  /vpvisible: \{ anchors: 1, span: "visible" \}/.test(CHARTS)
-  && /vpsession: \{ anchors: 1, span: "session" \}/.test(CHARTS)
-  && /if \(spec\.span === "visible"\) return \[\{ i0: 0, i1: last \}\]/.test(CHARTS)
-  && /id: "vpvisible"/.test(TOOLS)
-  && PACKS.every(([, p]) => p.chart.tool.vpvisible && p.chart.tool.vpsession));
+check("the automatic profile models are gone again",
+  !/vpvisible|vpsession/.test(TOOLS)
+  && /vpvisible: "vprofile", vpsession: "vprofile"/.test(CHARTS)
+  && PACKS.every(([, p]) => !p.chart.tool.vpvisible && !p.chart.tool.vpsession),
+  "asked for, then asked to be taken out again - a saved one still has to migrate");
+
+check("the delta profile shows both sides of one line",
+  /ctx\.fillRect\(axisX, y, upW, h\);/.test(CHARTS)
+  && /ctx\.fillRect\(axisX - dnW, y, dnW, h\);/.test(CHARTS));
 
 check("one drawer open at a time, pickers included",
   /function closeAllPickers\(except\)/.test(APP)
@@ -600,6 +606,55 @@ check("a pane comes back on the instrument and interval it was left on",
   && /function cellsSave\(\)/.test(TOOLS)
   && /kept\.timeframe \|\| nextTimeframe\(/.test(TOOLS),
   "the cells were rebuilt on the desk's interval, so they read M15 on every return");
+
+section("15. The sixteenth round: the pane in focus, and the prop card");
+
+check("a drawer opens inside the fullscreen element, not under it",
+  /function portalHost\(\)/.test(APP)
+  && /const fs = document\.fullscreenElement;/.test(APP)
+  && /portalHost\(\)\.appendChild\(pop\);/.test(APP)
+  && /portalHost\(\)\.appendChild\(menu\);/.test(APP)
+  && !/body > \.dd-menu/.test(APP.replace(/\/\*[\s\S]*?\*\//g, "")),
+  "the chart page goes fullscreen, and a browser paints nothing outside that subtree");
+
+check("selecting a pane repaints the whole panel, not just Properties",
+  /try \{ refresh\(\); \} catch \(e\)/.test(TOOLS)
+  && /function cellSymbolAt\(n\)/.test(TOOLS)
+  && /ui\.ctx\.onSelectCell\(want, cellSymbolAt\(want\), cellTimeframeAt\(want\)\)/.test(TOOLS),
+  "the objects list is the reason: picking a pane with drawings must list them");
+
+check("undo and redo belong to the selected pane",
+  /const uc = targetChart\(\) \|\| ui\.chart;/.test(TOOLS)
+  && /if \(u\) u\.disabled = !\(uc && uc\.canUndo\(\)\);/.test(TOOLS)
+  && /const c = targetChart\(\) \|\| ui\.chart;\n    const meta = e\.ctrlKey/.test(TOOLS));
+
+check("the header and the tools panel act on the selected pane",
+  /const onTopClick = \(e\) => \{\n[\s\S]{0,600}?const chart = armChart\(targetChart\(\) \|\| ui\.chart\);/.test(TOOLS),
+  "undo, redo, the gap before the price column and the bulk locks all went to cell one");
+
+check("a pane's drawings are written down like any other chart's",
+  /cv\._splitChart = new CandleChart\(cv, \{ key \}\);/.test(APP)
+  && /useKey\(key\) \{/.test(CHARTS)
+  && /cv\._splitChart\.useKey\(key\);/.test(APP),
+  "a companion had no storage key, so nothing drawn on it survived a rebuild");
+
+check("a saved layout is the pane in focus",
+  /const entry = lib\.snapshot\(c, ui\.ctx \|\| \{\}, name\);/.test(TOOLS));
+
+check("the ticket, the levels and the activity follow the pane",
+  /function deskPane\(\)/.test(APP)
+  && /function deskSymbol\(\)/.test(APP)
+  && /function onDeskPaneSelected\(n, symbol, timeframe\)/.test(APP)
+  && /onSelectCell: \(n, sym, tf\) => onDeskPaneSelected\(n, sym, tf\)/.test(APP)
+  && /const sym = deskSymbol\(\);/.test(APP)
+  && /const f = deskPane\(\);/.test(APP),
+  "manual trading and the activity list only ever described the chart entered from the EA list");
+
+check("the challenge ladder is printed only for a prop run",
+  /const propRun = Boolean\(pr && pr\.applied\);/.test(APP)
+  && /const propOn = \(\(S\.snap && S\.snap\.prop\) \|\| \{\}\)\.enabled !== false;/.test(APP)
+  && /if \(lib && propRun && propOn && st\.enabled/.test(APP),
+  "an ordinary backtest came out with a page of progress against rules it never ran under");
 
 console.log(`\n${bad ? bad + " failed" : "all good"}`);
 process.exit(bad ? 1 : 0);

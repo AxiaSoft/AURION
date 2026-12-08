@@ -316,18 +316,11 @@
       tools: [
         { id: "vprofile", label: "Volume profile", icon: "vprofile", key: "u",
           desc: "Drag across the bars to profile" },
-        /* The other two models, asked for by name. Each still draws
-           ONE histogram - that was the fault with the five that were
-           taken out, not the idea of them. */
         /* Buys minus sells at each price. Same span as the volume
            profile - drag across the bars - but each row answers
            "who was in control here" instead of "how much traded". */
         { id: "vpdelta", label: "Delta profile", icon: "vprofile",
           desc: "Buying minus selling, price by price" },
-        { id: "vpvisible", label: "Visible range profile", icon: "vprofile",
-          desc: "Profiles whatever is on screen, as you scroll" },
-        { id: "vpsession", label: "Session profile", icon: "vprofile",
-          desc: "Click a bar to profile its whole day" },
       ],
     },
     {
@@ -1800,10 +1793,38 @@
     ui.sel = want;
     cells.forEach((el) => el.classList.toggle("is-sel", Number(el.dataset.cell) === want));
     stage.querySelectorAll(".tv-cell[hidden]").forEach((el) => el.classList.remove("is-sel"));
-    /* The settings on screen now describe a different chart. Without
-       this the Properties pane went on showing cell one's grid and
-       scale while every press applied to the chart just picked. */
-    try { renderProps(); } catch (e) { /* the pane may not be built yet */ }
+    /* Everything on screen now describes a different chart.
+     *
+     * This used to re-render the Properties pane and nothing else, so
+     * the Properties tab was the only part of the workspace that
+     * admitted the selection had moved: the objects list went on
+     * listing cell one's drawings - "selecting a pane that has
+     * drawings should fill the objects list for THAT pane" - and the
+     * undo and redo buttons went on reporting cell one's history.
+     * refresh() is the one function that repaints all of it. */
+    try { refresh(); } catch (e) { /* the panel may not be built yet */ }
+    /* And the desk's own furniture: the order ticket, the activity
+       notes and the analysis line belong to the pane in focus too,
+       and only the desk knows how to repaint them. */
+    try {
+      if (ui.ctx && ui.ctx.onSelectCell) {
+        ui.ctx.onSelectCell(want, cellSymbolAt(want), cellTimeframeAt(want));
+      }
+    } catch (e) { /* the desk may not be listening */ }
+  }
+
+  /** What one cell's header says it is showing. Cell one is the
+   *  workspace's own chart, whose instrument is the desk's. */
+  function cellSymbolAt(n) {
+    const el = document.querySelector(`[data-cell-sym="${n}"]`);
+    const v = el && el.dataset ? String(el.dataset.value || "") : "";
+    return v || (n === 1 ? String((ui.ctx && ui.ctx.symbol) || "") : "");
+  }
+
+  function cellTimeframeAt(n) {
+    const el = document.querySelector(`[data-cell-tf="${n}"]`);
+    const v = el ? String((el.dataset && el.dataset.value) || el.value || "") : "";
+    return v || (n === 1 ? String((ui.ctx && ui.ctx.timeframe) || "") : "");
   }
 
   /**
@@ -2065,10 +2086,16 @@
 
   function saveLayoutFromMenu(menu) {
     const lib = global.AurionChartLayouts;
-    if (!lib || !ui.chart) return;
+    const c = targetChart() || ui.chart;
+    if (!lib || !c) return;
     const field = menu.querySelector("#tv-layout-name");
     const name = field ? field.value : "";
-    const entry = lib.snapshot(ui.chart, ui.ctx || {}, name);
+    /* The selected pane's drawings, not cell one's. Reported: a
+       drawing made on the chart the desk was opened from is saved
+       into the layout, and a drawing made on one of the other panes
+       is not - which is this line having only ever been able to see
+       one of the four charts on the stage. */
+    const entry = lib.snapshot(c, ui.ctx || {}, name);
     layoutsWrite(lib.save(layoutsRead(), entry));
     const lbl = $("tv-layout-label");
     if (lbl) lbl.textContent = entry.name;
@@ -2285,7 +2312,7 @@
     const group = GROUPS.find((g) => g.id === groupId);
     if (!fly || !group) return;
     fly.innerHTML = `<div class="tvf-head">${esc(nameOf("grp", group))}</div>` +
-      group.tools.map((t) => `<button type="button" class="tvf-row${ui.chart.tool === t.id ? " on" : ""}" data-tool="${t.id}">
+      group.tools.map((t) => `<button type="button" class="tvf-row${(targetChart() || ui.chart).tool === t.id ? " on" : ""}" data-tool="${t.id}">
         ${svg(I[t.icon])}<span>${esc(nameOf("tool", t))}</span>${t.key ? `<kbd>${esc(t.key.toUpperCase())}</kbd>` : ""}</button>`).join("");
     fly.hidden = false;
     const r = anchor.getBoundingClientRect();
@@ -3144,9 +3171,13 @@
     renderReplay();
     paintStyleBar();
     markRailState();
+    /* The selected pane's history, not cell one's. Undo on a desk of
+       four charts has to mean "undo what I just drew", and what the
+       trader just drew was on the pane they are working in. */
+    const uc = targetChart() || ui.chart;
     const u = $("tv-undo"), r = $("tv-redo");
-    if (u) u.disabled = !ui.chart.canUndo();
-    if (r) r.disabled = !ui.chart.canRedo();
+    if (u) u.disabled = !(uc && uc.canUndo());
+    if (r) r.disabled = !(uc && uc.canRedo());
     if (ui.menu === "indicators") {
       const m = $("tv-menu");
       if (m) m.innerHTML = menuIndicators(($("tv-ind-q") || {}).value || "");
@@ -3407,7 +3438,9 @@
     const el = e.target;
     if (el && /^(input|textarea|select)$/i.test(el.tagName)) return;
     if (el && el.isContentEditable) return;
-    const c = ui.chart;
+    /* Ctrl+Z is the keyboard spelling of the undo button, so it has
+       to mean the same chart the button does: the selected pane. */
+    const c = targetChart() || ui.chart;
     const meta = e.ctrlKey || e.metaKey;
 
     if (meta && e.key.toLowerCase() === "z") {
@@ -3623,6 +3656,13 @@
     /* ---- top bar ------------------------------------------------------- */
     const top = document.querySelector(".tv-top");
     const onTopClick = (e) => {
+      /* Every switch in the header and in the tools panel acts on the
+         pane the trader picked - the same one the rail already acts
+         on. Reading the bound chart here is what made undo, redo, the
+         gap before the price column and the bulk lock/hide/clear keep
+         working on the chart the workspace was opened from however
+         many times another pane had been selected. */
+      const chart = armChart(targetChart() || ui.chart);
       const tf = e.target.closest("[data-tf]");
       if (tf) { if (ctx.onTimeframe) ctx.onTimeframe(tf.dataset.tf); return; }
       const menu = e.target.closest("[data-menu]");

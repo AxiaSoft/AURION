@@ -226,7 +226,12 @@ ok(/html\[data-skin\] \.sympick-pop\{ animation:ddIn/.test(themesCss)
     "a trigger scrolled out of sight does close its menu - it belongs to nothing");
   ok(/!btn \|\| !btn\.isConnected/.test(body),
     "and so does a trigger that has been re-rendered away");
-  ok(/body > \.dd-menu:not\(\[hidden\]\)/.test(body),
+  /* By the portal marker, not by "body >": a menu opened while the
+     chart workspace is in element-level fullscreen is parented to
+     that element, because a browser paints nothing outside the
+     fullscreen subtree. Anchoring the sweep to <body> made those
+     menus invisible AND unreachable by the re-placement. */
+  ok(/\.dd-menu\[data-portal\]:not\(\[hidden\]\)/.test(body),
     "only open menus are touched");
 
   const cd = appJs.slice(appJs.indexOf("function closeDropdown("));
