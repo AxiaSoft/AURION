@@ -308,7 +308,7 @@ check("a companion keeps the settings it is given by hand",
   (() => {
     const at = APP.indexOf("function syncChartSplit()");
     return !/matchDeskChart/.test(APP.slice(at, at + 900))
-      && /if \(!cv\._splitChart\) \{[\s\S]{0,420}matchDeskChart\(cv\._splitChart\);/.test(APP);
+      && /if \(!cv\._splitChart\) \{[\s\S]{0,900}matchDeskChart\(cv\._splitChart\);/.test(APP);
   })(),
   "re-matching on every tick undid the trader's own choice a second later");
 
@@ -377,8 +377,9 @@ check("the brush stays armed after a stroke",
   /const STICKY_TOOLS = \[/.test(TOOLS)
   && /STICKY_TOOLS\.indexOf/.test(TOOLS));
 
-check("the tool rail is hidden once the stage holds more than two charts",
-  /no-tools", count > 2/.test(TOOLS)
+check("the tool rail is hidden in every multi-chart arrangement",
+  /classList\.toggle\("no-tools", !tools\)/.test(TOOLS)
+  && /const tools = count <= 1 \|\| Boolean\(max\);/.test(TOOLS)
   && /\.tv\.no-tools \.tv-rail/.test(TVCSS),
   "the rail draws on one chart, so beside four panes it acts on a quarter of the screen");
 
@@ -397,14 +398,14 @@ check("and it can be sent to a date, through the desk's picker and not the brows
   && PACKS.every(([, p]) => p.chart && p.chart.replay_date));
 
 check("the chart-tool menus move into the header when there is one chart to use them on",
-  /function placeKit\(solo\)/.test(TOOLS)
-  && /placeKit\(up > 0\)/.test(TOOLS)
+  /function placeKit\(solo, tools\)/.test(TOOLS)
+  && /placeKit\(up > 0, tools\)/.test(TOOLS)
   && /\.tv-kit-inline\.is-on \{ display: flex \}/.test(TVCSS)
   && /flyHeader/.test(TOOLS),
   "inside a full-screened cell the popover had nowhere to open");
 
 check("the pickers are drawn in the markets page's picker language",
-  /picker language/.test(TVCSS) && /\.tv-cell-sym:hover, \.tv-cell-tf:hover/.test(TVCSS));
+  /\.tv-cell-top \.sympick-btn/.test(TVCSS) && /\.tv-cell-top \.ctrl\.dd-btn/.test(TVCSS));
 
 check("the position close button does not print a word over its icon",
   /const iconOnly = Boolean\(b\.querySelector\("svg"\)\)/.test(APP)
@@ -427,18 +428,18 @@ check("a run with prop phases switched on reports them in its PDF",
 /* ───────────────── 12. the eight reported after that ──────────── */
 section("The thirteenth round");
 
-check("the instrument and the interval are the markets section's drawer",
-  /function pickerHtml\(o\)/.test(TOOLS)
-  && /function pickSymbolsHtml\(/.test(TOOLS)
-  && /function pickTimeframesHtml\(/.test(TOOLS)
+check("the instrument and the interval ARE the desk's own controls",
+  !/function pickerHtml\(o\)/.test(TOOLS)
+  && !/function pickSymbolsHtml\(/.test(TOOLS)
   && !/function menuSymbols\(/.test(TOOLS)
-  && /\.tv-menu\.tv-pick \{/.test(TVCSS),
-  "they were the chart page's own menu with a search box glued on top");
-check("the interval is a button, not a native select",
-  /<button type="button" class="tv-cell-tf"/.test(TOOLS)
-  && !/<select class="tv-cell-tf"/.test(TOOLS)
-  && /function openCellTimeframes\(btn\)/.test(TOOLS),
-  "a <select> paints the operating system's list, which is the thing the desk replaced");
+  && /function mountCellPickers/.test(TOOLS)
+  && /symbolPickerHtml\(o\.id/.test(APP),
+  "a drawer built for this page alone is a drawer that drifts from the desk");
+check("the interval is the desk's dropdown over a real select",
+  /<select class="ctrl tv-cell-tf"/.test(TOOLS)
+  && /enhanceSelects\(root\)/.test(APP)
+  && /\.tv-cell-tf\.dd-native/.test(TVCSS),
+  "the desk's own select system paints the list; the native one never shows");
 check("and the desk reads it the way it reads the instrument",
   /cellSymbolOf\(sel\?\.querySelector\("\[data-cell-tf\]"\)\)/.test(APP)
   && !/\[data-cell-tf\]"\)\?\.value/.test(APP));
@@ -486,6 +487,60 @@ check("a volume profile keeps the line it was drawn with",
   && /data-prop-bool="vpLine"/.test(TOOLS)
   && PACKS.every(([, p]) => p.chart && p.chart.vp_line),
   "the histogram floated beside the bars with nothing tying it to them");
+
+section("13. The fourteenth round: the chart page, strictly");
+
+check("the chart page has no drawer of its own left",
+  !/function pickerHtml|function pickSymbolsHtml|function pickTimeframesHtml/.test(TOOLS)
+  && !/tv-menu\.tv-pick/.test(TVCSS),
+  "a second drawer system built for this page alone was the reported bug");
+
+check("each header mounts the desk's instrument picker and the desk's dropdown",
+  /data-pick-id="tv-cellsym-\$\{n\}"/.test(TOOLS)
+  && /<select class="ctrl tv-cell-tf"/.test(TOOLS)
+  && /function mountCellPickers/.test(TOOLS)
+  && /symbolPickerHtml\(o\.id/.test(APP)
+  && /bindInstrumentPicker\(o\.id/.test(APP)
+  && /enhanceSelects\(root\)/.test(APP));
+
+check("a drawing on any pane reaches the side panel",
+  /function renderObjects\(\) \{[\s\S]{0,400}?targetChart\(\) \|\| ui\.chart/.test(TOOLS),
+  "the objects list only ever read the chart the trader came in on");
+
+check("the floating editor follows the selected chart, and floats over it",
+  /function paintStyleBar\(\)[\s\S]{0,900}?box\.appendChild\(bar\)/.test(TOOLS)
+  && /const chart = targetChart\(\) \|\| ui\.chart;/.test(TOOLS));
+
+check("a companion chart is adopted the moment it is built",
+  /function adoptChart\(c\)/.test(TOOLS)
+  && /AurionChartUI\.adoptChart\(cv\._splitChart\)/.test(APP)
+  && /c\.opts\.onChange = \(\) => \{/.test(TOOLS),
+  "a pane that reports nothing is a pane the panel and the editor cannot see");
+
+check("the signal switch is answered for the pane that asked",
+  /ui\.ctx\.onSignals\(!on, cell\)/.test(TOOLS)
+  && /async function setCellSignals\(n, on\)/.test(APP)
+  && /onSignals: async \(on, cell\) =>/.test(APP));
+
+check("a pane loading its bars says so, exactly like the chart from the list",
+  /paintVeil\(box, symbol, timeframe\)/.test(APP)
+  && /if \(box\) clearVeil\(box\)/.test(APP));
+
+check("the arrangement follows how many charts there are",
+  /function stageShape\(sp\)/.test(TOOLS)
+  && /Math\.min\(sp\.cells, have\)/.test(TOOLS)
+  && /cols: 3/.test(TOOLS),
+  "a four-up with three charts is a row of three, not a hole in a grid");
+
+check("the tool menu is offered on one chart only",
+  /const tools = count <= 1 \|\| Boolean\(max\);/.test(TOOLS)
+  && /placeKit\(up > 0, tools\)/.test(TOOLS)
+  && /classList\.toggle\("no-tools", !tools\)/.test(TOOLS));
+
+check("the volume profile's line is drawn to the pixel",
+  /const snap = \(pt\) => \(\{ \.\.\.pt, x: Math\.round\(pt\.x\) \+ half/.test(CHARTS)
+  && /const a2 = snap\(a\), b2 = snap\(b\);/.test(CHARTS),
+  "it was stroked with the drawing's dash, at 0.9 alpha, on fractional pixels");
 
 console.log(`\n${bad ? bad + " failed" : "all good"}`);
 process.exit(bad ? 1 : 0);

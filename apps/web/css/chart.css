@@ -3457,66 +3457,41 @@ html[data-glass="off"] .tv-rail { background: none }
 
 
 /* ==========================================================================
-   The two header pickers, as the markets section's drawer
+   The two header pickers ARE the desk's controls
    --------------------------------------------------------------------------
-   Reported, twice: "you still have not made the instrument and
-   timeframe drawers on the chart page like the drawer in the markets
-   section." The markets drawer is a titled sheet with a search band and
-   a scrolling list of rows, each a name and a quiet detail, the current
-   one ticked - .sympick-pop in the desk's own stylesheet. This gives
-   the chart page's menu those metrics when it is opened as a picker, so
-   the two are the same sheet rather than two sheets that resemble each
-   other.
+   Everything that used to be here - a whole drawer sheet drawn for
+   this page, .tv-pick and its rows - is gone. It was a second
+   implementation of a control the desk already owns, which is what
+   was reported: the chart page did not use the desk's drawer system,
+   it had a new one bolted on.
+
+   The instrument cell now holds the markets picker (.sympick) and the
+   interval cell a plain <select> that the desk upgrades into its
+   standard .dd-btn/.dd-menu dropdown. Both arrive fully styled; the
+   only thing wanted here is the gauge, because a chart header carries
+   four controls where the markets bar carries two.
    ========================================================================== */
 
-.tv-menu.tv-pick {
-  padding: 0;
-  inline-size: min(288px, 86vw);
-  max-inline-size: none;
-  max-block-size: min(60vh, 340px);
-  overflow: hidden;
-  border-radius: 16px;
+.tv-cell-sym {
+  padding: 0; border: 0; background: none;
+  min-inline-size: 0; max-inline-size: 45%; overflow: visible;
 }
-.tv-pick .tvp { display: flex; flex-direction: column; min-block-size: 0; max-block-size: inherit }
-.tv-pick .tvp-head {
-  flex: none;
-  padding: 11px 13px 7px;
-  font-size: 10.5px; font-weight: 700;
-  letter-spacing: .1em; text-transform: uppercase; color: var(--faint);
+.tv-cell-sym:hover { background: none }
+.tv-cell-sym .sympick { display: inline-flex; min-inline-size: 0; max-inline-size: 100% }
+.tv-cell-top .sympick-btn,
+.tv-cell-top .ctrl.dd-btn {
+  block-size: 28px; min-block-size: 28px; padding: 0 9px;
+  font-size: 11.5px; font-weight: 650; letter-spacing: .02em;
+  border-radius: var(--radius-m, 10px);
 }
-.tv-pick .tvp-search { margin: 0 10px 8px; flex: none }
-.tv-pick .tvp-list {
-  flex: 1 1 auto; min-block-size: 0;
-  overflow: auto; overscroll-behavior: contain;
-  -webkit-overflow-scrolling: touch;
-  padding: 0 6px 8px;
-  scrollbar-width: thin;
-}
-.tv-pick .tvp-row {
-  display: flex; align-items: center; gap: 10px;
-  inline-size: 100%; padding: 9px 10px;
-  border: 0; border-radius: 10px;
-  background: transparent; color: var(--ink);
-  font: inherit; text-align: start; cursor: pointer;
-}
-.tv-pick .tvp-row:hover,
-.tv-pick .tvp-row:focus-visible { background: rgb(var(--wash) / .07); outline: none }
-.tv-pick .tvp-row.on { box-shadow: inset 0 0 0 1px rgb(var(--accent-rgb) / .45) }
-.tv-pick .tvp-row.is-busy { opacity: .45; cursor: default }
-.tv-pick .tvp-n { font-weight: 650; letter-spacing: .02em; flex: none }
-.tv-pick .tvp-d {
-  color: var(--muted); font-size: 11.5px;
-  margin-inline-start: auto;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
-.tv-pick .tvp-row.on .tvp-d { margin-inline-end: 2px }
-.tv-pick .tvp-tick { inline-size: 14px; block-size: 14px; flex: none; color: var(--accent-readable, var(--accent)) }
-.tv-pick .tvp-none { padding: 16px 12px; text-align: center; color: var(--muted); font-size: 13px }
-
-/* A thumb's row on a phone, exactly as the markets drawer gets. */
-@media (pointer: coarse) {
-  .tv-pick .tvp-row { min-block-size: 48px }
-}
+.tv-cell-top .sympick-btn { min-inline-size: 88px; max-inline-size: 170px }
+.tv-cell-top.is-solo .sympick-btn { min-inline-size: 118px; max-inline-size: 240px }
+.tv-cell-top .dd-wrap { flex: none; display: inline-flex }
+.tv-cell-top .ctrl.dd-btn { min-inline-size: 64px; max-inline-size: 104px }
+/* The native control behind the desk's dropdown keeps the value and
+   fires change; it is never the thing a trader touches, and in a
+   chart header there is no room for it to take a line of its own. */
+.tv-cell-tf.dd-native { position: absolute; inline-size: 1px; block-size: 1px; opacity: 0; pointer-events: none }
 
 /* ---- the menus, opening ---------------------------------------------
    Asked for with the move itself: when the chart's menus come up into

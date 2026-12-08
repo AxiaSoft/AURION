@@ -177,53 +177,51 @@ check("detaching ONE chart of several also leaves fullscreen", () => {
    1b. The chart workspace's symbol menu (source-level contract)
    ====================================================================== */
 
-check("the workspace symbol caption is a real control, not a label", () => {
-  /* The caption moved out of the page header and onto each chart -
-     one per cell, because with four charts on the stage a single
-     caption cannot say which chart it names. It is still a button
-     onto the same searchable list, not a label. */
+check("the chart headers mount the desk's own instrument picker", () => {
+  /* Not a control this page drew. Reported: the chart page did not
+     use the desk's drawer system, it had a second one built for it.
+     The header carries a mount with the cell's number and the id the
+     desk will bind, and nothing else. */
   const flat = chartJs.replace(/\s+/g, " ");
-  if (!/<button[^>]*class="tv-cell-sym"[^>]*data-cell-sym=/.test(flat)) {
-    throw new Error("the chart's instrument caption is not a button");
+  if (!/class="tv-cell-sym" data-cell-sym=[^>]*data-pick-id=/.test(flat)) {
+    throw new Error("the instrument cell is not a mount for the desk's picker");
   }
-  if (!/data-cell-sym[\s\S]{0,300}aria-haspopup/.test(flat)) {
-    throw new Error("the control does not announce that it opens a menu");
+  if (/function pickSymbolsHtml|function pickerHtml/.test(chartJs)) {
+    throw new Error("the page still carries its own drawer implementation");
   }
-  /* pickSymbolsHtml, not menuSymbols: the instrument and the interval
-     are one drawer each now - the markets section's sheet - rather
-     than the chart page's generic menu with a search box on top. */
-  if (!/function openCellSymbols/.test(chartJs) || !/pickSymbolsHtml\(/.test(chartJs)) {
-    throw new Error("it does not open the searchable instrument list");
+  if (!/function mountCellPickers/.test(chartJs)) {
+    throw new Error("nothing hands the headers to the desk");
+  }
+  if (!/ctx\.mountPicker\(/.test(chartJs)) {
+    throw new Error("the mount is never filled by the desk");
   }
 });
 
-check("the symbol drawer has a search box and rows that can be picked", () => {
-  const fn = /function pickSymbolsHtml\(query, cur, taken\) \{[\s\S]*?\n  \}/.exec(chartJs);
-  if (!fn) throw new Error("pickSymbolsHtml is missing");
-  const body = fn[0];
-  if (!/tv-sym-q/.test(body)) throw new Error("no search input");
-  if (!/pickerHtml\(/.test(body)) throw new Error("it is not the markets section's drawer");
-  if (!/data-pick-sym/.test(body)) throw new Error("rows cannot be picked");
-  if (!/toUpperCase|toLowerCase/.test(body)) throw new Error("the filter is case-sensitive");
+check("the desk fills that mount with the markets picker", () => {
+  const m = /mountPicker: \(host, o\) => \{[\s\S]*?\n      \},/.exec(appJs);
+  if (!m) throw new Error("the desk offers no mountPicker");
+  const body = m[0];
+  if (!/symbolPickerHtml\(/.test(body)) throw new Error("it is not the markets picker's markup");
+  if (!/bindInstrumentPicker\(/.test(body)) throw new Error("it is not bound by the desk's binder");
+  if (!/onPick/.test(body)) throw new Error("a pick never reaches the chart");
 });
 
-check("typing in the symbol search keeps the caret at the end", () => {
-  /* The menu is re-rendered on every keystroke, which destroys the
-     input. Re-focusing without restoring the selection makes the caret
-     jump to the start and the next letter lands backwards. */
-  /* Opened from the chart's own header now, one per pane, so the
-     wiring to check is openCellSymbols rather than the header menu
-     that no longer exists. */
-  const wire = /function openCellSymbols[\s\S]{0,1200}/.exec(chartJs);
-  if (!wire) throw new Error("the symbol menu is never opened from a chart header");
-  if (!/setSelectionRange/.test(wire[0])) {
-    throw new Error("focus is restored without the caret position, so typing runs backwards");
+check("the interval is the desk's dropdown, over a real select", () => {
+  const flat = chartJs.replace(/\s+/g, " ");
+  if (!/<select class="ctrl tv-cell-tf" data-cell-tf=/.test(flat)) {
+    throw new Error("the interval cell is not a <select>");
+  }
+  if (!/ctx\.enhance\(/.test(chartJs)) {
+    throw new Error("the select is never upgraded into the desk's dropdown");
+  }
+  if (!/enhance: \(root\) => \{[^}]*enhanceSelects\(root\)/.test(appJs)) {
+    throw new Error("the desk does not enhance it with its own select system");
   }
 });
 
 check("picking the symbol already shown does not reload the chart", () => {
-  const d = /closest\("\[data-pick-sym\]"\)[\s\S]{0,600}?\n        \}/.exec(chartJs);
-  if (!d) throw new Error("no click handler for a symbol row");
+  const d = /function pickCellSymbol\(n, symbol\) \{[\s\S]*?\n  \}/.exec(chartJs);
+  if (!d) throw new Error("no handler for a chosen instrument");
   const src = d[0];
   if (!/!==\s*ui\.ctx\.symbol/.test(src)) {
     throw new Error("the handler does not compare the pick against the current symbol");

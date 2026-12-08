@@ -205,8 +205,10 @@ check("it is swept at the door, not at each gate",
 
 check("the gate that was reported still goes through that door",
   (() => {
-    const i = APP.indexOf("onSignals: async (on) =>");
-    const b = APP.slice(i, i + 400);
+    /* The switch carries the pane that asked now - each chart has
+       its own - so the gate is read from the handler's new head. */
+    const i = APP.indexOf("onSignals: async (on, cell) =>");
+    const b = APP.slice(i, i + 900);
     return /licFeat\("chart_signals"\)/.test(b) && /show\("upgrade"\)/.test(b);
   })());
 

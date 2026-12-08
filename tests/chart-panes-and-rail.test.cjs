@@ -71,12 +71,12 @@ section("Each pane can be given a symbol, and no two share one");
 check("the delegation is bound to the desk, not to the stage",
   /const desk = ui\.root \|\| stage/.test(TOOLS),
   "with one chart the header is moved out of the stage, so stage-bound clicks never arrive");
-check("the menu knows which symbols are already on the stage",
-  /function stageSymbols\(/.test(TOOLS) && /function openCellSymbols[\s\S]{0,600}taken/.test(TOOLS));
-check("a symbol already shown is offered as unavailable, not as a trap",
-  /is-busy/.test(TOOLS) && /chart\.sym_busy/.test(TOOLS) && /\.tvm-row\.is-busy/.test(CSS));
+check("the stage knows which symbols are already on it",
+  /function stageSymbols\(/.test(TOOLS) && /function mountCellPickers[\s\S]{0,900}taken/.test(TOOLS));
+check("a symbol already shown is refused out loud, not silently",
+  /chart\.sym_busy/.test(TOOLS) && /ui\.ctx\.toast\(tt\("chart\.sym_busy"/.test(TOOLS));
 check("and picking one anyway is refused",
-  /function pickCellSymbol\(n, symbol\) \{[\s\S]{0,600}?b\.dataset\.value === symbol[\s\S]{0,120}?if \(other\) return;/.test(TOOLS),
+  /function pickCellSymbol\(n, symbol\) \{[\s\S]{0,600}?b\.dataset\.value === symbol[\s\S]{0,160}?if \(other\) \{/.test(TOOLS),
   "a keyboard activation must not get past a row that is merely disabled");
 check("a pane that opens new opens on a symbol nobody else has",
   /function freeSymbol\(/.test(TOOLS));
@@ -93,7 +93,7 @@ check("there is a place in the top bar for it",
   /id="tv-solo"/.test(TOOLS) && /\.tv-solo\s*\{[^}]*display:\s*contents/.test(CSS));
 check("and the header is moved there and back as the stage splits",
   /function placeMainHeader\(/.test(TOOLS) &&
-  /function applySplit[\s\S]{0,1500}placeMainHeader\(/.test(TOOLS));
+  /function applySplit[\s\S]{0,2600}placeMainHeader\(/.test(TOOLS));
 check("in the bar it drops the plate it wears inside a pane",
   /\.tv-cell-top\.is-solo/.test(CSS));
 check("the other panes' headers are not drawn when there is only one chart",
@@ -185,9 +185,20 @@ chart.setBars(bars);
 
 let picked = null;
 let splitSeen = null;
+/* The desk's own picker, as the desk mounts it. The workspace only
+   draws the mount; app.js fills it with symbolPickerHtml and binds it
+   with bindInstrumentPicker, so the stand-in here does what that
+   does: writes a face and keeps the pick handler. */
+const mounts = [];
 CT.bind(chart, {
   symbols: syms, symbol: "EURUSD", timeframe: "M15",
   onSymbol: (s) => { picked = s; },
+  mountPicker: (host, o) => {
+    mounts.push(o);
+    host.innerHTML = `<div class="sympick"><button class="sympick-btn">`
+      + `<span class="sympick-cur">${o.current()}</span></button></div>`;
+  },
+  enhance: () => {},
   onSplit: (sp, cells) => { splitSeen = { id: sp.id, cells: cells.map((c) => c.symbol) }; },
 });
 
@@ -199,17 +210,16 @@ check("with one chart the header really is in the top bar",
   !!w.document.querySelector('#tv-solo [data-cell-top="1"]'));
 
 const symBtn = w.document.querySelector('[data-cell-sym="1"]');
-click(symBtn);
-const menu = $("tv-menu");
-check("pressing the symbol button opens the list", !!menu &&
-  menu.querySelectorAll("[data-pick-sym]").length === syms.length,
-  menu ? String(menu.querySelectorAll("[data-pick-sym]").length) : "no menu");
-if (menu) {
-  const row = [...menu.querySelectorAll("[data-pick-sym]")].find((r) => r.dataset.pickSym === "XAUUSD");
-  click(row);
-}
+const mount1 = mounts.find((m) => m.id === "tv-cellsym-1");
+check("the header hands its instrument cell to the desk's picker",
+  !!mount1 && !!symBtn.querySelector(".sympick-btn"),
+  mounts.map((m) => m.id).join(",") || "nothing mounted");
+if (mount1) mount1.onPick("XAUUSD");
 check("and picking one changes the chart's symbol", picked === "XAUUSD", String(picked));
-check("the button says so too", symBtn.dataset.value === "XAUUSD", symBtn.dataset.value);
+check("the control says so too",
+  symBtn.dataset.value === "XAUUSD"
+  && symBtn.querySelector(".sympick-cur").textContent === "XAUUSD",
+  symBtn.dataset.value);
 
 const layoutBtn = w.document.querySelector('[data-menu="layout"]');
 click(layoutBtn);

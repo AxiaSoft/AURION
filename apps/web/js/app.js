@@ -20374,14 +20374,16 @@ function cellSymbolOf(el) {
   return String((el.dataset && el.dataset.value) || el.value || "").trim();
 }
 
-/** Set a cell's instrument, value and caption together. */
+/** Set a cell's instrument, value and caption together.
+ *
+ * The control is the desk's own instrument picker now, mounted into
+ * the cell header, so the face to write is its .sympick-cur - the
+ * same element the markets toolbar's picker writes. */
 function setCellSymbolLabel(el, symbol) {
   if (!el || !symbol) return;
   el.dataset.value = symbol;
-  /* The caret is an <svg> child, so only the leading text node is
-     rewritten - exactly as pickCellSymbol does it on the other side. */
-  if (el.childNodes[0] && el.childNodes[0].nodeType === 3) el.childNodes[0].nodeValue = symbol;
-  else el.insertBefore(document.createTextNode(symbol), el.firstChild);
+  const face = el.querySelector && el.querySelector(".sympick-cur");
+  if (face) face.textContent = symbol;
 }
 
 function paintChartSplit(sp, cells) {
@@ -20411,7 +20413,10 @@ function paintChartSplit(sp, cells) {
        now - both open the markets section's drawer - so it is read
        off the dataset, not off .value, which on a button is
        undefined. */
-    if (tfSel && !cellSymbolOf(tfSel) && S.chartFocus) tfSel.dataset.value = S.chartFocus.timeframe;
+    if (tfSel && !cellSymbolOf(tfSel) && S.chartFocus) {
+      tfSel.dataset.value = S.chartFocus.timeframe;
+      if ("value" in tfSel) tfSel.value = S.chartFocus.timeframe;
+    }
     const symbol = cellSymbolOf(symSel) || (S.chartFocus || {}).symbol || "";
     const timeframe = cellSymbolOf(tfSel) || (S.chartFocus || {}).timeframe || "M15";
     if (!symbol) return;
@@ -20452,8 +20457,22 @@ async function loadSplitCell(cv, symbol, timeframe) {
     try { cv._splitChart.setTick(null); } catch (e) { /* */ }
     try { cv._splitChart.setBars([]); } catch (e) { /* */ }
   }
+  /* The same loading state the chart from the list gets.
+     Reported: "when a chart loads inside an arrangement it has to
+     show that it is loading, exactly like the chart opened from the
+     chart list." It showed nothing at all - an empty rectangle while
+     the bars came down, which reads as a dead pane. */
+  const box = cv.parentElement;
+  const haveBars = (cv._splitAll || []).length;
+  if (box && !haveBars) paintVeil(box, symbol, timeframe);
   if (!cv._splitChart) {
     cv._splitChart = new CandleChart(cv);
+    /* A pane is a full member of the workspace from its first frame:
+       its drawings reach the side panel, its selection raises the
+       floating editor, and the rail acts on it when it is picked. */
+    if (typeof AurionChartUI !== "undefined" && AurionChartUI.adoptChart) {
+      AurionChartUI.adoptChart(cv._splitChart);
+    }
     /* Only here. A chart that has been on screen may have been set
        by hand since, and the trader's own choice outranks the one it
        was born with. */
@@ -20464,6 +20483,7 @@ async function loadSplitCell(cv, symbol, timeframe) {
   if (held && held.length) {
     cv._splitAll = held;
     cv._splitChart.setBars(held);
+    if (box) clearVeil(box);
     paintSplitTick(cv, symbol);
     return;
   }
@@ -20474,11 +20494,20 @@ async function loadSplitCell(cv, symbol, timeframe) {
        the request was in the air. */
     if (cv._splitKey !== key || !cv.isConnected) return;
     const bars = (c && c.data) || [];
-    if (!bars.length) return;
+    if (!bars.length) {
+      /* Still said out loud: "no bars for this interval" is a state,
+         and a blank pane is not a way of saying it. */
+      if (box) paintVeil(box, symbol, timeframe);
+      return;
+    }
     cv._splitAll = bars;
     cv._splitChart.setBars(bars);
+    if (box) clearVeil(box);
     paintSplitTick(cv, symbol);
-  } catch (e) { /* a cell with no bars stays empty rather than lying */ }
+  } catch (e) {
+    /* a cell with no bars says so rather than lying */
+    if (box) paintVeil(box, symbol, timeframe);
+  }
 }
 
 /**
@@ -20511,6 +20540,48 @@ function matchDeskChart(chart) {
     if (typeof chart.setPercentScale === "function") chart.setPercentScale(sc.percent);
     if (typeof chart.setInvertScale === "function") chart.setInvertScale(sc.invert);
   } catch (e) { /* a companion on the defaults is still a chart */ }
+}
+
+/**
+ * Hand the cell headers to the desk's own controls.
+ *
+ * Idempotent, and called after every rebuild of the stage: the
+ * workspace marks each header's mount and the binder here fills any
+ * that are still empty.
+ */
+function mountChartPickers() {
+  if (typeof AurionChartUI === "undefined" || !AurionChartUI.mountCellPickers) return;
+  AurionChartUI.mountCellPickers();
+}
+
+/**
+ * Strategy signals on one companion pane.
+ *
+ * The same request the desk's own chart makes, for the instrument
+ * and interval that pane is showing, drawn on that pane and nowhere
+ * else - so four charts can have four different answers to "show me
+ * the setups", which is what was asked for.
+ */
+async function setCellSignals(n, on) {
+  const cv = splitCanvas(n);
+  const chart = cv && cv._splitChart;
+  if (!chart) return;
+  if (!on) { try { chart.setSignals([], false); } catch (e) { /* */ } return; }
+  if (!licFeat("chart_signals")) {
+    toast(I18N.t("lic.err_locked"));
+    show("upgrade");
+    return;
+  }
+  const [symbol, timeframe] = String(cv._splitKey || ".").split(".");
+  if (!symbol) return;
+  try {
+    const held = (cv._splitAll || []).length;
+    const count = Math.max(400, Math.min(pageWindow(timeframe), held || pageWindow(timeframe)));
+    const r = await API.get(`/api/chart/signals?symbol=${encodeURIComponent(symbol)}`
+      + `&timeframe=${encodeURIComponent(timeframe)}&count=${count}&strict=true`);
+    if (!cv.isConnected || !cv._splitChart) return;
+    cv._splitChart.setSignals((r && r.signals) || [], true);
+  } catch (e) { /* a pane with no marks is still a chart */ }
 }
 
 /** The live price on a companion cell, from the same tick stream. */
@@ -20794,14 +20865,36 @@ function bindChartDesk() {
          The workspace builds the frames; this fills them, because
          only the desk knows how to get bars for an instrument and
          what the tick stream is. */
-      onSplit: (sp, cells) => { paintChartSplit(sp, cells); bindCellReplay(); },
+      onSplit: (sp, cells) => { paintChartSplit(sp, cells); bindCellReplay(); mountChartPickers(); },
+      /* ---- the chart page uses the desk's controls, not its own ----
+         The workspace draws a mount point in each cell header and the
+         desk fills it: the markets instrument picker, bound by the
+         same binder every other picker on the desk is bound by, and
+         the standard dropdown over the interval <select>. Reported:
+         "the drawers are not the drawer system the desk already has -
+         a new one was built for this page and it is broken." */
+      mountPicker: (host, o) => {
+        if (!host || !o || !o.id) return;
+        host.innerHTML = symbolPickerHtml(o.id, o.current ? o.current() : "");
+        bindInstrumentPicker(o.id, {
+          current: () => (o.current ? o.current() : ""),
+          onPick: (sym) => { if (o.onPick) o.onPick(sym); },
+        });
+      },
+      enhance: (root) => { try { enhanceSelects(root); } catch (e) { /* plain select still works */ } },
       /* A companion cell's replay. The workspace owns the button and
          the footer; the bars are here, so the stepping is here. */
       onCellReplay: (n, cmd) => cellReplay(n, cmd),
       // Strategy signals are premium and they come from the engine, so the
       // switch in the chart's settings menu is answered here rather than in
       // the interface layer.
-      onSignals: async (on) => {
+      onSignals: async (on, cell) => {
+        /* Which pane asked. Reported: "the signal button has to work
+           separately for each chart." A companion is a chart this
+           file mounted and fills, so its signals are fetched for ITS
+           instrument and set on IT, and the desk's own switch is left
+           where the trader put it. */
+        if (Number(cell) > 1) { await setCellSignals(Number(cell), on); return; }
         if (on && !licFeat("chart_signals")) {
           toast(I18N.t("lic.err_locked"));
           show("upgrade");

@@ -603,28 +603,32 @@
   function cellTopHtml(n, o) {
     o = o || {};
     const cur = o.symbol || "";
-    const tfNow = TIMEFRAMES.find((t) => t.id === o.timeframe) || TIMEFRAMES[0] || { id: "", short: "" };
-    /* The instrument opens the searchable list rather than being a
-       <select>: a desk can have dozens of charts attached and a drop
-       list with no search is a list nobody can get to the end of.
-       The chosen value lives on the button, so a cell can be read
-       without asking the menu what it last did. */
+    const tfs = TIMEFRAMES.map((t) =>
+      `<option value="${esc(t.id)}"${t.id === o.timeframe ? " selected" : ""}>${esc(t.short)}</option>`).join("");
+    /* ---- the two pickers, which are the DESK's, not this page's ----
+     *
+     * Reported, and fair: "the drawers do not use the system the desk
+     * already has - a brand new drawer was built and dropped on the
+     * chart page, and it is broken." Both headers are now the desk's
+     * own controls rather than a second implementation of them:
+     *
+     *   - the instrument is an empty mount which the desk fills with
+     *     symbolPickerHtml() and wires with bindInstrumentPicker() -
+     *     literally the markets picker, with its portalled popover,
+     *     its search field and its keyboard handling;
+     *   - the interval is a plain <select>, which the desk's
+     *     enhanceSelects() turns into its standard .dd-btn/.dd-menu
+     *     dropdown as soon as it is in the document.
+     *
+     * Neither drawer is drawn here any more, which is the point:
+     * there is nothing left on this page that can drift away from
+     * the rest of the desk.
+     */
     return `<header class="tv-cell-top" data-cell-top="${n}">
-        <button type="button" class="tv-cell-sym" data-cell-sym="${n}" data-value="${esc(cur)}"
-                aria-haspopup="menu" aria-expanded="false"
-                aria-label="${esc(tt("chart.switch_symbol", "Switch instrument"))}"
-                title="${esc(tt("chart.switch_symbol", "Switch instrument"))}">${esc(cur)}${svg(I.chevron, "tv-sym-caret down")}</button>
-        <!-- A button, not a <select>.
-             Reported: the instrument and interval drawers on the chart
-             page are still not the drawer the markets section has. One
-             of them could not be: a native select paints the operating
-             system's own list, which is the very thing the desk
-             replaced everywhere else. Both are buttons now and both
-             open the same searchable drawer. -->
-        <button type="button" class="tv-cell-tf" data-cell-tf="${n}" data-value="${esc(tfNow.id)}"
-                aria-haspopup="menu" aria-expanded="false"
-                aria-label="${esc(tt("markets.timeframe", "Timeframe"))}"
-                title="${esc(tt("markets.timeframe", "Timeframe"))}">${esc(tfNow.short)}${svg(I.chevron, "tv-sym-caret down")}</button>
+        <span class="tv-cell-sym" data-cell-sym="${n}" data-value="${esc(cur)}"
+              data-pick-id="tv-cellsym-${n}"></span>
+        <select class="ctrl tv-cell-tf" data-cell-tf="${n}" data-value="${esc(o.timeframe || "")}"
+                aria-label="${esc(tt("markets.timeframe", "Timeframe"))}">${tfs}</select>
         <!-- No price and no percentage here.
              Asked for in those words: the numbers in each chart's
              header are to go. They were a quote board glued to the
@@ -1185,89 +1189,12 @@
     return el;
   }
 
-  /* menuTimeframes and menuSymbols are gone: the instrument and the
-     interval are one drawer each now (pickSymbolsHtml and
-     pickTimeframesHtml above), opened from the chart headers and from
-     the page bar alike. Two renderings of the same list is how they
-     drifted apart in the first place. */
-
-  /**
-   * The drawer the markets section uses, built here.
-   *
-   * Reported twice, the second time as "you still have not made the
-   * instrument and interval drawers on the chart page the same as the
-   * drawer in the markets section". They were: a search box glued to
-   * the top of the generic chart menu, with the chart menu's own rows.
-   * The markets drawer is a different thing to read - a titled sheet,
-   * a search field in its own band, a scrolling list of rows that each
-   * carry a name and a quiet detail, and the current one ticked. This
-   * renders that shape; .tv-pick in the stylesheet gives it the
-   * markets sheet's metrics, and both pickers open it.
-   */
-  function pickerHtml(o) {
-    const rows = (o.rows || []).map((r) => `<button type="button"
-        class="tvp-row${r.on ? " on" : ""}${r.busy ? " is-busy" : ""}"
-        ${r.attr || ""}${r.busy ? " disabled" : ""}>
-        <span class="tvp-n">${esc(r.name)}</span>
-        <span class="tvp-d">${esc(r.detail || "")}</span>
-        ${r.on ? svg(I.tick, "tvp-tick") : ""}</button>`).join("");
-    return `<div class="tvp">
-      <div class="tvp-head">${esc(o.title || "")}</div>
-      ${o.search === false ? "" : `<div class="tvp-search dsk-search sm">${svg(I.search)}
-        <input class="dsk-search-i" type="search" id="${esc(o.searchId || "tv-pick-q")}"
-               value="${esc(o.query || "")}" autocomplete="off" spellcheck="false"
-               placeholder="${esc(o.placeholder || "")}" aria-label="${esc(o.placeholder || "")}" />
-      </div>`}
-      <div class="tvp-list" role="listbox">${rows
-        || `<p class="tvp-none">${esc(o.empty || "")}</p>`}</div>
-    </div>`;
-  }
-
-  /** The instrument drawer's rows. */
-  function pickSymbolsHtml(query, cur, taken) {
-    const all = (ui.ctx && ui.ctx.symbols) || [];
-    const q = String(query || "").trim().toUpperCase();
-    const hits = q
-      ? all.filter((s) => String(s.symbol || "").toUpperCase().includes(q) ||
-                          String(s.label || "").toUpperCase().includes(q))
-      : all;
-    if (cur === undefined) cur = ui.ctx && ui.ctx.symbol;
-    const used = taken instanceof Set ? taken : new Set();
-    return pickerHtml({
-      title: tt("markets.symbol", "Instrument"),
-      searchId: "tv-sym-q",
-      query,
-      placeholder: tt("chart.search_sym", "Search instrument"),
-      empty: tt("chart.no_sym", "No attached chart matches that."),
-      rows: hits.map((s) => {
-        const here = s.symbol === cur;
-        const busy = !here && used.has(s.symbol);
-        return {
-          name: s.symbol,
-          detail: busy ? tt("chart.sym_busy", "already on the stage") : (s.label || s.timeframe || ""),
-          on: here,
-          busy,
-          attr: `data-pick-sym="${esc(s.symbol)}"`,
-        };
-      }),
-    });
-  }
-
-  /** The interval drawer's rows, named the way the menu named them. */
-  function pickTimeframesHtml(cur) {
-    const label = { minutes: tt("chart.tf_minutes", "Minutes"),
-      hours: tt("chart.tf_hours", "Hours"), days: tt("chart.tf_days", "Days and longer") };
-    return pickerHtml({
-      title: tt("markets.timeframe", "Timeframe"),
-      search: false,
-      rows: TIMEFRAMES.map((t) => ({
-        name: t.short,
-        detail: nameOf("tf", t) + " · " + (label[t.group] || ""),
-        on: t.id === cur,
-        attr: `data-pick-tf="${esc(t.id)}"`,
-      })),
-    });
-  }
+  /* menuTimeframes, menuSymbols, pickerHtml, pickSymbolsHtml and
+     pickTimeframesHtml are all gone. They were a second drawer
+     implementation living on this page only, and that is exactly
+     what was wrong with them: the chart headers now mount the
+     desk's own instrument picker and the desk's own <select>
+     dropdown, so there is one drawer system on the desk again. */
 
   function menuTypes() {
     const sel = targetChart() || ui.chart;
@@ -1565,12 +1492,38 @@
    * one the order ticket points at - and tearing it down to change a
    * grid would throw all of that away to move a wall.
    */
+  /**
+   * How many panes an arrangement can actually fill.
+   *
+   * Reported: "the four-chart arrangement has to follow the number of
+   * charts - with more than four show four, with three show three."
+   * A pane with nothing to put in it is not a quarter of a workspace,
+   * it is an empty box taking a quarter of the screen, so the grid is
+   * capped at the number of attached charts and reshaped to suit: a
+   * three-chart four-up is a row of three, not a two-by-two with a
+   * hole in it.
+   */
+  function stageShape(sp) {
+    const have = ((ui.ctx && ui.ctx.symbols) || []).length;
+    const cells = have ? Math.max(1, Math.min(sp.cells, have)) : sp.cells;
+    if (cells === sp.cells) return sp;
+    if (cells <= 1) return { ...sp, cells: 1, cols: 1, rows: 1 };
+    if (cells === 2) return { ...sp, cells: 2, cols: 2, rows: 1 };
+    return { ...sp, cells: 3, cols: 3, rows: 1 };
+  }
+  ui.stageShape = stageShape;
+
   function applySplit(id) {
-    const sp = SPLIT_BY_ID[id] || SPLIT_BY_ID["1"];
+    const want = SPLIT_BY_ID[id] || SPLIT_BY_ID["1"];
     const stage = $("tv-stage");
     if (!stage) return;
-    write(LS_SPLIT, sp.id);
-    stage.dataset.split = sp.id;
+    /* The id the trader chose is what gets remembered, even when
+       there are not enough charts to fill it today: attach a fourth
+       and the four-up they picked is still their four-up. */
+    write(LS_SPLIT, want.id);
+    const sp = stageShape(want);
+    stage.dataset.split = want.id;
+    stage.dataset.cells = String(sp.cells);
     stage.style.setProperty("--tv-cols", String(sp.cols));
     stage.style.setProperty("--tv-rows", String(sp.rows));
 
@@ -1673,7 +1626,13 @@
       head.classList.toggle("is-solo", solo);
     });
 
-    placeKit(up > 0);
+    /* The tools act on one chart, so they are offered when there is
+       one chart to act on: a single-chart stage, or one pane blown up
+       to full screen. Reported: "in the multi-chart arrangements the
+       tool menu must not be shown - only in full screen and in the
+       single chart." */
+    const tools = count <= 1 || Boolean(max);
+    placeKit(up > 0, tools);
     /* The tools are the workspace chart's, and only the workspace
        chart can be drawn on. Reported: in a multi-chart arrangement
        the drawing tools do not really do anything - hide them above
@@ -1681,7 +1640,7 @@
        is a column of controls that act on a quarter of the screen,
        which is worse than not offering them. */
     const tv = $("tv");
-    if (tv) tv.classList.toggle("no-tools", count > 2 && !max);
+    if (tv) tv.classList.toggle("no-tools", !tools);
   }
 
   /**
@@ -1693,7 +1652,7 @@
    * stage could be split; with several, they stay in the panel and
    * act on the selected pane.
    */
-  function placeKit(solo) {
+  function placeKit(solo, tools) {
     /* The buttons are about to change parents; a menu anchored to
        one of them would be left pointing at where it used to be. */
     if (ui.menu) closeMenu();
@@ -1713,7 +1672,14 @@
         while (bar.firstChild) pop.appendChild(bar.firstChild);
         flyHeader(pop);
       }
-      if (btn) btn.hidden = false;
+      /* With several charts up there is nothing for the panel to act
+         on, so the button that opens it goes too - an opener for a
+         menu that cannot be offered is just a dead control. */
+      if (btn) {
+        btn.hidden = tools === false;
+        if (btn.hidden) btn.setAttribute("aria-expanded", "false");
+      }
+      if (tools === false) pop.hidden = true;
     }
     bar.classList.toggle("is-on", Boolean(solo));
   }
@@ -1908,58 +1874,46 @@
   }
 
   /**
-   * The instrument list, opened from one cell's header.
+   * Hand each cell header's two controls to the desk.
    *
-   * The same searchable menu the workspace has always used, anchored
-   * to the button that asked for it and told which cell it is
-   * choosing for. Cell one re-charts the desk; a companion only
-   * changes its own frame.
+   * The instrument mount is filled with the markets picker and bound
+   * with the desk's own binder; the interval is a <select> the desk
+   * upgrades into its standard dropdown. Both are idempotent - a cell
+   * is wired once, however many times the stage is rebuilt around it.
    */
-  function openCellSymbols(btn) {
-    const n = Number(btn.dataset.cellSym);
-    const mine = btn.dataset.value || "";
-    const taken = new Set([...document.querySelectorAll("[data-cell-sym]")]
-      .filter((b) => b !== btn && !b.closest(".tv-cell[hidden]"))
-      .map((b) => b.dataset.value)
-      .filter(Boolean));
-    const draw = (q) => {
-      const el = openMenu(btn, "cell-sym-" + n, pickSymbolsHtml(q || "", mine, taken), "tv-pick");
-      const field = el.querySelector("#tv-sym-q");
-      if (field) {
-        field.focus();
-        field.setSelectionRange(field.value.length, field.value.length);
-        field.oninput = () => draw(field.value);
-      }
-      el.addEventListener("click", (e) => {
-        const row = e.target.closest("[data-pick-sym]");
-        if (!row) return;
-        e.stopPropagation();
-        closeMenu();
-        pickCellSymbol(n, row.dataset.pickSym);
+  function mountCellPickers(root) {
+    const scope = root || document;
+    const ctx = ui.ctx || {};
+    scope.querySelectorAll("[data-pick-id]").forEach((host) => {
+      if (host.dataset.mounted === "1") return;
+      const n = Number(host.getAttribute("data-cell-sym")) || 1;
+      if (typeof ctx.mountPicker !== "function") return;
+      host.dataset.mounted = "1";
+      ctx.mountPicker(host, {
+        id: host.dataset.pickId,
+        current: () => host.dataset.value || "",
+        /* The panes may not show the same market twice: the desk's
+           picker has no idea about that rule, so it is kept here,
+           where the stage is. */
+        taken: () => [...document.querySelectorAll("[data-cell-sym]")]
+          .filter((b) => b !== host && !b.closest(".tv-cell[hidden]"))
+          .map((b) => b.dataset.value).filter(Boolean),
+        onPick: (sym) => pickCellSymbol(n, sym),
       });
-      return el;
-    };
-    draw("");
-  }
-
-  /**
-   * The interval drawer, opened from one cell's header.
-   *
-   * The same sheet as the instrument, because they sit side by side
-   * and a trader reads them as a pair. Cell one is the workspace, so
-   * its interval re-charts the desk; a companion only reloads itself.
-   */
-  function openCellTimeframes(btn) {
-    const n = Number(btn.dataset.cellTf);
-    const el = openMenu(btn, "cell-tf-" + n, pickTimeframesHtml(btn.dataset.value || ""), "tv-pick");
-    el.addEventListener("click", (e) => {
-      const row = e.target.closest("[data-pick-tf]");
-      if (!row) return;
-      e.stopPropagation();
-      closeMenu();
-      pickCellTimeframe(n, row.dataset.pickTf);
+    });
+    scope.querySelectorAll("select[data-cell-tf]").forEach((sel) => {
+      if (sel.dataset.mounted === "1") return;
+      sel.dataset.mounted = "1";
+      const n = Number(sel.getAttribute("data-cell-tf")) || 1;
+      if (sel.dataset.value) sel.value = sel.dataset.value;
+      sel.addEventListener("change", () => {
+        sel.dataset.value = sel.value;
+        pickCellTimeframe(n, sel.value);
+      });
+      if (typeof ctx.enhance === "function") ctx.enhance(sel.parentNode || sel);
     });
   }
+  ui.mountCellPickers = mountCellPickers;
 
   function pickCellTimeframe(n, id) {
     const def = TIMEFRAMES.find((t) => t.id === id);
@@ -1974,13 +1928,25 @@
     if (stage && ui.ctx.onSplit) ui.ctx.onSplit(SPLIT_BY_ID[splitRead()], cellStates(stage));
   }
 
-  /** Value and face together, on either of the two header pickers. */
-  function setPickerLabel(btn, value, text) {
-    if (!btn) return;
-    btn.dataset.value = value;
-    const face = String(text === undefined ? value : text);
-    if (btn.childNodes[0] && btn.childNodes[0].nodeType === 3) btn.childNodes[0].nodeValue = face;
-    else btn.insertBefore(document.createTextNode(face), btn.firstChild);
+  /** Value and face together, on either of the two header controls.
+   *
+   * One is the desk's picker (a mount whose face is .sympick-cur),
+   * the other the desk's dropdown over a <select>. Neither is ours to
+   * redraw, so the value is written the way each of them reads it. */
+  function setPickerLabel(el, value, text) {
+    if (!el) return;
+    el.dataset.value = value;
+    if (el.tagName === "SELECT") {
+      el.value = value;
+      /* The desk's dropdown mirrors the native control; telling it
+         the value moved is how the face follows. */
+      if (typeof el.dispatchEvent === "function") {
+        el.dispatchEvent(new Event("aurion:value", { bubbles: true }));
+      }
+      return;
+    }
+    const face = el.querySelector(".sympick-cur");
+    if (face) face.textContent = String(text === undefined ? value : text);
   }
 
   function pickCellSymbol(n, symbol) {
@@ -1991,7 +1957,16 @@
     const other = [...document.querySelectorAll("[data-cell-sym]")]
       .find((b) => Number(b.dataset.cellSym) !== n && b.dataset.value === symbol
         && !b.closest(".tv-cell[hidden]"));
-    if (other) return;
+    if (other) {
+      /* Said out loud rather than silently ignored. The desk's picker
+         lists every attached chart - it is the desk's list, not this
+         page's - so the one rule that belongs to the stage is
+         enforced here, with a reason. */
+      if (ui.ctx && typeof ui.ctx.toast === "function") {
+        ui.ctx.toast(tt("chart.sym_busy", "already on the stage"));
+      }
+      return;
+    }
     setPickerLabel(document.querySelector(`[data-cell-sym="${n}"]`), symbol);
     if (n === 1) {
       /* Re-charting the instrument already shown would tear the
@@ -2127,8 +2102,46 @@
       if (!toolLocked() && c.tool !== "cursor") pickTool("cursor");
     };
     c.opts.onEdit = () => showDock("props");
+    /* A companion was a chart with nothing listening to it: it drew a
+       shape and told no one, so the objects list, the properties pane
+       and the floating editor all stayed on the chart the trader came
+       in on. The workspace's own chart has had this since the start;
+       there is no reason a pane should behave differently just
+       because an arrangement put it there. */
+    const prior = c.opts.onChange;
+    c.opts.onChange = () => {
+      if (typeof prior === "function") { try { prior(c); } catch (e) { /* */ } }
+      refresh();
+    };
     return c;
   }
+
+  /**
+   * Adopt a chart the desk mounted on one of the cells.
+   *
+   * Called by app.js the moment a companion chart is built, so that a
+   * pane is a full member of the workspace from its first frame
+   * rather than from the first time a tool is armed on it. Asked for
+   * in those words: "there must be no difference at all between a
+   * chart opened through an arrangement and one opened from the chart
+   * list."
+   */
+  function adoptChart(c) {
+    armChart(c);
+    if (c && c.canvas && !c.canvas.__tvPick) {
+      c.canvas.__tvPick = true;
+      /* Touching a pane selects it. Otherwise a trader draws on the
+         chart they just clicked while the rail, the panel and the
+         editor all still describe another one. */
+      c.canvas.addEventListener("pointerdown", () => {
+        const cell = c.canvas.closest(".tv-cell");
+        const n = cell && Number(cell.dataset.cell);
+        if (n) selectCell(n);
+      }, true);
+    }
+    return c;
+  }
+  ui.adoptChart = adoptChart;
 
   function pickTool(id) {
     /* The selected pane, not the workspace's own chart. */
@@ -2250,7 +2263,13 @@
   function renderObjects() {
     const host = $("tvd-objects");
     if (!host) return;
-    const c = ui.chart;
+    /* The selected pane, not the pane the trader came in on.
+       Reported: "on the other charts, drawing something does not show
+       up in the side panel." It did not, because this list only ever
+       read the workspace's own chart, so a shape drawn on a companion
+       went into a list nothing was displaying. */
+    const c = targetChart() || ui.chart;
+    if (!c || !c.drawings) { host.innerHTML = ""; return; }
     const all = c.drawings.slice().reverse();
     const anyHidden = c.drawings.some((d) => d.visible === false);
     const anyLocked = c.drawings.some((d) => d.locked);
@@ -2608,7 +2627,19 @@
   function paintStyleBar() {
     const bar = $("tv-style");
     if (!bar) return;
-    const d = ui.chart && ui.chart.selected;
+    /* The editor belongs to whichever chart has a selection.
+     *
+     * Reported: "on a chart I reached through the arrangement, drawing
+     * something does not bring up the floating editor." The bar lives
+     * inside the main cell's chart box and only ever looked at the
+     * main chart, so a shape drawn on a companion had no editor at
+     * all. It now follows the selected pane - both which drawing it
+     * describes and which box it floats over, so it appears on the
+     * chart being drawn on rather than across the stage from it. */
+    const c = targetChart() || ui.chart;
+    const d = c && c.selected;
+    const box = d && c.canvas && c.canvas.parentElement;
+    if (box && bar.parentElement !== box) box.appendChild(bar);
     if (!d) {
       bar.hidden = true;
       bar.innerHTML = "";
@@ -3518,9 +3549,6 @@
       if (menu) {
         const name = menu.dataset.menu;
         if (ui.menu === name) { closeMenu(); return; }
-        /* The same drawer the chart headers open, so there is one
-           instrument sheet and one interval sheet on this page. */
-        if (name === "tf") openMenu(menu, name, pickTimeframesHtml(ui.ctx.timeframe), "tv-pick");
         if (name === "type") openMenu(menu, name, menuTypes());
         if (name === "indicators") {
           const el = openMenu(menu, name, menuIndicators(""), "wide");
@@ -3607,18 +3635,10 @@
            workspace, because those fetch. */
         const tc = targetChart() || c;
 
-        const tf = e.target.closest("[data-pick-tf]");
-        if (tf) { closeMenu(); if (ui.ctx.onTimeframe) ui.ctx.onTimeframe(tf.dataset.pickTf); return; }
-
-        const sym = e.target.closest("[data-pick-sym]");
-        if (sym) {
-          closeMenu();
-          const picked = sym.dataset.pickSym;
-          // Re-charting the symbol already shown would tear the workspace
-          // down and rebuild it for no change the user can see.
-          if (picked && picked !== ui.ctx.symbol && ui.ctx.onSymbol) ui.ctx.onSymbol(picked);
-          return;
-        }
+        /* No instrument or interval rows are handled here any more:
+           both live in the chart headers, as the desk's own picker
+           and the desk's own dropdown. pickCellSymbol and
+           pickCellTimeframe are where a choice lands. */
 
         const ty = e.target.closest("[data-pick-type]");
         if (ty) {
@@ -3659,9 +3679,14 @@
           if (what === "invert") tc.setInvertScale(!on);
           if (what === "snaptime") tc.setSnapTime(!on);
           if (what === "signals") {
-            // The desk owns this one: it is licence-gated and it fetches.
-            if (ui.ctx.onSignals) ui.ctx.onSignals(!on);
-            else c.setSignals(c.signals, !on);
+            /* The desk owns this one: it is licence-gated and it
+               fetches. Which pane asked goes with it - reported: "the
+               signal button has to work separately for each chart."
+               One switch driving every frame meant turning signals on
+               to read one market lit up all four. */
+            const cell = Number((($("tv-stage") || {}).dataset || {}).sel) || 1;
+            if (ui.ctx.onSignals) ui.ctx.onSignals(!on, cell);
+            else tc.setSignals(tc.signals, !on);
           }
           menu.innerHTML = menuSettings();
           back();
@@ -4012,7 +4037,11 @@
       ["mousedown", "pointerdown", "touchstart"].forEach((ev) =>
         styleBar.addEventListener(ev, (e) => e.stopPropagation()));
       styleBar.onclick = (e) => {
-        const d = chart.selected;
+        /* Whichever chart is selected - the bar is one element that
+           moves between the panes, so the chart it was bound with is
+           not necessarily the chart it is floating over. */
+        const chart = targetChart() || ui.chart;
+        const d = chart && chart.selected;
         if (!d) return;
         const dot = e.target.closest("[data-swatch]");
         if (dot) { chart.updateObject(d.id, { color: dot.dataset.swatch }); return; }
@@ -4192,12 +4221,13 @@
         if (max) { maximiseCell(Number(max.dataset.cellMax)); return; }
         const rep = e.target.closest("[data-cell-replay]");
         if (rep) { toggleCellReplay(Number(rep.dataset.cellReplay)); return; }
-        const sym = e.target.closest("[data-cell-sym]");
-        if (sym) { e.stopPropagation(); openCellSymbols(sym); return; }
-        const tf = e.target.closest("[data-cell-tf]");
-        if (tf) { e.stopPropagation(); openCellTimeframes(tf); return; }
       });
     }
+
+    /* The headers' two controls are the desk's, so the desk fills
+       them - here as well as after every split, because a single
+       chart never goes through onSplit's companion list. */
+    mountCellPickers();
 
     loadDockState();
     markTool();

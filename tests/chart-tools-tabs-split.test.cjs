@@ -164,7 +164,7 @@ check("a cell that falls out of the arrangement is hidden, not destroyed",
   "flipping from four to two and back should not lose the instruments chosen for three and four");
 
 check("the arrangement is remembered",
-  /write\(LS_SPLIT, sp\.id\)/.test(TOOLS) && /applySplit\(splitRead\(\)\);/.test(TOOLS),
+  /write\(LS_SPLIT, want\.id\)/.test(TOOLS) && /applySplit\(splitRead\(\)\);/.test(TOOLS),
   "a workspace that forgets how many charts were on it is one you set up every morning");
 
 /* Every cell picks its own, the main chart included - one builder
@@ -173,12 +173,19 @@ check("the arrangement is remembered",
    opens the searchable list rather than a drop-down of everything. */
 check("a companion cell picks its own instrument and interval",
   /data-cell-sym=/.test(TOOLS) && /data-cell-tf=/.test(TOOLS)
-  && /<button type="button" class="tv-cell-sym"/.test(TOOLS));
+  /* The desk's own picker, mounted into the header, and the desk's
+     own dropdown over a real <select> - not a control this page
+     invented for itself. */
+  && /data-pick-id="tv-cellsym-/.test(TOOLS)
+  && /<select class="ctrl tv-cell-tf"/.test(TOOLS));
 
 check("those pickers are named for anyone not looking at them",
   (() => {
     const at = TOOLS.indexOf("function cellTopHtml(n, o)");
-    const body = TOOLS.slice(at, at + 1800);
+    const body = TOOLS.slice(at, TOOLS.indexOf("\n  }\n", at));
+    /* The instrument's label comes with the desk's picker; what this
+       header has to name itself is the interval and the two
+       buttons. */
     return (body.match(/aria-label=/g) || []).length >= 2;
   })());
 
@@ -190,7 +197,7 @@ check("the frames are built by the workspace and FILLED by the desk",
 check("a companion gets its own chart, and never touches the main one",
   (() => {
     const at = APP.indexOf("async function loadSplitCell(");
-    const body = APP.slice(at, at + 1600);
+    const body = APP.slice(at, APP.indexOf("\n}\n", at));
     return /cv\._splitChart = new CandleChart\(cv\)/.test(body) && !/S\.chart\b/.test(body);
   })());
 
@@ -213,8 +220,10 @@ check("the companions are fed on the same beat as the main chart",
   /syncChartSplit\(\);/.test(APP) && APP.includes("function syncChartSplit()"),
   "one live chart and three stale ones is worse than one chart");
 
-check("a cell with no bars stays empty rather than lying",
-  /catch \(e\) \{ \/\* a cell with no bars stays empty rather than lying \*\/ \}/.test(APP));
+check("a cell with no bars says so rather than lying",
+  /\/\* a cell with no bars says so rather than lying \*\//.test(APP)
+  && /paintVeil\(box, symbol, timeframe\)/.test(APP),
+  "an empty rectangle while the bars come down reads as a dead pane");
 
 check("the split is offered first in the menu called Layouts",
   (() => {
