@@ -41,6 +41,9 @@
          live in one place, and that place is themes.js. */
       var __sk = localStorage.getItem("aurion.theme.skin") || "glass";
       document.documentElement.dataset.skin = __sk;
+      if (__g !== "off" && __perf !== "fast" && __sk !== "neu" && __sk !== "clay") {
+        document.documentElement.dataset.glisse = "1";
+      }
     } catch (e) { document.documentElement.dataset.theme = "dark"; }
   </script>
   <script>
@@ -93,7 +96,7 @@
       });
     })();
   </script>
-  <script src="js/skins.js?v=desk101"></script>
+  <script src="js/skins.js?v=desk102"></script>
   <script src="js/themes.js?v=desk191"></script>
   <script src="js/colorpicker.js?v=desk2"></script>
   <!-- The desk's own date and time pickers. Same reason as the colour
@@ -102,8 +105,8 @@
   <script src="js/datetime.js?v=desk2"></script>
   <link rel="stylesheet" href="css/app.css?v=desk294" />
   <link rel="stylesheet" href="css/skins.css?v=desk237" />
-  <link rel="stylesheet" href="css/chart.css?v=desk264" />
-  <link rel="stylesheet" href="css/themes.css?v=desk206" />
+  <link rel="stylesheet" href="css/chart.css?v=desk265" />
+  <link rel="stylesheet" href="css/themes.css?v=desk207" />
 </head>
 <body class="mode-desk">
   <div class="aurora"></div>
