@@ -678,10 +678,31 @@ check("replay joins the other switches when there is one chart",
   && /\.tv-cell-btn\.tv-cell-btn-kit \{/.test(TVCSS),
   "the header's own spacer left it stranded in the middle of the page bar");
 
-check("play and the progress bar are the red of replay",
-  /\.tvr-strip \.tvr-key\.is-main \{[\s\S]{0,120}background: var\(--bad\)/.test(TVCSS)
-  && /\.tvr-scrub \.tvr-track > i \{[\s\S]{0,120}background: var\(--bad\)/.test(TVCSS)
+/* The strip names the red once, as --tvr-red, and everything that has
+   to agree with it reads that: play, the fill, the thumb, the mode
+   badge. It still resolves to --bad - replay is the one mode in which
+   the chart is not the live market, and it is coloured like the
+   button that armed it - but there is one place to change it now
+   rather than seven. */
+check("the strip takes its red from one token, and that token is the replay red",
+  /--tvr-red: var\(--bad\)/.test(TVCSS)
+  && /--tvr-red-rgb: var\(--bad-rgb/.test(TVCSS)
   && /--on-bad:#ffffff/.test(CSS));
+
+check("play and the progress bar are the red of replay",
+  /\.tvr-strip \.tvr-key\.is-main \{[\s\S]{0,120}background: var\(--tvr-red\)/.test(TVCSS)
+  && /\.tvr-scrub \.tvr-track > i \{[\s\S]{0,120}background: var\(--tvr-red\)/.test(TVCSS));
+
+/* The hazard is stated while it is running, not only before it starts.
+   The old strip said "you are in replay" by tinting the play button -
+   which is the one control you cannot read while it plays, because by
+   then it is a pause button. */
+check("a standing badge says the chart is not the live market",
+  /\.tvr-mode \{/.test(TVCSS)
+  && /\.tvr-strip\.is-playing \.tvr-mode \.tvr-dot \{ animation: tvrPulse/.test(TVCSS)
+  && /class="tvr-mode"/.test(TOOLS)
+  && /chart\.replay_mode_hint/.test(TOOLS),
+  "the only cue was a colour on a button that changes meaning");
 
 check("the transport reads the way its icons point, in every language",
   /\.tvr-strip \.tvr-keys \{[\s\S]{0,160}direction: ltr/.test(TVCSS)

@@ -1459,6 +1459,16 @@ function setThemeNow(mode) {
   if (meta) meta.setAttribute("content", next === "light" ? "#e9edf4" : "#06070b");
   paintThemeBtn();
   markThemePills();
+  /* Republish the theme's variables BEFORE repainting the canvas.
+     
+     AurionSkin watches data-theme and re-applies on its own, but a
+     MutationObserver callback is a microtask: it runs after this
+     function returns. refreshChartPalette reads --candle-up straight off
+     the computed style, so it used to repaint every candle with the cut
+     we just left and leave them stale until something else forced a
+     redraw. That is what "I switch to light and back to dark and my
+     candles are green and red again" actually was. */
+  try { if (window.AurionSkin) window.AurionSkin.apply(); } catch {}
   refreshChartPalette();
   /* The theme builder offers a different set of controls in each cut - the
      light desk is locked to the typeface, the accent and the pictures - so
@@ -3306,39 +3316,161 @@ function tradeDetail(t) {
  * difference and it is the right one: a notification that interrupts
  * should mean money has moved.
  */
-function announceTrade(t) {
-  if (!t || !t.kind) return;
-  const prefs = notifyPrefs();
-  const which = t.kind === "entry" ? "entry" : t.result === "loss" ? "loss" : "profit";
-  if (t.kind === "exit" && t.result === "flat") {
-    // A scratch is still an exit worth seeing, but it is not news.
-    playSound(prefs.entry === "none" ? "none" : "soft", prefs.volume);
-  } else {
-    playSound(prefs[which], prefs.volume, which);
-  }
-  pushTradeCard(t);
-  if (prefs.windows) notifyHostTrade(t);
+/* ---- bursts ------------------------------------------------------------
+ *
+ * A robot does not open one position at a time.
+ *
+ * A strategy that fires across a basket opens ten in the same second, and
+ * every one of them used to raise its own card, its own Windows toast and
+ * its own sound: ten interruptions for one decision, the stack scrolling
+ * itself, and the trader waiting for it to stop. Reported in those words -
+ * "don't spam, just tell me ten trades were opened".
+ *
+ * So trades are collected for a moment before they are announced. One
+ * trade in the window behaves exactly as it always did - the single card,
+ * naming the instrument and the price - and that is the common case.
+ * Several become one card that counts them.
+ *
+ * Three things are deliberately NOT coalesced:
+ *
+ *   the bell, which keeps every trade as its own entry. It is the record,
+ *     and a summary there would lose the prices;
+ *   entries and exits, which are different news and are summarised apart;
+ *   a profit and a loss, because "five closed" over a mixed basket hides
+ *     the only part the trader needs.
+ *
+ * The window is short enough that a single trade still feels immediate.
+ */
+var TRADE_BURST_MS = 900;
+var _tradeBurst = Object.create(null);
+
+/** Which pile a trade belongs in: entries, wins and losses are separate. */
+function tradeBucket(t) {
+  if (t.kind === "entry") return "entry";
+  return t.result === "loss" ? "loss" : t.result === "flat" ? "flat" : "profit";
 }
 
-function pushTradeCard(t) {
+function announceTrade(t) {
+  if (!t || !t.kind) return;
+  const bucket = tradeBucket(t);
+  const b = _tradeBurst[bucket] || (_tradeBurst[bucket] = { rows: [], timer: 0 });
+  b.rows.push(t);
+
+  /* Every trade reaches the bell as itself, straight away. Only what
+     INTERRUPTS - the card, the sound, the Windows toast - waits to see
+     whether it is one of many. */
+  logNotice({
+    id: "trade-" + (t.ticket || (Date.now() + "-" + b.rows.length)),
+    kind: t.kind === "entry" ? "entry" : (t.result === "loss" ? "loss" : "profit"),
+    title: tradeHeadline(t), body: tradeDetail(t), symbol: t.symbol || "",
+  });
+
+  if (b.timer) clearTimeout(b.timer);
+  b.timer = setTimeout(() => {
+    b.timer = 0;
+    const rows = b.rows.slice();
+    b.rows.length = 0;
+    flushTradeBurst(bucket, rows);
+  }, TRADE_BURST_MS);
+}
+
+/** Announce one trade, or the fact that there were several. */
+function flushTradeBurst(bucket, rows) {
+  if (!rows.length) return;
+  const prefs = notifyPrefs();
+  const first = rows[0];
+
+  /* One sound for the burst, whatever its size. Ten chimes on top of
+     each other is not ten times the information. */
+  const which = bucket === "entry" ? "entry" : bucket === "loss" ? "loss" : "profit";
+  if (bucket === "flat") playSound(prefs.entry === "none" ? "none" : "soft", prefs.volume);
+  else playSound(prefs[which], prefs.volume, which);
+
+  if (rows.length === 1) {
+    pushTradeCard(first, { logged: true });
+    if (prefs.windows) notifyHostTrade(first);
+    return;
+  }
+  const sum = tradeBurstSummary(bucket, rows);
+  pushTradeCard(Object.assign({}, first, {
+    ticket: "burst-" + bucket + "-" + Date.now(),
+  }), { logged: true, title: sum.title, detail: sum.detail });
+  if (prefs.windows) {
+    notifyHostTrade(Object.assign({}, first, {
+      __title: sum.title, __detail: sum.detail,
+    }));
+  }
+}
+
+/**
+ * The headline and the detail for several trades at once.
+ *
+ * The detail names the instruments rather than repeating the count,
+ * because "ten opened" and "ten opened on EURUSD, GBPUSD and XAUUSD" cost
+ * the same glance and only one of them says what happened. Long baskets
+ * are cut with a remainder so the card keeps its shape.
+ */
+function tradeBurstSummary(bucket, rows) {
+  const n = rows.length;
+  const key = bucket === "entry" ? "notify.burst_entry"
+    : bucket === "loss" ? "notify.burst_loss"
+    : bucket === "flat" ? "notify.burst_flat"
+    : "notify.burst_profit";
+  const title = I18N.t(key, { count: fmtNum(n, 0) });
+
+  const seen = [];
+  rows.forEach((r) => {
+    const sym = String(r.symbol || "").trim();
+    if (sym && seen.indexOf(sym) === -1) seen.push(sym);
+  });
+  const SHOWN = 3;
+  let names = seen.slice(0, SHOWN).join(" · ");
+  if (seen.length > SHOWN) {
+    names += " " + I18N.t("notify.burst_more", { count: fmtNum(seen.length - SHOWN, 0) });
+  }
+
+  const bits = [];
+  if (names) bits.push(names);
+  if (bucket === "entry") {
+    const lots = rows.reduce((a, r) => a + (Number(r.volume) || 0), 0);
+    if (lots > 0) bits.push(`${fmt(lots, 2)} ${I18N.t("notify.lots")}`);
+  } else {
+    /* The money, netted. A basket that closed five up and five down is
+       one number to the trader, and it is the only one that matters. */
+    const net = rows.reduce((a, r) => a + (Number(r.profit) || 0), 0);
+    const cur = String((rows.find((r) => r.currency) || {}).currency || "");
+    bits.push(`${net > 0 ? "+" : ""}${fmt(net, 2)} ${cur}`.trim());
+  }
+  return { title, detail: bits.join(" · ") };
+}
+
+function pushTradeCard(t, opts) {
   const stack = $("notify-stack");
   if (!stack) return;
+  opts = opts || {};
   stack.hidden = false;
   const id = "trade-" + (t.ticket || Date.now());
   const tone = t.kind === "entry" ? "is-entry" : t.result === "loss" ? "is-loss" : "is-profit";
+  const head = opts.title || tradeHeadline(t);
+  const body = opts.detail !== undefined ? opts.detail : tradeDetail(t);
   const card = document.createElement("article");
   card.className = "notify-card trade-card " + tone;
   card.setAttribute("data-nid", id);
   card.innerHTML =
     `<button type="button" class="n-x" data-nx="${esc(id)}" aria-label="${esc(I18N.t("notify.dismiss"))}">${icon("close")}</button>` +
-    `<h4>${esc(tradeHeadline(t))}</h4>` +
-    `<p class="sub">${esc(tradeDetail(t))}</p>`;
+    `<h4>${esc(head)}</h4>` +
+    `<p class="sub">${esc(body)}</p>`;
   stack.prepend(card);
   /* ...and into the bell, so a trader who was looking at a chart for
-     the five seconds this card was up can still read it. */
-  logNotice({
+     the five seconds this card was up can still read it.
+     
+     Skipped when the caller has already logged it. announceTrade logs
+     every trade as itself the moment it arrives, so that a burst keeps
+     its individual prices in the record even though it raises one
+     card; logging again here would enter it twice. */
+  if (!opts.logged) logNotice({
     id, kind: t.kind === "entry" ? "entry" : (t.result === "loss" ? "loss" : "profit"),
-    title: tradeHeadline(t), body: tradeDetail(t), symbol: t.symbol || "",
+    title: head, body, symbol: t.symbol || "",
   });
   /* Local card: dismissing it is a removal, not a request. Routing it
      through the server dismissal is what used to clear the whole stack. */
@@ -3354,8 +3486,8 @@ function notifyHostTrade(t) {
     if (!bridge || typeof bridge.postMessage !== "function") return;
     bridge.postMessage(JSON.stringify({
       type: "trade",
-      title: tradeHeadline(t),
-      body: tradeDetail(t),
+      title: t.__title || tradeHeadline(t),
+      body: t.__detail !== undefined ? t.__detail : tradeDetail(t),
       symbol: t.symbol || "",
       timeframe: S.timeframe || "",
       level: t.kind === "exit" && t.result === "loss" ? "warning" : "info",
@@ -6093,7 +6225,7 @@ function patchLive() {
     patchMetric("command.free_margin", acc.margin_free, acc.currency);
     patchMetric("command.leverage", acc.leverage ? "1:" + acc.leverage : "-", "");
     const pos = S.snap?.positions || [];
-    paintPositions("live-pos", pos, true);
+    paintPositions("live-pos", pos, true, allOrders());
     applyChartLevels();
   }
   if (v === "markets") {
@@ -6115,7 +6247,7 @@ function patchLive() {
     if (empty && eaLive() && S.candles.length) empty.remove();
     /* Same patcher the Command Centre uses, so the table updates in place
        instead of being rebuilt under the trader's cursor. */
-    paintPositions("mk-pos", allPositions(), true);
+    paintPositions("mk-pos", allPositions(), true, allOrders());
   }
   if (v === "intelligence") {
     // The card that is literally named "live analysis" has to move too.
@@ -6165,7 +6297,7 @@ function patchLive() {
     paintSwitch($("ex-auto"), Boolean(S.snap?.strategy?.auto_trade));
     const pos = S.snap?.positions || [];
     const orders = S.snap?.orders || [];
-    paintPositions("live-exec-pos", pos, true);
+    paintPositions("live-exec-pos", pos, true, orders);
     const ob = $("live-exec-ord");
     if (ob) ob.innerHTML = orders.length ? table(orders, ["ticket","symbol","type","volume","price"]) : emptyMini(I18N.t("status.no_orders"));
   }
@@ -7378,7 +7510,6 @@ function paintTicketRisk() {
 }
 
 function syncChartPending() {
-  if (!S.chart || typeof S.chart.setPending !== "function") return;
   const sl = Number($("ct-sl")?.value || S.ticket?.sl || 0);
   const tp = Number($("ct-tp")?.value || S.ticket?.tp || 0);
   /* The resting price goes with them. A limit or a stop only means
@@ -7391,7 +7522,36 @@ function syncChartPending() {
   const type = String($("ct-type")?.value || S.ticket?.type || "market");
   const kind = type === "limit" || type === "stop" ? type : "";
   const entry = kind ? Number($("ct-price")?.value || S.ticket?.price || 0) : 0;
-  S.chart.setPending({ sl, tp, entry, kind });
+
+  /* Drawn on the pane the ticket is actually for, which is not always
+     the chart this page was opened on.
+     
+     This read S.chart and nothing else. The ticket already followed the
+     selected pane - deskPane() decides its instrument, its decimals and
+     its lot bounds - but the two draggable lines it puts on the chart
+     did not, so on a companion pane there was nothing to drag and
+     nothing to see. That is the whole of "I cannot put a stop or a
+     target on it from manual trading": the levels were being drawn on a
+     chart of a different market, off to the side.
+     
+     Every other pane is cleared in the same pass. One ticket means one
+     set of pending lines, and a pane that was in focus a moment ago
+     must not keep showing a stop for an order that is now being
+     written against another instrument. */
+  const target = deskChart() || S.chart;
+  if (target && typeof target.setPending === "function") {
+    target.setPending({ sl, tp, entry, kind });
+  }
+  const others = [];
+  if (S.chart && S.chart !== target) others.push(S.chart);
+  document.querySelectorAll("[data-cell-cv]").forEach((cv) => {
+    if (cv._splitChart && cv._splitChart !== target) others.push(cv._splitChart);
+  });
+  others.forEach((c) => {
+    try {
+      if (typeof c.setPending === "function") c.setPending({ sl: 0, tp: 0, entry: 0, kind: "" });
+    } catch (e) { /* a pane with no pending line is still a chart */ }
+  });
 }
 function onChartPrice(p) {
   if (!Number.isFinite(Number(p))) return;
@@ -11210,7 +11370,7 @@ const views = {
            view says which symbol it means, and that is where it belongs. -->
       <div class="card pos-card">
         ${posCardHead(I18N.t("command.positions"))}
-        <div id="live-pos">${pos.length ? `<div class="pos-pane">${positionsListHtml(pos, [])}</div>` : emptyMini(I18N.t("status.no_positions"))}</div>
+        <div id="live-pos">${(pos.length || allOrders().length) ? `<div class="pos-pane">${positionsListHtml(pos, allOrders())}</div>` : emptyMini(I18N.t("status.no_positions"))}</div>
       </div>
 
       <hr class="ccx-sep" />
@@ -11315,8 +11475,8 @@ const views = {
            visible without leaving for another page. -->
       <div class="card pos-card mk-pos">
         ${posCardHead(I18N.t("command.positions"))}
-        <div id="mk-pos">${allPositions().length
-          ? `<div class="pos-pane">${positionsListHtml(allPositions(), [])}</div>`
+        <div id="mk-pos">${(allPositions().length || allOrders().length)
+          ? `<div class="pos-pane">${positionsListHtml(allPositions(), allOrders())}</div>`
           : emptyMini(I18N.t("status.no_positions"))}</div>
       </div>
     </div>`;
@@ -11498,7 +11658,7 @@ const views = {
 
         <section class="card">
           ${posCardHead(I18N.t("command.positions"))}
-          <div id="live-exec-pos">${pos.length ? `<div class="pos-pane">${positionsListHtml(pos, [])}</div>` : emptyMini(I18N.t("status.no_positions"))}</div>
+          <div id="live-exec-pos">${(pos.length || orders.length) ? `<div class="pos-pane">${positionsListHtml(pos, orders)}</div>` : emptyMini(I18N.t("status.no_positions"))}</div>
         </section>
 
         <section class="card">
@@ -13008,7 +13168,7 @@ function armCardFlatten(box, n) {
   };
 }
 
-function paintPositions(boxId, rows, closable) {
+function paintPositions(boxId, rows, closable, ord) {
   /* The three "open positions" cards - the Command Centre's, the
      Markets page's and the Execution one's - draw the EA chart's own
      position rows now, from the same positionsListHtml() the chart
@@ -13026,13 +13186,20 @@ function paintPositions(boxId, rows, closable) {
      give back, so the list is simply always there. */
   const box = $(boxId);
   if (!box) return;
+  /* The resting orders are shown beside the open trades, exactly as the
+     chart workspace's dock shows them. Defaulted rather than required so
+     an existing caller that only has positions still works. */
+  ord = (ord || []).filter(Boolean);
+  /* Flatten closes positions, so it is still armed by those alone: a
+     book of nothing but unfilled limit orders has nothing to flatten. */
   armCardFlatten(box, rows.length);
-  if (!rows.length) {
+  if (!rows.length && !ord.length) {
     box.dataset.sig = "";
     box.innerHTML = emptyMini(I18N.t("status.no_positions"));
     return;
   }
-  const sig = rows.map((r) => String(r.ticket || "") + ":" + String(r.strategy || "")).join(",");
+  const sig = rows.map((r) => String(r.ticket || "") + ":" + String(r.strategy || "")).join(",")
+    + "|" + ord.map((r) => String(r.ticket || "") + ":" + String(r.price || "")).join(",");
   if (box.dataset.sig === sig && box.querySelector(".tvp-list")) {
     /* Same trades, moved prices. Rewriting the figures in place keeps
        the close buttons, their handlers and the pane's scroll offset,
@@ -13059,7 +13226,7 @@ function paintPositions(boxId, rows, closable) {
     return;
   }
   box.dataset.sig = sig;
-  box.innerHTML = `<div class="pos-pane">${positionsListHtml(rows, [])}</div>`;
+  box.innerHTML = `<div class="pos-pane">${positionsListHtml(rows, ord)}</div>`;
   if (closable) bindCloseButtons(box);
 }
 /* ------------------------------------------------- prices, as they move
@@ -19755,6 +19922,20 @@ function allPositions() {
   return (S.snap?.positions || []).filter(Boolean);
 }
 
+/**
+ * The resting orders - the entries that have been planted and are
+ * waiting for price to reach them.
+ *
+ * Asked for: these were drawn only in the chart workspace's positions
+ * dock, so a trader on the Command Centre or the Markets page saw an
+ * account with nothing in it while three limit orders sat on the book.
+ * A planted entry is a commitment; it belongs wherever the desk says
+ * what is outstanding.
+ */
+function allOrders() {
+  return (S.snap?.orders || []).filter(Boolean);
+}
+
 /* One header for the three "open positions" cards, so the flatten
    control cannot end up on two of them and not the third.
 
@@ -22522,6 +22703,9 @@ function applyLiveSignals(d) {
   if (!S.signalsEnabled || !S.showSignals || !licFeat("chart_signals")) {
     S.liveSignals = [];
     S.chart.setLiveSignals([]);
+    /* The panes are cleared on the same terms. A forming mark left on a
+       companion after the switch went off is the switch not working. */
+    fanOutLiveSignals("", "", []);
     return;
   }
   /* The wrong chart's reading is not a quieter version of this
@@ -22535,6 +22719,43 @@ function applyLiveSignals(d) {
   const rows = Array.isArray(d.signals) ? d.signals : [];
   S.liveSignals = rows;
   S.chart.setLiveSignals(rows);
+  /* And every companion pane showing the same market on the same
+     interval.
+     
+     The forming layer was published to S.chart alone, so a pane put up
+     by an arrangement drew the confirmed marks - those come through
+     setSignals, which does fan out - and never the live read. The chart
+     opened from the EA list showed where it was being analysed and the
+     three beside it did not, which is exactly "on the other charts
+     there is no sign of it". A pane on another instrument is left
+     alone: a forming setup is a statement about one market. */
+  fanOutLiveSignals(sym, tf, rows);
+}
+
+/**
+ * Give the forming read to every companion pane on that market.
+ *
+ * Matched on instrument and interval, because that is what the read is
+ * about. A pane the trader switched off by hand (cv._signalsOn === false)
+ * keeps its answer, on the same terms as the confirmed marks.
+ */
+function fanOutLiveSignals(symbol, timeframe, rows) {
+  const want = String(symbol || S.symbol || "");
+  const wantTf = String(timeframe || S.timeframe || "");
+  document.querySelectorAll("[data-cell-cv]").forEach((cv) => {
+    const c = cv._splitChart;
+    if (!c || typeof c.setLiveSignals !== "function") return;
+    if (cv._signalsOn === false) return;
+    const parts = String(cv._splitKey || "").split(".");
+    const sym = parts[0] || "";
+    const tf = parts[1] || "";
+    /* A pane showing something else is CLEARED, not skipped. Skipping
+       it leaves the marks from the last reading sitting on a chart
+       the reading was never about, which reads as the wrong analysis
+       on the wrong market - worse than no analysis at all. */
+    const mine = (!want || !sym || sym === want) && (!wantTf || !tf || tf === wantTf);
+    try { c.setLiveSignals(mine ? (rows || []) : []); } catch (e) { /* not fatal */ }
+  });
 }
 
 /** Forget the forming marks. Called wherever the chart stops being the
@@ -22542,6 +22763,9 @@ function applyLiveSignals(d) {
 function clearLiveSignals() {
   S.liveSignals = [];
   if (S.chart && typeof S.chart.setLiveSignals === "function") S.chart.setLiveSignals([]);
+  /* Every pane too: they are fed the same layer, so they are cleared
+     by the same call. */
+  try { fanOutLiveSignals("", "", []); } catch (e) { /* not fatal */ }
 }
 
 async function fetchChartSignals(symbol, timeframe) {

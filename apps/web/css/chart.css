@@ -619,7 +619,12 @@ html[dir="rtl"] .tv-flyout { transform: translateX(6px) }
    nothing is worse than no button - so unlike its neighbours it does not
    wait for a hover to appear. Someone scrolled into history needs to see
    the way back without first discovering that the corner reacts. */
-.tv-nav .tv-latest { border-color: rgb(var(--accent-rgb) / .45) }
+/* It wears exactly what the four beside it wear. It used to be filled
+   with the accent and given the on-accent ink, which made it the one
+   loud thing in the corner - and with a blue accent chosen in
+   personalisation it read as a blue ring around a black glyph in the
+   dark and the inverse in the light. Reported in those words. Its job
+   is already done by appearing at all; it does not also need a colour. */
 .tv-stage:has(.tv-latest:not([hidden])) .tv-nav { opacity: 1; transform: none }
 
 
@@ -1866,6 +1871,13 @@ html:fullscreen body { background: var(--bg) }
   .tvr-strip { gap: 7px; padding: 6px 8px }
   .tvr-strip .tvr-date { display: none }
   .tvr-strip .tvr-count { display: none }
+  /* The badge shrinks to its dot, which is still the warning. */
+  .tvr-strip .tvr-mode { padding-inline: 0; border: 0; background: none }
+  /* Bigger targets for a thumb, on the keys that are pressed. */
+  .tvr-strip .tvr-key { inline-size: 34px; block-size: 34px }
+  .tvr-strip .tvr-key.is-main { inline-size: 40px; block-size: 40px }
+  .tvr-scrub .tvr-seek::-webkit-slider-thumb { inline-size: 16px; block-size: 16px; margin-block-start: 3px }
+  .tvr-scrub .tvr-seek::-moz-range-thumb { inline-size: 16px; block-size: 16px }
 
 }
 
@@ -1954,6 +1966,12 @@ html:fullscreen body { background: var(--bg) }
 
 @media (prefers-reduced-motion: reduce) {
   .tv-menu, .tv-flyout, .tv-body, .tv-nav, .tv-switch i { transition: none !important }
+  /* The replay transport: the badge's pulse is the only thing here
+     that moves on its own, and the rest are hover transitions. */
+  .tvr-strip.is-playing .tvr-mode .tvr-dot { animation: none !important }
+  .tvr-strip .tvr-key,
+  .tvr-scrub .tvr-bubble,
+  .tvr-scrub .tvr-seek::-webkit-slider-thumb { transition: none !important }
   /* The header's flight between the chart and the page bar. The move
      itself still happens; it simply happens at once. */
   .tv-cell-top.is-flying { animation: none !important }
@@ -2616,11 +2634,6 @@ body.ea-offline .chart-box::after {
   -webkit-backdrop-filter: blur(10px) saturate(130%);
 }
 .tv-round:hover { background: rgb(var(--s4)); border-color: rgb(255 255 255 / .16) }
-.tv-latest {
-  background: rgb(var(--accent-rgb) / .9);
-  color: var(--on-accent, #06131a);
-  border-color: transparent;
-}
 
 /* ---- menus ------------------------------------------------------------ */
 
@@ -3365,31 +3378,67 @@ html[data-glass="off"] .tv-rail { background: none }
   .tv-kit-inline .tv-btn { inline-size: 32px; justify-content: center }
 }
 
-/* ---- the transport, rebuilt -----------------------------------------
+/* ---- the replay transport -------------------------------------------
  *
- * One strip, one shape, every arrangement. The left group is the
- * transport proper with play as a filled round key between its two
- * step keys; the scrubber takes the rest of the row; the readout, the
- * speed chip, the date and the way out sit at the end in that order,
- * and drop off in that order as the strip narrows.
+ * One row under the chart, in five groups: the badge that says this is
+ * not the live market, the transport, the scrubber, the readout, and
+ * the knobs with the way out last.
+ *
+ * Red throughout, and deliberately: replay is the one mode in which
+ * the chart is not showing the market as it is, and the colour carries
+ * that from the header button down to the thumb on the scrubber.
+ *
+ * Everything is sized from --tvr-h so the row can be made shorter on a
+ * small screen by changing one number.
  */
 
 .tvr-strip {
+  --tvr-h: 30px;
+  --tvr-red: var(--bad);
+  --tvr-red-rgb: var(--bad-rgb, 244 63 94);
   display: flex; align-items: center; gap: 10px;
   flex-wrap: nowrap;
   padding: 7px 10px;
   min-inline-size: 0;
 }
-/* A transport is read the way its icons point.
+
+/* ---- 1. the mode badge ----------------------------------------------
+   The old strip said "you are in replay" only by tinting the play
+   button, which is the one control you cannot read while it is
+   running - at that point it is a pause button. This says it the
+   whole time, and the dot breathes while the tape moves. */
+.tvr-mode {
+  display: inline-flex; align-items: center; gap: 6px;
+  flex: none;
+  block-size: var(--tvr-h); padding-inline: 9px;
+  border-radius: 999px;
+  border: 1px solid rgb(var(--tvr-red-rgb) / .38);
+  background: rgb(var(--tvr-red-rgb) / .12);
+  color: var(--tvr-red);
+  font-size: 10.5px; font-weight: 700;
+  letter-spacing: .07em; text-transform: uppercase;
+  white-space: nowrap;
+}
+.tvr-mode .tvr-dot {
+  inline-size: 6px; block-size: 6px; border-radius: 50%;
+  background: currentColor; flex: none;
+}
+.tvr-strip.is-playing .tvr-mode .tvr-dot { animation: tvrPulse 1.6s ease-in-out infinite }
+@keyframes tvrPulse {
+  0%, 100% { opacity: 1;  transform: scale(1) }
+  50%      { opacity: .35; transform: scale(.7) }
+}
+
+/* ---- 2. the transport -----------------------------------------------
+ * A transport is read the way its icons point.
  *
  * Reported in Persian: the next and previous keys are the wrong way
  * round. They were - in a right-to-left page the row is mirrored, so
- * "previous" was drawn on the right of play while its arrow still
- * pointed left, and the trader reaches for the key the arrow
- * describes. Rewind, step back, play, step forward is a fixed
- * left-to-right order the whole world shares, so the cluster keeps
- * it; the same is true of the scrubber, which fills from the start of
- * the window towards the end of it. */
+ * "previous" was drawn to the right of play while its arrow still
+ * pointed left, and the hand goes to the key the arrow describes.
+ * Rewind, back, play, forward is a fixed order the whole world shares,
+ * so the cluster is pinned to it - and so is the scrubber below, which
+ * fills from the start of the window towards the end of it. */
 .tvr-strip .tvr-keys {
   display: flex; align-items: center; gap: 2px; flex: none;
   direction: ltr;
@@ -3400,31 +3449,33 @@ html[data-glass="off"] .tv-rail { background: none }
   border: 0; border-radius: 50%;
   background: transparent; color: var(--muted);
   cursor: pointer;
-  transition: background var(--dur-1, .12s) var(--ease-1), color var(--dur-1, .12s) var(--ease-1);
+  transition: background var(--dur-1, .12s) var(--ease-1),
+              color var(--dur-1, .12s) var(--ease-1),
+              transform var(--dur-1, .12s) var(--ease-1);
 }
 .tvr-strip .tvr-key svg { inline-size: 15px; block-size: 15px }
 .tvr-strip .tvr-key:hover { background: rgb(var(--wash) / .08); color: var(--ink) }
-/* Play and pause: the one key that is pressed over and over. */
-/* Play is red, like the button that armed the replay.
-   Asked for: "make the play button the red of replay, and the
-   progress bar too." Replay is the one mode in which the chart is
-   not showing the market as it is, and the colour says so from the
-   header all the way down to the transport. */
+.tvr-strip .tvr-key:active { transform: scale(.92) }
+
+/* Play is the one key pressed over and over, so it is the one key
+   that is filled. */
 .tvr-strip .tvr-key.is-main {
   inline-size: 34px; block-size: 34px;
-  background: var(--bad); color: var(--on-bad, #06131a);
-  box-shadow: 0 2px 10px rgb(var(--bad-rgb, 244 63 94) / .35);
+  background: var(--tvr-red); color: var(--on-bad, #06131a);
+  box-shadow: 0 2px 10px rgb(var(--tvr-red-rgb) / .35);
 }
 .tvr-strip .tvr-key.is-main svg { inline-size: 17px; block-size: 17px }
 .tvr-strip .tvr-key.is-main:hover { filter: brightness(1.08); color: var(--on-bad, #06131a) }
-.tvr-strip.is-playing .tvr-key.is-main { box-shadow: 0 2px 14px rgb(var(--bad-rgb, 244 63 94) / .5) }
+.tvr-strip.is-playing .tvr-key.is-main { box-shadow: 0 2px 16px rgb(var(--tvr-red-rgb) / .55) }
 
-/* The scrubber: a trail, the played part, and a real range input over
-   both so it can be grabbed anywhere along its length. --tvr-at is the
-   single number the fill and the thumb are both drawn from. */
+/* ---- 3+4. the scrubber ----------------------------------------------
+   A trail, the played part, a bubble that names the bar under the
+   thumb, and a real range input over all three so it can be grabbed
+   anywhere along its length and driven from the keyboard. --tvr-at is
+   the single number the fill, the thumb and the bubble share. */
 .tvr-scrub {
   position: relative;
-  flex: 1 1 140px; min-inline-size: 90px;
+  flex: 1 1 160px; min-inline-size: 90px;
   block-size: 22px; display: flex; align-items: center;
   direction: ltr;
   --tvr-at: 0%;
@@ -3434,12 +3485,12 @@ html[data-glass="off"] .tv-rail { background: none }
  * Reported: "the circle I drag the replay bar with is neither on the
  * bar nor in step with it." Two separate mistakes, both here.
  *
- * Sideways: a range input's thumb centre travels from half a thumb
- * in from the left to half a thumb in from the right, while the fill
- * was drawn from edge to edge. At the half-way point the end of the
- * red and the centre of the circle were six pixels apart, and they
- * only met at nought and at a hundred. Insetting the trail by the
- * same half-thumb makes the two travel over exactly one distance.
+ * Sideways: a range input's thumb centre travels from half a thumb in
+ * from the start to half a thumb in from the end, while the fill was
+ * drawn edge to edge. At the half-way point the end of the red and
+ * the centre of the circle were six pixels apart, and they agreed
+ * only at nought and at a hundred. Insetting the trail by the same
+ * half-thumb makes the two travel over exactly one distance.
  *
  * Vertically: see the thumb's own box-sizing below. */
 .tvr-scrub .tvr-track {
@@ -3450,8 +3501,27 @@ html[data-glass="off"] .tv-rail { background: none }
 }
 .tvr-scrub .tvr-track > i {
   display: block; block-size: 100%; inline-size: var(--tvr-at);
-  background: var(--bad); border-radius: 999px;
+  background: var(--tvr-red); border-radius: 999px;
 }
+/* The bubble names the bar you are about to land on, so a drag can be
+   aimed before it is let go. Shown on hover and while dragging only -
+   a label that is always up is a label nobody reads. */
+.tvr-scrub .tvr-bubble {
+  position: absolute; inset-block-end: calc(100% + 2px);
+  inset-inline-start: clamp(0px, calc(var(--tvr-at) - 20px), calc(100% - 40px));
+  inline-size: 40px; text-align: center;
+  padding: 2px 0; border-radius: 5px;
+  background: var(--tvr-red); color: var(--on-bad, #06131a);
+  font-size: 10px; font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+  opacity: 0; transform: translateY(3px);
+  transition: opacity var(--dur-1, .12s) var(--ease-1),
+              transform var(--dur-1, .12s) var(--ease-1);
+}
+.tvr-scrub:hover .tvr-bubble,
+.tvr-scrub:focus-within .tvr-bubble { opacity: 1; transform: none }
+
 .tvr-scrub .tvr-seek {
   position: relative; z-index: 2;
   inline-size: 100%; margin: 0; block-size: 22px;
@@ -3468,27 +3538,48 @@ html[data-glass="off"] .tv-rail { background: none }
   appearance: none; -webkit-appearance: none;
   box-sizing: border-box;
   inline-size: 12px; block-size: 12px; margin-block-start: 5px;
-  border-radius: 50%; border: 2px solid var(--bad);
+  border-radius: 50%; border: 2px solid var(--tvr-red);
   background: var(--surface-floating); box-shadow: 0 1px 4px rgb(0 0 0 / .4);
+  transition: transform var(--dur-1, .12s) var(--ease-1);
 }
+.tvr-scrub:hover .tvr-seek::-webkit-slider-thumb { transform: scale(1.18) }
 .tvr-scrub .tvr-seek::-moz-range-thumb {
   box-sizing: border-box;
   inline-size: 12px; block-size: 12px;
-  border-radius: 50%; border: 2px solid var(--bad);
+  border-radius: 50%; border: 2px solid var(--tvr-red);
   background: var(--surface-floating);
 }
 .tvr-scrub .tvr-seek:focus-visible { outline: none }
-.tvr-scrub .tvr-seek:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 3px rgb(var(--bad-rgb, 244 63 94) / .35) }
+.tvr-scrub .tvr-seek:focus-visible::-webkit-slider-thumb {
+  box-shadow: 0 0 0 3px rgb(var(--tvr-red-rgb) / .35);
+}
 
-/* The clock and the count read as one block, not two loose numbers. */
+/* ---- the readout -----------------------------------------------------
+   Three registers answering three questions - what time is this bar,
+   how far in am I, how much is left - stacked so they read as one
+   block instead of three loose numbers competing along the row. */
 .tvr-strip .tvr-read {
   display: flex; flex-direction: column; align-items: flex-end;
   line-height: 1.15; flex: none;
+  font-variant-numeric: tabular-nums;
 }
-.tvr-strip .tvr-at-s { font-size: 12px; font-weight: 650 }
-.tvr-strip .tvr-count { font-size: 9.5px; color: var(--faint) }
+.tvr-strip .tvr-at-s { font-size: 12.5px; font-weight: 700 }
+.tvr-strip .tvr-sub {
+  display: flex; align-items: center; gap: 5px;
+  font-size: 9.5px; color: var(--faint);
+}
+/* A hairline between the three, rather than punctuation characters
+   that have to be translated and mirrored. */
+.tvr-strip .tvr-sub > * + *::before {
+  content: ""; display: inline-block;
+  inline-size: 1px; block-size: 7px; margin-inline-end: 5px;
+  background: currentColor; opacity: .45;
+  vertical-align: -1px;
+}
+.tvr-strip .tvr-left { color: var(--muted) }
 
-/* Speed is one chip that cycles, not five buttons competing with the
+/* ---- 5. the knobs, then the way out ---------------------------------
+   Speed is one chip that cycles, not five buttons competing with the
    transport for the eye. */
 .tvr-strip .tvr-speed-chip {
   flex: none;
@@ -3498,6 +3589,8 @@ html[data-glass="off"] .tv-rail { background: none }
   font: inherit; font-size: 11px; font-weight: 650;
   font-variant-numeric: tabular-nums;
   cursor: pointer;
+  transition: background var(--dur-1, .12s) var(--ease-1),
+              border-color var(--dur-1, .12s) var(--ease-1);
 }
 .tvr-strip .tvr-speed-chip:hover { background: rgb(var(--s6) / .9); border-color: var(--accent) }
 
@@ -3508,7 +3601,20 @@ html[data-glass="off"] .tv-rail { background: none }
   min-inline-size: 0; max-inline-size: 132px;
 }
 .tvr-strip .tvr-exit { margin-inline-start: 2px }
-.tvr-strip .tvr-exit:hover { background: rgb(var(--bad-rgb, 244 63 94) / .16); color: var(--bad) }
+.tvr-strip .tvr-exit:hover { background: rgb(var(--tvr-red-rgb) / .16); color: var(--tvr-red) }
+
+/* ---- what goes first as the row narrows ------------------------------
+   In order of how little it is needed: the "left" count, then the
+   badge's word (the dot stays, because the warning is the point),
+   then the date, then the day, then the count. The transport and the
+   scrubber never go. */
+@media (max-width: 1100px) {
+  .tvr-strip .tvr-left { display: none }
+}
+@media (max-width: 1000px) {
+  .tvr-strip .tvr-mode b { display: none }
+  .tvr-strip .tvr-mode { padding-inline: 8px }
+}
 
 /* ---- the layout save button ----------------------------------------
    It was a .tv-btn.primary - the chart page's own button - sitting in

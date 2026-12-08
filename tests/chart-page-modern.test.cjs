@@ -93,8 +93,11 @@ check("starting one stops the one before it",
 
 check("it is stopped when the workspace is swept away",
   (() => {
+    /* To the end of the function rather than a fixed window: the
+       sweep has grown - it takes the tool flyout and the tools panel
+       now as well - and a comment inside it must not fail this. */
     const at = TOOLS.indexOf("function sweepFloating(");
-    return /stopClock\(\);/.test(TOOLS.slice(at, at + 500));
+    return at > 0 && /stopClock\(\);/.test(TOOLS.slice(at, TOOLS.indexOf("\n  }", at)));
   })());
 
 check("a clock whose element has gone stops itself",

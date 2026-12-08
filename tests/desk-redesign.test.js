@@ -306,7 +306,9 @@ if (!jsdom) {
          control would work until the first tick and then silently
          stop. Now guarded on paintPositions(), which is the repaint
          that survived the strip. */
-      const fn = /function paintPositions\(boxId, rows, closable\) \{[\s\S]*?\n\}/.exec(appJs)[0];
+      const m = /function paintPositions\(boxId, rows, closable, ord\) \{[\s\S]*?\n\}/.exec(appJs);
+      if (!m) throw new Error("paintPositions(boxId, rows, closable, ord) not found");
+      const fn = m[0];
       if (!/bindCloseButtons\(/.test(fn)) throw new Error("paintPositions does not re-bind");
     });
 

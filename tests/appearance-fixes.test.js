@@ -299,19 +299,61 @@ check("on a dark desk every colour and knob still takes", () => {
   return "all applied";
 });
 
-check("on a light desk the page, panel, ink and candle edits do not apply", () => {
+check("on a light desk the page, panel and ink edits do not apply", () => {
   const win = themeModule("light");
   const T = win.AurionTheme;
-  T.edit({ page: "#123456", panel: "#654321", ink: "#abcdef",
-           candle_up: "#00ff00", candle_down: "#ff00ff" });
+  T.edit({ page: "#123456", panel: "#654321", ink: "#abcdef" });
   const c = T.colours(T.effective());
-  for (const key of ["page", "panel", "ink", "candle_up", "candle_down"]) {
+  for (const key of ["page", "panel", "ink"]) {
     if (c[key]) throw new Error(key + " is customisable in light mode (" + c[key] + ")");
   }
   /* "page" stays in that list even though its control is gone - in
      light mode it must be absent for both reasons at once, and a key
      that is retired is exactly the sort that leaks back. */
-  return "all five held back";
+  return "all three held back";
+});
+
+/* ---- but the candles are the trader's, in both cuts ------------------
+ *
+ * The candles USED to be held back here with the surfaces, and that
+ * was reported as a bug twice over: a trader who had set their own
+ * green and red went dark -> light -> dark and found the shipped pair
+ * back, because the light cut dropped the edit on the way through and
+ * the editor read the dropped value as the new truth.
+ *
+ * A candle is not a surface. The surfaces are held in light mode
+ * because a light desk that takes arbitrary backgrounds stops being
+ * legible; a candle is a mark ON that surface, and the only thing that
+ * can go wrong is a pale one on white - which is handled by darkening
+ * it on the way out, not by refusing it. */
+check("on a light desk the candle colours are the trader's", () => {
+  const win = themeModule("light");
+  const T = win.AurionTheme;
+  T.edit({ candle_up: "#00a000", candle_down: "#c01030" });
+  const c = T.colours(T.effective());
+  if (c.candle_up !== "#00a000") throw new Error("candle_up was dropped in light mode: " + c.candle_up);
+  if (c.candle_down !== "#c01030") throw new Error("candle_down was dropped in light mode: " + c.candle_down);
+  return "both kept";
+});
+
+check("and a white candle is darkened for a light desk rather than refused", () => {
+  const win = themeModule("light");
+  const T = win.AurionTheme;
+  T.edit({ candle_up: "#ffffff" });
+  /* The edit is still the trader's: going back to dark must return the
+     white they chose, so it is the PUBLISHED value that is cut, not
+     the stored one. */
+  if (T.colours(T.effective()).candle_up !== "#ffffff") {
+    throw new Error("the stored edit was rewritten instead of the published one");
+  }
+  const css = String(T.colourCss(T.published(T.effective())));
+  const m = /--candle-up:\s*([^;]+);/.exec(css);
+  if (!m) throw new Error("no --candle-up in the published CSS");
+  const hex = m[1].trim().toLowerCase();
+  if (hex === "#ffffff" || hex === "#fff") {
+    throw new Error("white was published onto a white page");
+  }
+  return "published as " + hex;
 });
 
 check("on a light desk the surface knobs do not apply either", () => {

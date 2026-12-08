@@ -1705,6 +1705,10 @@
   }
 
   function applySplit(id) {
+    /* Rearranging the stage takes every floating sheet with it. They
+       are parented to <body> and survive the rebuild below, so they
+       have to be closed here rather than left to the stage. */
+    sweepFloating();
     const want = SPLIT_BY_ID[id] || SPLIT_BY_ID["1"];
     const stage = $("tv-stage");
     if (!stage) return;
@@ -3224,40 +3228,89 @@
    * Both callers render through this one builder, so the workspace
    * chart's transport and a companion's cannot drift apart again.
    */
+  /**
+   * The replay transport, rebuilt.
+   *
+   * What a transport has to do, in the order a trader needs it:
+   *
+   *   1. SAY THIS IS NOT THE LIVE MARKET. That is the whole hazard of
+   *      replay, and the old strip said it only by tinting the play
+   *      button red - which is exactly the thing you cannot see while
+   *      it is playing, because then it is a pause button. There is a
+   *      standing badge now, and it pulses while the tape runs.
+   *   2. Move: rewind, step back, play, step forward. One fixed
+   *      left-to-right order in every language, because that cluster
+   *      is read as a picture, not as words.
+   *   3. Say WHERE you are, in the three registers that answer
+   *      different questions: the bar's own clock, how many bars in of
+   *      how many, and how many are left. The old strip gave a clock
+   *      and a count, and no sense of how much window remained.
+   *   4. Let you go somewhere exactly: drag the scrubber - which now
+   *      carries a bubble showing the time under the thumb, so you can
+   *      aim before you let go - or pick a date.
+   *   5. Get out, and make that the last thing on the row rather than
+   *      something to hunt for.
+   *
+   * Still one row, because this is a footer under a chart and the
+   * chart is what is being looked at. What changed is the grouping and
+   * the order: badge and transport pinned to the start, the scrubber
+   * taking all the slack, then the readout, the speed, the date and
+   * the exit - which is also the order they drop in as it narrows.
+   */
   function replayBarHtml(o) {
     o = o || {};
     const total = Math.max(1, Number(o.total) || 1);
     const at = Math.max(0, Math.min(total - 1, Number(o.at) || 0));
     const pct = total > 1 ? (at / (total - 1)) * 100 : 100;
     const speed = Number(o.speed) || 1;
+    const playing = Boolean(o.playing);
     const attr = typeof o.attr === "function" ? o.attr : (() => "");
     const key = (cmd, label, path, cls) =>
       `<button type="button" class="tvr-key${cls ? " " + cls : ""}" ${attr(cmd)}
          title="${esc(label)}" aria-label="${esc(label)}">${svg(path)}</button>`;
-    const when = String(o.time || "").replace("T", " ");
-    const clock = when.slice(11, 16) || "--:--";
+
+    const stamp = String(o.time || "").replace("T", " ");
+    const clock = stamp.slice(11, 16) || "--:--";
     const day = String(o.time || "").slice(0, 10);
+    /* The day without its year. The whole stamp is on the readout's
+       title and in the scrubber's bubble, so nothing is lost. */
+    const dayShort = day ? day.slice(5) : "";
+    const left = Math.max(0, total - 1 - at);
     const nextSpeed = REPLAY_SPEEDS[(REPLAY_SPEEDS.indexOf(speed) + 1) % REPLAY_SPEEDS.length];
-    return `<div class="tvr-live tvr-strip${o.playing ? " is-playing" : ""}">
-      <div class="tvr-keys">
+    const modeLabel = tt("chart.replay_mode", "Replay");
+    const playLabel = playing ? tt("chart.replay_pause", "Pause") : tt("chart.replay_play", "Play");
+
+    return `<div class="tvr-strip${playing ? " is-playing" : ""}">
+      <span class="tvr-mode" title="${esc(tt("chart.replay_mode_hint",
+        "This chart is replaying history. It is not the live market."))}">
+        <i class="tvr-dot" aria-hidden="true"></i><b>${esc(modeLabel)}</b>
+      </span>
+
+      <div class="tvr-keys" role="group" aria-label="${esc(modeLabel)}">
         ${key("rewind", tt("chart.replay_rewind", "Back to the start"), I.rewind)}
         ${key("back", tt("chart.replay_back", "Previous candle"), I.stepBack)}
-        ${key(o.playing ? "pause" : "play",
-          o.playing ? tt("chart.replay_pause", "Pause") : tt("chart.replay_play", "Play"),
-          o.playing ? I.pause : I.play, "is-main")}
+        ${key(playing ? "pause" : "play", playLabel, playing ? I.pause : I.play, "is-main")}
         ${key("fwd", tt("chart.replay_fwd", "Next candle"), I.stepFwd)}
       </div>
+
       <div class="tvr-scrub" style="--tvr-at:${pct.toFixed(3)}%">
         <div class="tvr-track"><i></i></div>
+        <output class="tvr-bubble" aria-hidden="true">${esc(clock)}</output>
         <input type="range" class="tvr-seek" ${o.seekAttr || ""}
                min="0" max="${total - 1}" value="${at}" step="1"
                aria-label="${esc(tt("chart.replay_seek", "Replay position"))}"
-               aria-valuetext="${esc(when)}" />
+               aria-valuetext="${esc(stamp)}" />
       </div>
-      <div class="tvr-read">
-        <b class="mono tvr-at-s" title="${esc(when)}">${esc(clock)}</b>
-        <span class="mono tvr-count">${at + 1} / ${total}</span>
+
+      <div class="tvr-read" title="${esc(stamp)}">
+        <b class="mono tvr-at-s">${esc(clock)}</b>
+        <span class="tvr-sub mono">
+          <span class="tvr-day">${esc(dayShort)}</span>
+          <span class="tvr-count">${at + 1}/${total}</span>
+          <span class="tvr-left">${esc(tt("chart.replay_left", "{n} left").replace("{n}", String(left)))}</span>
+        </span>
       </div>
+
       <button type="button" class="tvr-speed-chip" ${attr("speed")} data-speed="${nextSpeed}"
               title="${esc(tt("chart.replay_speed", "Speed"))}"
               aria-label="${esc(tt("chart.replay_speed", "Speed"))}">${speed}&times;</button>
@@ -3927,6 +3980,30 @@
       if (b) pickTool(b.dataset.tool);
     };
 
+    /* A press anywhere else puts the flyout away.
+
+       It had no outside-close at all: the only ways out were picking
+       a tool or pressing the same group button again, so it sat over
+       the chart through everything else the trader did - including a
+       change of arrangement, which moves the rail out from under it.
+
+       Bound on the document once, like the tools panel's guard below.
+       A press on a group button is left alone: the rail's own handler
+       decides whether that is a re-open, a different group or a
+       close, and closing here first would make a second group button
+       open and immediately shut. */
+    if (!global.__tvFlyoutBound) {
+      global.__tvFlyoutBound = true;
+      document.addEventListener("pointerdown", (e) => {
+        const f = $("tv-flyout");
+        if (!f || f.hidden) return;
+        if (!e.target || !e.target.closest) return;
+        if (e.target.closest("#tv-flyout")) return;
+        if (e.target.closest(".tvr-more")) return;
+        closeFlyout();
+      }, true);
+    }
+
     /* ---- the chart-tools panel ---------------------------------------- */
     /* One button in the bar, everything else behind it. The panel is
        closed by choosing something in it, by pressing the button
@@ -4111,8 +4188,36 @@
                One switch driving every frame meant turning signals on
                to read one market lit up all four. */
             const cell = Number((($("tv-stage") || {}).dataset || {}).sel) || 1;
-            if (ui.ctx.onSignals) ui.ctx.onSignals(!on, cell);
-            else tc.setSignals(tc.signals, !on);
+            if (ui.ctx.onSignals) {
+              /* onSignals is asynchronous - turning signals ON fetches
+                 them before the chart is told to show any - but this
+                 menu used to be repainted on the very next line,
+                 reading a flag the desk had not set yet. The row came
+                 back in the state it started in, so the switch looked
+                 dead and the trader pressed it again, turning it
+                 straight back off. That is "in the markets list the
+                 signals button is easy, on the chart page I have to
+                 force it".
+
+                 So: show the new state at once, because the request
+                 has been made, and repaint again when the work lands
+                 in case it was refused - a locked licence sends them
+                 to the upgrade page, and the switch must not be left
+                 reading ON. */
+              tg.setAttribute("aria-pressed", on ? "false" : "true");
+              Promise.resolve(ui.ctx.onSignals(!on, cell))
+                .catch(() => {})
+                .then(() => {
+                  const live = $("tv-menu");
+                  if (!live || live.hidden || ui.menu !== "settings") return;
+                  const where = keepPlace(live);
+                  live.innerHTML = menuSettings();
+                  where();
+                });
+              back();
+              return;
+            }
+            tc.setSignals(tc.signals, !on);
           }
           menu.innerHTML = menuSettings();
           back();
@@ -4750,6 +4855,17 @@
    */
   function sweepFloating() {
     closeMenu();
+    /* The tool-group flyout and the tools panel go with it.
+
+       Both are anchored to a button in the rail by absolute
+       coordinates, and both live outside the stage, so neither is
+       removed when the stage is rebuilt. Rearranging the workspace
+       moves the rail out from under them and leaves a sheet of tool
+       names floating over the charts, attached to nothing. Reported
+       as "if I switch to an arrangement and the tool menu goes,
+       these stay". */
+    closeFlyout();
+    if (ui.showKit) { try { ui.showKit(false); } catch (e) { /* not fatal */ } }
     // The clock too: it is a second-by-second timer on a workspace
     // that is being taken down, which is exactly the kind of thing
     // that survives a view change and ticks for the rest of a session.
