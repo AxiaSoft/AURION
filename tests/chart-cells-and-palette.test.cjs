@@ -172,7 +172,8 @@ check("the interval is the desk's standard dropdown",
   && !/function openCellTimeframes/.test(TOOLS));
 
 check("changing the main chart's instrument re-charts the desk",
-  /if \(symbol !== ui\.ctx\.symbol && ui\.ctx\.onSymbol\) ui\.ctx\.onSymbol\(symbol\)/.test(TOOLS));
+  /if \(first && first !== ui\.ctx\.symbol && ui\.ctx\.onSymbol\) \{ ui\.ctx\.onSymbol\(first\); return; \}/.test(TOOLS),
+  "and 'first' is cell one's new market whether it was picked there or swapped into it");
 
 check("changing a companion's only refills that frame",
   /pickCellSymbol[\s\S]{0,1400}ui\.ctx\.onSplit\(SPLIT_BY_ID/.test(TOOLS));
