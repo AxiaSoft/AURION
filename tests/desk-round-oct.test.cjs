@@ -842,5 +842,20 @@ check("and cell one is never the frame that is moved",
   /function dedupeCells[\s\S]{0,900}for \(let i = 1; i <= n; i\+\+\)[\s\S]{0,200}if \(sym && !seen\.has\(sym\)\)/.test(TOOLS),
   "the first claim on a market stands, and cell one claims first");
 
+/* ───────────────── 21. the twenty-second round ─────────────────── */
+section("The pick that was being swept away before it happened");
+
+check("pressing inside the instrument picker does not shut every drawer",
+  /const inPicker = e\.target\.closest\("\.sympick"\) \|\| e\.target\.closest\("\.sympick-pop"\);/.test(APP)
+  && /if \(!inPicker && !e\.target\.closest\("\.dd-wrap"\)/.test(APP),
+  "the popover is .sympick-pop on <body> - it matched neither guard, so pointerdown on a row "
+  + "closed it, and a browser that loses the element between press and release never fires its click");
+
+check("and a row is taken on release, not only on click",
+  /list\.onpointerdown = \(e\) => \{/.test(APP)
+  && /list\.onpointerup = \(e\) => \{/.test(APP)
+  && /if \(Date\.now\(\) - took < 400\) return;/.test(APP),
+  "a click only exists if the element survives the gesture, and this one lives on <body>");
+
 console.log(`\n${bad ? bad + " failed" : "all good"}`);
 process.exit(bad ? 1 : 0);

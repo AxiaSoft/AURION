@@ -4284,8 +4284,32 @@ function bindChrome() {
       if (S.chartFocus && S.view === "charts") closeChartDesk();
     }
   });
+  /* ---- THE reason the instrument drawer did nothing ----------------
+   *
+   * Reported four times: "I open the drawer, I press a market, and
+   * the chart does not change." Nothing was wrong with the picking
+   * code - the pick never happened.
+   *
+   * This listener shuts every open drawer on pointer-DOWN unless the
+   * pointer went down inside .dd-wrap or .dd-menu. The instrument
+   * picker's popover is neither: it is .sympick-pop, portalled onto
+   * <body>. So pressing one of its rows ran closeAllPickers() on
+   * mousedown, which hides the popover and moves it back inside its
+   * host - and a browser that loses the element between mousedown
+   * and mouseup dispatches the click on their common ancestor
+   * instead. list.onclick, where choose() lives, was never reached.
+   *
+   * In a test harness that dispatches click on its own it all worked
+   * perfectly, which is exactly how this survived three rounds.
+   *
+   * The picker closes itself: it has its own outside-click handler
+   * (root._away) and choose() closes before it picks. So it is
+   * excluded here, by both of its parts - the control and the
+   * portalled popover, which no longer share an ancestor once it is
+   * open. */
   document.addEventListener("pointerdown", (e) => {
-    if (!e.target.closest(".dd-wrap") && !e.target.closest(".dd-menu")) closeAllDropdowns();
+    const inPicker = e.target.closest(".sympick") || e.target.closest(".sympick-pop");
+    if (!inPicker && !e.target.closest(".dd-wrap") && !e.target.closest(".dd-menu")) closeAllDropdowns();
     if (!e.target.closest("#hdr-drawer") && !e.target.closest("#btn-hdr-drawer")) toggleHdrDrawer(false);
   });
   window.addEventListener("resize", () => {
@@ -5093,9 +5117,38 @@ function bindInstrumentPicker(id, opts) {
       btn.focus();
     }
   };
-  list.onclick = (e) => {
+  /* ---- picked on release, not only on click ------------------------
+   *
+   * A click only exists if the element survives from press to
+   * release, and this popover lives on <body> where several things
+   * on the desk are entitled to sweep it up. One of them was doing
+   * exactly that (see the pointerdown handler in bindGlobal) and the
+   * pick was lost in the gap. That particular sweeper is fixed, but
+   * the control should not depend on nothing else ever doing it
+   * again: the row is armed on press and taken on release, and the
+   * click that may or may not follow is ignored if the pick has
+   * already happened. */
+  let armed = "";
+  let took = 0;
+  const take = (name) => {
+    if (!name) return;
+    took = Date.now();
+    choose(name);
+  };
+  list.onpointerdown = (e) => {
     const row = e.target.closest("[data-sym]");
-    if (row) choose(row.getAttribute("data-sym"));
+    armed = row ? row.getAttribute("data-sym") : "";
+  };
+  list.onpointerup = (e) => {
+    const row = e.target.closest("[data-sym]");
+    const name = row && row.getAttribute("data-sym");
+    if (name && name === armed) { armed = ""; take(name); }
+  };
+  list.onclick = (e) => {
+    /* The release already took it. */
+    if (Date.now() - took < 400) return;
+    const row = e.target.closest("[data-sym]");
+    if (row) take(row.getAttribute("data-sym"));
   };
   /* The popover is not a descendant of root while it is open, so a
      click on one of its own rows has to be excluded explicitly or the
