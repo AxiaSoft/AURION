@@ -333,9 +333,10 @@ html[data-glass="off"] .tv-stage .chart-box { background: rgb(var(--s8)) }
 
 .tv-posdock {
   display: grid;
-  /* Two rows, not three: the resize grip that used to sit above the
-     header is gone with the drag. */
-  grid-template-rows: auto 1fr;
+  /* Three rows: the grip along the top edge, the header, the list.
+     The grip is back - the height of this panel is the trader's to
+     set again. */
+  grid-template-rows: auto auto 1fr;
   min-height: 0;
   overflow: hidden;
   border-top: 1px solid var(--line);
@@ -2550,7 +2551,10 @@ body.ea-offline .chart-box::after {
 
 @media (min-width: 901px) {
   .tv-rail {
-    margin: clamp(6px, .7vw, 12px) 0 clamp(6px, .7vw, 12px) clamp(6px, .7vw, 12px);
+    /* The gutter is --tv-gap, which this margin is where it came
+       from: the chart, the positions panel and the side panel are
+       all inset by the same amount now. */
+    margin: var(--tv-gap) 0 var(--tv-gap) var(--tv-gap);
     border: 1px solid var(--tvx-edge);
     border-radius: var(--tvx-r-lg);
     background: var(--tvx-pane);
@@ -2558,7 +2562,7 @@ body.ea-offline .chart-box::after {
     padding-block: 6px;
   }
   html[dir="rtl"] .tv-rail {
-    margin-inline: clamp(6px, .7vw, 12px) 0;
+    margin-inline: var(--tv-gap) 0;
   }
   .tvr-btn { border-radius: var(--tvx-r) }
   .tvr-btn.on {
@@ -3425,8 +3429,21 @@ html[data-glass="off"] .tv-rail { background: none }
   direction: ltr;
   --tvr-at: 0%;
 }
+/* ---- the trail is inset by half a thumb, and that is the fix ------
+ *
+ * Reported: "the circle I drag the replay bar with is neither on the
+ * bar nor in step with it." Two separate mistakes, both here.
+ *
+ * Sideways: a range input's thumb centre travels from half a thumb
+ * in from the left to half a thumb in from the right, while the fill
+ * was drawn from edge to edge. At the half-way point the end of the
+ * red and the centre of the circle were six pixels apart, and they
+ * only met at nought and at a hundred. Insetting the trail by the
+ * same half-thumb makes the two travel over exactly one distance.
+ *
+ * Vertically: see the thumb's own box-sizing below. */
 .tvr-scrub .tvr-track {
-  position: absolute; inset-inline: 0; inset-block-start: 9px;
+  position: absolute; inset-inline: 6px; inset-block-start: 9px;
   block-size: 4px; border-radius: 999px;
   background: rgb(var(--wash) / .14);
   overflow: hidden;
@@ -3444,13 +3461,18 @@ html[data-glass="off"] .tv-rail { background: none }
 }
 .tvr-scrub .tvr-seek::-webkit-slider-runnable-track { background: transparent; block-size: 22px }
 .tvr-scrub .tvr-seek::-moz-range-track { background: transparent; block-size: 22px }
+/* box-sizing is the other half of it: the border added two pixels at
+   each end of a 12px thumb, so a margin calculated for twelve sat a
+   sixteen-pixel circle two pixels below a four-pixel bar. */
 .tvr-scrub .tvr-seek::-webkit-slider-thumb {
   appearance: none; -webkit-appearance: none;
+  box-sizing: border-box;
   inline-size: 12px; block-size: 12px; margin-block-start: 5px;
   border-radius: 50%; border: 2px solid var(--bad);
   background: var(--surface-floating); box-shadow: 0 1px 4px rgb(0 0 0 / .4);
 }
 .tvr-scrub .tvr-seek::-moz-range-thumb {
+  box-sizing: border-box;
   inline-size: 12px; block-size: 12px;
   border-radius: 50%; border: 2px solid var(--bad);
   background: var(--surface-floating);
@@ -3584,4 +3606,73 @@ html[data-glass="off"] .tv-rail { background: none }
   color: var(--ink);
   font-size: 10.5px; font-weight: 700; letter-spacing: .03em;
   white-space: nowrap;
+}
+
+/* ---- the positions panel's own top edge, as a handle ---------------
+ *
+ * Asked for: a way to set the height of the positions panel on the
+ * chart page. A bar across the whole top edge rather than a corner
+ * tab: the edge is where a person aims, and anything smaller is a
+ * target to be hunted for. It shows what it is on hover and keeps a
+ * visible ring on focus, because the arrow keys move it too. */
+.tv-posgrip {
+  block-size: 10px;
+  margin-block-start: -4px;
+  cursor: ns-resize;
+  touch-action: none;
+  display: flex; align-items: center; justify-content: center;
+}
+.tv-posgrip::after {
+  content: "";
+  inline-size: 46px; block-size: 3px; border-radius: 999px;
+  background: var(--line);
+  transition: background var(--dur-1, .12s), inline-size var(--dur-1, .12s);
+}
+.tv-posgrip:hover::after { background: var(--accent); inline-size: 64px }
+.tv-posgrip:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px }
+/* While the edge is being dragged, nothing on the page selects and
+   nothing claims the pointer out from under the drag. */
+body.tv-rowdrag { cursor: ns-resize; user-select: none }
+body.tv-rowdrag .tv-stage, body.tv-rowdrag .tv-dock { pointer-events: none }
+
+/* ---- the three regions line up with each other ---------------------
+ *
+ * Reported: "the positions container and the side panel are not
+ * parallel with the chart area - one sits lower, the other is
+ * narrower on both sides." They were. The stage insets itself by
+ * clamp(0px, .6vw - 3px, 10px), the rail floats on a margin of
+ * clamp(6px, .7vw, 12px), and the dock and the positions panel had no
+ * inset at all, so four edges that should have been one line were
+ * three different lines.
+ *
+ * One token, --tv-gap, now sets every gutter on this page: the rail,
+ * the chart, the positions panel and the side panel are four cards
+ * with one gutter between them, so the positions panel is exactly as
+ * wide as the chart above it and the side panel starts and ends on
+ * the chart's own top and bottom edges. */
+.tv { --tv-gap: 0px }
+@media (min-width: 901px) {
+  /* The rail's own margin was the widest of the three, so it is the
+     one the other two were measured against. */
+  .tv { --tv-gap: clamp(6px, .7vw, 12px) }
+}
+.tv-stage { padding: var(--tv-gap) }
+/* Margins, not padding: the two panels are cards in the same language
+   as the rail and the chart, so their SURFACES line up with the
+   chart's, not merely their text. */
+@media (min-width: 901px) {
+  .tv-posdock {
+    margin: 0 var(--tv-gap) var(--tv-gap);
+    border: 1px solid var(--tvx-edge, rgb(255 255 255 / .07));
+    border-radius: var(--tvx-r-lg, 14px);
+    overflow: hidden;
+  }
+  .tv-dock {
+    margin: var(--tv-gap) var(--tv-gap) var(--tv-gap) 0;
+    border: 1px solid var(--tvx-edge, rgb(255 255 255 / .07));
+    border-inline-start: 1px solid var(--tvx-edge, rgb(255 255 255 / .07));
+    border-radius: var(--tvx-r-lg, 14px);
+    overflow: hidden;
+  }
+  html[dir="rtl"] .tv-dock { margin: var(--tv-gap) 0 var(--tv-gap) var(--tv-gap) }
 }

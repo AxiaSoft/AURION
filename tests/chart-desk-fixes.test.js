@@ -241,7 +241,13 @@ check("nothing is left behind from the dock's resize", () => {
      wrong design out of it. The same now goes for the compensation
      that replaced it. */
   if (/pos-sizing/.test(CSS)) throw new Error("the resize-only rules outlived the resize");
-  if (/tv-posdock-grip/.test(CSS)) throw new Error("the grip is still styled");
+  if (/tv-posdock-grip/.test(CSS)) throw new Error("the old grip class is still styled");
+  /* The height IS adjustable again - asked for in those words - but
+     through .tv-posgrip writing --tv-posdock on .tv, which is the
+     one number the row, the chart and the sheet were already written
+     in terms of. No class on .tv, no second size, nothing for the
+     sheet to compensate for. */
+  if (!/\.tv-posgrip\{/.test(CSS)) throw new Error("the panel has no way to be resized");
   if (/\.tv\.pos-open \.tv-rail|\.tv\.pos-open \.tv-toolscrim/.test(CSS)) {
     throw new Error("the sheet still has a rule for the dock being open - they are unrelated");
   }

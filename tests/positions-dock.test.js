@@ -443,22 +443,30 @@ check("the coarse rules carry an ancestor, because the base rules are below them
   }
 });
 
-check("the dock is a section, not a drawer", () => {
-  /* These two checks used to defend the resize: that the grip had
-     keyboard arrows as well as a drag, and that the height was
-     clamped between 96 and 420 and remembered.
+check("the dock is a section whose height the trader sets", () => {
+  /* The resize came back, asked for in those words: "add a way to
+     set the height of the positions panel on the chart page". One
+     fixed size is tidy right up until the book has nine positions in
+     it and the panel that exists to show the book shows three rows.
 
-     The dock is a fixed section now, by request. That removes the
-     feature and with it every edge it had - a height restored from
-     storage that no longer suits the window, a grip that is a 10px
-     drag target, a separator role to explain a control that only
-     existed to resize. What has to be true instead is that none of
-     it is left half-removed. */
-  if (/tv-posdock-grip/.test(TOOLS)) throw new Error("the grip is still in the markup");
-  if (/posDockHeight|setPosDockHeight/.test(TOOLS)) throw new Error("the height setter survived the grip");
-  if (/POSDOCK_MIN|POSDOCK_MAX/.test(TOOLS)) throw new Error("the clamp survived the thing it clamped");
-  if (/aurion\.chart\.posdock\.h/.test(TOOLS)) throw new Error("the stored height is still being written");
-  if (/tv-posdock-grip/.test(CSS)) throw new Error("the grip's stylesheet outlived the grip");
+     What has to stay true is the reason it was removed: no second
+     number. The grip writes --tv-posdock on .tv, which is where the
+     default comes from and what the grid row, the chart's height and
+     the tools sheet's offset are all written in terms of. And a
+     height restored from storage must still be clamped to a window
+     that may since have changed. */
+  if (/tv-posdock-grip/.test(TOOLS)) throw new Error("the old grip class is back in the markup");
+  if (!/id="tv-posgrip"/.test(TOOLS)) throw new Error("there is no way to resize the panel");
+  if (!/role="separator"/.test(TOOLS)) throw new Error("the grip does not say what it is");
+  if (!/tv\.style\.setProperty\("--tv-posdock"/.test(TOOLS)) {
+    throw new Error("the drag writes some other number than the one the page is built on");
+  }
+  if (!/aurion\.chart\.posdock\.h/.test(TOOLS)) throw new Error("the height is not remembered");
+  if (!/Math\.max\(POS_MIN, Math\.min\(posMax\(\), /.test(TOOLS)) {
+    throw new Error("a stored height is not clamped to the window it is restored into");
+  }
+  if (!/ArrowUp/.test(TOOLS)) throw new Error("the grip can only be dragged, not keyed");
+  if (/tv-posdock-grip/.test(CSS)) throw new Error("the old grip's stylesheet is back");
   /* And the one height it does open to is the stylesheet's, so there
      is not a constant in the script to be kept in step with it. */
   if (!/--tv-posdock:\s*\d+px/.test(CSS)) throw new Error("the dock has no declared height at all");

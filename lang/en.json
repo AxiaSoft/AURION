@@ -1733,6 +1733,7 @@
     "pos_expand": "Show open trades",
     "pos_collapse": "Hide open trades",
     "positions": "Positions",
+    "pos_height": "Positions panel height",
     "timeframe": "Timeframe",
     "signals_show": "Show signals on the chart",
     "signals_hide": "Hide signals on the chart",

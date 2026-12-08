@@ -1019,6 +1019,15 @@
              hangs off the bottom of .tv-body - independent of this by
              construction rather than by cancelling a movement out. -->
       <section class="tv-posdock" id="tv-posdock" aria-label="${esc(tt("chart.positions", "Positions"))}">
+        <!-- The height of this panel is the trader's to set.
+             Asked for: "add a way to set the height of the positions
+             panel on the chart page." It is a separator rather than a
+             decoration, so it carries the role and the two values a
+             separator has, and the arrow keys move it as well as the
+             pointer - a drag is not an input everyone has. -->
+        <div class="tv-posgrip" id="tv-posgrip" role="separator" tabindex="0"
+             aria-orientation="horizontal"
+             aria-label="${esc(tt("chart.pos_height", "Positions panel height"))}"></div>
         <header class="tv-posdock-head">
           <h3>${esc(tt("chart.positions", "Positions"))}</h3>
           <span class="tv-posdock-n" id="tv-posdock-n"></span>
@@ -1094,17 +1103,80 @@
   const nameOf = UI.nameOf, indicatorText = UI.indicatorText;
 
   const LS_POS = "aurion.chart.posdock";
-  /* The dock's height is not declared here at all.
+  const LS_POSH = "aurion.chart.posdock.h";
+  /* ---- the dock's height, which the trader sets -------------------
+   *
+   * Asked for again, and the reasoning that removed it was only ever
+   * half right: one fixed size is tidy until the book has nine
+   * positions in it, and then the panel that exists to show the book
+   * shows three rows of it.
+   *
+   * --tv-posdock in chart.css is still the only number the grid row,
+   * the chart's height and the tools sheet's offset are written in
+   * terms of. The drag does not introduce a second one - it writes
+   * that same custom property on .tv, which is where the default came
+   * from, so everything that followed the default follows the drag. */
+  const POS_MIN = 120;
+  const posMax = () => Math.max(POS_MIN, Math.round(window.innerHeight * 0.7));
 
-     It used to be dragged taller or shorter by a grip along its top
-     edge, clamped between 96 and 420 and remembered in local storage.
-     It is a section of the desk now rather than a drawer: it opens at
-     one size, the chart's row gives up exactly that much, and there
-     is nothing to adjust, misplace or restore. That one size is
-     --tv-posdock in chart.css, which is also what the grid row and
-     the tools sheet's offset are written in terms of - so there is a
-     single number rather than a constant here that has to be kept in
-     step with a stylesheet. */
+  function posHeightSet(px, save) {
+    const tv = $("tv");
+    if (!tv) return;
+    const h = Math.max(POS_MIN, Math.min(posMax(), Math.round(px)));
+    tv.style.setProperty("--tv-posdock", h + "px");
+    const grip = $("tv-posgrip");
+    if (grip) {
+      grip.setAttribute("aria-valuenow", String(h));
+      grip.setAttribute("aria-valuemin", String(POS_MIN));
+      grip.setAttribute("aria-valuemax", String(posMax()));
+    }
+    if (save !== false) write(LS_POSH, String(h));
+    redrawSoon();
+  }
+
+  function posHeightRead() {
+    const n = Number(read(LS_POSH, ""));
+    return Number.isFinite(n) && n >= POS_MIN ? n : 0;
+  }
+
+  /** The grip: pointer drag, and the arrow keys for everyone else. */
+  function bindPosGrip() {
+    const grip = $("tv-posgrip");
+    const dock = $("tv-posdock");
+    if (!grip || !dock || grip.dataset.bound === "1") return;
+    grip.dataset.bound = "1";
+    const held = posHeightRead();
+    if (held) posHeightSet(held, false);
+    else posHeightSet(dock.getBoundingClientRect().height || 176, false);
+    let from = 0, at = 0;
+    const move = (e) => {
+      /* Upwards is taller: the panel grows from its own top edge. */
+      posHeightSet(from + (at - e.clientY), false);
+    };
+    const up = (e) => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      document.body.classList.remove("tv-rowdrag");
+      posHeightSet(from + (at - e.clientY));
+    };
+    grip.addEventListener("pointerdown", (e) => {
+      if (e.button) return;
+      e.preventDefault();
+      from = dock.getBoundingClientRect().height;
+      at = e.clientY;
+      document.body.classList.add("tv-rowdrag");
+      window.addEventListener("pointermove", move);
+      window.addEventListener("pointerup", up);
+    });
+    grip.addEventListener("keydown", (e) => {
+      const step = e.shiftKey ? 48 : 12;
+      const now = dock.getBoundingClientRect().height;
+      if (e.key === "ArrowUp") { e.preventDefault(); posHeightSet(now + step); }
+      else if (e.key === "ArrowDown") { e.preventDefault(); posHeightSet(now - step); }
+      else if (e.key === "Home") { e.preventDefault(); posHeightSet(POS_MIN); }
+      else if (e.key === "End") { e.preventDefault(); posHeightSet(posMax()); }
+    });
+  }
 
   /** Is this a phone-sized screen?
 
@@ -4485,6 +4557,11 @@
        them - here as well as after every split, because a single
        chart never goes through onSplit's companion list. */
     mountCellPickers();
+
+    /* The positions panel's height, restored before anything measures
+       the chart - a canvas sized against the default and then moved
+       is a resize the trader can see. */
+    bindPosGrip();
 
     loadDockState();
     markTool();

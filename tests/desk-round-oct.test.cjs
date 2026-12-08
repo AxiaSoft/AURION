@@ -735,5 +735,57 @@ check("the layouts window names the markets it is talking about",
   && /class="tvl-chip"/.test(TOOLS)
   && /\.tvl-head \{/.test(TVCSS) && /\.tvl-chip \{/.test(TVCSS));
 
+/* ───────────────── 18. the nineteenth round ────────────────────── */
+section("The scrubber's circle, and four edges that line up");
+
+check("the trail is inset by half a thumb, so the fill and the circle travel together",
+  /\.tvr-scrub \.tvr-track \{[\s\S]{0,120}inset-inline: 6px/.test(TVCSS),
+  "edge-to-edge fill against a thumb that starts half a thumb in met only at 0 and 100");
+
+check("and the circle is measured with its own border",
+  /::-webkit-slider-thumb \{[\s\S]{0,140}box-sizing: border-box/.test(TVCSS)
+  && /::-moz-range-thumb \{\s*box-sizing: border-box/.test(TVCSS),
+  "a 12px margin under a 16px circle put it below a 4px bar");
+
+check("one token sets every gutter on the chart page",
+  /\.tv \{ --tv-gap: 0px \}/.test(TVCSS)
+  && /\.tv \{ --tv-gap: clamp\(6px, \.7vw, 12px\) \}/.test(TVCSS)
+  && /\.tv-stage \{ padding: var\(--tv-gap\) \}/.test(TVCSS));
+
+check("and the rail, the positions panel and the side panel all take it",
+  /\.tv-rail \{[\s\S]{0,260}margin: var\(--tv-gap\) 0 var\(--tv-gap\) var\(--tv-gap\);/.test(TVCSS)
+  && /\.tv-posdock \{\s*margin: 0 var\(--tv-gap\) var\(--tv-gap\);/.test(TVCSS)
+  && /\.tv-dock \{\s*margin: var\(--tv-gap\) var\(--tv-gap\) var\(--tv-gap\) 0;/.test(TVCSS),
+  "three different insets is three different lines where there should be one");
+
+check("right to left gets the mirrored gutters too",
+  /html\[dir="rtl"\] \.tv-rail \{\s*margin-inline: var\(--tv-gap\) 0;/.test(TVCSS)
+  && /html\[dir="rtl"\] \.tv-dock \{ margin: var\(--tv-gap\) 0 var\(--tv-gap\) var\(--tv-gap\) \}/.test(TVCSS));
+
+check("the positions panel has a height the trader sets",
+  /id="tv-posgrip"[\s\S]{0,200}role="separator"/.test(TOOLS)
+  && /function bindPosGrip\(\)/.test(TOOLS)
+  && /function posHeightSet\(px, save\)/.test(TOOLS)
+  && /bindPosGrip\(\);/.test(TOOLS));
+
+check("it is remembered, clamped, and reachable from the keyboard",
+  /aurion\.chart\.posdock\.h/.test(TOOLS)
+  && /const POS_MIN = 120;/.test(TOOLS)
+  && /window\.innerHeight \* 0\.7/.test(TOOLS)
+  && /e\.key === "ArrowUp"[\s\S]{0,120}posHeightSet\(now \+ step\)/.test(TOOLS));
+
+check("it writes the same custom property the default came from",
+  /tv\.style\.setProperty\("--tv-posdock", h \+ "px"\)/.test(TOOLS),
+  "a second number for the dock's height is a second number to keep in step");
+
+check("and the panel makes room for the grip",
+  /\.tv-posdock \{[\s\S]{0,260}grid-template-rows: auto auto 1fr/.test(TVCSS)
+  && /\.tv-posgrip \{/.test(TVCSS) && /body\.tv-rowdrag \{/.test(TVCSS));
+
+for (const [code, pack] of PACKS) {
+  check(`chart.pos_height is in the ${code} pack`,
+    typeof pack.chart?.pos_height === "string" && pack.chart.pos_height.length > 0);
+}
+
 console.log(`\n${bad ? bad + " failed" : "all good"}`);
 process.exit(bad ? 1 : 0);
