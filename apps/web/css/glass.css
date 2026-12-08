@@ -1,408 +1,497 @@
-/* =====================================================================
- * AURION — Liquid Glass
- * =====================================================================
- *
- * The desk's surfaces, rebuilt in Apple's Liquid Glass language as the
- * `glisse` skill describes it: glass that frosts and lights what is
- * behind it, a lit rim along the top edge, a soft shadow under the
- * sheet, specular travel on hover, and a press that grows and settles
- * rather than jumping.
- *
- * Why a sheet of its own, loaded last
- * -----------------------------------
- * Every surface on this desk already has a background, a border and a
- * radius written somewhere in app.css, skins.css, chart.css or
- * themes.css, in that order. Rewriting four stylesheets to change one
- * material would have meant touching several thousand rules that other
- * things - the tests among them - read for other reasons. This sheet
- * states the MATERIAL and nothing else: what a surface is made of, not
- * where it sits or how big it is. Layout stays where it was.
- *
- * The rules
- * ---------
- * 1. Every colour comes from the theme. --lg-* is a translation layer
- *    over the desk's own --s2..--s9 / --accent / --bad, so a hand-built
- *    skin changes the glass with it.
- * 2. Glass needs something behind it. This desk has the aurora and the
- *    candle field behind nearly everything, which is exactly the
- *    backdrop the material was designed for; the one surface that must
- *    NOT be frosted is a canvas, and none of these selectors reach one.
- * 3. The liquid-glass switch still wins. html[data-glass="off"] drops
- *    the frost and grounds every surface in this sheet, and so does
- *    prefers-reduced-transparency and prefers-contrast: more.
- * 4. Reduced motion settles every spring at once.
- * ===================================================================== */
+/* ===========================================================================
+   AURION — Liquid Glass
+   ===========================================================================
 
-:root {
-  /* ---- the material ---------------------------------------------- */
-  --lg-glass: rgb(var(--s6) / .55);
-  --lg-glass-strong: rgb(var(--s5) / .72);
-  --lg-glass-thin: rgb(var(--s7) / .38);
-  --lg-blur: 18px;
-  --lg-sat: 165%;
-  --lg-rim-shine: .34;
-  --lg-rim-ink: rgb(var(--wash, 255 255 255) / .10);
-  --lg-corner-shape: round;
+   The whole desk, rebuilt in Apple's Liquid Glass language as the `glisse`
+   skill describes it: a surface is a slab of tinted, frosted material with
+   light caught along its top edge, a shadow that lifts it off the page, a
+   specular sweep that travels as you approach it, and a press that scales
+   and settles rather than jumping.
 
-  /* ---- the light -------------------------------------------------- */
-  --lg-spec: rgb(255 255 255 / calc(var(--lg-rim-shine) * .9));
-  --lg-shadow: 0 10px 30px rgb(0 0 0 / .30), 0 2px 8px rgb(0 0 0 / .18);
-  --lg-shadow-sm: 0 4px 14px rgb(0 0 0 / .22);
-  --lg-shadow-lift: 0 18px 44px rgb(0 0 0 / .38);
+   WHICH THEMES THIS APPLIES TO
+   ----------------------------
+   All of them except two. `neu` (برجسته) and `clay` (مخمل) are not glass
+   themes and never were: neumorphism is light carved into an opaque slab
+   and clay is an opaque, soft-extruded solid. Frosting either one destroys
+   the thing that makes it itself - a neumorphic panel with a blur behind it
+   is just a grey box with a halo. themes.css already draws both of them
+   properly, so this sheet simply steps aside and lets it. Every other skin -
+   glass, frost, aurora, cyber, minimal, midnight, ocean, sunset, mono and
+   custom - gets the material below, tinted by its own palette.
 
-  /* ---- colour ----------------------------------------------------- */
-  --lg-fill: var(--accent);
-  --lg-on-fill: var(--on-accent, #06131a);
-  --lg-destructive: var(--bad);
-  --lg-foreground: var(--ink);
+   HOW THAT IS DONE, AND WHY THE SELECTORS LOOK LIKE THIS
+   ------------------------------------------------------
+   Every rule is scoped to
 
-  /* ---- shape and motion ------------------------------------------- */
-  --lg-r-sm: 10px;
-  --lg-r: 14px;
-  --lg-r-lg: 20px;
-  --lg-r-xl: 26px;
-  --lg-spring: cubic-bezier(.22, 1.2, .36, 1);
-  --lg-dur: .26s;
-  --lg-press: .97;
+       html[data-skin]:not([data-skin="neu"]):not([data-skin="clay"])
+
+   which does two jobs at once. It excludes the two opaque themes, and it
+   carries enough specificity to be heard: themes.css states its material as
+   `html[data-skin] .card`, so a bare `.card` here would silently lose to it
+   no matter how late this sheet loads. The scope is written once per block
+   and the surfaces are listed inside a `:is()`, which keeps the weight flat.
+
+   WHERE THE COLOUR COMES FROM
+   ---------------------------
+   Nowhere in this file. --lg-* is a translation layer over the desk's own
+   --s1..--s9 ramp, --accent, --bad and --wash, so each theme pours its own
+   palette into the same material and a hand-built custom skin gets glass
+   that matches it without touching this sheet.
+
+   WHAT TURNS IT OFF
+   -----------------
+   The desk's own glass switch (html[data-glass="off"]), the fast-renderer
+   tier, prefers-reduced-transparency, prefers-contrast: more, and
+   prefers-reduced-motion. All of them are answered at the bottom of this
+   file, because this sheet loads last and an answer written anywhere else
+   would lose to the material above.
+
+   Load order: app.css (layout) -> skins.css (rhythm) -> chart.css ->
+   themes.css (palettes and the two opaque materials) -> this.
+   =========================================================================== */
+
+
+/* ===========================================================================
+   1. The material, as numbers
+   ===========================================================================
+   Tied to the theme's own knobs where it can be: --surface-alpha, --blur and
+   --shadow-strength are set per-theme by js/themes.js, so a theme asking to
+   be calmer or denser moves the glass with it. */
+html[data-skin]:not([data-skin="neu"]):not([data-skin="clay"]){
+  /* ---- the slab ------------------------------------------------------- */
+  --lg-glass:rgb(var(--s6) / calc(var(--surface-alpha, .62) * .92));
+  --lg-glass-strong:rgb(var(--s5) / calc(var(--surface-alpha, .62) * 1.18 + .06));
+  --lg-glass-thin:rgb(var(--s7) / calc(var(--surface-alpha, .62) * .62));
+  --lg-glass-sunken:rgb(var(--s2) / calc(var(--surface-alpha, .62) * .7));
+  --lg-blur:var(--blur, 18px);
+  --lg-sat:165%;
+
+  /* ---- the light ------------------------------------------------------ */
+  --lg-rim-shine:.34;
+  --lg-rim-ink:rgb(var(--wash) / calc(var(--border-alpha, .10) * 1.1));
+  --lg-rim:inset 0 1px 0 rgb(var(--wash) / var(--lg-rim-shine));
+  --lg-rim-soft:inset 0 1px 0 rgb(var(--wash) / calc(var(--lg-rim-shine) * .7));
+  --lg-ring:inset 0 0 0 1px var(--lg-rim-ink);
+  --lg-floor:inset 0 -1px 0 rgb(var(--shadow-rgb, 0 0 0) / .14);
+  --lg-spec-a:calc(.16 * var(--lg-rim-shine) / .34);
+  --lg-spec-b:calc(.07 * var(--lg-rim-shine) / .34);
+
+  /* ---- the shadow ----------------------------------------------------- */
+  --lg-sh:calc(var(--shadow-strength, 1) * 1);
+  --lg-shadow-sm:0 4px 14px rgb(var(--shadow-rgb, 0 0 0) / calc(.22 * var(--lg-sh)));
+  --lg-shadow:0 10px 30px rgb(var(--shadow-rgb, 0 0 0) / calc(.30 * var(--lg-sh))),
+              0 2px 8px rgb(var(--shadow-rgb, 0 0 0) / calc(.18 * var(--lg-sh)));
+  --lg-shadow-lift:0 18px 44px rgb(var(--shadow-rgb, 0 0 0) / calc(.38 * var(--lg-sh)));
+
+  /* ---- colour --------------------------------------------------------- */
+  --lg-fill:var(--accent);
+  --lg-on-fill:var(--on-accent, #06131a);
+  --lg-destructive:var(--bad, var(--rose));
+  --lg-foreground:var(--ink);
+  --lg-tint-weak:color-mix(in srgb, var(--lg-fill) 14%, transparent);
+  --lg-tint:color-mix(in srgb, var(--lg-fill) 24%, transparent);
+
+  /* ---- shape and motion ----------------------------------------------- */
+  --lg-corner-shape:squircle;
+  --lg-spring:var(--ease-spring, cubic-bezier(.34, 1.4, .64, 1));
+  --lg-dur:var(--dur-2, .22s);
+  --lg-press:var(--press, .97);
 }
 
-/* A lighter room needs less white on the rim and a deeper shadow, or
-   the glass reads as fog. */
-html[data-theme="light"],
-html[data-mode="light"] {
-  --lg-glass: rgb(var(--s7) / .62);
-  --lg-glass-strong: rgb(var(--s8) / .76);
-  --lg-rim-shine: .55;
-  --lg-shadow: 0 10px 30px rgb(0 0 0 / .14), 0 2px 8px rgb(0 0 0 / .10);
-  --lg-shadow-lift: 0 18px 44px rgb(0 0 0 / .20);
+/* A bright room needs more white on the rim and a shallower shadow, or the
+   glass stops reading as glass and starts reading as fog. */
+html[data-skin]:not([data-skin="neu"]):not([data-skin="clay"])[data-theme="light"]{
+  --lg-glass:rgb(var(--s7) / calc(var(--surface-alpha, .62) * 1.0 + .06));
+  --lg-glass-strong:rgb(var(--s8) / calc(var(--surface-alpha, .62) * 1.2 + .1));
+  --lg-glass-thin:rgb(var(--s9) / calc(var(--surface-alpha, .62) * .8));
+  --lg-rim-shine:.62;
+  --lg-shadow-sm:0 4px 14px rgb(var(--shadow-rgb, 0 0 0) / calc(.10 * var(--lg-sh)));
+  --lg-shadow:0 10px 30px rgb(var(--shadow-rgb, 0 0 0) / calc(.14 * var(--lg-sh))),
+              0 2px 8px rgb(var(--shadow-rgb, 0 0 0) / calc(.10 * var(--lg-sh)));
+  --lg-shadow-lift:0 18px 44px rgb(var(--shadow-rgb, 0 0 0) / calc(.20 * var(--lg-sh)));
 }
 
-/* ---------------------------------------------------------------------
- * The material itself.
- *
- * Three layers, in the order the eye reads them:
- *   the frost        backdrop-filter on the element,
- *   the lit rim      an inset ring, brightest along the top edge,
- *   the specular     a ::before sweep that travels on hover.
- * ------------------------------------------------------------------- */
+/* Two themes want the material pushed: `minimal` is meant to be almost
+   absent, `cyber` is meant to glow. Both are still the same recipe - only
+   the numbers move, which is the whole point of having numbers. */
+html[data-skin="minimal"]{
+  --lg-rim-shine:.18;
+  --lg-sat:110%;
+  --lg-blur:calc(var(--blur, 18px) * .7);
+}
+html[data-skin="cyber"]{
+  --lg-rim-shine:.46;
+  --lg-sat:210%;
+}
+html[data-skin="aurora"],
+html[data-skin="sunset"]{ --lg-sat:185% }
+html[data-skin="mono"]{ --lg-sat:0% }
 
-.card,
-.gate-card,
-.auth-card,
-.plan-card,
-.lic-card,
-.notify-card,
-.notif-panel,
-.hdr-drawer,
-.toast,
-.chart-card,
-.set-jump,
-.prop-guide,
-.dd-menu,
-.sympick-pop,
-.tv-menu,
-.tv-flyout,
-.tv-kit,
-.tv-cell,
-.tv-dock,
-.tv-posdock,
-.tv-rail,
-.tv-top,
-.tv-status,
-.nav,
-.top {
-  position: relative;
-  background: var(--lg-glass);
-  backdrop-filter: blur(var(--lg-blur)) saturate(var(--lg-sat));
-  -webkit-backdrop-filter: blur(var(--lg-blur)) saturate(var(--lg-sat));
-  border-color: var(--lg-rim-ink);
-  box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / var(--lg-rim-shine)),
-    inset 0 0 0 1px var(--lg-rim-ink),
-    inset 0 -1px 0 rgb(0 0 0 / .14),
-    var(--lg-shadow);
+
+/* ===========================================================================
+   2. Primary surfaces — the slabs the desk is built from
+   ===========================================================================
+   One recipe, applied everywhere a panel exists: cards, the gate and auth
+   cards, plan and licence cards, settings blocks, the backtest and calendar
+   panels, the chart docks, the header, the nav rail. Three layers in the
+   order the eye reads them - the tint, the frost, the lit rim - plus a
+   shadow that puts air underneath. */
+html[data-skin]:not([data-skin="neu"]):not([data-skin="clay"]) :is(
+  .card, .gate-card, .auth-card, .modal-card, .plan-card, .lic-card,
+  .notify-card, .notif-panel, .hdr-drawer, .toast, .chart-card, .set-jump,
+  .sj-bar, .sj-open, .set-block, .set-main .set-block, .sym-panel, .sx-card,
+  .prop-guide, .keybox, .secret-box, .term, .welcome, .tape-banner,
+  .outlook-banner, .pos-pane, .q-how, .upd-nag-card, .upd-welcome,
+  .dd-menu, .sympick-pop, .tv-menu, .tv-flyout, .tv-kit, .tv-cell, .tv-dock,
+  .tv-posdock, .tv-rail, .tv-top, .tv-status, .nav, .top
+){
+  position:relative;
+  background:var(--lg-glass);
+  backdrop-filter:blur(var(--lg-blur)) saturate(var(--lg-sat));
+  -webkit-backdrop-filter:blur(var(--lg-blur)) saturate(var(--lg-sat));
+  border-color:var(--lg-rim-ink);
+  corner-shape:var(--lg-corner-shape);
+  box-shadow:var(--lg-rim), var(--lg-ring), var(--lg-floor), var(--lg-shadow);
 }
 
-/* The specular highlight: a slow band of light across the top third of
-   the sheet. It is a pseudo-element rather than a gradient on the
-   background, because the background is the tint and the two have to
-   be able to move independently. pointer-events:none, because light is
-   not a control. */
-.card::before,
-.gate-card::before,
-.auth-card::before,
-.plan-card::before,
-.notify-card::before,
-.notif-panel::before,
-.hdr-drawer::before,
-.toast::before,
-.dd-menu::before,
-.sympick-pop::before,
-.tv-menu::before,
-.tv-cell::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  pointer-events: none;
+/* The specular highlight: light gathering in the top-leading corner and
+   falling away. A pseudo-element rather than a layer of the background,
+   because the background is the tint and the two must be able to move
+   independently. pointer-events:none, because light is not a control. */
+html[data-skin]:not([data-skin="neu"]):not([data-skin="clay"]) :is(
+  .card, .gate-card, .auth-card, .modal-card, .plan-card, .notify-card,
+  .notif-panel, .hdr-drawer, .toast, .set-block, .sx-card, .welcome,
+  .dd-menu, .sympick-pop, .tv-menu, .tv-flyout, .tv-cell, .nav, .top
+)::before{
+  content:"";
+  position:absolute;
+  inset:0;
+  border-radius:inherit;
+  pointer-events:none;
+  z-index:0;
   background:
-    radial-gradient(120% 70% at 12% -20%, rgb(255 255 255 / .16), transparent 60%),
-    linear-gradient(180deg, rgb(255 255 255 / .07), transparent 38%);
-  opacity: .9;
-  z-index: 0;
+    radial-gradient(120% 70% at 12% -20%, rgb(var(--wash) / var(--lg-spec-a)), transparent 60%),
+    linear-gradient(180deg, rgb(var(--wash) / var(--lg-spec-b)), transparent 38%);
 }
-/* Everything the surface holds sits above its own light. */
-.card > *,
-.gate-card > *,
-.auth-card > *,
-.notify-card > *,
-.toast > *,
-.dd-menu > *,
-.sympick-pop > *,
-.tv-menu > *,
-.tv-cell > * { position: relative; z-index: 1 }
+/* Everything a surface holds sits above the surface's own light. */
+html[data-skin]:not([data-skin="neu"]):not([data-skin="clay"]) :is(
+  .card, .gate-card, .auth-card, .modal-card, .notify-card, .toast,
+  .dd-menu, .sympick-pop, .tv-menu, .tv-cell
+) > *{ position:relative; z-index:1 }
 
-/* Corners. Squircles where the browser can draw them; round is the
-   fallback everywhere else, which is why this is safe to set wide. */
-.card,
-.gate-card,
-.auth-card,
-.plan-card,
-.notify-card,
-.notif-panel,
-.hdr-drawer,
-.toast,
-.dd-menu,
-.sympick-pop,
-.tv-menu,
-.tv-flyout,
-.tv-cell { corner-shape: var(--lg-corner-shape) }
-
-/* ---------------------------------------------------------------------
- * Controls. In Liquid Glass a button is made of the same material as
- * the surface it sits on - it is not a coloured rectangle - so the
- * recipe is the same one at a smaller gauge, plus a press.
- * ------------------------------------------------------------------- */
-
-.btn,
-.icon-btn,
-.ctrl,
-.dd-btn,
-.sympick-btn,
-.tv-btn,
-.tv-icon,
-.tv-round,
-.tv-cell-btn,
-.pill,
-.st-chip {
-  position: relative;
-  isolation: isolate;
-  background: var(--lg-glass-thin);
-  backdrop-filter: blur(calc(var(--lg-blur) * .7)) saturate(var(--lg-sat));
-  -webkit-backdrop-filter: blur(calc(var(--lg-blur) * .7)) saturate(var(--lg-sat));
-  border: 1px solid var(--lg-rim-ink);
-  box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / calc(var(--lg-rim-shine) * .8)),
-    var(--lg-shadow-sm);
-  color: var(--lg-foreground);
-  corner-shape: var(--lg-corner-shape);
-  transition:
-    transform var(--lg-dur) var(--lg-spring),
-    box-shadow var(--lg-dur) var(--lg-spring),
-    background var(--lg-dur) ease;
+/* Approaching a card lifts it and brightens its rim. */
+html[data-skin]:not([data-skin="neu"]):not([data-skin="clay"]) :is(
+  .card, .plan-card, .sx-card
+):hover{
+  box-shadow:var(--lg-rim), var(--lg-ring), var(--lg-shadow-lift);
 }
-.btn:hover:not(:disabled),
-.icon-btn:hover:not(:disabled),
-.dd-btn:hover,
-.sympick-btn:hover:not(:disabled),
-.tv-btn:hover,
-.tv-icon:hover,
-.tv-round:hover,
-.tv-cell-btn:hover {
-  background: var(--lg-glass);
-  box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / var(--lg-rim-shine)),
-    var(--lg-shadow);
-  transform: translateY(-1px);
-}
-/* Pressed glass grows under the finger and settles. --lg-press-stretch
-   is honoured: set it to none and the control keeps its place. */
-.btn:active:not(:disabled),
-.icon-btn:active:not(:disabled),
-.sympick-btn:active:not(:disabled),
-.tv-btn:active,
-.tv-icon:active,
-.tv-round:active,
-.tv-cell-btn:active {
-  transform: scale(var(--lg-press)) translateY(0);
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / calc(var(--lg-rim-shine) * .6)),
-              inset 0 2px 10px rgb(0 0 0 / .18);
-}
-:root[style*="--lg-press-stretch: none"] .btn:active { transform: none }
 
-/* The primary action is the one filled control on a page: accent
-   through the glass rather than instead of it. */
-.btn.primary,
-.btn:not(.ghost):not(.tiny):not(.danger).block {
+/* Things that float are denser and darker underneath than things that sit:
+   a menu over a card has to read as nearer, and blur alone will not say so. */
+html[data-skin]:not([data-skin="neu"]):not([data-skin="clay"]) :is(
+  .dd-menu, .sympick-pop, .tv-menu, .tv-flyout, .notif-panel, .modal-card,
+  .toast, .notify-card
+){
+  background:var(--lg-glass-strong);
+  backdrop-filter:blur(calc(var(--lg-blur) * 1.4)) saturate(var(--lg-sat));
+  -webkit-backdrop-filter:blur(calc(var(--lg-blur) * 1.4)) saturate(var(--lg-sat));
+  box-shadow:var(--lg-rim), var(--lg-ring), var(--lg-shadow-lift);
+}
+
+/* The two full-page veils are the same material at page scale: the dialog
+   on top of them is glass, so the thing behind it must be a wash and not a
+   flat black sheet, or the stack loses its depth. */
+html[data-skin]:not([data-skin="neu"]):not([data-skin="clay"]) :is(
+  .modal, .pay-veil, .nav-scrim, .shutdown-veil, .theme-veil
+){
+  background:rgb(var(--s1) / .55);
+  backdrop-filter:blur(calc(var(--lg-blur) * .5)) saturate(120%);
+  -webkit-backdrop-filter:blur(calc(var(--lg-blur) * .5)) saturate(120%);
+}
+
+
+/* ===========================================================================
+   3. Controls
+   ===========================================================================
+   In Liquid Glass a button is made of the same material as the surface it
+   sits on - it is not a coloured rectangle laid on top. So: the same recipe
+   at a smaller gauge, a lighter frost, and a press. */
+html[data-skin]:not([data-skin="neu"]):not([data-skin="clay"]) :is(
+  .btn, .btn.ghost, .btn.tiny, .icon-btn, .ctrl, .dd-btn, .sympick-btn,
+  .tv-btn, .tv-icon, .tv-round, .tv-cell-btn, .tv-chip, .pill, .chip,
+  .st-chip, .cal-chip, .tabs button, .seg button, .lang-pills button,
+  .set-jump button, .sj-bar button, .nav button
+){
+  position:relative;
+  background:var(--lg-glass-thin);
+  backdrop-filter:blur(calc(var(--lg-blur) * .7)) saturate(var(--lg-sat));
+  -webkit-backdrop-filter:blur(calc(var(--lg-blur) * .7)) saturate(var(--lg-sat));
+  border:1px solid var(--lg-rim-ink);
+  color:var(--lg-foreground);
+  corner-shape:var(--lg-corner-shape);
+  box-shadow:var(--lg-rim-soft), var(--lg-shadow-sm);
+  transition:transform var(--lg-dur) var(--lg-spring),
+             box-shadow var(--lg-dur) var(--lg-spring),
+             background var(--lg-dur) var(--ease-1, ease);
+}
+html[data-skin]:not([data-skin="neu"]):not([data-skin="clay"]) :is(
+  .btn, .icon-btn, .dd-btn, .sympick-btn, .tv-btn, .tv-icon, .tv-round,
+  .tv-cell-btn, .tabs button, .seg button, .lang-pills button, .nav button
+):hover:not(:disabled){
+  background:var(--lg-glass);
+  box-shadow:var(--lg-rim), var(--lg-shadow);
+  transform:translateY(var(--lift, -2px));
+}
+/* Pressed glass compresses under the finger and settles back. */
+html[data-skin]:not([data-skin="neu"]):not([data-skin="clay"]) :is(
+  .btn, .icon-btn, .dd-btn, .sympick-btn, .tv-btn, .tv-icon, .tv-round,
+  .tv-cell-btn, .tabs button, .seg button, .nav button
+):active:not(:disabled){
+  transform:scale(var(--lg-press)) translateY(0);
+  box-shadow:var(--lg-rim-soft), inset 0 2px 10px rgb(var(--shadow-rgb, 0 0 0) / .18);
+}
+html[data-skin]:not([data-skin="neu"]):not([data-skin="clay"]) :is(
+  .btn, .icon-btn, .sympick-btn, .dd-btn
+):disabled{
+  opacity:.45;
+  box-shadow:none;
+  transform:none;
+}
+
+/* The one filled control on a page. Accent poured THROUGH the glass - the
+   gradient is the light on its surface, not a second colour. */
+html[data-skin]:not([data-skin="neu"]):not([data-skin="clay"]) :is(
+  .btn.primary, .btn.block:not(.ghost):not(.danger)
+){
+  background:linear-gradient(180deg, rgb(var(--wash) / .18), transparent 46%), var(--lg-fill);
+  color:var(--lg-on-fill);
+  border-color:color-mix(in srgb, var(--lg-fill) 70%, transparent);
+  box-shadow:inset 0 1px 0 rgb(255 255 255 / .45),
+             0 6px 20px color-mix(in srgb, var(--lg-fill) 42%, transparent);
+}
+html[data-skin]:not([data-skin="neu"]):not([data-skin="clay"]) :is(
+  .btn.danger, .tv-icon.danger
+){
+  background:linear-gradient(180deg, rgb(var(--wash) / .16), transparent 46%), var(--lg-destructive);
+  color:var(--on-bad, #ffffff);
+  border-color:color-mix(in srgb, var(--lg-destructive) 70%, transparent);
+  box-shadow:inset 0 1px 0 rgb(255 255 255 / .40),
+             0 6px 20px color-mix(in srgb, var(--lg-destructive) 40%, transparent);
+}
+
+/* Selected state, wherever it appears: tabs, segmented controls, nav tabs,
+   language pills, chart timeframes. Tinted glass, not a filled block. */
+html[data-skin]:not([data-skin="neu"]):not([data-skin="clay"]) :is(
+  .tabs button.on, .seg button.on, .lang-pills button.on, .pill.on,
+  .tvt-seg.on, .tv-chip.on, .nav button.on, .set-jump button.on,
+  .sj-bar button.on, .tv-btn.on, .tv-icon.on, .cal-chip.on
+){
+  background:linear-gradient(180deg, rgb(var(--wash) / .16), transparent 50%), var(--lg-tint);
+  border-color:color-mix(in srgb, var(--lg-fill) 42%, transparent);
+  box-shadow:var(--lg-rim), var(--lg-shadow-sm);
+  color:var(--ink);
+}
+
+/* Fields are the same glass turned over: the light is on the inside of the
+   bottom edge and the shadow is cast down from the top, so the surface
+   reads as sunken rather than raised. */
+html[data-skin]:not([data-skin="neu"]):not([data-skin="clay"]) :is(
+  .field input, .field select, .field textarea, input.ctrl, select.ctrl,
+  textarea.ctrl, .dsk-search-i, .num-wrap, .ct-step
+){
+  background:var(--lg-glass-sunken);
+  border-color:var(--lg-rim-ink);
+  corner-shape:var(--lg-corner-shape);
+  box-shadow:inset 0 1px 3px rgb(var(--shadow-rgb, 0 0 0) / .22),
+             inset 0 -1px 0 rgb(var(--wash) / calc(var(--lg-rim-shine) * .5));
+}
+html[data-skin]:not([data-skin="neu"]):not([data-skin="clay"]) :is(
+  .field input, .field select, .field textarea, input.ctrl, select.ctrl,
+  textarea.ctrl, .dsk-search-i
+):focus{
+  border-color:color-mix(in srgb, var(--lg-fill) 60%, transparent);
+  box-shadow:inset 0 1px 3px rgb(var(--shadow-rgb, 0 0 0) / .22),
+             0 0 0 3px color-mix(in srgb, var(--lg-fill) 28%, transparent);
+}
+
+/* The switch: a sunken track that fills with accent and lights up. */
+html[data-skin]:not([data-skin="neu"]):not([data-skin="clay"]) :is(.switch, .sw, .tgl){
+  background:var(--lg-glass-sunken);
+  box-shadow:inset 0 1px 3px rgb(var(--shadow-rgb, 0 0 0) / .28);
+  transition:background var(--lg-dur) var(--lg-spring);
+}
+html[data-skin]:not([data-skin="neu"]):not([data-skin="clay"]) :is(.switch, .sw, .tgl).on{
+  background:color-mix(in srgb, var(--lg-fill) 85%, transparent);
+  box-shadow:inset 0 1px 2px rgb(var(--shadow-rgb, 0 0 0) / .18),
+             0 0 16px color-mix(in srgb, var(--lg-fill) 35%, transparent);
+}
+
+/* Rows inside a floating surface: the hover is a brightening of the glass
+   itself, never an opaque bar laid over it. */
+html[data-skin]:not([data-skin="neu"]):not([data-skin="clay"]) :is(
+  .dd-opt, .sympick-row, .tvm-row, .tvl-row, .tvo-row, .notif-row, .cal-ev
+):hover{
+  background:rgb(var(--wash) / .09);
+}
+html[data-skin]:not([data-skin="neu"]):not([data-skin="clay"]) :is(
+  .dd-opt.on, .sympick-row.on, .tvo-row.on
+){
+  background:var(--lg-tint-weak);
+}
+
+/* Tables sit in a card, so they get the rim treatment and nothing else -
+   a frosted row inside a frosted card is two sheets of glass and reads as
+   mud. */
+html[data-skin]:not([data-skin="neu"]):not([data-skin="clay"]) :is(
+  .bt-trades, .table
+) :is(thead th, tbody td){ border-color:var(--lg-rim-ink) }
+html[data-skin]:not([data-skin="neu"]):not([data-skin="clay"]) :is(
+  .bt-trades, .table
+) tbody tr:hover{ background:rgb(var(--wash) / .055) }
+
+
+/* ===========================================================================
+   4. The chart workspace
+   ===========================================================================
+   The stage is the BACKDROP every piece of glass on this page bends, so it
+   must never be frosted itself - and neither must a canvas. A
+   backdrop-filter over a chart forces the compositor to re-read the whole
+   plot on every frame of a pan, which is the one place on the desk where
+   that cost is visible. */
+html[data-skin]:not([data-skin="neu"]):not([data-skin="clay"]) :is(
+  .tv-stage, .chart-stage, .chart-box, .tv-cell-box, canvas
+){
+  backdrop-filter:none !important;
+  -webkit-backdrop-filter:none !important;
+}
+/* A chart cell is a thin frame, not a slab: just the rim and a small
+   shadow, so the plot inside keeps all of its contrast. */
+html[data-skin]:not([data-skin="neu"]):not([data-skin="clay"]) .tv-cell{
+  box-shadow:var(--lg-rim-soft), var(--lg-ring), var(--lg-shadow-sm);
+}
+html[data-skin]:not([data-skin="neu"]):not([data-skin="clay"]) .tv-cell.is-sel{
+  box-shadow:inset 0 0 0 1px color-mix(in srgb, var(--lg-fill) 55%, transparent),
+             0 0 0 1px color-mix(in srgb, var(--lg-fill) 30%, transparent),
+             var(--lg-shadow);
+}
+/* The toolbars that float over a chart are the densest glass on the desk:
+   they sit directly on moving candles and have to stay legible. */
+html[data-skin]:not([data-skin="neu"]):not([data-skin="clay"]) :is(
+  .tv-rail, .tv-dock, .tv-posdock, .tv-top, .tv-status
+){
+  backdrop-filter:blur(calc(var(--lg-blur) * 1.25)) saturate(var(--lg-sat));
+  -webkit-backdrop-filter:blur(calc(var(--lg-blur) * 1.25)) saturate(var(--lg-sat));
+}
+
+
+/* ===========================================================================
+   5. The nav rail, as a single sheet of glass
+   ===========================================================================
+   The selected tab is a lozenge of tinted glass travelling down the rail,
+   which is how Liquid Glass states selection in a sidebar. */
+html[data-skin]:not([data-skin="neu"]):not([data-skin="clay"]) .nav button{
+  background:transparent;
+  border-color:transparent;
+  box-shadow:none;
+  backdrop-filter:none;
+  -webkit-backdrop-filter:none;
+}
+html[data-skin]:not([data-skin="neu"]):not([data-skin="clay"]) .nav button:hover{
+  background:rgb(var(--wash) / .07);
+  box-shadow:none;
+}
+html[data-skin]:not([data-skin="neu"]):not([data-skin="clay"]) .nav button.on{
+  background:var(--lg-tint);
+  box-shadow:var(--lg-rim-soft), var(--lg-shadow-sm);
+}
+
+
+/* ===========================================================================
+   6. Right to left
+   ===========================================================================
+   The desk ships in Persian and Arabic. Light gathers in the top-LEADING
+   corner, which is the right-hand one there. */
+html[dir="rtl"][data-skin]:not([data-skin="neu"]):not([data-skin="clay"]) :is(
+  .card, .gate-card, .auth-card, .modal-card, .plan-card, .notify-card,
+  .notif-panel, .hdr-drawer, .toast, .set-block, .sx-card, .welcome,
+  .dd-menu, .sympick-pop, .tv-menu, .tv-flyout, .tv-cell, .nav, .top
+)::before{
   background:
-    linear-gradient(180deg, rgb(255 255 255 / .18), transparent 46%),
-    var(--lg-fill);
-  color: var(--lg-on-fill);
-  border-color: color-mix(in srgb, var(--lg-fill) 70%, transparent);
-  box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / .45),
-    0 6px 20px color-mix(in srgb, var(--lg-fill) 42%, transparent);
-}
-.btn.danger,
-.tv-icon.danger {
-  background:
-    linear-gradient(180deg, rgb(255 255 255 / .16), transparent 46%),
-    var(--lg-destructive);
-  color: var(--on-bad, #ffffff);
-  border-color: color-mix(in srgb, var(--lg-destructive) 70%, transparent);
-  box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / .40),
-    0 6px 20px color-mix(in srgb, var(--lg-destructive) 40%, transparent);
-}
-.btn:disabled, .icon-btn:disabled, .sympick-btn:disabled {
-  opacity: .45;
-  box-shadow: none;
-  transform: none;
+    radial-gradient(120% 70% at 88% -20%, rgb(var(--wash) / var(--lg-spec-a)), transparent 60%),
+    linear-gradient(180deg, rgb(var(--wash) / var(--lg-spec-b)), transparent 38%);
 }
 
-/* Fields are the same glass, sunken instead of lifted: the light is on
-   the inside of the top edge and the shadow is above it. */
-input.ctrl, select.ctrl, textarea.ctrl,
-.field input, .field select, .field textarea,
-.dsk-search-i {
-  background: rgb(var(--s9) / .28);
-  box-shadow:
-    inset 0 1px 3px rgb(0 0 0 / .22),
-    inset 0 -1px 0 rgb(255 255 255 / calc(var(--lg-rim-shine) * .5));
-}
-input.ctrl:focus, select.ctrl:focus, textarea.ctrl:focus,
-.field input:focus, .field select:focus, .field textarea:focus {
-  outline: none;
-  border-color: color-mix(in srgb, var(--lg-fill) 60%, transparent);
-  box-shadow:
-    inset 0 1px 3px rgb(0 0 0 / .22),
-    0 0 0 3px color-mix(in srgb, var(--lg-fill) 28%, transparent);
-}
 
-/* ---- the segmented controls --------------------------------------- */
-.tvt-seg, .seg, .lang-pills .pill {
-  corner-shape: var(--lg-corner-shape);
-  transition: transform var(--lg-dur) var(--lg-spring), background var(--lg-dur) ease;
+/* ===========================================================================
+   7. When the glass is off, it is off
+   ===========================================================================
+   Four switches land here, and they all land in the same place on purpose.
+   This sheet is last in the cascade and its material rules carry the scope's
+   weight, so an answer written in any earlier sheet would simply lose. Same
+   colours, no frost, no light on the rim, no float. */
+html[data-glass="off"][data-skin]:not([data-skin="neu"]):not([data-skin="clay"]) :is(
+  .card, .gate-card, .auth-card, .modal-card, .plan-card, .lic-card,
+  .notify-card, .notif-panel, .hdr-drawer, .toast, .chart-card, .set-jump,
+  .sj-bar, .sj-open, .set-block, .sym-panel, .sx-card, .prop-guide, .keybox,
+  .secret-box, .term, .welcome, .tape-banner, .outlook-banner, .pos-pane,
+  .q-how, .upd-nag-card, .upd-welcome, .dd-menu, .sympick-pop, .tv-menu,
+  .tv-flyout, .tv-kit, .tv-cell, .tv-dock, .tv-posdock, .tv-rail, .tv-top,
+  .tv-status, .nav, .top, .modal, .pay-veil, .nav-scrim, .shutdown-veil,
+  .btn, .btn.ghost, .icon-btn, .ctrl, .dd-btn, .sympick-btn, .tv-btn,
+  .tv-icon, .tv-round, .tv-cell-btn, .tv-chip, .pill, .chip, .st-chip,
+  .tabs button, .seg button, .lang-pills button, .nav button
+){
+  backdrop-filter:none;
+  -webkit-backdrop-filter:none;
+  box-shadow:none;
 }
-.tvt-seg.on, .seg.on, .pill.on {
-  background:
-    linear-gradient(180deg, rgb(255 255 255 / .16), transparent 50%),
-    color-mix(in srgb, var(--lg-fill) 24%, transparent);
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / var(--lg-rim-shine)),
-              var(--lg-shadow-sm);
-}
+html[data-glass="off"][data-skin]:not([data-skin="neu"]):not([data-skin="clay"]) :is(
+  .card, .gate-card, .auth-card, .modal-card, .notify-card, .notif-panel,
+  .hdr-drawer, .toast, .set-block, .sx-card, .welcome, .dd-menu,
+  .sympick-pop, .tv-menu, .tv-flyout, .tv-cell, .nav, .top
+)::before{ display:none }
 
-/* ---- the switch ---------------------------------------------------- */
-.sw, .switch, .tgl {
-  background: rgb(var(--s9) / .35);
-  box-shadow: inset 0 1px 3px rgb(0 0 0 / .28);
-  transition: background var(--lg-dur) var(--lg-spring);
-}
-.sw.on, .switch.on, .tgl.on,
-input:checked + .sw, input:checked + .switch {
-  background: color-mix(in srgb, var(--lg-fill) 85%, transparent);
-  box-shadow: inset 0 1px 2px rgb(0 0 0 / .18),
-              0 0 16px color-mix(in srgb, var(--lg-fill) 35%, transparent);
-}
-
-/* ---- menus and popovers -------------------------------------------- */
-.dd-menu, .sympick-pop, .tv-menu, .tv-flyout, .notif-panel {
-  background: var(--lg-glass-strong);
-  backdrop-filter: blur(calc(var(--lg-blur) * 1.4)) saturate(var(--lg-sat));
-  -webkit-backdrop-filter: blur(calc(var(--lg-blur) * 1.4)) saturate(var(--lg-sat));
-  box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / var(--lg-rim-shine)),
-    inset 0 0 0 1px var(--lg-rim-ink),
-    var(--lg-shadow-lift);
-}
-.dd-opt:hover, .sympick-row:hover, .tvm-row:hover, .tvl-row:hover {
-  background: rgb(255 255 255 / .09);
-}
-
-/* ---- the navigation, as a sidebar of glass -------------------------- */
-.nav {
-  --lg-sidebar-selection: color-mix(in srgb, var(--lg-fill) 22%, transparent);
-}
-.nav a.on, .nav .nav-item.on, .nav button.on {
-  background: var(--lg-sidebar-selection);
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / calc(var(--lg-rim-shine) * .8));
-}
-
-/* ---- the chart workspace -------------------------------------------- */
-/* The stage is the backdrop every piece of glass on this page bends:
-   it must stay unfrosted, and so must anything drawn on a canvas. */
-.tv-stage, .chart-box, .tv-cell-box, canvas { backdrop-filter: none !important }
-.tv-cell { box-shadow: inset 0 1px 0 rgb(255 255 255 / calc(var(--lg-rim-shine) * .7)),
-                       inset 0 0 0 1px var(--lg-rim-ink),
-                       var(--lg-shadow-sm) }
-.tv-cell.is-sel {
-  box-shadow:
-    inset 0 0 0 1px color-mix(in srgb, var(--lg-fill) 55%, transparent),
-    0 0 0 1px color-mix(in srgb, var(--lg-fill) 30%, transparent),
-    var(--lg-shadow);
-}
-
-/* ---------------------------------------------------------------------
- * When glass is off, it is off.
- *
- * The desk's own switch, reduced transparency and increased contrast
- * all land here. Same colours, no frost, no light on the rim - and
- * stated in this sheet because this sheet is the last one in the
- * cascade: an override written anywhere else would lose to it.
- * ------------------------------------------------------------------- */
-html[data-glass="off"] :is(
-  .card, .gate-card, .auth-card, .plan-card, .lic-card, .notify-card,
-  .notif-panel, .hdr-drawer, .toast, .chart-card, .set-jump, .prop-guide,
-  .dd-menu, .sympick-pop, .tv-menu, .tv-flyout, .tv-kit, .tv-cell,
-  .tv-dock, .tv-posdock, .tv-rail, .tv-top, .tv-status, .nav, .top,
-  .btn, .icon-btn, .ctrl, .dd-btn, .sympick-btn, .tv-btn, .tv-icon,
-  .tv-round, .tv-cell-btn, .pill, .st-chip
-) {
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
-  box-shadow: none;
-}
-html[data-glass="off"] :is(
-  .card, .gate-card, .auth-card, .notify-card, .notif-panel, .hdr-drawer,
-  .toast, .dd-menu, .sympick-pop, .tv-menu, .tv-flyout, .tv-cell
-)::before { display: none }
-
-@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
-  :root { --lg-glass: rgb(var(--s6)); --lg-glass-strong: rgb(var(--s5)); --lg-glass-thin: rgb(var(--s7)) }
-  .card, .gate-card, .auth-card, .notify-card, .notif-panel, .hdr-drawer,
-  .toast, .dd-menu, .sympick-pop, .tv-menu, .tv-flyout, .tv-cell, .nav, .top {
-    backdrop-filter: none;
-    -webkit-backdrop-filter: none;
+/* The platform's own accessibility settings say the same thing, and the
+   desk honours them without being asked. */
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more){
+  html[data-skin]:not([data-skin="neu"]):not([data-skin="clay"]){
+    --lg-glass:rgb(var(--s6));
+    --lg-glass-strong:rgb(var(--s5));
+    --lg-glass-thin:rgb(var(--s7));
+    --lg-glass-sunken:rgb(var(--s2));
   }
-  .card::before, .dd-menu::before, .tv-menu::before, .tv-cell::before { display: none }
-}
-
-/* One block, and it is this one: every spring on the glass settles at
-   once and the frost comes off the things that repaint most. */
-@media (prefers-reduced-motion: reduce) {
-  .btn, .icon-btn, .ctrl, .dd-btn, .sympick-btn, .tv-btn, .tv-icon,
-  .tv-round, .tv-cell-btn, .tvt-seg, .seg, .pill, .sw, .switch, .tgl {
-    transition: none;
+  html[data-skin]:not([data-skin="neu"]):not([data-skin="clay"]) :is(
+    .card, .gate-card, .auth-card, .modal-card, .notify-card, .notif-panel,
+    .hdr-drawer, .toast, .set-block, .dd-menu, .sympick-pop, .tv-menu,
+    .tv-flyout, .tv-cell, .tv-rail, .tv-dock, .tv-top, .tv-status, .nav,
+    .top, .modal, .pay-veil, .nav-scrim, .btn, .icon-btn, .ctrl, .dd-btn,
+    .pill, .st-chip
+  ){
+    backdrop-filter:none;
+    -webkit-backdrop-filter:none;
   }
-  .btn:hover, .icon-btn:hover, .tv-btn:hover, .tv-round:hover { transform: none }
-  .tv-round, .tv-cell { backdrop-filter: none; -webkit-backdrop-filter: none }
+  html[data-skin]:not([data-skin="neu"]):not([data-skin="clay"]) :is(
+    .card, .dd-menu, .tv-menu, .tv-cell, .nav, .top
+  )::before{ display:none }
 }
 
-/* Right to left: the specular comes from the top-leading corner, which
-   is the right-hand one in Persian and Arabic. */
-html[dir="rtl"] :is(.card, .gate-card, .auth-card, .notify-card, .toast,
-                    .dd-menu, .sympick-pop, .tv-menu, .tv-cell)::before {
-  background:
-    radial-gradient(120% 70% at 88% -20%, rgb(255 255 255 / .16), transparent 60%),
-    linear-gradient(180deg, rgb(255 255 255 / .07), transparent 38%);
+/* One block, and it is this one: every spring on the glass settles at once,
+   and the frost comes off the surfaces that repaint most often. */
+@media (prefers-reduced-motion: reduce){
+  html[data-skin]:not([data-skin="neu"]):not([data-skin="clay"]) :is(
+    .btn, .icon-btn, .ctrl, .dd-btn, .sympick-btn, .tv-btn, .tv-icon,
+    .tv-round, .tv-cell-btn, .tabs button, .seg button, .lang-pills button,
+    .nav button, .pill, .switch, .sw, .tgl
+  ){
+    transition:none;
+  }
+  html[data-skin]:not([data-skin="neu"]):not([data-skin="clay"]) :is(
+    .btn, .icon-btn, .tv-btn, .tv-round, .nav button, .card
+  ):hover{ transform:none }
+  html[data-skin]:not([data-skin="neu"]):not([data-skin="clay"]) :is(
+    .tv-round, .tv-cell, .tv-rail, .tv-dock
+  ){
+    backdrop-filter:none;
+    -webkit-backdrop-filter:none;
+  }
 }
