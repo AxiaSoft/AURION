@@ -78,7 +78,7 @@ check("the delegation is bound to the desk, not to the stage",
   /const desk = ui\.root \|\| stage/.test(TOOLS),
   "with one chart the header is moved out of the stage, so stage-bound clicks never arrive");
 check("the stage knows which symbols are already on it",
-  /function stageSymbols\(/.test(TOOLS) && /function mountCellPickers[\s\S]{0,900}taken/.test(TOOLS));
+  /function stageSymbols\(/.test(TOOLS) && /function mountCellPickers[\s\S]{0,1800}taken/.test(TOOLS));
 check("a symbol already shown is refused out loud, not silently",
   /chart\.sym_busy/.test(TOOLS) && /ui\.ctx\.toast\(tt\("chart\.sym_busy"/.test(TOOLS));
 check("and picking one anyway is refused",

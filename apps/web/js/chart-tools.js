@@ -629,9 +629,19 @@
      * there is nothing left on this page that can drift away from
      * the rest of the desk.
      */
+    /* ---- and the interval sits at the END of the strip -------------
+     *
+     * Reported: "when the drawer is there, the interval picker is
+     * sitting in the middle of the header - put it to the side." It
+     * was: instrument, interval, spacer, buttons, so the interval
+     * floated between the name and a gap. The spacer moves up, which
+     * puts the name hard against one edge of the strip and the
+     * interval next to the two buttons at the other - one group of
+     * controls instead of one control adrift. */
     return `<header class="tv-cell-top" data-cell-top="${n}">
         <span class="tv-cell-sym" data-cell-sym="${n}" data-value="${esc(cur)}"
               data-pick-id="tv-cellsym-${n}"></span>
+        <span class="tv-spacer"></span>
         <select class="ctrl tv-cell-tf" data-cell-tf="${n}" data-value="${esc(o.timeframe || "")}"
                 aria-label="${esc(tt("markets.timeframe", "Timeframe"))}">${tfs}</select>
         <!-- No price and no percentage here.
@@ -644,7 +654,6 @@
              made the interval picker look squeezed and over-long at
              once. The tick stream is unchanged; it simply has one
              fewer place to print. -->
-        <span class="tv-spacer"></span>
         <!-- Replay belongs to a chart, not to the workspace: with four
              of them on the stage there is no such thing as "the"
              replay. Each cell arms its own, and the transport appears
@@ -1477,7 +1486,22 @@
       ${splitGlyph(sp)}<span>${esc(tt("chart.split_" + sp.id, sp.label))}</span>
     </button>`).join("");
 
-    return `<div class="tvm-sec">${esc(tt("chart.split", "Charts on screen"))}</div>
+    /* ---- whose charts these are -----------------------------------
+     *
+     * Asked for: "write the instrument names in the header of the
+     * layouts window." The menu talks about "this chart" and "the
+     * first chart" throughout, and with four frames on the stage
+     * there was nothing in it that said which four markets those
+     * words meant. The names of the frames, in frame order. */
+    const onStage = [...document.querySelectorAll(".tv-cell:not([hidden]) [data-cell-sym]")]
+      .map((b) => b.dataset.value).filter(Boolean);
+    const head = onStage.length
+      ? `<div class="tvl-head" title="${esc(onStage.join(" \u00b7 "))}">
+          ${onStage.map((s) => `<span class="tvl-chip">${esc(s)}</span>`).join("")}
+        </div>`
+      : "";
+
+    return `${head}<div class="tvm-sec">${esc(tt("chart.split", "Charts on screen"))}</div>
       <div class="tvl-splits" role="group" aria-label="${esc(tt("chart.split", "Charts on screen"))}">${splits}</div>
       <p class="tvm-note">${esc(tt("chart.split_hint", "The first chart keeps the tools and the drawings. The others are for watching - each one picks its own instrument and interval."))}</p>
       <div class="tvm-sec">${esc(tt("chart.layout_save", "Save this layout"))}</div>
@@ -2039,12 +2063,48 @@
    * upgrades into its standard dropdown. Both are idempotent - a cell
    * is wired once, however many times the stage is rebuilt around it.
    */
+  /**
+   * Is there anything for an instrument drawer to offer?
+   *
+   * Asked for: "when there are only one to four charts in total, the
+   * drawer for choosing the instrument must not be on the chart page
+   * at all." Which is the same sentence as: a pane may not show a
+   * market another pane is already showing, so with four attached
+   * charts and four frames every row in that drawer is disabled and
+   * the drawer is a button that can only say no. With one attached
+   * chart it is worse - it opens on the market you are looking at.
+   *
+   * So the drawer appears when there is somewhere to go: more
+   * attached charts than frames on the stage. Otherwise the header
+   * writes the name as text, which is what the trader wanted it to
+   * say anyway.
+   */
+  function pickerUseful() {
+    const have = ((ui.ctx || {}).symbols || []).length;
+    const shown = document.querySelectorAll(".tv-cell:not([hidden])").length || 1;
+    /* Nothing known yet is not the same as nothing available: the
+       desk fills its list after the first paint, and a drawer that
+       never came back would be the worse of the two mistakes. */
+    if (!have) return true;
+    return have > shown;
+  }
+
   function mountCellPickers(root) {
     const scope = root || document;
     const ctx = ui.ctx || {};
+    const useful = pickerUseful();
     scope.querySelectorAll("[data-pick-id]").forEach((host) => {
-      if (host.dataset.mounted === "1") return;
       const n = Number(host.getAttribute("data-cell-sym")) || 1;
+      /* The name is still written, drawer or no drawer - item four of
+         the same report. A plain face, no button, no popover. */
+      if (!useful) {
+        host.dataset.mounted = "";
+        host.classList.add("is-plain");
+        host.innerHTML = `<span class="sympick-cur">${esc(host.dataset.value || "")}</span>`;
+        return;
+      }
+      if (host.dataset.mounted === "1") return;
+      host.classList.remove("is-plain");
       if (typeof ctx.mountPicker !== "function") return;
       host.dataset.mounted = "1";
       ctx.mountPicker(host, {
@@ -4524,6 +4584,34 @@
     /* Exported so the tab strip's keyboard map can be exercised against
        a rendered panel without standing up a whole chart engine. */
     dockKey,
+    /* ---- the three the DESK calls, and the reason this list exists --
+     *
+     * `ui` is this IIFE's own private object. Writing `ui.adoptChart =
+     * adoptChart` does NOT put anything on window.AurionChartUI, which
+     * is the object app.js holds - and app.js guards every one of
+     * these calls, so each failure was silent:
+     *
+     *   mountCellPickers  the desk fills the headers of the cells an
+     *                     arrangement creates. Unexported, the guard in
+     *                     mountChartPickers() returned at once, so a
+     *                     companion's instrument drawer was never wired
+     *                     and its interval was a bare <select> that
+     *                     nothing listened to. That is the whole of
+     *                     "the drawer does not change the chart" and
+     *                     "the interval does not change on the other
+     *                     charts".
+     *   adoptChart        a companion joins the workspace: its drawings
+     *                     reach the objects list, its selection raises
+     *                     the editor, the rail acts on it. Unexported,
+     *                     every pane but the first was a picture.
+     *   targetChart       which chart the desk's own furniture follows.
+     *                     Unexported, deskChart() fell back to the
+     *                     workspace chart every time, which is why the
+     *                     live analysis and the activity only ever
+     *                     described the chart entered from the EA list.
+     *
+     * Anything the desk calls goes in THIS list, not on `ui`. */
+    mountCellPickers, adoptChart, targetChart, chartOfCell,
     isFullscreen: () => ui.fullscreen,
   });
 })(typeof window !== "undefined" ? window : this);

@@ -233,7 +233,7 @@ check("a cell with no bars says so rather than lying",
 check("the split is offered first in the menu called Layouts",
   (() => {
     const at = TOOLS.indexOf("function menuLayouts()");
-    const body = TOOLS.slice(at, at + 3600);
+    const body = TOOLS.slice(at, at + 5200);
     return body.indexOf("chart.split") < body.indexOf("chart.layout_save");
   })(),
   "a trader opening 'Layouts' means what every chart site means by it: more than one chart");

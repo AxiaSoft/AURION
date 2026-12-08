@@ -700,5 +700,40 @@ check("the footer no longer carries a second copy of the transport's styling",
   && !/\.tv-cell-foot \.tvr-at \{/.test(TVCSS),
   "written later than the rules it was replaced by, it hid the progress bar in a pane's footer");
 
+/* ───────────────── 17. the eighteenth round ────────────────────── */
+section("Every pane is a chart, and the header says whose");
+
+check("the three calls the desk makes are on the exported object",
+  /dockKey,[\s\S]{0,2200}mountCellPickers, adoptChart, targetChart, chartOfCell,/.test(TOOLS),
+  "ui.x = x is this file's private object - app.js holds window.AurionChartUI, "
+  + "and every one of its calls is guarded, so an unexported helper failed in silence");
+
+check("and none of them is left only on the private object",
+  !/\n\s*ui\.adoptChart = adoptChart;/.test(TOOLS)
+  || /mountCellPickers, adoptChart, targetChart, chartOfCell,/.test(TOOLS));
+
+check("with nothing to offer there is no instrument drawer",
+  /function pickerUseful\(\)/.test(TOOLS)
+  && /return have > shown;/.test(TOOLS)
+  && /if \(!useful\) \{[\s\S]{0,260}is-plain/.test(TOOLS),
+  "four attached charts in four frames is a drawer whose every row is disabled");
+
+check("but the name is still written",
+  /is-plain[\s\S]{0,200}sympick-cur[\s\S]{0,60}host\.dataset\.value/.test(TOOLS)
+  && /\.tv-cell-sym\.is-plain \{[\s\S]{0,160}background: none/.test(TVCSS));
+
+check("and the drawer comes back when the desk has more charts than frames",
+  /if \(!have\) return true;/.test(TOOLS),
+  "an empty list is the desk not having answered yet, not an answer");
+
+check("the interval sits at the side of the header, not in the middle of it",
+  /data-cell-sym="\$\{n\}"[\s\S]{0,200}<span class="tv-spacer"><\/span>\s*<select class="ctrl tv-cell-tf"/.test(TOOLS)
+  && !/data-cell-tf="\$\{n\}"[\s\S]{0,900}?<span class="tv-spacer"><\/span>[\s\S]{0,200}?data-cell-replay/.test(TOOLS));
+
+check("the layouts window names the markets it is talking about",
+  /const onStage = \[\.\.\.document\.querySelectorAll\(".tv-cell:not\(\[hidden\]\) \[data-cell-sym\]"\)\]/.test(TOOLS)
+  && /class="tvl-chip"/.test(TOOLS)
+  && /\.tvl-head \{/.test(TVCSS) && /\.tvl-chip \{/.test(TVCSS));
+
 console.log(`\n${bad ? bad + " failed" : "all good"}`);
 process.exit(bad ? 1 : 0);
