@@ -183,11 +183,20 @@ check("leaving the workspace sweeps what the chart parented to <body>",
 
 check("...and the sweep takes the settings menu and the clock",
   (() => {
+    /* To the end of the function, not a fixed number of characters -
+       a comment added inside it must not fail this check. */
     const i = TOOLS.indexOf("function sweepFloating()");
-    const b = TOOLS.slice(i, i + 400);
+    const b = TOOLS.slice(i, TOOLS.indexOf("\n  }", i));
     /* The replay dialog used to be swept here too; it has been
-       deleted, so there is nothing left of it to sweep. */
+       deleted, so there is nothing left of it to sweep.
+
+       The tool-group flyout and the tools panel DO go here now.
+       Both are anchored to a button in the rail by absolute
+       coordinates and neither lives inside the stage, so changing
+       the arrangement moved the rail out from under them and left a
+       sheet of tool names floating over the charts. */
     return i > 0 && /closeMenu\(\);/.test(b) && /stopClock\(\);/.test(b)
+      && /closeFlyout\(\);/.test(b) && /showKit\(false\)/.test(b)
       && !/tvr-modal/.test(TOOLS);
   })(),
   "the menu is appended to the document, so a stage rebuild does not remove it");

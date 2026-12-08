@@ -256,9 +256,17 @@ const lift = (name) => {
   const make = (S, feat = true) => {
     const sent = [];
     S.chart = { setLiveSignals: (rows) => sent.push(rows) };
-    const fn = new Function("S", "licFeat",
-      lift("applyLiveSignals") + "\nreturn applyLiveSignals;")(S, () => feat);
-    return { fn, sent, S };
+    /* The forming layer is pushed to the pane in front of the trader
+       AND fanned out to any other pane in the arrangement showing the
+       same market, so a split stage is not one live chart and three
+       dead ones. The fan-out is lifted alongside, with a document
+       holding whatever cells this case set up (none, by default). */
+    const cells = (S.__cells || []).slice();
+    const doc = { querySelectorAll: () => cells };
+    const fn = new Function("S", "licFeat", "document",
+      lift("fanOutLiveSignals") + "\n" +
+      lift("applyLiveSignals") + "\nreturn applyLiveSignals;")(S, () => feat, doc);
+    return { fn, sent, S, cells };
   };
   const mark = (sym, tf) => ({
     symbol: sym, timeframe: tf, time: at(299),
@@ -303,11 +311,62 @@ const lift = (name) => {
   {
     // No chart on screen at all: the message must be harmless.
     let threw = "";
-    const fn = new Function("S", "licFeat",
+    const fn = new Function("S", "licFeat", "document",
+      lift("fanOutLiveSignals") + "\n" +
       lift("applyLiveSignals") + "\nreturn applyLiveSignals;")(
-      { symbol: "EURUSD", timeframe: "M15", signalsEnabled: true, showSignals: true }, () => true);
+      { symbol: "EURUSD", timeframe: "M15", signalsEnabled: true, showSignals: true }, () => true,
+      { querySelectorAll: () => [] });
     try { fn(mark("EURUSD", "M15")); } catch (e) { threw = String(e && e.message); }
     check("a reading that arrives with no chart open is ignored quietly", threw === "" || threw);
+  }
+
+  /* ---- a split stage is not one live chart and three dead ones ------
+   *
+   * Reported: open a symbol from the EA list, split the stage, and the
+   * pane you arrived on reads the market while the ones the layout
+   * added show nothing. Live analysis was pushed to S.chart and only
+   * to S.chart, so the companion panes never heard a forming mark even
+   * when they were showing the very same instrument. */
+  {
+    const pane = (key, on) => {
+      const got = [];
+      return {
+        _splitKey: key, _signalsOn: on,
+        _splitChart: { setLiveSignals: (rows) => got.push(rows) },
+        got,
+      };
+    };
+    const same = pane("EURUSD.M15", true);
+    const other = pane("XAUUSD.M15", true);
+    const muted = pane("EURUSD.M15", false);
+    const { fn } = make({
+      symbol: "EURUSD", timeframe: "M15", signalsEnabled: true, showSignals: true,
+      __cells: [same, other, muted],
+    });
+    fn(mark("EURUSD", "M15"));
+    check("a companion pane on the same market gets the forming layer too",
+      same.got.length === 1 && same.got[0].length === 1);
+    check("a pane showing a different market is cleared, not left stale",
+      other.got.length === 1 && other.got[0].length === 0);
+    check("and a pane with its own signals switch off is left alone",
+      muted.got.length === 0);
+  }
+  {
+    /* The off switch has to reach them as well, or the marks that are
+       already on a companion pane stay there and read as a switch
+       that does nothing. */
+    const got = [];
+    const cell = {
+      _splitKey: "EURUSD.M15", _signalsOn: true,
+      _splitChart: { setLiveSignals: (rows) => got.push(rows) },
+    };
+    const { fn } = make({
+      symbol: "EURUSD", timeframe: "M15", signalsEnabled: false, showSignals: true,
+      __cells: [cell],
+    });
+    fn(mark("EURUSD", "M15"));
+    check("turning signals off clears every pane, not just the selected one",
+      got.length === 1 && got[0].length === 0);
   }
 }
 

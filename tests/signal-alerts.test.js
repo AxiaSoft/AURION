@@ -132,7 +132,7 @@ check("it is toned as a caution, not as a failure and not in --faint", () => {
 /* ================= 3. the stack itself ============================== */
 
 check("anything that adds a card un-hides the stack", () => {
-  for (const fn of ["function pushSignalCard(sig) {", "function pushTradeCard(t) {"]) {
+  for (const fn of ["function pushSignalCard(sig) {", "function pushTradeCard(t, opts) {"]) {
     const body = APP.slice(APP.indexOf(fn), APP.indexOf(fn) + 1400);
     must(/stack\.hidden = false/.test(body), fn + " leaves the stack hidden");
   }
@@ -147,7 +147,7 @@ check("and the stack is hidden again exactly when it empties", () => {
      protected is unchanged: whatever removes the last card must put the
      stack back to hidden, or an invisible fixed box keeps eating
      clicks over the page. */
-  const card = slice("function pushTradeCard(t) {", "function notifyHostTrade(t)");
+  const card = slice("function pushTradeCard(t, opts) {", "function notifyHostTrade(t)");
   must(/autoDismiss\(card\)/.test(card), "a trade card is not on the shared clock");
   const body = slice("function autoDismiss(el, ms, onExpire) {", "function noticeSound(");
   must(/if \(stack && stack\.children\.length === 0\) stack\.hidden = true/.test(body),

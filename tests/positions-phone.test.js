@@ -130,8 +130,22 @@ const fast = paint.slice(paint.indexOf("box.dataset.sig === sig"),
   paint.indexOf("box.dataset.sig = sig;"));
 ok(fast.length > 0 && !/innerHTML/.test(fast),
   "the per-tick path does not rebuild markup, so data-l is never lost");
-ok(/positionsListHtml\(rows, \[\]\)/.test(paint),
+ok(/positionsListHtml\(rows, ord\)/.test(paint),
   "a changed book is rebuilt through the one shared list builder");
+/* ---- and the resting orders go through it too ----------------------
+   Reported: a planted entry point showed on the chart page's panel
+   and nowhere else, so the desk's own card said "no positions" over
+   a book that had three orders waiting in it. The orders are a
+   fourth argument now rather than the literal [] that used to be
+   passed at every call site. */
+ok(/function paintPositions\(boxId, rows, closable, ord\)/.test(app),
+  "paintPositions takes the order book as well as the positions");
+ok(!/positionsListHtml\((?:rows|allPositions\(\)), \[\]\)/.test(app),
+  "no caller still hard-codes an empty order book");
+ok(/!rows\.length && !ord\.length/.test(paint),
+  "the empty state waits for BOTH lists to be empty");
+ok(/dataset\.sig/.test(paint) && /ord/.test(paint.slice(0, paint.indexOf("box.dataset.sig === sig"))),
+  "a new or re-priced order changes the signature, so it forces a rebuild");
 
 /* ---------- every one of the three cards, not just the one ---------- */
 /* The Command Centre's, the Markets page's and the Execution one's.
@@ -213,14 +227,15 @@ ok(/function posCardHead\(/.test(app), "there is one card-header builder");
      comparison passes loudest exactly when the call has been
      deleted. Assert it exists first. */
   const armAt = app.indexOf("armCardFlatten(box, rows.length)");
-  const emptyAt = app.indexOf("if (!rows.length) {", app.indexOf("function paintPositions("));
+  const emptyAt = app.indexOf("if (!rows.length && !ord.length) {",
+    app.indexOf("function paintPositions("));
   ok(armAt >= 0, "the repaint arms the control");
   ok(armAt >= 0 && emptyAt >= 0 && armAt < emptyAt,
     "armed before the empty-book early return, or an emptied book leaves it live");
 }
 
 /* ---------- the markets copy gets the same treatment ---------- */
-ok(/id="mk-pos">\$\{allPositions\(\)\.length/.test(app.replace(/\s+/g, " ")) &&
+ok(/id="mk-pos">\$\{\(allPositions\(\)\.length \|\| allOrders\(\)\.length\)/.test(app.replace(/\s+/g, " ")) &&
    /pos-pane/.test(app.slice(app.indexOf('id="mk-pos"'), app.indexOf('id="mk-pos"') + 260)),
   "the markets view's copy is the same pane, not a leftover table");
 

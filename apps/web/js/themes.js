@@ -512,6 +512,50 @@
      brighter than blue, and a navy panel would otherwise be called light. */
   function luma(c) { return (0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]) / 255; }
 
+  /**
+   * A candle colour, made readable on a near-white card.
+   *
+   * The pair is chosen against whichever desk the trader was looking at,
+   * and a colour picked on a near-black panel can be invisible on a white
+   * one - white being the extreme case, and the one that was reported:
+   * "in light mode, if there is white in the candle, make it black
+   * automatically".
+   *
+   * The hue is kept and only the brightness is walked down, so a pale
+   * gold stays gold and a pale blue stays blue; they simply get dark
+   * enough to see. A colour with no hue left to keep - white and the
+   * greys near it - lands on near-black, because there is nothing else
+   * for it to become.
+   *
+   * Only the light cut is touched. On a dark desk the colour is returned
+   * exactly as it was chosen.
+   */
+  var LIGHT_CANDLE_MAX_LUMA = 0.62;   /* above this it is too pale to read */
+  var LIGHT_CANDLE_TARGET  = 0.42;    /* where a pale colour is taken to */
+
+  function readableOnLight(c) {
+    if (!c) return c;
+    if (!isLightCut()) return c;
+    var l = luma(c);
+    if (l <= LIGHT_CANDLE_MAX_LUMA) return c;
+
+    /* How much colour is actually present. A near-grey has none, so there
+       is no hue to preserve and it simply becomes near-black. */
+    var max = Math.max(c[0], c[1], c[2]);
+    var min = Math.min(c[0], c[1], c[2]);
+    var chroma = max === 0 ? 0 : (max - min) / max;
+    if (chroma < 0.12) return [26, 26, 28];
+
+    /* Scale towards black by the ratio the luma has to travel, which
+       preserves the ratios between the channels and so the hue. */
+    var k = LIGHT_CANDLE_TARGET / l;
+    return [
+      Math.max(0, Math.min(255, Math.round(c[0] * k))),
+      Math.max(0, Math.min(255, Math.round(c[1] * k))),
+      Math.max(0, Math.min(255, Math.round(c[2] * k))),
+    ];
+  }
+
   /** Turn the three chosen colours into the variables the desk actually uses. */
   function colourCss(colours) {
     var out = "";
@@ -555,9 +599,13 @@
     /* The direction pair. --ok and --bad already resolve to these two in
        the base sheet, so recolouring the candles also recolours every
        profit and loss figure on the desk - which is the point: a trader
-       who changed "up" to blue should not still be reading green P/L. */
-    var cu = hexToRgb(colours.candle_up);
-    var cd = hexToRgb(colours.candle_down);
+       who changed "up" to blue should not still be reading green P/L.
+
+       Darkened when the desk is light: see readableOnLight. A white
+       candle is invisible on a white card, and the trader who picked it
+       picked it against a near-black panel. */
+    var cu = readableOnLight(hexToRgb(colours.candle_up));
+    var cd = readableOnLight(hexToRgb(colours.candle_down));
     if (cu) out += "--candle-up:" + rgbToHex(cu) + ";";
     if (cd) out += "--candle-down:" + rgbToHex(cd) + ";";
 
@@ -691,7 +739,7 @@
 
      A light desk is not a blank canvas.
 
-     Page, panel and ink colours, the candle pair, the visual effect and the
+     Page, panel and ink colours, the visual effect and the
      six surface knobs are all tuned per theme against a near-white
      background, and that background leaves almost no room. Darkening a
      panel a shade on a dark desk costs nothing; the same move on a light
@@ -707,7 +755,21 @@
      comes back exactly as it was on the way out. Nothing is deleted and
      nothing has to be re-chosen. */
 
-  var LIGHT_EDITABLE = ["accent", "font", "bg", "wall"];
+  /* The candle pair is editable in both cuts.
+     
+     It used to be held back with the panel and ink colours, and that was
+     wrong for one reason the others do not share: the candle pair is not
+     a surface, it is data. A trader who cannot separate the shipped green
+     from the shipped red chose their own pair precisely so they could
+     read a chart, and taking it away on a light desk takes away the
+     reading, not a decoration. Reported as "I switch to light and back to
+     dark and my coloured candles are green and red again" - the pair was
+     never deleted, it was suppressed on the read path in light, and the
+     canvas then kept the suppressed pair on the way back.
+     
+     What a light desk does need is legibility, and that is handled by
+     readableOnLight() below rather than by refusing the choice. */
+  var LIGHT_EDITABLE = ["accent", "font", "bg", "wall", "candle_up", "candle_down"];
 
   /** Is the desk in the cut where personalisation is held back? */
   function lightLocked() { return isLightCut(); }
