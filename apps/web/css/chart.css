@@ -3676,3 +3676,95 @@ body.tv-rowdrag .tv-stage, body.tv-rowdrag .tv-dock { pointer-events: none }
   }
   html[dir="rtl"] .tv-dock { margin: var(--tv-gap) 0 var(--tv-gap) var(--tv-gap) }
 }
+
+/* ---- Glisse Liquid Glass Optics for Chart Workspace Chrome ------------
+   Applies pure GPU-composited Glisse directional specular rims and frosted
+   glass to the chart workspace's chrome, floating menus, rails and docks
+   across all Liquid Glass themes (while Relief `neu` and Velvet `clay` stay
+   solid/embossed, nested chrome bars avoid double backdrop readbacks, and
+   `.tv-stage` canvas pan performance & opaque mode stay untouched). */
+html[data-skin="neu"] .tv,
+html[data-skin="clay"] .tv {
+  background: rgb(var(--s3));
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+html[data-skin="neu"] .tv-top,
+html[data-skin="neu"] .tv-rail,
+html[data-skin="neu"] .tv-status,
+html[data-skin="neu"] .tv-posdock,
+html[data-skin="neu"] .tv-dock,
+html[data-skin="neu"] .tv-menu,
+html[data-skin="neu"] .tv-flyout,
+html[data-skin="neu"] .tv-kit {
+  background: rgb(var(--s3));
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  box-shadow: var(--neu-out-sm);
+}
+html[data-skin="clay"] .tv-top,
+html[data-skin="clay"] .tv-rail,
+html[data-skin="clay"] .tv-status,
+html[data-skin="clay"] .tv-posdock,
+html[data-skin="clay"] .tv-dock,
+html[data-skin="clay"] .tv-menu,
+html[data-skin="clay"] .tv-flyout,
+html[data-skin="clay"] .tv-kit {
+  background: rgb(var(--s5));
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  box-shadow: var(--clay-in), var(--clay-out);
+}
+
+html[data-glisse="1"] .tv {
+  --tv-veil: rgb(var(--s6) / calc(var(--lg-alpha, .62) * 1.10));
+  --tv-veil-deep: rgb(var(--s4) / calc(var(--lg-alpha, .62) * 1.16));
+  border-color: var(--lg-edge-mid, rgba(255,255,255,.13));
+  box-shadow:
+    inset 0 1px 0.5px var(--lg-lip-top, rgba(255,255,255,.32)),
+    var(--lg-drop-soft, 0 12px 38px rgba(0,0,0,.34));
+  backdrop-filter: blur(var(--lg-blur-md, 15px)) var(--lg-filter, var(--lg-finish, saturate(138%)));
+  -webkit-backdrop-filter: blur(var(--lg-blur-md, 15px)) var(--lg-filter, var(--lg-finish, saturate(138%)));
+}
+
+html[data-glisse="1"] .tv-top,
+html[data-glisse="1"] .tv-rail,
+html[data-glisse="1"] .tv-status,
+html[data-glisse="1"] .tv-posdock,
+html[data-glisse="1"] .tv-dock {
+  background: var(--tv-veil);
+  box-shadow:
+    inset 0 1px 0.5px var(--lg-lip-top, rgba(255,255,255,.30)),
+    inset 0 -0.5px 0.5px var(--lg-lip-bot, rgba(255,255,255,.08)),
+    0 6px 20px rgba(0,0,0,.18);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+html[data-glisse="1"] .tv-menu,
+html[data-glisse="1"] .tv-flyout,
+html[data-glisse="1"] .tv-kit {
+  border-color: transparent;
+  background:
+    linear-gradient(180deg,
+      rgb(var(--s8) / min(.90, calc(var(--lg-alpha, .62) * 1.24 + .08))),
+      rgb(var(--s5) / min(.86, calc(var(--lg-alpha, .62) * 1.16 + .08)))) padding-box,
+    var(--lg-rim-border, linear-gradient(135deg, rgba(255,255,255,.36), rgba(255,255,255,.08), rgba(255,255,255,.22))) border-box;
+  box-shadow:
+    inset 0 1px 0.5px var(--lg-lip-top, rgba(255,255,255,.36)),
+    inset 0 -1px 0.5px var(--lg-lip-bot, rgba(255,255,255,.10)),
+    0 20px 52px rgba(0,0,0,.46);
+  backdrop-filter: blur(var(--lg-blur-lg, 20px)) var(--lg-filter, var(--lg-finish, saturate(140%)));
+  -webkit-backdrop-filter: blur(var(--lg-blur-lg, 20px)) var(--lg-filter, var(--lg-finish, saturate(140%)));
+}
+
+html[data-glisse="1"] .tv-seg,
+html[data-glisse="1"] .tv-round,
+html[data-glisse="1"] .tv-cell-maxfloat,
+html[data-glisse="1"] .tvo-choice,
+html[data-glisse="1"] .tvm-choice {
+  box-shadow:
+    inset 0 1px 0.5px var(--lg-field-lip, rgba(255,255,255,.24)),
+    0 2px 8px rgba(0,0,0,.16);
+}
+

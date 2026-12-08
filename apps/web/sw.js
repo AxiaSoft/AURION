@@ -1,4 +1,4 @@
-const CACHE = "aurion-shell-v244"; // bumped from aurion-shell-v243 for Glisse SPA
+const CACHE = "aurion-shell-v245"; // bumped from aurion-shell-v243
 
 self.addEventListener("install", (event) => {
   event.waitUntil(self.skipWaiting());

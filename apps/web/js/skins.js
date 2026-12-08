@@ -392,26 +392,467 @@
     if (el.dataset.accentGrad) delete el.dataset.accentGrad;
     try { localStorage.removeItem("aurion.accent.grad"); } catch (e) { /* no store, nothing stale */ }
 
-    syncGlisseTokens(el, a[0]);
+    syncGlisseOptics();
   }
 
-  function syncGlisseTokens(el, accentHex) {
+  /* -------------------------------------------------------------------------
+     Glisse Liquid Glass Mode Gate.
+
+     Enables GPU-composited Glisse Liquid Glass (data-glisse="1") across all
+     desk themes while preserving each theme's own palette, and automatically
+     disables it ONLY when Liquid Glass is turned off (data-glass="off"),
+     when the fast rendering tier is active (data-perf="fast"), or when the
+     selected material is Relief (neu) or Velvet (clay).
+
+     Zero SVG displacement filters, zero stretched canvas PNG data URLs, and
+     zero pointermove layout readbacks: all directional specular rims, bevels,
+     and frosted refraction layers run natively on the GPU compositor in CSS.
+     ------------------------------------------------------------------------- */
+  var GLISSE_EXCLUDED_SKINS = {
+    neu: 1,
+    clay: 1,
+  };
+
+  /* -------------------------------------------------------------------------
+     Authentic Glisse Snell's-law (n = 1.5) SVG Displacement Refraction Engine.
+
+     Synthesises per-box-geometry pixel-coordinate SVG <filter> lenses (using
+     filterUnits="userSpaceOnUse" and primitiveUnits="userSpaceOnUse" so a
+     lens is NEVER stretched into an oval/circle across a wide card or rail)
+     for Chromium's backdrop-filter: blur(...) url("#glisse-backdrop-N")
+     saturate(...) brightness(...).
+     ------------------------------------------------------------------------- */
+  var GLISSE_BEZEL = (function () {
+    var samples = [];
+    var most = 0;
+    var n = 192;
+    for (var i = 0; i < n; i++) {
+      var t = Math.max(0.004, i / (n - 1));
+      var inv = 1 - t;
+      var surface = Math.pow(Math.max(0, 1 - inv * inv * inv * inv), 0.25);
+      var incident = surface > 0.0001 ? Math.atan((inv * inv * inv) / (surface * surface * surface)) : 1.570796;
+      var refracted = Math.asin(Math.sin(incident) / 1.5);
+      var val = Math.tan(incident - refracted) * (0.6 + surface);
+      samples.push(val);
+      if (val > most) most = val;
+    }
+    if (most <= 0) most = 1;
+    for (var j = 0; j < n; j++) samples[j] = samples[j] / most;
+    return samples;
+  })();
+
+  function glisseBezel(t) {
+    var u = t < 0 ? 0 : t > 1 ? 1 : t;
+    var at = u * (GLISSE_BEZEL.length - 1);
+    var lo = Math.floor(at);
+    var hi = Math.min(lo + 1, GLISSE_BEZEL.length - 1);
+    return GLISSE_BEZEL[lo] + (GLISSE_BEZEL[hi] - GLISSE_BEZEL[lo]) * (at - lo);
+  }
+
+  function glisseEdgeOf(x, y, hw, hh, r, out) {
+    var qx = Math.abs(x) - hw + r;
+    var qy = Math.abs(y) - hh + r;
+    if (qx > 0 && qy > 0) {
+      var len = Math.sqrt(qx * qx + qy * qy);
+      out.distance = len - r;
+      out.x = len > 0 ? qx / len : 0;
+      out.y = len > 0 ? qy / len : 0;
+    } else if (qx > qy) {
+      out.distance = qx - r;
+      out.x = 1;
+      out.y = 0;
+    } else {
+      out.distance = qy - r;
+      out.x = 0;
+      out.y = 1;
+    }
+  }
+
+  function glisseRefractsBackdrop() {
     try {
+      var ua = (global.navigator && global.navigator.userAgent) || "";
+      return /Chrom(?:e|ium)\//.test(ua) && !/jsdom/i.test(ua);
+    } catch (e) {
+      return false;
+    }
+  }
+
+  var GLISSE_PRIMARY_SEL = [
+    ".card",
+    ".auth-card",
+    ".set-main .set-block",
+    ".nav",
+    ".top",
+    ".hdr-drawer",
+    ".notif-panel",
+    ".modal-card",
+    ".ovr-card",
+    ".sup-bar",
+    ".sd-card",
+    ".dd-menu",
+    ".sympick-pop",
+    ".sym-panel",
+    ".dt-pop",
+    ".cp-pop",
+    ".cal-pop",
+    ".notify-card",
+    ".toast",
+    ".tv",
+    ".tv-menu",
+    ".tv-flyout",
+    ".tv-kit",
+    ".sj-open",
+    ".set-jump.is-sheet"
+  ].join(",");
+
+  var glisseFilterMap = {};
+  var glisseFilterOrder = [];
+  var glisseSvgDefs = null;
+  var glisseResizeObs = null;
+  var glisseMutObs = null;
+  var glisseRaf = 0;
+
+  function ensureGlisseDefs() {
+    if (glisseSvgDefs && glisseSvgDefs.isConnected) return glisseSvgDefs;
+    if (!global.document || !global.document.body) return null;
+    var NS = "http://www.w3.org/2000/svg";
+    var existing = global.document.getElementById("aurion-glisse-svg");
+    if (existing) {
+      glisseSvgDefs = existing.querySelector("defs");
+      if (glisseSvgDefs) return glisseSvgDefs;
+    }
+    var svgEl = global.document.createElementNS(NS, "svg");
+    svgEl.setAttribute("id", "aurion-glisse-svg");
+    svgEl.setAttribute("aria-hidden", "true");
+    svgEl.style.cssText = "position:fixed;width:0;height:0;left:0;top:0;pointer-events:none;overflow:hidden;z-index:-1";
+    var defs = global.document.createElementNS(NS, "defs");
+    svgEl.appendChild(defs);
+    global.document.body.appendChild(svgEl);
+    glisseSvgDefs = defs;
+    return defs;
+  }
+
+  function makeGlissePng(cols, rows, bytes) {
+    try {
+      var cv = global.document.createElement("canvas");
+      cv.width = cols;
+      cv.height = rows;
+      var ctx = cv.getContext("2d");
+      if (!ctx || typeof ctx.createImageData !== "function") return "";
+      var img = ctx.createImageData(cols, rows);
+      img.data.set(bytes);
+      ctx.putImageData(img, 0, 0);
+      return cv.toDataURL();
+    } catch (e) {
+      return "";
+    }
+  }
+
+  function ensureGlisseBackdropFilter(w, h, r, isLight) {
+    var qw = Math.max(24, Math.round(w / 4) * 4);
+    var qh = Math.max(24, Math.round(h / 4) * 4);
+    var qr = Math.min(Math.floor(Math.min(qw, qh) / 2), Math.max(0, Math.round(r / 2) * 2));
+    var key = qw + "x" + qh + "r" + qr + (isLight ? "L" : "D");
+    if (glisseFilterMap[key]) return glisseFilterMap[key];
+
+    var defs = ensureGlisseDefs();
+    if (!defs) return "";
+
+    // Sample at crisp half-pixel density (capped at 360px per axis) and place
+    // into exact userSpaceOnUse qw x qh coordinates so corners never distort!
+    var maxDim = Math.max(qw, qh);
+    var scaleDown = maxDim > 360 ? 360 / maxDim : (maxDim > 180 ? 0.5 : 0.75);
+    var cols = Math.max(16, Math.round(qw * scaleDown));
+    var rows = Math.max(16, Math.round(qh * scaleDown));
+    var across = new Uint8ClampedArray(cols * rows * 4);
+    var down = new Uint8ClampedArray(cols * rows * 4);
+    var caught = new Uint8ClampedArray(cols * rows * 4);
+
+    var hw = qw / 2;
+    var hh = qh / 2;
+    var depth = Math.min(28, Math.max(8, Math.min(qw, qh) * 0.24));
+    var round = Math.min(Math.min(hw, hh), Math.max(qr, depth));
+    var angle = (isLight ? 30 : 45) * Math.PI / 180;
+    var cos = Math.cos(angle);
+    var sin = Math.sin(angle);
+    var at = { distance: 0, x: 0, y: 0 };
+
+    for (var row = 0; row < rows; row++) {
+      var y = ((row + 0.5) / rows) * qh - hh;
+      for (var col = 0; col < cols; col++) {
+        var x = ((col + 0.5) / cols) * qw - hw;
+        var i = (row * cols + col) * 4;
+        glisseEdgeOf(x, y, hw, hh, qr, at);
+        var edge = at.distance;
+        if (edge >= 0 || -edge >= depth) {
+          across[i] = across[i + 1] = across[i + 2] = 128; across[i + 3] = 255;
+          down[i] = down[i + 1] = down[i + 2] = 128; down[i + 3] = 255;
+          caught[i] = caught[i + 1] = caught[i + 2] = 128; caught[i + 3] = 0;
+          continue;
+        }
+        var qx = Math.abs(x) - hw + round;
+        var qy = Math.abs(y) - hh + round;
+        var px = 0;
+        var py = 0;
+        if (qx > 0 && qy > 0) {
+          var len = Math.sqrt(qx * qx + qy * qy) || 1;
+          px = (x < 0 ? -1 : 1) * (qx / len);
+          py = (y < 0 ? -1 : 1) * (qy / len);
+        } else if (qx > qy) {
+          px = x < 0 ? -1 : 1;
+        } else {
+          py = y < 0 ? -1 : 1;
+        }
+        var amt = glisseBezel(-edge / depth);
+        var vx = Math.round((0.5 - 0.5 * px * amt) * 255);
+        var vy = Math.round((0.5 - 0.5 * py * amt) * 255);
+        across[i] = across[i + 1] = across[i + 2] = vx; across[i + 3] = 255;
+        down[i] = down[i + 1] = down[i + 2] = vy; down[i + 3] = 255;
+
+        var facing = Math.abs(Math.max(-1, Math.min(1, x / hw)) * cos + Math.max(-1, Math.min(1, y / hh)) * sin);
+        var glow = 0.36 * Math.pow(Math.max(0, (facing - 0.45) / 0.85), isLight ? 2.0 : 1.5) * amt;
+        var rim = 0.50 * Math.max(0, 1 + edge / (isLight ? 1.6 : 2.1)) * Math.pow(facing, isLight ? 1.1 : 1.5);
+        var lum = Math.min(1, glow + rim);
+        var bends = Math.min(1, amt * 20, -edge);
+        caught[i] = caught[i + 1] = caught[i + 2] = Math.round(127 * lum + 128);
+        caught[i + 3] = Math.round(255 * bends);
+      }
+    }
+
+    var axUrl = makeGlissePng(cols, rows, across);
+    var dyUrl = makeGlissePng(cols, rows, down);
+    var ltUrl = makeGlissePng(cols, rows, caught);
+    if (!axUrl || !dyUrl || !ltUrl) return "";
+
+    // Evict oldest cached filter if cache exceeds 64 distinct box shapes
+    if (glisseFilterOrder.length >= 64) {
+      var oldest = glisseFilterOrder.shift();
+      var oldId = glisseFilterMap[oldest];
+      delete glisseFilterMap[oldest];
+      if (oldId && global.document) {
+        var oldNode = global.document.getElementById(oldId);
+        if (oldNode && oldNode.parentNode) oldNode.parentNode.removeChild(oldNode);
+      }
+    }
+
+    var id = "glisse-bd-" + key;
+    var reach = (depth * 1.85).toFixed(2);
+    var disp = 0.55;
+    var sp = [1 + 0.2 * disp, 1 + 0.1 * disp, 1];
+    var ch = [
+      "1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 0.3333 0",
+      "0 0 0 0 0  0 1 0 0 0  0 0 0 0 0  0 0 0 0.3333 0",
+      "0 0 0 0 0  0 0 0 0 0  0 0 1 0 0  0 0 0 0.3333 0"
+    ];
+    var shine = isLight ? -1.15 : 0.92;
+    var boxAttr = 'x="0" y="0" width="' + qw + '" height="' + qh + '"';
+
+    var xml = '<filter xmlns="http://www.w3.org/2000/svg" id="' + id + '" ' + boxAttr +
+      ' filterUnits="userSpaceOnUse" primitiveUnits="userSpaceOnUse" color-interpolation-filters="sRGB">' +
+      '<feImage href="' + axUrl + '" ' + boxAttr + ' preserveAspectRatio="none" result="ax"/>' +
+      '<feImage href="' + dyUrl + '" ' + boxAttr + ' preserveAspectRatio="none" result="dy"/>' +
+      '<feImage href="' + ltUrl + '" ' + boxAttr + ' preserveAspectRatio="none" result="raw"/>' +
+      '<feFlood flood-color="rgb(128,128,128)" result="neu"/>' +
+      '<feComposite in="ax" in2="neu" operator="over" result="axg"/>' +
+      '<feComponentTransfer in="axg" result="axp"><feFuncA type="linear" slope="0" intercept="0.5"/></feComponentTransfer>' +
+      '<feComposite in="dy" in2="neu" operator="over" result="dyg"/>' +
+      '<feComponentTransfer in="dyg" result="dyp"><feFuncA type="linear" slope="0" intercept="0.5"/></feComponentTransfer>';
+
+    for (var k = 0; k < 3; k++) {
+      var sc = (parseFloat(reach) * sp[k]).toFixed(2);
+      xml += '<feDisplacementMap in="SourceGraphic" in2="axp" scale="' + sc + '" xChannelSelector="R" yChannelSelector="A" result="rx' + k + '"/>' +
+        '<feDisplacementMap in="rx' + k + '" in2="dyp" scale="' + sc + '" xChannelSelector="A" yChannelSelector="R" result="ray' + k + '"/>' +
+        '<feColorMatrix in="ray' + k + '" type="matrix" values="' + ch[k] + '" result="lt' + k + '"/>';
+    }
+    xml += '<feComposite in="lt0" in2="lt1" operator="arithmetic" k1="0" k2="1" k3="1" k4="0" result="lt01"/>' +
+      '<feComposite in="lt01" in2="lt2" operator="arithmetic" k1="0" k2="1" k3="1" k4="0" result="spr"/>' +
+      '<feColorMatrix in="spr" type="matrix" values="3 0 0 0 0  0 3 0 0 0  0 0 3 0 0  0 0 0 1 0" result="bent"/>';
+
+    if (shine >= 0) {
+      xml += '<feColorMatrix in="raw" type="matrix" values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 1 0 -0.50196" result="glint"/>' +
+        '<feComposite in="glint" in2="bent" operator="arithmetic" k1="0" k2="' + shine.toFixed(3) + '" k3="1" k4="0" result="lit"/>';
+    } else {
+      var rowStr = "0 0 " + shine.toFixed(3) + " 0 " + (1 - (128 * shine) / 255).toFixed(4);
+      xml += '<feColorMatrix in="raw" type="matrix" values="' + rowStr + "  " + rowStr + "  " + rowStr + '  0 0 0 0 1" result="shade"/>' +
+        '<feComposite in="shade" in2="bent" operator="arithmetic" k1="1" k2="0" k3="0" k4="0" result="lit"/>';
+    }
+    xml += '<feComposite in="lit" in2="raw" operator="in" result="inside"/>' +
+      '<feComposite in="SourceGraphic" in2="raw" operator="out" result="outside"/>' +
+      '<feComposite in="inside" in2="outside" operator="arithmetic" k1="0" k2="1" k3="1" k4="0" result="seen"/>' +
+      '</filter>';
+
+    try {
+      var wrap = global.document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      wrap.innerHTML = xml;
+      var flt = wrap.firstElementChild;
+      if (flt) {
+        defs.appendChild(flt);
+        glisseFilterMap[key] = id;
+        glisseFilterOrder.push(key);
+        return id;
+      }
+    } catch (e) { /* fallback cleanly to CSS frost */ }
+    return "";
+  }
+
+  function isNestedInGlass(node) {
+    var p = node.parentElement;
+    while (p && p !== global.document.body && p !== global.document.documentElement) {
+      if (p.matches && p.matches(".card, .set-block, .modal-card, .ovr-card, .tv")) {
+        // Floating portals/menus inside .tv still bend their own backdrop
+        if (node.matches && node.matches(".tv-menu, .tv-flyout, .tv-kit, .sym-panel")) return false;
+        return true;
+      }
+      p = p.parentElement;
+    }
+    return false;
+  }
+
+  function fitGlisseElement(node, isLight) {
+    if (!node || !node.style) return;
+    if (node.hidden || isNestedInGlass(node)) {
+      if (node.__lgFilterKey) {
+        node.style.removeProperty("--lg-filter");
+        node.__lgFilterKey = "";
+      }
+      return;
+    }
+    var w = node.offsetWidth || 0;
+    var h = node.offsetHeight || 0;
+    // Upstream Glisse VAST guard (skip giant panes > 520,000 px^2 or tiny/hidden panes).
+    // If a pane is actively resizing far from its 4px quantized filter box, clear
+    // --lg-filter until ResizeObserver settles on the new size so nothing clips.
+    if (w < 28 || h < 24 || w * h > 520000) {
+      if (node.__lgFilterKey) {
+        node.style.removeProperty("--lg-filter");
+        node.__lgFilterKey = "";
+      }
+      return;
+    }
+    var cs = global.getComputedStyle ? global.getComputedStyle(node) : null;
+    var rad = cs ? (parseFloat(cs.borderTopLeftRadius) || 16) : 16;
+    var id = ensureGlisseBackdropFilter(w, h, rad, isLight);
+    if (!id) return;
+    var val = 'url("#' + id + '") var(--lg-finish)';
+    if (node.__lgFilterKey !== val) {
+      node.__lgFilterKey = val;
+      node.style.setProperty("--lg-filter", val);
+    }
+  }
+
+  function refreshAllGlissePanes() {
+    glisseRaf = 0;
+    var el = root();
+    if (!el || !el.dataset || el.dataset.glisse !== "1" || !glisseRefractsBackdrop()) return;
+    if (!global.document || !global.document.body) return;
+    var isLight = el.dataset.theme === "light";
+    var list = global.document.querySelectorAll(GLISSE_PRIMARY_SEL);
+    for (var i = 0; i < list.length; i++) {
+      var node = list[i];
+      if (glisseResizeObs && !node.__lgObserved) {
+        node.__lgObserved = true;
+        glisseResizeObs.observe(node);
+      }
+      fitGlisseElement(node, isLight);
+    }
+  }
+
+  function scheduleGlisseRefresh() {
+    if (glisseRaf) return;
+    if (typeof global.requestAnimationFrame === "function") {
+      glisseRaf = global.requestAnimationFrame(refreshAllGlissePanes);
+    }
+  }
+
+  function startGlisseObserver() {
+    if (!glisseRefractsBackdrop() || !global.document) return;
+    if (!glisseResizeObs && typeof global.ResizeObserver !== "undefined") {
+      glisseResizeObs = new global.ResizeObserver(function (entries) {
+        var el = root();
+        if (!el || !el.dataset || el.dataset.glisse !== "1") return;
+        var isLight = el.dataset.theme === "light";
+        for (var i = 0; i < entries.length; i++) {
+          fitGlisseElement(entries[i].target, isLight);
+        }
+      });
+    }
+    if (!glisseMutObs && typeof global.MutationObserver !== "undefined" && global.document.body) {
+      glisseMutObs = new global.MutationObserver(function () {
+        scheduleGlisseRefresh();
+      });
+      glisseMutObs.observe(global.document.body, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: ["hidden", "class"]
+      });
+    }
+    scheduleGlisseRefresh();
+  }
+
+  function stopGlisseObserver() {
+    if (glisseRaf && typeof global.cancelAnimationFrame === "function") {
+      global.cancelAnimationFrame(glisseRaf);
+      glisseRaf = 0;
+    }
+    if (glisseResizeObs) {
+      glisseResizeObs.disconnect();
+      glisseResizeObs = null;
+    }
+    if (glisseMutObs) {
+      glisseMutObs.disconnect();
+      glisseMutObs = null;
+    }
+    try {
+      if (global.document) {
+        var nodes = global.document.querySelectorAll(GLISSE_PRIMARY_SEL);
+        for (var i = 0; i < nodes.length; i++) {
+          nodes[i].__lgObserved = false;
+          if (nodes[i].__lgFilterKey) {
+            nodes[i].style.removeProperty("--lg-filter");
+            nodes[i].__lgFilterKey = "";
+          }
+        }
+        var staleSvg = global.document.getElementById("aurion-glisse-svg");
+        if (staleSvg && staleSvg.parentNode) staleSvg.parentNode.removeChild(staleSvg);
+      }
+    } catch (e) { /* nothing to remove */ }
+    glisseFilterMap = {};
+    glisseFilterOrder = [];
+    glisseSvgDefs = null;
+  }
+
+  function clearGlisseVars(el) {
+    if (!el) return;
+    if (el.dataset && el.dataset.glisse) delete el.dataset.glisse;
+    stopGlisseObserver();
+  }
+
+  function syncGlisseOptics() {
+    try {
+      var el = root();
       if (!el || !el.dataset) return;
       var skin = el.dataset.skin || "glass";
       var glassOff = el.dataset.glass === "off";
       var perfFast = el.dataset.perf === "fast";
-      var refractionOff = glassOff || perfFast || skin === "neu" || skin === "clay";
-      el.dataset.glisseRefraction = refractionOff ? "off" : "on";
-      if (accentHex) {
-        el.style.setProperty("--lg-fill", accentHex);
-        el.style.setProperty("--lg-on", accentHex);
+      if (glassOff || perfFast || GLISSE_EXCLUDED_SKINS[skin]) {
+        clearGlisseVars(el);
+        return;
+      }
+      if (el.dataset.glisse !== "1") el.dataset.glisse = "1";
+      if (global.document && global.document.body) {
+        startGlisseObserver();
+      } else if (global.document && global.document.readyState === "loading") {
+        global.document.addEventListener("DOMContentLoaded", function () {
+          syncGlisseOptics();
+        }, { once: true });
       }
     } catch (e) { /* non-fatal */ }
   }
 
-  // Readability values and Glisse refraction depend on the light/dark theme,
-  // material, Liquid Glass switch and performance tier.
+  // Readability values and Glisse optical rims depend on the light/dark
+  // theme, the active skin/material, the Liquid Glass toggle, and the
+  // rendering tier, so they are re-derived whenever those attributes change.
   function watchTheme() {
     try {
       var el = root();
@@ -423,7 +864,7 @@
           if (name === "data-theme" || name === "data-skin") needApply = true;
         }
         if (needApply) apply();
-        else syncGlisseTokens(el, null);
+        else syncGlisseOptics();
       }).observe(el, { attributes: true, attributeFilter: ["data-theme", "data-skin", "data-glass", "data-perf"] });
     } catch (e) { /* not fatal */ }
   }

@@ -1,12 +1,9 @@
 {
   "name": "aurion",
   "private": true,
-  "description": "AURION — run the desk from the repo root",
+  "description": "AURION \u2014 run the desk from the repo root",
   "scripts": {
     "start": "node backend/src/index.js",
-    "build:desk": "node scripts/build-desk.mjs",
-    "dev:desk": "node scripts/build-desk.mjs --watch",
-    "typecheck:desk": "tsc --noEmit",
     "engine": "python engine/main.py --host 127.0.0.1 --port 18765",
     "test:enginelight": "node tests/engine-light.test.js",
     "test:buildpy": "node tests/msi-build-python.test.js",
@@ -193,15 +190,8 @@
     "test:moneydash": "node tests/money-rewrite-and-dashes.test.cjs"
   },
   "devDependencies": {
-    "@types/react": "^19.3.3",
-    "@types/react-dom": "^19.3.0",
     "acorn": "^8.12.1",
     "acorn-walk": "^8.3.5",
-    "esbuild": "^0.28.2",
-    "glisse": "^1.0.2",
-    "jsdom": "^24.1.0",
-    "react": "^19.3.1",
-    "react-dom": "^19.3.1",
-    "typescript": "^7.0.2"
+    "jsdom": "^24.1.0"
   }
 }
