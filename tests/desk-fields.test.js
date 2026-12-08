@@ -179,10 +179,10 @@ const SEARCHES = [
   ["prop guide", appJs, 'id="prop-guide-q"'],
   ["EA chart grid", appJs, 'id="ch-q"'],
   ["terminal filter", appJs, 'id="log-q"'],
-  /* The instrument drawer's field. Its id is passed in now - the
-     instrument sheet and the interval sheet are one renderer - so the
-     box is found by that renderer's own search band. */
-  ["chart picker drawer", chartJs, 'o.searchId || "tv-pick-q"'],
+  /* The chart page's instrument drawer is not listed here any more,
+     and that is the point: it is the desk's own picker now, mounted
+     into the chart headers, so its search box is the markets
+     picker's - already checked above as "markets instrument". */
   ["chart indicator menu", chartJs, 'id="tv-ind-q"'],
 ];
 

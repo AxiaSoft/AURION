@@ -156,14 +156,20 @@ check("each chart carries its own instrument and interval",
     return /data-cell-sym="\$\{n\}"/.test(top) && /data-cell-tf="\$\{n\}"/.test(top);
   })());
 
-check("the instrument opens the searchable list, not a drop-down of everything",
-  /function openCellSymbols/.test(TOOLS) && /pickSymbolsHtml\(q \|\| "", mine, taken\)/.test(TOOLS));
-/* And the interval opens the same sheet, rather than the operating
-   system's own list: asked for as "make these two drawers the ones
-   the markets section has". */
-check("the interval opens that same drawer",
-  /function openCellTimeframes\(btn\)/.test(TOOLS)
-  && /pickTimeframesHtml\(btn\.dataset\.value \|\| ""\)/.test(TOOLS));
+/* The desk's drawer, not a drawer built for this page. Reported in
+   those words: the chart page does not use the drawer system the
+   desk already has. The header carries a mount and the desk fills it
+   with the markets picker. */
+check("the instrument is the desk's own searchable picker",
+  /function mountCellPickers/.test(TOOLS)
+  && /ctx\.mountPicker\(host, \{/.test(TOOLS)
+  && !/function pickSymbolsHtml/.test(TOOLS));
+/* And the interval is the desk's standard dropdown, which it gets by
+   being a real <select> the desk upgrades. */
+check("the interval is the desk's standard dropdown",
+  /<select class="ctrl tv-cell-tf"/.test(TOOLS)
+  && /ctx\.enhance\(sel\.parentNode \|\| sel\)/.test(TOOLS)
+  && !/function openCellTimeframes/.test(TOOLS));
 
 check("changing the main chart's instrument re-charts the desk",
   /if \(symbol !== ui\.ctx\.symbol && ui\.ctx\.onSymbol\) ui\.ctx\.onSymbol\(symbol\)/.test(TOOLS));

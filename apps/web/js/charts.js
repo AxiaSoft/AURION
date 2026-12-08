@@ -4286,12 +4286,37 @@ class CandleChart {
        * profile, and the two ends carry a dot each so they can be
        * found and grabbed. */
       if (a && b && d.vpLine !== false) {
+        /* Precisely, which it was not.
+         *
+         * Reported: "the line drawn with the volume profile has to be
+         * more exact." Three things were making it approximate:
+         * setLineDash([]) ran AFTER the stroke, so the segment was
+         * painted with whatever dash pattern the drawing's style
+         * carried - a dashed line cannot mark a level to the pixel;
+         * the alpha was knocked back to 0.9, which softens a
+         * one-pixel line into a two-pixel smear; and the endpoints
+         * came through at fractional device coordinates, so a
+         * horizontal cut landed half on one row of pixels and half on
+         * the next. Dash off and alpha full before the stroke, the
+         * ends snapped to the pixel grid for the width being used,
+         * and the two grab dots drawn on the same snapped points so
+         * the handle sits exactly where the line ends. */
         ctx.save();
-        ctx.globalAlpha = (ctx.globalAlpha || 1) * 0.9;
-        this.strokePath([a, b]);
         ctx.setLineDash([]);
+        ctx.lineCap = "butt";
+        ctx.lineJoin = "miter";
+        ctx.globalAlpha = 1;
+        const w = Math.max(1, Number(d.width) || 1.4);
+        ctx.lineWidth = w;
+        /* An odd-width stroke straddles its path, so it is crisp on a
+           half pixel and blurred on a whole one; an even one is the
+           other way round. */
+        const half = Math.round(w) % 2 === 1 ? 0.5 : 0;
+        const snap = (pt) => ({ ...pt, x: Math.round(pt.x) + half, y: Math.round(pt.y) + half });
+        const a2 = snap(a), b2 = snap(b);
+        this.strokePath([a2, b2]);
         ctx.fillStyle = color;
-        [a, b].forEach((pt) => {
+        [a2, b2].forEach((pt) => {
           ctx.beginPath();
           ctx.arc(pt.x, pt.y, 3.5, 0, Math.PI * 2);
           ctx.fill();
