@@ -2023,6 +2023,28 @@
     if (!stage) return;
     const cells = [...stage.querySelectorAll(".tv-cell")].filter((el) => !el.hidden);
     const want = cells.some((el) => Number(el.dataset.cell) === Number(n)) ? Number(n) : 1;
+    /* ---- choosing the pane you are already in is not a change -------
+     *
+     * Reported: "I press play, I press the X, I try to drag the
+     * scrubber - none of the transport does anything."
+     *
+     * This runs from a CAPTURING pointerdown on the whole desk, so it
+     * also runs for a pointerdown on the transport, which lives in
+     * that same cell's footer. It then called refresh(), refresh()
+     * called renderReplay(), and renderReplay() rewrote the footer -
+     * destroying, between pointerdown and pointerup, the very button
+     * the finger was on. A browser fires no click when the element
+     * pressed is gone by the time the button comes up, and a range
+     * input replaced mid-gesture stops being dragged. So every
+     * control on the strip was dead, and had been dead since the
+     * pane selection was added, for exactly as long as it took to
+     * press one.
+     *
+     * Re-selecting the pane that is already selected has nothing to
+     * repaint: the one thing it did was break the gesture. */
+    const same = ui.sel === want && stage.dataset.sel === String(want)
+      && cells.some((el) => Number(el.dataset.cell) === want && el.classList.contains("is-sel"));
+    if (same) return;
     stage.dataset.sel = String(want);
     ui.sel = want;
     cells.forEach((el) => el.classList.toggle("is-sel", Number(el.dataset.cell) === want));
@@ -3236,10 +3258,10 @@
     return { min: day(all[0]), max: day(all[all.length - 1]) };
   }
 
-  function replayBtn(id, label, path, cls) {
-    return `<button type="button" class="tvr-btn${cls ? " " + cls : ""}" data-replay="${id}"
-      title="${esc(label)}" aria-label="${esc(label)}">${svg(path)}</button>`;
-  }
+  /* The panel transport's button builder is gone with the panel
+     transport: every key on the strip is built by replayBarHtml's
+     own `key()`, which gives it .tvr-key rather than the .tvr-btn
+     the drawing rail also uses. */
 
   /**
    * One replay transport, for every chart on the stage.
@@ -3452,6 +3474,23 @@
     }
 
     const b = replayBounds();
+    /* ---- rebuild only when the strip would actually look different --
+     *
+     * refresh() calls this, and refresh() is called by the chart's
+     * onChange - every pan, every zoom, every drawing, every pane
+     * selection. Rewriting the footer each time threw away the
+     * element under the pointer, which is how a transport ends up
+     * being reported as "none of its buttons do anything".
+     *
+     * Only two things change the SHAPE of this strip: play/pause
+     * swaps the middle icon, and the speed chip relabels itself.
+     * Everything else is numbers and a position, and those are
+     * written into the existing nodes by replayTouch() without
+     * disturbing a press or a drag in progress. */
+    const want = `${Boolean(replayUI.timer)}|${replayUI.speed}|${Boolean(st.done)}`;
+    const live = host.querySelector(".tvr-strip");
+    if (live && live.dataset.shape === want) { replayTouch(); return; }
+
     host.innerHTML = replayBarHtml({
       at: st.at,
       total: st.total,
@@ -3466,6 +3505,8 @@
       seekAttr: 'id="tvr-seek"',
       dateId: "tvr-date",
     });
+    const made = host.querySelector(".tvr-strip");
+    if (made) made.dataset.shape = want;
     if (st.done) {
       const note = document.createElement("p");
       note.className = "tvd-note sub";
