@@ -1,4 +1,4 @@
-const CACHE = "aurion-shell-v245"; // bumped from aurion-shell-v243
+const CACHE = "aurion-shell-v246"; // bumped from aurion-shell-v243
 
 self.addEventListener("install", (event) => {
   event.waitUntil(self.skipWaiting());

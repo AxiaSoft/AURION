@@ -164,21 +164,21 @@ html[data-skin][data-theme="light"]{
    quietly override the light switch, and the light switch is not decoration -
    it is what makes the desk readable in a bright room. */
 html[data-skin="glass"]{
-  --bg:#06070b;
-  --bg2:#07090e;
-  --ink:#e8edf7; --muted:#8b93a7; --faint:#62687a;
+  --bg:#060608;
+  --bg2:#09090d;
+  --ink:#f5f5f7; --muted:#a1a1aa; --faint:#6e6e77;
   --wash:255 255 255;
-  --s1:6 7 11; --s2:8 10 16; --s3:10 12 19; --s4:12 15 22; --s5:14 17 25; --s6:16 19 29; --s7:18 21 32; --s8:20 24 35; --s9:22 26 38;
-  --field:#07090e; --field2:#050609; --field-hi:#131722; --deep:#040508;
-  --chart-panel:rgba(8,10,16,.93);
+  --s1:8 8 11; --s2:19 19 22; --s3:23 23 27; --s4:28 28 33; --s5:32 32 38; --s6:37 37 44; --s7:42 42 50; --s8:47 47 56; --s9:52 52 62;
+  --field:#0c0c10; --field2:#07070a; --field-hi:#1a1a22; --deep:#050507;
+  --chart-panel:rgba(16,16,20,.93);
 }
 html[data-skin="glass"][data-theme="light"]{
-  --bg:#e9edf4;
-  --bg2:#f0f4f9;
-  --ink:#151b28; --muted:#5a6478; --faint:#7c8494;
-  --wash:21 27 40;
-  --s1:233 237 244; --s2:244 247 252; --s3:246 248 252; --s4:247 249 253; --s5:249 250 253; --s6:250 252 254; --s7:252 253 254; --s8:253 254 255; --s9:255 255 255;
-  --field:#ffffff; --field2:#f3f5f9; --field-hi:#ffffff; --deep:#ffffff;
+  --bg:#f2f2f7;
+  --bg2:#f7f7fb;
+  --ink:#141416; --muted:#585860; --faint:#82828b;
+  --wash:20 20 24;
+  --s1:242 242 247; --s2:246 246 250; --s3:248 248 251; --s4:250 250 253; --s5:251 251 254; --s6:252 252 254; --s7:253 253 255; --s8:254 254 255; --s9:255 255 255;
+  --field:#ffffff; --field2:#f5f5fa; --field-hi:#ffffff; --deep:#ffffff;
   --chart-panel:rgba(255,255,255,.94);
 }
 html[data-skin="frost"]{
@@ -2772,32 +2772,37 @@ html[data-theme="light"][data-skin] :is(.term, .robot-term, .st-src)::-webkit-sc
 
 html[data-glisse="1"]{
   --lg-corner-shape:squircle;
-  --lg-edge-hi:rgba(255,255,255,.26);
-  --lg-edge-mid:rgba(255,255,255,.13);
-  --lg-edge-lo:rgba(255,255,255,.05);
-  --lg-lip-top:rgba(255,255,255,.36);
-  --lg-lip-bot:rgba(255,255,255,.11);
-  --lg-bevel-shade:rgba(0,0,0,.28);
+  --lg-edge:rgba(255,255,255,.15);
+  --lg-rim-shine:.24;
+  --lg-lens-shine:.10;
+  --lg-glass-bend:2.05;
+  --lg-glass-dispersion:.65;
+  --lg-edge-hi:rgba(255,255,255,.28);
+  --lg-edge-mid:rgba(255,255,255,.14);
+  --lg-edge-lo:rgba(255,255,255,.06);
+  --lg-lip-top:rgba(255,255,255,.38);
+  --lg-lip-bot:rgba(255,255,255,.12);
+  --lg-bevel-shade:rgba(0,0,0,.30);
   --lg-drop-soft:0 14px 38px rgba(0,0,0,.34), 0 2px 6px rgba(0,0,0,.20);
   --lg-drop-pop:0 24px 64px rgba(0,0,0,.52), 0 4px 12px rgba(0,0,0,.26);
-  --lg-field-lip:rgba(255,255,255,.24);
+  --lg-field-lip:rgba(255,255,255,.25);
   --lg-field-shade:rgba(0,0,0,.22);
-  --lg-field-inner:rgba(255,255,255,.032);
+  --lg-field-inner:rgba(255,255,255,.036);
   /* Glisse -45deg key / +135deg fill directional specular border rim */
   --lg-rim-border:linear-gradient(135deg,
-    rgba(255,255,255,.42) 0%,
-    rgba(255,255,255,.13) 26%,
+    rgba(255,255,255,.44) 0%,
+    rgba(255,255,255,.14) 26%,
     rgba(255,255,255,.05) 52%,
-    rgba(255,255,255,.10) 76%,
-    rgba(255,255,255,.25) 100%);
+    rgba(255,255,255,.11) 76%,
+    rgba(255,255,255,.27) 100%);
   /* Modest GPU-friendly frost radii (capped for 60fps scroll & pan) while
      giving flat-knob themes (minimal, mono, midnight, cyber) real glass,
-     paired with Glisse's --lg-filter refraction chain (when Chromium sets
-     --lg-filter via skins.js, it bends + chromatic-disperses the backdrop). */
+     paired with Glisse's --lg-filter refraction chain (synthesised by
+     apps/web/js/glisse.js in pixel userSpaceOnUse coordinates). */
   --lg-blur-sm:min(10px, max(7px, var(--blur-sm)));
   --lg-blur-md:min(16px, max(13px, var(--blur-md)));
   --lg-blur-lg:min(22px, max(17px, var(--blur-lg)));
-  --lg-sat:max(138%, var(--sat));
+  --lg-sat:max(145%, var(--sat));
   --lg-gain:1.05;
   --lg-finish:brightness(var(--lg-gain)) saturate(var(--lg-sat));
   --lg-alpha:min(.68, max(.46, var(--surface-alpha)));
@@ -2807,11 +2812,14 @@ html[data-glisse="1"]{
 }
 
 html[data-glisse="1"][data-theme="light"]{
-  --lg-edge-hi:rgba(255,255,255,.94);
-  --lg-edge-mid:rgba(255,255,255,.70);
+  --lg-edge:rgba(255,255,255,.78);
+  --lg-rim-shine:.52;
+  --lg-lens-shine:-.06;
+  --lg-edge-hi:rgba(255,255,255,.95);
+  --lg-edge-mid:rgba(255,255,255,.72);
   --lg-edge-lo:rgba(15,23,42,.08);
   --lg-lip-top:rgba(255,255,255,.98);
-  --lg-lip-bot:rgba(255,255,255,.62);
+  --lg-lip-bot:rgba(255,255,255,.64);
   --lg-bevel-shade:rgba(15,23,42,.10);
   --lg-drop-soft:0 12px 34px rgba(20,28,45,.11), 0 2px 6px rgba(20,28,45,.05);
   --lg-drop-pop:0 22px 58px rgba(20,28,45,.18), 0 4px 12px rgba(20,28,45,.08);
@@ -2820,11 +2828,11 @@ html[data-glisse="1"][data-theme="light"]{
   --lg-field-inner:rgba(15,23,42,.026);
   --lg-rim-border:linear-gradient(135deg,
     rgba(255,255,255,.98) 0%,
-    rgba(255,255,255,.62) 28%,
+    rgba(255,255,255,.64) 28%,
     rgba(15,23,42,.09) 54%,
-    rgba(255,255,255,.55) 78%,
-    rgba(255,255,255,.88) 100%);
-  --lg-sat:max(132%, var(--sat));
+    rgba(255,255,255,.56) 78%,
+    rgba(255,255,255,.90) 100%);
+  --lg-sat:max(138%, var(--sat));
   --lg-gain:1.02;
   --lg-alpha:min(.72, max(.52, var(--surface-alpha)));
 }
@@ -2832,6 +2840,18 @@ html[data-glisse="1"][data-theme="light"]{
 /* Preserve each theme's distinct colour & directional glass tint while
    converting previously solid/semi-opaque skins (minimal, mono, midnight,
    cyber) into full translucent Liquid Glass. (neu & clay never get data-glisse.) */
+html[data-glisse="1"][data-skin="glass"]{
+  --lg-alpha:min(.60, max(.44, calc(var(--surface-alpha) * .88)));
+  --lg-card-tint:linear-gradient(180deg,
+    rgb(var(--s8) / var(--lg-alpha)),
+    rgb(var(--s4) / calc(var(--lg-alpha) * .78)));
+}
+html[data-glisse="1"][data-skin="glass"][data-theme="light"]{
+  --lg-alpha:min(.68, max(.50, calc(var(--surface-alpha) * .94)));
+  --lg-card-tint:linear-gradient(180deg,
+    rgb(var(--s9) / var(--lg-alpha)),
+    rgb(var(--s4) / calc(var(--lg-alpha) * .84)));
+}
 html[data-glisse="1"][data-skin="frost"]{
   --lg-card-tint:linear-gradient(140deg,
     rgb(var(--s9) / min(.76, calc(var(--lg-alpha) * 1.25))),
@@ -2975,6 +2995,29 @@ html[data-glisse="1"][data-skin] .card::after{
   pointer-events:none;
 }
 
+/* Authentic Glisse 9-slice Specular Rim Overlay (synthesised by js/glisse.js):
+   draws exact corner curvature (-45deg key & +135deg fill specular catchlight)
+   without stretching corners into ovals across wide cards or popovers.
+   Zero-specificity :where() ensures positioned popovers (fixed/absolute) keep
+   their exact layout positioning while static cards/blocks become relative. */
+:where(.auth-card, .set-block, .modal-card, .ovr-card, .sd-card){
+  position:relative;
+}
+html[data-glisse="1"] [data-glisse-rim]::after,
+html[data-glisse="1"][data-skin] [data-glisse-rim]::after{
+  content:"";
+  display:block;
+  position:absolute;
+  inset:-1px;
+  height:auto;
+  border-radius:inherit;
+  background-image:var(--lg-rim), linear-gradient(180deg, rgb(var(--wash) / .042) 0%, transparent 38%);
+  background-size:100% 100%, 100% 100%;
+  background-repeat:no-repeat;
+  pointer-events:none;
+  z-index:1;
+}
+
 /* Nested sub-cards inside already-frosted containers: upstream Glisse
    data-within rule — drop redundant backdrop-filter so nested cards inside
    .set-block, .modal-card, or .card never double-composite! */
@@ -3107,14 +3150,20 @@ html[data-glisse="1"] .shutdown-veil .sd-card{
   -webkit-backdrop-filter:blur(var(--lg-blur-lg)) var(--lg-filter, var(--lg-finish));
 }
 
-/* Navigation & Settings Jumper Selection Lenses */
+/* Navigation & Settings Jumper Selection Lenses (glisse selectionMaps) */
 html[data-glisse="1"] .nav button.nav-tab.on,
 html[data-glisse="1"] .set-jump button[data-jump].on{
+  background-image:var(--lg-rim, none);
+  background-size:100% 100%;
+  background-repeat:no-repeat;
   box-shadow:
     inset 0 1px 0.5px var(--lg-lip-top),
     inset 0 -0.5px 0.5px var(--lg-lip-bot),
     inset 0 0 0 0.5px rgb(var(--accent-rgb) / .30),
     0 4px 14px rgba(0,0,0,.16);
+}
+html[data-glisse="1"] [data-pressed]{
+  filter:brightness(1.06);
 }
 
 /* Tables inside Liquid Glass cards: crisp frosted header lip */
