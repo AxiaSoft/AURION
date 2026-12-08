@@ -3840,10 +3840,29 @@ function setMenu(open) {
   }
 }
 
+/**
+ * Shut every instrument picker on the page.
+ *
+ * Reported: "make all the instrument drawers close when another
+ * drawer opens, like the rest of the drawers do." The enhanced
+ * <select> menus have always behaved that way through
+ * closeAllDropdowns; the searchable picker kept its own away-click
+ * handler and nothing else, so two of them - or a picker and a menu -
+ * could stand open at once.
+ */
+function closeAllPickers(except) {
+  document.querySelectorAll(".sympick").forEach((p) => {
+    if (p === except) return;
+    if (typeof p._close === "function") p._close();
+  });
+}
+
 function closeAllDropdowns() {
   document.querySelectorAll(".dd-wrap.open").forEach((w) => w.classList.remove("open"));
   document.querySelectorAll(".dd-btn[aria-expanded='true']").forEach((b) => b.setAttribute("aria-expanded", "false"));
   document.querySelectorAll("body > .dd-menu").forEach((m) => { m.hidden = true; });
+  /* One drawer open at a time, whichever kind of drawer it is. */
+  closeAllPickers();
 }
 
 /**
@@ -4971,6 +4990,12 @@ function bindInstrumentPicker(id, opts) {
   const onMove = () => { if (!pop.hidden) place(); };
 
   const open = () => {
+    /* Everything else shuts first: the other pickers, the enhanced
+       selects, and the chart workspace's own menus. */
+    closeAllDropdowns();
+    if (typeof AurionChartUI !== "undefined" && AurionChartUI.closeMenu) {
+      try { AurionChartUI.closeMenu(); } catch (e) { /* the list still opens */ }
+    }
     pop.setAttribute("data-portal", id);
     document.body.appendChild(pop);
     pop.hidden = false;
@@ -5032,6 +5057,8 @@ function bindInstrumentPicker(id, opts) {
   /* The popover is not a descendant of root while it is open, so a
      click on one of its own rows has to be excluded explicitly or the
      list closes before it can be chosen. */
+  /* Published, so closeAllPickers can shut this one from outside. */
+  root._close = () => { if (!pop.hidden) close(); };
   root._away = (e) => { if (!root.contains(e.target) && !pop.contains(e.target)) close(); };
   document.addEventListener("click", root._away);
 }
@@ -20485,6 +20512,7 @@ async function loadSplitCell(cv, symbol, timeframe) {
     cv._splitChart.setBars(held);
     if (box) clearVeil(box);
     paintSplitTick(cv, symbol);
+    applyCellSignals(cv);
     return;
   }
   try {
@@ -20504,6 +20532,7 @@ async function loadSplitCell(cv, symbol, timeframe) {
     cv._splitChart.setBars(bars);
     if (box) clearVeil(box);
     paintSplitTick(cv, symbol);
+    applyCellSignals(cv);
   } catch (e) {
     /* a cell with no bars says so rather than lying */
     if (box) paintVeil(box, symbol, timeframe);
@@ -20555,6 +20584,22 @@ function mountChartPickers() {
 }
 
 /**
+ * A pane shows setups if it has been asked to, or if the desk is.
+ *
+ * Asked for in those words: every chart in an arrangement must work
+ * the same, whether it is the one entered from the EA list or not,
+ * with nothing left out. So a pane with no answer of its own follows
+ * the desk's switch, and one the trader has set keeps its own.
+ */
+function applyCellSignals(cv) {
+  if (!cv) return;
+  const want = cv._signalsOn === undefined ? Boolean(S.signalsEnabled) : cv._signalsOn;
+  if (!want) return;
+  const cell = cv.getAttribute("data-cell-cv");
+  setCellSignals(Number(cell) || 0, true);
+}
+
+/**
  * Strategy signals on one companion pane.
  *
  * The same request the desk's own chart makes, for the instrument
@@ -20565,9 +20610,15 @@ function mountChartPickers() {
 async function setCellSignals(n, on) {
   const cv = splitCanvas(n);
   const chart = cv && cv._splitChart;
+  if (!cv) return;
+  /* Remembered on the cell, so the answer survives the next reload of
+     its bars - changing the interval on a pane that was showing
+     setups has to come back showing setups. */
+  cv._signalsOn = Boolean(on);
   if (!chart) return;
   if (!on) { try { chart.setSignals([], false); } catch (e) { /* */ } return; }
   if (!licFeat("chart_signals")) {
+    cv._signalsOn = false;
     toast(I18N.t("lic.err_locked"));
     show("upgrade");
     return;
@@ -20882,6 +20933,9 @@ function bindChartDesk() {
         });
       },
       enhance: (root) => { try { enhanceSelects(root); } catch (e) { /* plain select still works */ } },
+      /* The workspace's menus and the desk's drawers are one set:
+         opening either closes the other. */
+      closeDrawers: () => closeAllDropdowns(),
       /* A companion cell's replay. The workspace owns the button and
          the footer; the bars are here, so the stepping is here. */
       onCellReplay: (n, cmd) => cellReplay(n, cmd),
@@ -20913,9 +20967,20 @@ function bindChartDesk() {
           // drawn after the trader turned signals off would be the
           // switch not working.
           clearLiveSignals();
+          document.querySelectorAll("[data-cell-cv]").forEach((cv) => {
+            if (cv._signalsOn === undefined && cv._splitChart) {
+              try { cv._splitChart.setSignals([], false); } catch (e) { /* */ }
+            }
+          });
           return;
         }
         await fetchChartSignals(S.chartFocus?.symbol, S.chartFocus?.timeframe);
+        /* And every other pane, because the switch the trader just
+           used is the desk's. A pane that has been set by hand keeps
+           its own answer; the rest follow. */
+        document.querySelectorAll("[data-cell-cv]").forEach((cv) => {
+          if (cv._signalsOn === undefined) applyCellSignals(cv);
+        });
       },
       onTimeframe: (tf) => switchChartTimeframe(tf),
       /* Leaving replay puts the chart back on now, and the live bid

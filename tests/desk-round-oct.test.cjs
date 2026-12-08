@@ -399,7 +399,11 @@ check("and it can be sent to a date, through the desk's picker and not the brows
 
 check("the chart-tool menus move into the header when there is one chart to use them on",
   /function placeKit\(solo, tools\)/.test(TOOLS)
-  && /placeKit\(up > 0, tools\)/.test(TOOLS)
+  /* And in every arrangement, not only with one chart: the settings
+     act on the selected pane, and with the panel button gone there
+     was no way to reach them at all with four charts up - which is
+     how the signals switch came to do nothing. */
+  && /placeKit\(true, true\)/.test(TOOLS)
   && /\.tv-kit-inline\.is-on \{ display: flex \}/.test(TVCSS)
   && /flyHeader/.test(TOOLS),
   "inside a full-screened cell the popover had nowhere to open");
@@ -532,15 +536,70 @@ check("the arrangement follows how many charts there are",
   && /cols: 3/.test(TOOLS),
   "a four-up with three charts is a row of three, not a hole in a grid");
 
-check("the tool menu is offered on one chart only",
+check("the drawing tools are offered on one chart only",
   /const tools = count <= 1 \|\| Boolean\(max\);/.test(TOOLS)
-  && /placeKit\(up > 0, tools\)/.test(TOOLS)
   && /classList\.toggle\("no-tools", !tools\)/.test(TOOLS));
+
+check("...but the chart settings are in the header in every arrangement",
+  /placeKit\(true, true\)/.test(TOOLS),
+  "they act on the selected pane, and they were unreachable with four charts up");
 
 check("the volume profile's line is drawn to the pixel",
   /const snap = \(pt\) => \(\{ \.\.\.pt, x: Math\.round\(pt\.x\) \+ half/.test(CHARTS)
   && /const a2 = snap\(a\), b2 = snap\(b\);/.test(CHARTS),
   "it was stroked with the drawing's dash, at 0.9 alpha, on fractional pixels");
+
+section("14. The fifteenth round: the chart page again");
+
+check("the chart settings sit in the header whatever the arrangement",
+  /placeKit\(true, true\)/.test(TOOLS)
+  && /const tools = count <= 1 \|\| Boolean\(max\);/.test(TOOLS),
+  "with the panel button hidden there was no way to reach them at all");
+
+check("every pane answers the signals switch, and remembers its answer",
+  /function applyCellSignals\(cv\)/.test(APP)
+  && /cv\._signalsOn = Boolean\(on\)/.test(APP)
+  && /cv\._signalsOn === undefined \? Boolean\(S\.signalsEnabled\)/.test(APP)
+  && /applyCellSignals\(cv\)/.test(APP));
+
+check("no header is left behind in the top bar",
+  /\[\.\.\.slot\.children\]\.forEach\(\(head\) => \{/.test(TOOLS)
+  && /home\.insertBefore\(head, home\.firstChild\)/.test(TOOLS),
+  "a maximised pane's header stayed in the bar, so one chart showed two of everything");
+
+check("the replay button is red",
+  /\.tv-cell-btn\[data-cell-replay\] \{ color: var\(--bad\) \}/.test(TVCSS));
+
+check("the delta profile is one of the family",
+  /vpdelta: \{ anchors: 2, reads: "delta" \}/.test(CHARTS)
+  && /id: "vpdelta"/.test(TOOLS)
+  && PACKS.every(([, p]) => p.chart.tool.vpdelta),
+  "buys minus sells at each price, with the hand-drawn span");
+
+check("the histogram is measured from the line that was drawn",
+  /if \(spec\.anchors === 2\) \{/.test(CHARTS)
+  && /blockL = Math\.min\(xs\[0\], xs\[1\]\)/.test(CHARTS),
+  "bar edges put the comb up to a candle away from its own line");
+
+check("there are four volume profiles, and each draws one histogram",
+  /vpvisible: \{ anchors: 1, span: "visible" \}/.test(CHARTS)
+  && /vpsession: \{ anchors: 1, span: "session" \}/.test(CHARTS)
+  && /if \(spec\.span === "visible"\) return \[\{ i0: 0, i1: last \}\]/.test(CHARTS)
+  && /id: "vpvisible"/.test(TOOLS)
+  && PACKS.every(([, p]) => p.chart.tool.vpvisible && p.chart.tool.vpsession));
+
+check("one drawer open at a time, pickers included",
+  /function closeAllPickers\(except\)/.test(APP)
+  && /closeAllPickers\(\);/.test(APP)
+  && /root\._close = \(\) =>/.test(APP)
+  && /closeDrawers: \(\) => closeAllDropdowns\(\)/.test(APP)
+  && /ui\.ctx\.closeDrawers\(\)/.test(TOOLS));
+
+check("a pane comes back on the instrument and interval it was left on",
+  /const LS_CELLS = "aurion\.chart\.cells"/.test(TOOLS)
+  && /function cellsSave\(\)/.test(TOOLS)
+  && /kept\.timeframe \|\| nextTimeframe\(/.test(TOOLS),
+  "the cells were rebuilt on the desk's interval, so they read M15 on every return");
 
 console.log(`\n${bad ? bad + " failed" : "all good"}`);
 process.exit(bad ? 1 : 0);

@@ -287,6 +287,9 @@ const SHAPE_POINTS = {
      off the bars themselves and dragging one up or down would be a
      lie about the histogram underneath. See VP_SPANS. */
   vprofile: 2,
+  /* One click each: the span is read from the chart (the window on
+     screen) or from the calendar (the day pointed at). */
+  vpvisible: 1, vpsession: 1, vpdelta: 2,
   parallel: 3, channel: 3, flatchannel: 3, pitchfork: 3, schiff: 3, modschiff: 3,
   triangle: 3, rotrect: 3, arc: 3, curve: 3, fibext: 3, fibchannel: 3, fibwedge: 3,
   disjoint: 4, doublecurve: 4, abcd: 4, elliott3: 4,
@@ -356,15 +359,39 @@ const TIME_ONLY = { daterange: true, fibtime: true, vline: true, dateline: true 
    covers reach - which is the whole point of it, and why vpBlocks
    reads `gi` from the anchors and never `p`. */
 const VP_SPANS = {
+  /* The hand-drawn one: two anchors across the bars to be counted. */
   vprofile: { anchors: 2 },
+  /* Asked for: "add the other kinds of volume profile." Two more,
+     and only two, because these are the ones that answer a question
+     the hand-drawn profile cannot:
+       - visible range: what has traded in what I am looking at,
+         re-cut as I scroll and zoom;
+       - session: what has traded in the day I pointed at.
+     Both take ONE anchor, and both draw ONE histogram - which is
+     what was wrong with the five that were removed: session and
+     periodic drew a comb per day, so zooming out multiplied them
+     across the screen. The span is computed, the placement is not:
+     one drawing, one profile, movable and resizable like the other. */
+  /* Buying minus selling at each price, as its own drawing.
+     Asked for: "add a delta profile too - it belongs to the volume
+     profile family; at each price it says buyer or seller, that is
+     buys minus sells." The span is the hand-drawn one, because the
+     question is about a stretch the trader chose; what differs is
+     what each row MEASURES, and that is why it is a kind rather
+     than a setting left to be found in a panel. */
+  vpdelta: { anchors: 2, reads: "delta" },
+  vpvisible: { anchors: 1, span: "visible" },
+  vpsession: { anchors: 1, span: "session" },
 };
 
 /* The five it replaced. Old charts still hold these on disk and they
    must not become five unreadable drawings; hydrate() turns each one
    into the hand-drawn profile it was trying to be. */
 const VP_LEGACY = {
-  vpfixed: "vprofile", vpanchored: "vprofile", vpvisible: "vprofile",
-  vpsession: "vprofile", vpperiodic: "vprofile",
+  /* vpvisible and vpsession are real kinds again (see VP_SPANS), so
+     they are no longer rewritten on the way in. The three that have
+     no model behind them still become the hand-drawn profile. */
+  vpfixed: "vprofile", vpanchored: "vprofile", vpperiodic: "vprofile",
 };
 
 const VP_KINDS = Object.keys(VP_SPANS);
@@ -859,13 +886,15 @@ class CandleChart {
    */
   static keepOneProfile(list) {
     const arr = Array.isArray(list) ? list : [];
-    let seen = false;
+    const seen = new Set();
     const out = [];
     for (let i = arr.length - 1; i >= 0; i--) {
       const d = arr[i];
       if (d && isVolumeProfile(d.kind)) {
-        if (seen) continue;
-        seen = true;
+        /* One of each kind kept - the newest - rather than one
+           profile in all: see addObject. */
+        if (seen.has(d.kind)) continue;
+        seen.add(d.kind);
       }
       out.unshift(d);
     }
@@ -1085,8 +1114,12 @@ class CandleChart {
      *
      * Enforced here rather than in the tool, so it holds for a
      * profile arriving from a restored chart or a pasted drawing too. */
+    /* One of EACH kind, rather than one in total: a visible-range
+       profile and the hand-drawn range being compared is the normal
+       way to read them, and they do not overlap. Two of the same
+       kind still do, and still replace each other. */
     if (isVolumeProfile(d.kind)) {
-      this.drawings = this.drawings.filter((o) => !isVolumeProfile(o.kind));
+      this.drawings = this.drawings.filter((o) => o.kind !== d.kind);
     }
     this.drawings.push(d);
     this.persist();
@@ -3977,6 +4010,12 @@ class CandleChart {
    * anchors can be dragged off screen - that must not be confused
    * with a block of zero bars.
    */
+  /** The calendar day of one row, as YYYY-MM-DD, or "". */
+  static dayOf(row) {
+    const s = String((row && row.t) || "");
+    return s.length >= 10 ? s.slice(0, 10) : "";
+  }
+
   vpBlocks(L, d) {
     const spec = VP_SPANS[d.kind];
     if (!spec) return [];
@@ -3984,6 +4023,24 @@ class CandleChart {
     if (last < 0) return [];
     const ga = Number(d.a && d.a.gi);
     const gb = Number(d.b && d.b.gi);
+    /* The window on screen, re-cut on every scroll and every zoom.
+       That is the whole point of it, and it is why it carries an
+       anchor at all: the anchor says "there is a profile here", the
+       span says "of whatever is in view". */
+    if (spec.span === "visible") return [{ i0: 0, i1: last }];
+    /* The day the trader pointed at. One histogram, not one per
+       session: the anchor chooses the session, the rest of the chart
+       is left alone. */
+    if (spec.span === "session") {
+      let at = Number.isFinite(ga) ? ga - L.start : last;
+      at = Math.max(0, Math.min(last, at));
+      const day = CandleChart.dayOf(L.rows[at]);
+      if (!day) return [{ i0: at, i1: at }];
+      let i0 = at, i1 = at;
+      while (i0 > 0 && CandleChart.dayOf(L.rows[i0 - 1]) === day) i0 -= 1;
+      while (i1 < last && CandleChart.dayOf(L.rows[i1 + 1]) === day) i1 += 1;
+      return [{ i0, i1 }];
+    }
     if (!Number.isFinite(ga)) return [];
     // A profile saved by one of the automatic models may carry only
     // one anchor. Treat the missing end as the newest bar, which is
@@ -4065,9 +4122,44 @@ class CandleChart {
     const share = (Number(d.vpValueArea) || 70) / 100;
     const va = valueArea(prof, share);
 
-    const blockL = L.xOf(block.i0) - L.bw / 2;
-    const blockR = L.xOf(block.i1) + L.bw / 2;
-    const right = Boolean(d.vpRight);
+    /* The span the histogram covers IS the line the trader drew.
+     *
+     * Reported: "the volume profile does not line up with the line it
+     * was drawn with - make it line up, exactly." It did not: the
+     * block was measured from the OUTER EDGES of the first and last
+     * bars it touches, while the line runs between the two anchors
+     * themselves. On a wide bar that is half a candle of daylight at
+     * each end, which on a short span is most of the drawing - the
+     * comb sat beside its own line rather than over it.
+     *
+     * For a profile with two anchors the ends are now taken from the
+     * anchors, which is where the line's own endpoints are computed
+     * from, so the two cannot disagree. A profile that is still
+     * following new bars keeps the bar edge at the running end,
+     * because that end has no anchor to sit on; and the one-anchor
+     * models (visible range, session) keep the bar edges, which is
+     * what their span means. */
+    let blockL = L.xOf(block.i0) - L.bw / 2;
+    let blockR = L.xOf(block.i1) + L.bw / 2;
+    const spec = VP_SPANS[d.kind] || {};
+    if (spec.anchors === 2) {
+      const pa = this.xyOf(L, d.a);
+      const pb = d.vpExtend ? null : this.xyOf(L, d.b);
+      const xs = [pa && pa.x, pb && pb.x].filter(Number.isFinite);
+      if (xs.length === 2) {
+        blockL = Math.min(xs[0], xs[1]);
+        blockR = Math.max(xs[0], xs[1]);
+      } else if (xs.length === 1) {
+        /* One end anchored, the other running: the anchored end is
+           exact and the other stays with the newest bar. */
+        if (xs[0] <= blockR) blockL = Math.min(xs[0], blockR);
+        else blockR = Math.max(xs[0], blockL);
+      }
+    }
+    /* The visible-range profile grows from the right-hand edge by
+       default - that is where every chart puts it, and it is the
+       edge that stays put while the trader scrolls. */
+    const right = d.vpRight === undefined ? d.kind === "vpvisible" : Boolean(d.vpRight);
     const pct = Math.max(5, Math.min(100, Number(d.vpWidth) || 40)) / 100;
     /* The histogram is a share of the span the trader drew, and it
        grows from that span's own edge. Floored at 24px so a profile
@@ -4081,7 +4173,9 @@ class CandleChart {
        profiles are read in; Total is one bar; Delta is the one that
        answers "which side was in control at this price" - a single
        bar either side of the base, signed. */
-    const mode = d.vpVolume || (d.vpSplit === false ? "total" : "updown");
+    /* The delta profile reads in delta unless the trader has said
+       otherwise - that is what the drawing IS. */
+    const mode = d.vpVolume || spec.reads || (d.vpSplit === false ? "total" : "updown");
     const scale = mode === "delta" ? (prof.maxAbsDelta || 1) : (prof.max || 1);
     const yTop = (price) => L.yOf(price);
     const boxTop = yTop(prof.hi);

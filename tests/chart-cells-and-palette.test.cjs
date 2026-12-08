@@ -179,8 +179,16 @@ check("changing a companion's only refills that frame",
 
 check("a companion opens on the current instrument one step coarser",
   /function nextTimeframe/.test(TOOLS) &&
-  /timeframe: nextTimeframe\(/.test(TOOLS),
+  /kept\.timeframe \|\| nextTimeframe\(/.test(TOOLS),
   "four identical charts is a split that tells the trader nothing");
+
+/* ...unless the trader has already set that pane, in which case what
+   they set is what comes back. Reported: the arrangement's panes had
+   switched themselves to fifteen minutes after leaving the page. */
+check("a pane that has been set before comes back as it was",
+  /const LS_CELLS = "aurion\.chart\.cells"/.test(TOOLS)
+  && /function cellsSave/.test(TOOLS)
+  && /const kept = cellsRead\(\)\[String\(n\)\] \|\| \{\}/.test(TOOLS));
 
 console.log("\nReplay, on the chart it belongs to");
 

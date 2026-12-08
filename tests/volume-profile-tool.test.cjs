@@ -45,9 +45,16 @@ function check(what, ok, why) {
 }
 function section(t) { console.log("\n" + t); }
 
-/** The five that were withdrawn. Named here so the test fails loudly
-    if one of them is ever quietly put back. */
-const GONE = ["vpfixed", "vpanchored", "vpvisible", "vpsession", "vpperiodic"];
+/** The three with no model behind them. Named here so the test fails
+    loudly if one of them is ever quietly put back.
+
+    vpvisible and vpsession are NOT in this list any more: they were
+    asked for again and they are back, rebuilt to the rule that broke
+    them the first time - one anchor, one histogram, never a comb per
+    session repeated across the screen. */
+const GONE = ["vpfixed", "vpanchored", "vpperiodic"];
+/** The two that came back, and the shape they have to keep. */
+const BACK = { vpvisible: "visible", vpsession: "session" };
 
 /* ───────────────────────── the table ──────────────────────────── */
 section("One tool, not five");
@@ -61,9 +68,18 @@ check("the automatic models are gone from the rail",
   + " is still offered - these are the ones that multiplied");
 
 check("...and gone from the span table too",
-  CH.VP_KINDS.join() === "vprofile"
+  CH.VP_KINDS.join() === "vprofile,vpdelta,vpvisible,vpsession"
   && GONE.every((k) => !CH.isVolumeProfile(k)),
   "a kind in the table is a kind that can be painted");
+
+check("the two models that came back take one anchor and draw one block",
+  Object.entries(BACK).every(([k, span]) =>
+    CH.VP_SPANS[k] && CH.VP_SPANS[k].anchors === 1 && CH.VP_SPANS[k].span === span
+    && CH.SHAPE_POINTS[k] === 1),
+  "a model that draws one histogram per session is the fault that removed them");
+
+check("...and the rail offers them",
+  Object.keys(BACK).every((k) => new RegExp(`id: "${k}"`).test(TOOLS_SRC)));
 
 check("a rail still remembering a withdrawn model falls back to this one",
   /if \(!want \|\| !g\.tools\.some\(\(t\) => t\.id === want\)\) ui\.lastOfGroup\[g\.id\] = g\.tools\[0\]\.id;/
@@ -89,9 +105,9 @@ check("isVolumeProfile answers for the profile and nothing else",
   CH.isVolumeProfile("vprofile") && !CH.isVolumeProfile("rect")
   && !CH.isVolumeProfile("") && !CH.isVolumeProfile(undefined));
 
-check("no span in the table can ask to be repeated or to follow the viewport",
-  Object.values(CH.VP_SPANS).every((v) => !v.periods && !v.viewport && !v.toEnd),
-  "those three flags ARE the reported fault, in table form");
+check("no span in the table can ask to be repeated",
+  Object.values(CH.VP_SPANS).every((v) => !v.periods && !v.toEnd),
+  "repeating ONE profile per period across the chart is the reported fault");
 
 /* ───────────────────── the histogram itself ───────────────────── */
 section("The histogram says where trade actually happened");
@@ -283,10 +299,10 @@ check("adding a profile removes the one already on the chart",
   (() => {
     const at = CHARTS_SRC.indexOf("addObject(obj) {");
     const body = CHARTS_SRC.slice(at, CHARTS_SRC.indexOf("getObject(id)", at));
-    return /if \(isVolumeProfile\(d\.kind\)\) \{\s*\n\s*this\.drawings = this\.drawings\.filter\(\(o\) => !isVolumeProfile\(o\.kind\)\);/
+    return /this\.drawings = this\.drawings\.filter\(\(o\) => o\.kind !== d\.kind\);/
       .test(body);
   })(),
-  "two overlapping combs are unreadable, and drawing a second one is "
+  "two of the SAME comb are unreadable, and drawing a second one is "
   + "what a trader does when they mean 'put it here instead'");
 
 check("...and nothing else is disturbed when it does",
@@ -300,12 +316,16 @@ check("...and nothing else is disturbed when it does",
   "order preserved, the newest profile kept - restoring a chart must not "
   + "silently reorder a trader's drawings");
 
-check("a chart saved with five of them opens with one",
+check("a chart saved with five of them opens with one of each kind",
   (() => {
-    const saved = GONE.map((kind, i) => ({ kind, id: i, a: { gi: i } }));
+    const saved = [...GONE, ...Object.keys(BACK)]
+      .map((kind, i) => ({ kind, id: i, a: { gi: i } }));
     const hy = saved.map((d) => CH.CandleChart.prototype.hydrate.call({}, d));
     const keep = CH.CandleChart.keepOneProfile(hy);
-    return keep.length === 1 && keep[0].kind === "vprofile";
+    /* The three with no model collapse into one hand-drawn profile;
+       the two real ones keep their own. */
+    return keep.length === 3
+      && keep.filter((d) => d.kind === "vprofile").length === 1;
   })(),
   "this is the reported screen, reproduced from disk: the thicket has to "
   + "clear on load, not only on the next drawing");
@@ -313,7 +333,7 @@ check("a chart saved with five of them opens with one",
 check("the legacy kinds are migrated rather than dropped",
   (() => {
     const out = CH.CandleChart.prototype.hydrate.call({},
-      { kind: "vpsession", a: { gi: 7 }, vpRows: 40 });
+      { kind: "vpanchored", a: { gi: 7 }, vpRows: 40 });
     return out.kind === "vprofile" && out.vpRows === 40 && out.a.gi === 7;
   })(),
   "their settings were chosen by the trader and still mean the same thing");
@@ -540,6 +560,9 @@ check("the withdrawn models are not left in the packs",
   LANGS.every(([, p]) => GONE.every((k) => !(p.chart.tool || {})[k])),
   "a name with nothing behind it is the next translator's puzzle");
 
+check("and the two that came back are named in every pack",
+  LANGS.every(([, p]) => Object.keys(BACK).every((k) => (p.chart.tool || {})[k])));
+
 check("every panel label is in every pack",
   LANGS.every(([, p]) => ["vp_rows", "vp_va", "vp_width", "vp_side", "vp_split",
     "vp_poc", "vp_vaband", "vp_labels"].every((k) => p.chart[k])));
@@ -547,6 +570,31 @@ check("every panel label is in every pack",
 check("the packs are not just the English copied across",
   LANGS.filter(([c]) => c !== "en")
     .every(([, p]) => p.chart.grp.volume !== "Volume profile"));
+
+/* ──────────────────── the delta profile ───────────────────────── */
+section("Buys minus sells, as its own drawing");
+
+check("it is in the family, with the hand-drawn span",
+  CH.VP_SPANS.vpdelta && CH.VP_SPANS.vpdelta.anchors === 2
+  && CH.VP_SPANS.vpdelta.reads === "delta"
+  && CH.SHAPE_POINTS.vpdelta === 2
+  && CH.isVolumeProfile("vpdelta"));
+
+check("it reads in delta without being told to",
+  /const mode = d\.vpVolume \|\| spec\.reads \|\|/.test(CHARTS_SRC),
+  "a drawing whose whole point is the delta must not open on up/down");
+
+check("the rail offers it and every pack names it",
+  /id: "vpdelta"/.test(TOOLS_SRC)
+  && LANGS.every(([, p]) => (p.chart.tool || {}).vpdelta));
+
+/* ─────────── the histogram sits on the line it was drawn with ─── */
+section("The profile lines up with the line");
+
+check("a two-anchor profile measures its span from the anchors, not the bar edges",
+  /if \(spec\.anchors === 2\) \{[\s\S]{0,420}blockL = Math\.min\(xs\[0\], xs\[1\]\)/.test(CHARTS_SRC),
+  "the block was measured from the outer edges of the end bars, so the comb "
+  + "sat up to a candle away from its own line at each end");
 
 console.log("\n" + (pass + fail) + " checks, " + pass + " passed, " + fail + " failed");
 if (fail) { console.log("FAIL"); process.exit(1); }

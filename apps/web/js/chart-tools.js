@@ -316,6 +316,18 @@
       tools: [
         { id: "vprofile", label: "Volume profile", icon: "vprofile", key: "u",
           desc: "Drag across the bars to profile" },
+        /* The other two models, asked for by name. Each still draws
+           ONE histogram - that was the fault with the five that were
+           taken out, not the idea of them. */
+        /* Buys minus sells at each price. Same span as the volume
+           profile - drag across the bars - but each row answers
+           "who was in control here" instead of "how much traded". */
+        { id: "vpdelta", label: "Delta profile", icon: "vprofile",
+          desc: "Buying minus selling, price by price" },
+        { id: "vpvisible", label: "Visible range profile", icon: "vprofile",
+          desc: "Profiles whatever is on screen, as you scroll" },
+        { id: "vpsession", label: "Session profile", icon: "vprofile",
+          desc: "Click a bar to profile its whole day" },
       ],
     },
     {
@@ -1162,6 +1174,12 @@
 
   function openMenu(anchor, name, body, cls) {
     closeMenu();
+    /* One thing open at a time, across the whole desk. The headers
+       hold the desk's own pickers and dropdowns, and those are not
+       ours to close - the desk is asked to. */
+    if (ui.ctx && typeof ui.ctx.closeDrawers === "function") {
+      try { ui.ctx.closeDrawers(); } catch (e) { /* a menu still opens */ }
+    }
     const el = document.createElement("div");
     el.className = "tv-menu " + (cls || "");
     el.id = "tv-menu";
@@ -1304,6 +1322,34 @@
 
   const LS_LAYOUTS = "aurion.chart.layouts";
   const LS_SPLIT = "aurion.chart.split";
+  /* What each pane was showing, kept between visits.
+     Reported: "the instruments in the arrangement sometimes switch
+     themselves to the fifteen-minute interval when I leave the chart
+     page and come back." They did - leaving the page destroys the
+     stage, and the cells were rebuilt from scratch on the desk's own
+     interval every time, so whatever the trader had set them to was
+     thrown away at the door. */
+  const LS_CELLS = "aurion.chart.cells";
+
+  function cellsRead() {
+    try {
+      const o = JSON.parse(localStorage.getItem(LS_CELLS) || "{}");
+      return (o && typeof o === "object") ? o : {};
+    } catch (e) { return {}; }
+  }
+
+  function cellsSave() {
+    const out = cellsRead();
+    document.querySelectorAll("[data-cell-sym]").forEach((el) => {
+      const n = el.getAttribute("data-cell-sym");
+      const tf = document.querySelector(`[data-cell-tf="${n}"]`);
+      if (!el.dataset.value) return;
+      out[n] = { symbol: el.dataset.value, timeframe: (tf && tf.dataset.value) || "" };
+    });
+    try { localStorage.setItem(LS_CELLS, JSON.stringify(out)); } catch (e) { /* private mode */ }
+    return out;
+  }
+  ui.cellsSave = cellsSave;
 
   /* The split layouts, as the desk can actually draw them.
    *
@@ -1596,6 +1642,28 @@
     const open = [...stage.querySelectorAll(".tv-cell")].filter((el) => !el.hidden);
     const count = Number(cells) || open.length || 1;
     const max = Number(stage.dataset.max) || 0;
+    /* Anything still parked in the top bar that does not belong there
+       goes home FIRST.
+       Reported: "with a single chart the header has two instrument
+       drawers, two interval drawers and two replay buttons." It did:
+       a maximised pane puts its header in the bar, and the sweep
+       below only walks the cells that are open - so when the stage
+       dropped back to one chart and the companions were hidden,
+       their headers stayed in the slot beside cell one's. */
+    [...slot.children].forEach((head) => {
+      const hn = Number(head.getAttribute && head.getAttribute("data-cell-top"));
+      if (!hn) return;
+      const home = stage.querySelector(`.tv-cell[data-cell="${hn}"]`);
+      const keep = hn === (Number(cells) <= 1 ? 1 : max);
+      if (keep || !home) return;
+      const btn = document.querySelector(`[data-cell-max="${hn}"]`);
+      if (btn && btn.classList.contains("tv-cell-maxfloat")) {
+        btn.classList.remove("tv-cell-maxfloat");
+        head.appendChild(btn);
+      }
+      head.classList.remove("is-solo");
+      home.insertBefore(head, home.firstChild);
+    });
     /* One chart on the stage: cell one. One chart maximised: that
        one. Otherwise every header stays with its own chart. */
     const up = count <= 1 ? 1 : max;
@@ -1626,13 +1694,20 @@
       head.classList.toggle("is-solo", solo);
     });
 
-    /* The tools act on one chart, so they are offered when there is
-       one chart to act on: a single-chart stage, or one pane blown up
-       to full screen. Reported: "in the multi-chart arrangements the
-       tool menu must not be shown - only in full screen and in the
-       single chart." */
+    /* The DRAWING tools act on one chart, so they are offered when
+       there is one chart to act on: a single-chart stage, or one pane
+       blown up to full screen. Asked for: "in the multi-chart
+       arrangements the tool menu must not be shown - only in full
+       screen and in the single chart." */
     const tools = count <= 1 || Boolean(max);
-    placeKit(up > 0, tools);
+    /* The chart's SETTINGS menus are a different thing and they are
+       always in the header. Asked for next: "put the chart settings
+       that are in the header in full screen into the multi-chart
+       arrangements too." They act on the selected pane, which is
+       exactly what makes them safe to offer with four charts up -
+       and with the panel button gone there was no way to reach them
+       at all, which is why the signals switch could not be used. */
+    placeKit(true, true);
     /* The tools are the workspace chart's, and only the workspace
        chart can be drawn on. Reported: in a multi-chart arrangement
        the drawing tools do not really do anything - hide them above
@@ -1779,15 +1854,18 @@
     const el = document.createElement("div");
     el.className = "tv-cell";
     el.dataset.cell = String(n);
+    /* What this pane was last set to, if it has been used before. */
+    const kept = cellsRead()[String(n)] || {};
     el.innerHTML = cellTopHtml(n, {
+      ...kept,
       /* A companion opens on an instrument no other pane is showing.
          Asked for: "make it so the same instrument cannot be seen in
          two panes." Two frames of the same market side by side is a
          split that has thrown away one of its halves - and if the
          desk has only one instrument attached, that one is used and
          the trader can see why. */
-      symbol: freeSymbol(),
-      timeframe: nextTimeframe((ui.ctx && ui.ctx.timeframe) || ""),
+      symbol: kept.symbol || freeSymbol(),
+      timeframe: kept.timeframe || nextTimeframe((ui.ctx && ui.ctx.timeframe) || ""),
     })
       + `<div class="tv-cell-box"><canvas data-cell-cv="${n}"></canvas></div>`
       + cellFootHtml(n);
@@ -1920,6 +1998,7 @@
     if (!def) return;
     const btn = document.querySelector(`[data-cell-tf="${n}"]`);
     if (btn) setPickerLabel(btn, def.id, def.short);
+    cellsSave();
     if (n === 1) {
       if (id !== ui.ctx.timeframe && ui.ctx.onTimeframe) ui.ctx.onTimeframe(id);
       return;
@@ -1968,6 +2047,7 @@
       return;
     }
     setPickerLabel(document.querySelector(`[data-cell-sym="${n}"]`), symbol);
+    cellsSave();
     if (n === 1) {
       /* Re-charting the instrument already shown would tear the
          workspace down and rebuild it for no visible change. */

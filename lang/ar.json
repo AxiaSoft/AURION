@@ -1821,7 +1821,10 @@
       "brush": "فرشاة",
       "highlighter": "قلم تحديد",
       "freearrow": "سهم حر",
-      "vprofile": "ملف الحجم"
+      "vprofile": "ملف الحجم",
+      "vpdelta": "ملف الدلتا",
+      "vpvisible": "ملف النطاق المرئي",
+      "vpsession": "ملف الجلسة"
     },
     "type": {
       "candles": "شموع",

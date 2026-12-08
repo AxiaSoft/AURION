@@ -1821,7 +1821,10 @@
       "brush": "Brush",
       "highlighter": "Highlighter",
       "freearrow": "Freehand arrow",
-      "vprofile": "Volume profile"
+      "vprofile": "Volume profile",
+      "vpdelta": "Delta profile",
+      "vpvisible": "Visible range profile",
+      "vpsession": "Session profile"
     },
     "type": {
       "candles": "Candles",
