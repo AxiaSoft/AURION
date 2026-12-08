@@ -712,17 +712,17 @@ check("and none of them is left only on the private object",
   !/\n\s*ui\.adoptChart = adoptChart;/.test(TOOLS)
   || /mountCellPickers, adoptChart, targetChart, chartOfCell,/.test(TOOLS));
 
-check("with nothing to offer there is no instrument drawer",
+check("the drawer goes only when there is genuinely nothing to choose",
   /function pickerUseful\(\)/.test(TOOLS)
-  && /return have > shown;/.test(TOOLS)
+  && /return have > 1;/.test(TOOLS)
   && /if \(!useful\) \{[\s\S]{0,260}is-plain/.test(TOOLS),
-  "four attached charts in four frames is a drawer whose every row is disabled");
+  "once a pick swaps, four charts in four frames is exactly when the drawer is needed");
 
 check("but the name is still written",
   /is-plain[\s\S]{0,200}sympick-cur[\s\S]{0,60}host\.dataset\.value/.test(TOOLS)
   && /\.tv-cell-sym\.is-plain \{[\s\S]{0,160}background: none/.test(TVCSS));
 
-check("and the drawer comes back when the desk has more charts than frames",
+check("and an empty list is the desk not having answered yet, not an answer",
   /if \(!have\) return true;/.test(TOOLS),
   "an empty list is the desk not having answered yet, not an answer");
 
@@ -819,6 +819,28 @@ check("every pane is given the book for its own market",
 check("and it wears the desk's studies and scales",
   /function matchDeskChart[\s\S]{0,1400}main\.indicators\.forEach/.test(APP)
   && /setAutoScale\(sc\.auto\)/.test(APP) && /setMagnet\(main\.magnet\)/.test(APP));
+
+/* ───────────────── 20. the twenty-first round ──────────────────── */
+section("The drawer is wired to the header the trader can see");
+
+check("the picker is bound to an element, not to an id",
+  /const root = \(opts && opts\.root\) \|\| \$\(id\);/.test(APP)
+  && /root: host\.querySelector\("\.sympick"\)/.test(APP)
+  && /root: host,/.test(TOOLS),
+  "two elements can answer to one id for as long as a rebuild takes, and getElementById picks the first");
+
+check("and its parts are found inside that element",
+  /const pick = \(suffix, cls\) => root\.querySelector/.test(APP)
+  && /const btn = pick\("btn", "\.sympick-btn"\);/.test(APP));
+
+check("an arrangement never shows one market twice",
+  /function dedupeCells\(cells\)/.test(TOOLS)
+  && /dedupeCells\(sp\.cells\);/.test(TOOLS),
+  "frames that are put away keep their market, so coming back up can bring a duplicate");
+
+check("and cell one is never the frame that is moved",
+  /function dedupeCells[\s\S]{0,900}for \(let i = 1; i <= n; i\+\+\)[\s\S]{0,200}if \(sym && !seen\.has\(sym\)\)/.test(TOOLS),
+  "the first claim on a market stands, and cell one claims first");
 
 console.log(`\n${bad ? bad + " failed" : "all good"}`);
 process.exit(bad ? 1 : 0);
