@@ -391,16 +391,416 @@
     el.style.removeProperty("--accent-grad-ink");
     if (el.dataset.accentGrad) delete el.dataset.accentGrad;
     try { localStorage.removeItem("aurion.accent.grad"); } catch (e) { /* no store, nothing stale */ }
+
+    syncGlisseOptics();
   }
 
-  // Both readability values depend on the light/dark theme, so they are
-  // re-derived when it changes rather than relying on a caller to remember.
+  /* -------------------------------------------------------------------------
+     Glisse Liquid Glass Optical Engine.
+
+     Synthesises Glisse's Snell's-law BEZEL (n = 1.5) refraction displacement
+     maps, chromatic dispersion SVG filter graphs, and 9-slice directional
+     specular rim data URLs (--lg-rim-card, --lg-rim-pill, --lg-rim-field,
+     --lg-rim-pop) onto the root element without touching a single desk DOM
+     node's layout or hierarchy. Automatically disables itself when Liquid
+     Glass is off, when the fast rendering tier is active, or when the chosen
+     skin is a non-glass material (neu, clay, minimal, mono, midnight, cyber).
+     ------------------------------------------------------------------------- */
+  var GLISSE_SKINS = {
+    glass: 1,
+    frost: 1,
+    aurora: 1,
+    ocean: 1,
+    sunset: 1,
+    custom: 1,
+  };
+
+  var GLISSE_BEZEL = (function () {
+    var samples = [];
+    var most = 0;
+    var n = 256;
+    for (var i = 0; i < n; i++) {
+      var t = Math.max(0.004, i / (n - 1));
+      var inv = 1 - t;
+      var surface = Math.pow(Math.max(0, 1 - inv * inv * inv * inv), 0.25);
+      var incident = surface > 0.0001 ? Math.atan((inv * inv * inv) / (surface * surface * surface)) : 1.5707;
+      var refracted = Math.asin(Math.sin(incident) / 1.5);
+      var val = Math.tan(incident - refracted) * (0.6 + surface);
+      samples.push(val);
+      if (val > most) most = val;
+    }
+    if (most <= 0) most = 1;
+    for (var j = 0; j < n; j++) samples[j] = samples[j] / most;
+    return samples;
+  })();
+
+  function glisseBezel(t) {
+    var u = t < 0 ? 0 : t > 1 ? 1 : t;
+    var at = u * (GLISSE_BEZEL.length - 1);
+    var lo = Math.floor(at);
+    var hi = Math.min(lo + 1, GLISSE_BEZEL.length - 1);
+    return GLISSE_BEZEL[lo] + (GLISSE_BEZEL[hi] - GLISSE_BEZEL[lo]) * (at - lo);
+  }
+
+  function glisseEdgeOf(x, y, hw, hh, r, out) {
+    var qx = Math.abs(x) - hw + r;
+    var qy = Math.abs(y) - hh + r;
+    if (qx > 0 && qy > 0) {
+      var len = Math.sqrt(qx * qx + qy * qy);
+      out.distance = len - r;
+      out.x = len > 0 ? qx / len : 0;
+      out.y = len > 0 ? qy / len : 0;
+    } else if (qx > qy) {
+      out.distance = qx - r;
+      out.x = 1;
+      out.y = 0;
+    } else {
+      out.distance = qy - r;
+      out.x = 0;
+      out.y = 1;
+    }
+  }
+
+  var glisseRimCache = {};
+  var glisseLensCache = {};
+  var glisseDefsReady = false;
+  var glissePointerBound = false;
+
+  function glisseDataPng(cols, rows, bytes) {
+    try {
+      if (!global.document || typeof global.document.createElement !== "function") return "";
+      var cv = global.document.createElement("canvas");
+      if (!cv || typeof cv.getContext !== "function") return "";
+      cv.width = cols;
+      cv.height = rows;
+      var ctx = cv.getContext("2d");
+      if (!ctx || typeof ctx.createImageData !== "function") return "";
+      var img = ctx.createImageData(cols, rows);
+      img.data.set(bytes);
+      ctx.putImageData(img, 0, 0);
+      return cv.toDataURL();
+    } catch (e) {
+      return "";
+    }
+  }
+
+  function glisseRimUrl(width, height, radius, shine, edgeRgba, alongMode) {
+    var key = [width, height, radius, shine.toFixed(3), alongMode ? "a" : edgeRgba.join(",")].join("|");
+    if (glisseRimCache[key]) return glisseRimCache[key];
+    var density = 2;
+    var cols = Math.max(1, Math.round(width * density));
+    var rows = Math.max(1, Math.round(height * density));
+    var bytes = [];
+    bytes.length = cols * rows * 4;
+    for (var z = 0; z < bytes.length; z++) bytes[z] = 0;
+    var hw = width / 2;
+    var hh = height / 2;
+    var corner = Math.min(Math.max(radius, 0), Math.min(hw, hh));
+    var half = 0.5 / density;
+    var rimW = 1.28;
+    var edgeW = 0.55;
+    var glowReach = 6.5;
+    var at = { distance: 0, x: 0, y: 0 };
+
+    for (var r = 0; r < rows; r++) {
+      var y = ((r + 0.5) / rows) * height - hh;
+      for (var c = 0; c < cols; c++) {
+        var x = ((c + 0.5) / cols) * width - hw;
+        glisseEdgeOf(x, y, hw, hh, corner, at);
+        var depth = -at.distance;
+        var idx = (r * cols + c) * 4;
+        if (alongMode) {
+          if (depth < -half || depth > glowReach) continue;
+          var fy = at.y;
+          if (fy <= 0) continue;
+          var ins = Math.max(0, depth);
+          var al = ins / rimW;
+          var ln = al < 1 ? 1 - Math.pow(al, 1.5) : 0;
+          var gl = 0.31 * Math.exp(-ins / 2.1) * (1 - ins / glowReach);
+          var covA = Math.min(1, Math.max(0, (depth + half) * density));
+          var aAlong = shine * fy * fy * fy * Math.max(ln, gl) * covA;
+          if (aAlong <= 0) continue;
+          bytes[idx] = 255;
+          bytes[idx + 1] = 255;
+          bytes[idx + 2] = 255;
+          bytes[idx + 3] = Math.min(255, Math.round(255 * aAlong));
+        } else {
+          if (depth < -half || depth > 2.2 * rimW) continue;
+          var nx = (x < 0 ? -1 : 1) * at.x;
+          var ny = (y < 0 ? -1 : 1) * at.y;
+          var facing = Math.abs(nx + ny);
+          var along = Math.max(0, depth) / (rimW * Math.sqrt(Math.max(1, facing)));
+          var cover = Math.min(1, Math.max(0, (depth + half) * density));
+          var lined = Math.min(1, Math.max(0, (Math.min(edgeW, depth + half) - Math.max(0, depth - half)) * density));
+          var light = along < 1 ? shine * Math.pow(Math.min(1, facing), 1.45) * (1 - Math.pow(along, 1.5)) * cover : 0;
+          var line = edgeRgba[3] * lined * (1 - light);
+          var alpha = light + line;
+          if (alpha <= 0) continue;
+          bytes[idx] = Math.round((255 * light + edgeRgba[0] * line) / alpha);
+          bytes[idx + 1] = Math.round((255 * light + edgeRgba[1] * line) / alpha);
+          bytes[idx + 2] = Math.round((255 * light + edgeRgba[2] * line) / alpha);
+          bytes[idx + 3] = Math.min(255, Math.round(255 * alpha));
+        }
+      }
+    }
+    var url = glisseDataPng(cols, rows, bytes);
+    if (url) glisseRimCache[key] = url;
+    return url;
+  }
+
+  function glisseLensMaps(size, radius, bezelRatio, lightAngle) {
+    var key = [size, radius, bezelRatio, lightAngle].join("|");
+    if (glisseLensCache[key]) return glisseLensCache[key];
+    var cols = size;
+    var rows = size;
+    var across = [];
+    var down = [];
+    var caught = [];
+    across.length = down.length = caught.length = cols * rows * 4;
+    var hw = size / 2;
+    var hh = size / 2;
+    var depth = Math.max(2, bezelRatio * size);
+    var round = Math.min(hw, Math.max(radius, depth));
+    var rad = (lightAngle * Math.PI) / 180;
+    var cos = Math.cos(rad);
+    var sin = Math.sin(rad);
+    var at = { distance: 0, x: 0, y: 0 };
+
+    for (var r = 0; r < rows; r++) {
+      var y = ((r + 0.5) / rows) * size - hh;
+      for (var c = 0; c < cols; c++) {
+        var x = ((c + 0.5) / cols) * size - hw;
+        var i = (r * cols + c) * 4;
+        glisseEdgeOf(x, y, hw, hh, radius, at);
+        var edge = at.distance;
+        if (edge >= 0 || -edge >= depth) {
+          across[i] = across[i + 1] = across[i + 2] = 128; across[i + 3] = 255;
+          down[i] = down[i + 1] = down[i + 2] = 128; down[i + 3] = 255;
+          caught[i] = caught[i + 1] = caught[i + 2] = 128; caught[i + 3] = 0;
+          continue;
+        }
+        var qx = Math.abs(x) - hw + round;
+        var qy = Math.abs(y) - hh + round;
+        var px = 0;
+        var py = 0;
+        if (qx > 0 && qy > 0) {
+          var len = Math.sqrt(qx * qx + qy * qy) || 1;
+          px = (x < 0 ? -1 : 1) * (qx / len);
+          py = (y < 0 ? -1 : 1) * (qy / len);
+        } else if (qx > qy) {
+          px = x < 0 ? -1 : 1;
+        } else {
+          py = y < 0 ? -1 : 1;
+        }
+        var amt = glisseBezel(-edge / depth);
+        var vAcross = Math.round((0.5 - 0.5 * px * amt) * 255);
+        var vDown = Math.round((0.5 - 0.5 * py * amt) * 255);
+        across[i] = across[i + 1] = across[i + 2] = vAcross; across[i + 3] = 255;
+        down[i] = down[i + 1] = down[i + 2] = vDown; down[i + 3] = 255;
+
+        var facing = Math.abs((x / hw) * cos + (y / hh) * sin);
+        var glow = 0.38 * Math.pow(Math.max(0, (facing - 0.5) / 0.9), 1.6) * amt;
+        var rim = 0.52 * Math.max(0, 1 + edge / 2.2) * Math.pow(facing, 1.4);
+        var lum = Math.min(1, glow + rim);
+        var bends = Math.min(1, amt * 18, -edge);
+        caught[i] = caught[i + 1] = caught[i + 2] = Math.round(127 * lum + 128);
+        caught[i + 3] = Math.round(255 * bends);
+      }
+    }
+    var maps = {
+      across: glisseDataPng(cols, rows, across),
+      down: glisseDataPng(cols, rows, down),
+      light: glisseDataPng(cols, rows, caught),
+    };
+    if (!maps.across || !maps.down || !maps.light) return null;
+    glisseLensCache[key] = maps;
+    return maps;
+  }
+
+  function buildGlisseFilterXml(id, maps, scaleX, scaleY, dispersion, shine) {
+    var sp0 = 1 + 0.2 * dispersion;
+    var sp1 = 1 + 0.1 * dispersion;
+    var sp2 = 1;
+    var spec = [sp0, sp1, sp2];
+    var ch = [
+      "1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 0.3333 0",
+      "0 0 0 0 0  0 1 0 0 0  0 0 0 0 0  0 0 0 0.3333 0",
+      "0 0 0 0 0  0 0 0 0 0  0 0 1 0 0  0 0 0 0.3333 0",
+    ];
+    var xml = '<filter id="' + id + '" filterUnits="objectBoundingBox" primitiveUnits="objectBoundingBox" x="0" y="0" width="1" height="1" color-interpolation-filters="sRGB">' +
+      '<feImage href="' + maps.across + '" x="0" y="0" width="1" height="1" preserveAspectRatio="none" result="ax"/>' +
+      '<feImage href="' + maps.down + '" x="0" y="0" width="1" height="1" preserveAspectRatio="none" result="dy"/>' +
+      '<feImage href="' + maps.light + '" x="0" y="0" width="1" height="1" preserveAspectRatio="none" result="raw"/>' +
+      '<feFlood flood-color="rgb(128,128,128)" result="neu"/>' +
+      '<feComposite in="ax" in2="neu" operator="over" result="axg"/>' +
+      '<feComponentTransfer in="axg" result="axp"><feFuncA type="linear" slope="0" intercept="0.5"/></feComponentTransfer>' +
+      '<feComposite in="dy" in2="neu" operator="over" result="dyg"/>' +
+      '<feComponentTransfer in="dyg" result="dyp"><feFuncA type="linear" slope="0" intercept="0.5"/></feComponentTransfer>';
+
+    for (var i = 0; i < 3; i++) {
+      var sx = (scaleX * spec[i]).toFixed(5);
+      var sy = (scaleY * spec[i]).toFixed(5);
+      xml += '<feDisplacementMap in="SourceGraphic" in2="axp" scale="' + sx + '" xChannelSelector="R" yChannelSelector="A" result="rx' + i + '"/>' +
+        '<feDisplacementMap in="rx' + i + '" in2="dyp" scale="' + sy + '" xChannelSelector="A" yChannelSelector="R" result="ray' + i + '"/>' +
+        '<feColorMatrix in="ray' + i + '" type="matrix" values="' + ch[i] + '" result="lt' + i + '"/>';
+    }
+    xml += '<feComposite in="lt0" in2="lt1" operator="arithmetic" k1="0" k2="1" k3="1" k4="0" result="lt01"/>' +
+      '<feComposite in="lt01" in2="lt2" operator="arithmetic" k1="0" k2="1" k3="1" k4="0" result="spr"/>' +
+      '<feColorMatrix in="spr" type="matrix" values="3 0 0 0 0  0 3 0 0 0  0 0 3 0 0  0 0 0 1 0" result="bent"/>';
+
+    if (shine >= 0) {
+      xml += '<feColorMatrix in="raw" type="matrix" values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 1 0 -0.50196" result="glint"/>' +
+        '<feComposite in="glint" in2="bent" operator="arithmetic" k1="0" k2="' + shine.toFixed(3) + '" k3="1" k4="0" result="lit"/>';
+    } else {
+      var row = "0 0 " + shine.toFixed(3) + " 0 " + (1 - (128 * shine) / 255).toFixed(4);
+      xml += '<feColorMatrix in="raw" type="matrix" values="' + row + "  " + row + "  " + row + '  0 0 0 0 1" result="shade"/>' +
+        '<feComposite in="shade" in2="bent" operator="arithmetic" k1="1" k2="0" k3="0" k4="0" result="lit"/>';
+    }
+    xml += '<feComposite in="lit" in2="raw" operator="in" result="inside"/>' +
+      '<feComposite in="SourceGraphic" in2="raw" operator="out" result="outside"/>' +
+      '<feComposite in="inside" in2="outside" operator="arithmetic" k1="0" k2="1" k3="1" k4="0" result="seen"/>' +
+      '</filter>';
+    return xml;
+  }
+
+  function ensureGlisseSvgDefs(light) {
+    try {
+      if (!global.document || !global.document.body || typeof global.document.createElementNS !== "function") return false;
+      var ua = (global.navigator && global.navigator.userAgent) || "";
+      if (!/Chrom(?:e|ium)\//.test(ua)) return false;
+
+      var mapsCard = glisseLensMaps(96, 18, 0.14, light ? 30 : 45);
+      var mapsPop = glisseLensMaps(80, 16, 0.18, light ? 30 : 45);
+      var mapsPill = glisseLensMaps(64, 32, 0.26, light ? 30 : 45);
+      if (!mapsCard || !mapsPop || !mapsPill) return false;
+
+      var host = global.document.getElementById("aurion-glisse-svg");
+      if (!host) {
+        host = global.document.createElementNS("http://www.w3.org/2000/svg", "svg");
+        host.setAttribute("id", "aurion-glisse-svg");
+        host.setAttribute("width", "0");
+        host.setAttribute("height", "0");
+        host.setAttribute("aria-hidden", "true");
+        host.style.cssText = "position:fixed;width:0;height:0;pointer-events:none;overflow:hidden;opacity:0";
+        global.document.body.appendChild(host);
+      }
+      var shine = light ? -0.85 : 0.72;
+      host.innerHTML = "<defs>" +
+        buildGlisseFilterXml("aurion-lg-lens-card", mapsCard, 0.032, 0.044, 0.65, shine) +
+        buildGlisseFilterXml("aurion-lg-lens-pop", mapsPop, 0.046, 0.056, 0.75, shine) +
+        buildGlisseFilterXml("aurion-lg-lens-pill", mapsPill, 0.055, 0.085, 0.55, shine) +
+        "</defs>";
+      glisseDefsReady = true;
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function bindGlissePointerSheen() {
+    if (glissePointerBound) return;
+    try {
+      if (!global.document || typeof global.document.addEventListener !== "function") return;
+      glissePointerBound = true;
+      var activeTarget = null;
+      var raf = 0;
+      var lx = 0;
+      var ly = 0;
+      global.document.addEventListener("pointermove", function (ev) {
+        var html = root();
+        if (!html || !html.dataset || html.dataset.glass === "off" || html.dataset.perf === "fast") return;
+        if (!ev || !ev.target || typeof ev.target.closest !== "function") return;
+        var card = ev.target.closest(".card, .modal-card, .auth-card, .btn, .nav button.nav-tab, .set-jump button[data-jump]");
+        if (!card || !card.style || typeof card.getBoundingClientRect !== "function") {
+          if (activeTarget && activeTarget.style) {
+            activeTarget.removeAttribute("data-lg-lit");
+            activeTarget = null;
+          }
+          return;
+        }
+        activeTarget = card;
+        lx = ev.clientX;
+        ly = ev.clientY;
+        if (raf) return;
+        raf = global.requestAnimationFrame ? global.requestAnimationFrame(function () {
+          raf = 0;
+          if (!activeTarget) return;
+          var r = activeTarget.getBoundingClientRect();
+          if (!r.width || !r.height) return;
+          var px = Math.round(lx - r.left);
+          var py = Math.round(ly - r.top);
+          activeTarget.style.setProperty("--lg-x", px + "px");
+          activeTarget.style.setProperty("--lg-y", py + "px");
+          activeTarget.setAttribute("data-lg-lit", "1");
+        }) : 0;
+      }, { passive: true });
+    } catch (e) { /* optional interactive sheen */ }
+  }
+
+  function clearGlisseVars(el) {
+    if (!el || !el.style) return;
+    el.style.removeProperty("--lg-rim-card");
+    el.style.removeProperty("--lg-rim-pop");
+    el.style.removeProperty("--lg-rim-field");
+    el.style.removeProperty("--lg-rim-pill");
+    el.style.removeProperty("--lg-filter-card");
+    el.style.removeProperty("--lg-filter-pop");
+    el.style.removeProperty("--lg-filter-pill");
+    if (el.dataset && el.dataset.glisse) delete el.dataset.glisse;
+  }
+
+  function syncGlisseOptics() {
+    try {
+      var el = root();
+      if (!el || !el.style || !el.dataset) return;
+      var skin = el.dataset.skin || "glass";
+      var glassOff = el.dataset.glass === "off";
+      var perfFast = el.dataset.perf === "fast";
+      if (glassOff || perfFast || !GLISSE_SKINS[skin]) {
+        clearGlisseVars(el);
+        return;
+      }
+      var light = el.dataset.theme === "light";
+      var edge = light ? [0, 0, 0, 0.09] : [255, 255, 255, 0.11];
+      var rimCard = glisseRimUrl(84, 84, 20, light ? 0.34 : 0.20, edge, false);
+      var rimPop = glisseRimUrl(72, 72, 16, light ? 0.38 : 0.24, edge, false);
+      var rimField = glisseRimUrl(64, 42, 14, light ? 0.50 : 0.28, edge, true);
+      var rimPill = glisseRimUrl(64, 34, 17, light ? 0.46 : 0.26, edge, true);
+
+      if (rimCard) el.style.setProperty("--lg-rim-card", 'url("' + rimCard + '")');
+      if (rimPop) el.style.setProperty("--lg-rim-pop", 'url("' + rimPop + '")');
+      if (rimField) el.style.setProperty("--lg-rim-field", 'url("' + rimField + '")');
+      if (rimPill) el.style.setProperty("--lg-rim-pill", 'url("' + rimPill + '")');
+
+      if (ensureGlisseSvgDefs(light)) {
+        el.style.setProperty("--lg-filter-card", 'url("#aurion-lg-lens-card")');
+        el.style.setProperty("--lg-filter-pop", 'url("#aurion-lg-lens-pop")');
+        el.style.setProperty("--lg-filter-pill", 'url("#aurion-lg-lens-pill")');
+      } else {
+        el.style.removeProperty("--lg-filter-card");
+        el.style.removeProperty("--lg-filter-pop");
+        el.style.removeProperty("--lg-filter-pill");
+      }
+      el.dataset.glisse = "1";
+      bindGlissePointerSheen();
+    } catch (e) { /* optical upgrade degrades cleanly to CSS Liquid Glass */ }
+  }
+
+  // Both readability values and Glisse optical rims depend on the light/dark
+  // theme, the Liquid Glass toggle, and the rendering tier, so they are
+  // re-derived whenever those attributes change.
   function watchTheme() {
     try {
       var el = root();
       if (!el || typeof MutationObserver === "undefined") return;
-      new MutationObserver(function () { apply(); })
-        .observe(el, { attributes: true, attributeFilter: ["data-theme"] });
+      new MutationObserver(function (records) {
+        var needApply = false;
+        for (var i = 0; i < records.length; i++) {
+          if (records[i].attributeName === "data-theme") needApply = true;
+        }
+        if (needApply) apply();
+        else syncGlisseOptics();
+      }).observe(el, { attributes: true, attributeFilter: ["data-theme", "data-glass", "data-perf"] });
     } catch (e) { /* not fatal */ }
   }
 

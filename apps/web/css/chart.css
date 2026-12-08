@@ -3676,3 +3676,47 @@ body.tv-rowdrag .tv-stage, body.tv-rowdrag .tv-dock { pointer-events: none }
   }
   html[dir="rtl"] .tv-dock { margin: var(--tv-gap) 0 var(--tv-gap) var(--tv-gap) }
 }
+
+/* ---- Glisse Liquid Glass Optics for Chart Workspace Chrome ------------
+   Applies Glisse directional specular rims and refraction lens filters to
+   the chart workspace's chrome, floating menus, rails and docks while
+   never touching .tv-stage / canvas pan performance or opaque mode. */
+html[data-glisse="1"] .tv-top,
+html[data-glisse="1"] .tv-rail,
+html[data-glisse="1"] .tv-status,
+html[data-glisse="1"] .tv-posdock,
+html[data-glisse="1"] .tv-dock {
+  background-image: var(--lg-rim-card, none);
+  background-size: 100% 100%;
+  box-shadow:
+    inset 0 1px 0.5px var(--lg-lip-top, rgba(255,255,255,.28)),
+    inset 0 -0.5px 0.5px var(--lg-lip-bot, rgba(255,255,255,.07)),
+    0 6px 24px rgba(0,0,0,.22);
+  backdrop-filter: blur(calc(var(--blur, 16px) * 1.12)) var(--lg-filter-card, brightness(1.03)) saturate(155%);
+  -webkit-backdrop-filter: blur(calc(var(--blur, 16px) * 1.12)) saturate(155%);
+}
+
+html[data-glisse="1"] .tv-menu,
+html[data-glisse="1"] .tv-flyout,
+html[data-glisse="1"] .tv-kit {
+  border-color: var(--lg-edge-hi, rgba(255,255,255,.20));
+  background-image: var(--lg-rim-pop, none);
+  background-size: 100% 100%;
+  box-shadow:
+    inset 0 1px 0.5px var(--lg-lip-top, rgba(255,255,255,.32)),
+    inset 0 -1px 0.5px var(--lg-lip-bot, rgba(255,255,255,.08)),
+    0 20px 56px rgba(0,0,0,.48);
+  backdrop-filter: blur(calc(var(--blur, 16px) * 1.35)) var(--lg-filter-pop, brightness(1.05)) saturate(165%);
+  -webkit-backdrop-filter: blur(calc(var(--blur, 16px) * 1.35)) saturate(165%);
+}
+
+html[data-glisse="1"] .tv-seg,
+html[data-glisse="1"] .tv-round,
+html[data-glisse="1"] .tv-cell-maxfloat {
+  background-image: var(--lg-rim-pill, none);
+  background-size: 100% 100%;
+  box-shadow:
+    inset 0 1px 0.5px var(--lg-field-lip, rgba(255,255,255,.22)),
+    0 2px 8px rgba(0,0,0,.18);
+}
+

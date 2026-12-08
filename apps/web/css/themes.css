@@ -2758,3 +2758,380 @@ html[data-theme="light"][data-skin] :is(.term, .robot-term) .ts{ color:#6b7b93 }
 html[data-theme="light"][data-skin] :is(.term, .robot-term, .st-src)::-webkit-scrollbar-thumb{
   background:rgba(255,255,255,.22);
 }
+
+/* ===========================================================================
+   Glisse Liquid Glass Optical Material Layer
+   ===========================================================================
+   Upgrades the desk's existing surfaces, chrome and controls to authentic
+   Glisse Liquid Glass optics (Snell's-law refraction lens filters, -45deg
+   directional specular rims, crisp inner/outer refraction bevels, squircle
+   corners, and pointer-tracked caustic sheen) while preserving every single
+   DOM node, layout rule, and opaque-mode contract intact. */
+
+html[data-glisse="1"]{
+  --lg-corner-shape:squircle;
+  --lg-edge-hi:rgba(255,255,255,.20);
+  --lg-edge-mid:rgba(255,255,255,.10);
+  --lg-edge-lo:rgba(255,255,255,.04);
+  --lg-lip-top:rgba(255,255,255,.32);
+  --lg-lip-bot:rgba(255,255,255,.08);
+  --lg-bevel-shade:rgba(0,0,0,.28);
+  --lg-drop-soft:0 12px 38px rgba(0,0,0,.34), 0 2px 6px rgba(0,0,0,.22);
+  --lg-drop-pop:0 22px 64px rgba(0,0,0,.52), 0 4px 12px rgba(0,0,0,.28);
+  --lg-field-lip:rgba(255,255,255,.22);
+  --lg-field-shade:rgba(0,0,0,.22);
+  --lg-field-inner:rgba(255,255,255,.025);
+  --lg-sheen-hi:rgba(255,255,255,.11);
+  --lg-sheen-mid:rgba(255,255,255,.035);
+}
+
+html[data-glisse="1"][data-theme="light"]{
+  --lg-edge-hi:rgba(255,255,255,.88);
+  --lg-edge-mid:rgba(255,255,255,.62);
+  --lg-edge-lo:rgba(15,23,42,.08);
+  --lg-lip-top:rgba(255,255,255,.95);
+  --lg-lip-bot:rgba(255,255,255,.55);
+  --lg-bevel-shade:rgba(15,23,42,.09);
+  --lg-drop-soft:0 12px 34px rgba(20,28,45,.11), 0 2px 5px rgba(20,28,45,.06);
+  --lg-drop-pop:0 22px 58px rgba(20,28,45,.18), 0 4px 12px rgba(20,28,45,.08);
+  --lg-field-lip:rgba(255,255,255,.92);
+  --lg-field-shade:rgba(15,23,42,.08);
+  --lg-field-inner:rgba(15,23,42,.025);
+  --lg-sheen-hi:rgba(255,255,255,.55);
+  --lg-sheen-mid:rgba(255,255,255,.18);
+}
+
+/* Squircle geometry where supported (Chromium 139+, Safari 27.3+). */
+:where(html[data-glisse="1"]) :where(.card, .auth-card, .modal-card, .plan-card, .set-block, .set-jump, .sj-open, .dd-menu, .sympick-pop, .sym-panel, .dt-pop, .cp-pop, .notify-card, .toast, .btn, .icon-btn, .menu-btn, .dsk-search, .ctrl, .dd-btn, .sympick-btn, .tabs, .seg, .lang-pills, .nav button.nav-tab, .set-jump button[data-jump]){
+  corner-shape:var(--lg-corner-shape, round);
+}
+
+/* ---- Primary Liquid Glass Panes: cards, auth gate, settings blocks ----- */
+html[data-glisse="1"] .card,
+html[data-glisse="1"] .auth-card{
+  border-color:var(--lg-edge-mid);
+  background-image:var(--lg-rim-card, none), var(--card-bg);
+  background-size:100% 100%, 100% 100%;
+  box-shadow:
+    inset 0 1px 0.5px var(--lg-lip-top),
+    inset 1px 0 0.5px var(--lg-edge-mid),
+    inset 0 -1px 0.5px var(--lg-lip-bot),
+    inset 0 0 0 0.5px var(--lg-edge-lo),
+    0 0 0 0.5px var(--lg-bevel-shade),
+    var(--lg-drop-soft);
+  backdrop-filter:blur(calc(var(--blur-md) * .92)) var(--lg-filter-card, brightness(1.04)) saturate(calc(var(--sat) * 1.18));
+  -webkit-backdrop-filter:blur(calc(var(--blur-md) * .92)) saturate(calc(var(--sat) * 1.18));
+}
+
+html[data-glisse="1"] .card:hover{
+  border-color:color-mix(in srgb, var(--border-accent) 68%, var(--lg-lip-top));
+  box-shadow:
+    inset 0 1px 1px var(--lg-lip-top),
+    inset 1px 0 0.5px var(--lg-edge-hi),
+    inset 0 -1px 0.5px var(--lg-lip-bot),
+    0 0 0 0.5px var(--lg-bevel-shade),
+    var(--shadow-lg);
+}
+
+/* Interactive Glisse specular caustic sheen following the pointer on cards. */
+html[data-glisse="1"] .card::after{
+  inset:0;
+  height:100%;
+  border-radius:inherit;
+  background:
+    radial-gradient(circle 250px at var(--lg-x, 22%) var(--lg-y, 0%), var(--lg-sheen-hi), var(--lg-sheen-mid) 48%, transparent 74%),
+    linear-gradient(155deg, rgb(var(--wash) / .065) 0%, transparent 42%, rgb(var(--wash) / .02) 100%);
+  transition:opacity .24s ease;
+}
+
+html[data-glisse="1"] .set-main .set-block{
+  border-color:var(--lg-edge-mid);
+  background-image:var(--lg-rim-card, none);
+  background-size:100% 100%;
+  box-shadow:
+    inset 0 1px 0.5px var(--lg-lip-top),
+    inset 0 -1px 0.5px var(--lg-lip-bot),
+    0 0 0 0.5px var(--lg-bevel-shade),
+    var(--lg-drop-soft);
+  backdrop-filter:blur(calc(var(--blur-md) * .95)) var(--lg-filter-card, brightness(1.03)) saturate(calc(var(--sat) * 1.15));
+  -webkit-backdrop-filter:blur(calc(var(--blur-md) * .95)) saturate(calc(var(--sat) * 1.15));
+}
+
+/* Sticky settings jumper: keep backdrop-filter:none per WebView compositing
+   invariant in app.css, and dress its rim and specular bevel purely via light. */
+html[data-glisse="1"] .set-jump,
+html[data-glisse="1"] .sj-open,
+html[data-glisse="1"] .set-rail .set-jump{
+  border-color:var(--lg-edge-mid);
+  box-shadow:
+    inset 0 1px 0.5px var(--lg-lip-top),
+    inset 1px 0 0.5px var(--lg-edge-mid),
+    inset 0 -1px 0.5px var(--lg-lip-bot),
+    0 0 0 0.5px var(--lg-bevel-shade),
+    var(--lg-drop-soft);
+}
+
+/* ---- Secondary Chrome: Side Rail, Top Bar, Header Drawer --------------- */
+html[data-glisse="1"] .nav{
+  border-inline-end-color:var(--lg-edge-mid);
+  box-shadow:
+    inset -0.5px 0 0 var(--lg-edge-hi),
+    inset 0 1px 0 var(--lg-edge-mid),
+    4px 0 28px rgba(0,0,0,.18);
+  backdrop-filter:blur(var(--blur-lg)) saturate(calc(var(--sat) * 1.22)) brightness(1.03);
+  -webkit-backdrop-filter:blur(var(--blur-lg)) saturate(calc(var(--sat) * 1.22)) brightness(1.03);
+}
+
+html[data-glisse="1"] .top{
+  border-bottom-color:var(--lg-edge-mid);
+  box-shadow:
+    inset 0 1px 0 var(--lg-edge-mid),
+    inset 0 -0.5px 0 var(--lg-edge-hi),
+    0 8px 28px rgba(0,0,0,.16);
+  backdrop-filter:blur(var(--blur-md)) var(--lg-filter-card, brightness(1.03)) saturate(calc(var(--sat) * 1.24));
+  -webkit-backdrop-filter:blur(var(--blur-md)) saturate(calc(var(--sat) * 1.24));
+}
+
+html[data-glisse="1"] .hdr-drawer,
+html[data-glisse="1"] .notif-panel{
+  border-color:var(--lg-edge-hi);
+  background-image:var(--lg-rim-pop, none);
+  background-size:100% 100%;
+  box-shadow:
+    inset 0 1px 0.5px var(--lg-lip-top),
+    inset 0 -1px 0.5px var(--lg-lip-bot),
+    0 0 0 0.5px var(--lg-bevel-shade),
+    var(--lg-drop-pop);
+  backdrop-filter:blur(var(--blur-lg)) var(--lg-filter-pop, brightness(1.05)) saturate(calc(var(--sat) * 1.25));
+  -webkit-backdrop-filter:blur(var(--blur-lg)) saturate(calc(var(--sat) * 1.25));
+}
+
+/* Navigation & Settings Jumper Selection Lenses */
+html[data-glisse="1"] .nav button.nav-tab.on,
+html[data-glisse="1"] .set-jump button[data-jump].on{
+  background-image:var(--lg-rim-field, none);
+  background-size:100% 100%;
+  box-shadow:
+    inset 0 1px 0.5px var(--lg-lip-top),
+    inset 0 -0.5px 0.5px var(--lg-lip-bot),
+    inset 0 0 0 0.5px rgb(var(--accent-rgb) / .28),
+    0 4px 14px rgba(0,0,0,.16);
+}
+
+/* ---- Elevated Popovers, Menus, Pickers, Dialogs & Toasts --------------- */
+html[data-glisse="1"] .modal-card,
+html[data-glisse="1"] .modal .card{
+  border-color:var(--lg-edge-hi);
+  background-image:var(--lg-rim-card, none),
+    linear-gradient(180deg,
+      rgb(var(--s8) / calc(var(--surface-alpha) * 1.32 + .08)),
+      rgb(var(--s5) / calc(var(--surface-alpha) * 1.26 + .08)));
+  background-size:100% 100%, 100% 100%;
+  box-shadow:
+    inset 0 1px 1px var(--lg-lip-top),
+    inset 1px 0 0.5px var(--lg-edge-hi),
+    inset 0 -1px 0.5px var(--lg-lip-bot),
+    0 0 0 0.5px var(--lg-bevel-shade),
+    var(--lg-drop-pop);
+  backdrop-filter:blur(calc(var(--blur-lg) * 1.08)) var(--lg-filter-pop, brightness(1.05)) saturate(calc(var(--sat) * 1.25));
+  -webkit-backdrop-filter:blur(calc(var(--blur-lg) * 1.08)) saturate(calc(var(--sat) * 1.25));
+}
+html[data-glisse="1"] .modal-card.is-danger{ border-top:3px solid var(--rose) }
+
+html[data-glisse="1"] .dd-menu,
+html[data-glisse="1"] .sympick-pop,
+html[data-glisse="1"] .sym-panel,
+html[data-glisse="1"] .st-drop,
+html[data-glisse="1"] .dt-pop,
+html[data-glisse="1"] .cp-pop,
+html[data-glisse="1"] .notify-card,
+html[data-glisse="1"] .toast{
+  border-color:var(--lg-edge-hi);
+  background-image:var(--lg-rim-pop, none);
+  background-size:100% 100%;
+  box-shadow:
+    inset 0 1px 0.5px var(--lg-lip-top),
+    inset 1px 0 0.5px var(--lg-edge-mid),
+    inset 0 -1px 0.5px var(--lg-lip-bot),
+    0 0 0 0.5px var(--lg-bevel-shade),
+    var(--lg-drop-pop);
+  backdrop-filter:blur(var(--blur-lg)) var(--lg-filter-pop, brightness(1.06)) saturate(calc(var(--sat) * 1.28));
+  -webkit-backdrop-filter:blur(var(--blur-lg)) saturate(calc(var(--sat) * 1.28));
+}
+
+/* ---- Interactive Liquid Glass Controls: Buttons, Fields, Switches ------ */
+html[data-glisse="1"] .btn{
+  box-shadow:
+    inset 0 1px 0.5px rgba(255,255,255,.46),
+    inset 0 -1px 1px rgba(0,0,0,.18),
+    0 0 0 0.5px rgba(0,0,0,.16),
+    0 6px 18px rgb(var(--accent-rgb) / .20);
+}
+html[data-glisse="1"] .btn:hover{
+  box-shadow:
+    inset 0 1px 1px rgba(255,255,255,.58),
+    inset 0 -1px 1px rgba(0,0,0,.16),
+    0 10px 26px rgb(var(--accent-rgb) / .30);
+}
+
+html[data-glisse="1"] .btn.ghost,
+html[data-glisse="1"] .icon-btn,
+html[data-glisse="1"] .menu-btn{
+  border-color:var(--lg-edge-mid);
+  background-image:var(--lg-rim-field, none);
+  background-size:100% 100%;
+  box-shadow:
+    inset 0 1px 0.5px var(--lg-field-lip),
+    inset 0 4px 10px var(--lg-field-inner),
+    inset 0 -0.5px 0.5px var(--lg-lip-bot),
+    0 0 0 0.5px var(--lg-field-shade),
+    0 2px 6px rgba(0,0,0,.12);
+  backdrop-filter:blur(calc(var(--blur-sm) * .85)) var(--lg-filter-pill, brightness(1.04)) saturate(calc(var(--sat) * 1.2));
+  -webkit-backdrop-filter:blur(calc(var(--blur-sm) * .85)) saturate(calc(var(--sat) * 1.2));
+}
+
+html[data-glisse="1"] .btn.ghost:hover,
+html[data-glisse="1"] .icon-btn:hover,
+html[data-glisse="1"] .menu-btn:hover{
+  border-color:color-mix(in srgb, var(--border-accent) 65%, var(--lg-lip-top));
+  box-shadow:
+    inset 0 1px 1px var(--lg-lip-top),
+    inset 0 4px 12px var(--lg-field-inner),
+    0 0 0 0.5px var(--lg-field-shade),
+    0 6px 16px rgba(0,0,0,.18);
+}
+
+/* Glisse Field Glass: Search shells, Dropdowns, Pickers, Stepper & Inputs.
+   NOTE: Never target .dsk-search-i or .ct-step input — their outer shells
+   (.dsk-search, .ct-step) own the Liquid Glass capsule! */
+html[data-glisse="1"] .dsk-search,
+html[data-glisse="1"] .sympick-btn,
+html[data-glisse="1"] .dd-btn,
+html[data-glisse="1"] .dt-btn,
+html[data-glisse="1"] .ctrl,
+html[data-glisse="1"] .field > .ct-step,
+html[data-glisse="1"] .field select{
+  border-color:var(--lg-edge-mid);
+  background-image:var(--lg-rim-field, none);
+  background-size:100% 100%;
+  box-shadow:
+    inset 0 1px 0.5px var(--lg-field-lip),
+    inset 0 4px 10px var(--lg-field-inner),
+    inset 0 -0.5px 0.5px var(--lg-lip-bot),
+    0 0 0 0.5px var(--lg-field-shade),
+    0 1px 3px rgba(0,0,0,.10);
+}
+
+/* Standalone text inputs inside .field (lower specificity than the (0,3,2)
+   .dsk-search-i / checkbox / .ct-step resets above, plus explicit restatement
+   below so search & stepper inner inputs stay 100% transparent). */
+html[data-glisse="1"] .field input{
+  border-color:var(--lg-edge-mid);
+  background-image:var(--lg-rim-field, none);
+  background-size:100% 100%;
+  box-shadow:
+    inset 0 1px 0.5px var(--lg-field-lip),
+    inset 0 4px 10px var(--lg-field-inner),
+    inset 0 -0.5px 0.5px var(--lg-lip-bot),
+    0 0 0 0.5px var(--lg-field-shade),
+    0 1px 3px rgba(0,0,0,.10);
+}
+html[data-glisse="1"] .field input:focus,
+html[data-glisse="1"] .field select:focus,
+html[data-glisse="1"] .ctrl:focus,
+html[data-glisse="1"] .sympick-btn:focus,
+html[data-glisse="1"] .dd-btn:focus{
+  border-color:rgb(var(--accent-rgb) / .62);
+  box-shadow:
+    inset 0 1px 0.5px var(--lg-lip-top),
+    0 0 0 4px rgb(var(--accent-rgb) / .16);
+}
+
+/* Preserve inner input transparency for search boxes, steppers and native ticks. */
+html[data-glisse="1"] .field input[type="checkbox"],
+html[data-glisse="1"] .field input[type="radio"],
+html[data-glisse="1"] .field input[type="range"],
+html[data-glisse="1"] .field input[type="color"],
+html[data-glisse="1"] .field input[type="hidden"],
+html[data-glisse="1"] .field .dsk-search-i,
+html[data-glisse="1"] .field .dsk-search > input,
+html[data-glisse="1"] .field .dsk-search-i:focus,
+html[data-glisse="1"] .field .dsk-search-i:focus-visible,
+html[data-glisse="1"] .field .dsk-search > input:focus,
+html[data-glisse="1"] .field .dsk-search > input:focus-visible,
+html[data-glisse="1"] .field .ct-step input,
+html[data-glisse="1"] .field .ct-step input:focus,
+html[data-glisse="1"] .field .ct-step input:focus-visible{
+  background:none;
+  background-image:none;
+  border:0;
+  box-shadow:none;
+  outline:none;
+}
+
+/* Segmented controls, Tab capsules & Language pills */
+html[data-glisse="1"] .tabs,
+html[data-glisse="1"] .seg,
+html[data-glisse="1"] .lang-pills,
+html[data-glisse="1"] .auth-modes{
+  background-image:var(--lg-rim-pill, none);
+  background-size:100% 100%;
+  border-color:var(--lg-edge-mid);
+  box-shadow:
+    inset 0 1px 0.5px var(--lg-field-lip),
+    inset 0 3px 8px var(--lg-field-inner),
+    0 0 0 0.5px var(--lg-field-shade),
+    0 2px 6px rgba(0,0,0,.10);
+}
+html[data-glisse="1"] .tabs button.on,
+html[data-glisse="1"] .seg button.on,
+html[data-glisse="1"] .lang-pills button.on{
+  box-shadow:
+    inset 0 1px 0.5px rgba(255,255,255,.45),
+    inset 0 -1px 0.5px rgba(0,0,0,.14),
+    0 3px 10px rgba(0,0,0,.20);
+}
+
+/* Glisse Liquid Glass Switch & Specular Bead Thumb */
+html[data-glisse="1"] .switch{
+  border-color:var(--lg-edge-mid);
+  box-shadow:
+    inset 0 1.5px 4px rgba(0,0,0,.28),
+    inset 0 1px 0.5px var(--lg-edge-lo),
+    0 0.5px 0 var(--lg-edge-mid);
+}
+html[data-glisse="1"] .switch.on{
+  background:rgb(var(--accent-rgb) / .34);
+  border-color:rgb(var(--accent-rgb) / .58);
+  box-shadow:
+    inset 0 1px 0.5px rgba(255,255,255,.28),
+    inset 0 -1px 2px rgba(0,0,0,.18),
+    0 0 14px rgb(var(--accent-rgb) / .22);
+}
+html[data-glisse="1"] .switch i{
+  background:linear-gradient(180deg, #ffffff, #dfe6f2);
+  box-shadow:
+    0 3px 10px rgba(0,0,0,.32),
+    inset 0 0 0 1px rgba(255,255,255,.78),
+    inset 0 2px 1px rgba(255,255,255,.65),
+    inset -1px -3px 6px rgba(0,0,0,.12);
+}
+html[data-glisse="1"] .switch.on i{
+  background:var(--accent);
+  box-shadow:
+    0 3px 12px rgb(var(--accent-rgb) / .42),
+    inset 0 0 0 1px rgba(255,255,255,.55),
+    inset 0 2px 1px rgba(255,255,255,.45),
+    inset -1px -3px 6px rgba(0,0,0,.18);
+}
+
+/* Pills & Chips */
+html[data-glisse="1"] .pill,
+html[data-glisse="1"] .chip{
+  background-image:var(--lg-rim-pill, none);
+  background-size:100% 100%;
+  box-shadow:
+    inset 0 1px 0.5px var(--lg-edge-mid),
+    0 1px 3px rgba(0,0,0,.10);
+}
+
