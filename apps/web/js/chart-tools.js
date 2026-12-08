@@ -319,6 +319,11 @@
         /* The other two models, asked for by name. Each still draws
            ONE histogram - that was the fault with the five that were
            taken out, not the idea of them. */
+        /* Buys minus sells at each price. Same span as the volume
+           profile - drag across the bars - but each row answers
+           "who was in control here" instead of "how much traded". */
+        { id: "vpdelta", label: "Delta profile", icon: "vprofile",
+          desc: "Buying minus selling, price by price" },
         { id: "vpvisible", label: "Visible range profile", icon: "vprofile",
           desc: "Profiles whatever is on screen, as you scroll" },
         { id: "vpsession", label: "Session profile", icon: "vprofile",

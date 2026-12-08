@@ -68,7 +68,7 @@ check("the automatic models are gone from the rail",
   + " is still offered - these are the ones that multiplied");
 
 check("...and gone from the span table too",
-  CH.VP_KINDS.join() === "vprofile,vpvisible,vpsession"
+  CH.VP_KINDS.join() === "vprofile,vpdelta,vpvisible,vpsession"
   && GONE.every((k) => !CH.isVolumeProfile(k)),
   "a kind in the table is a kind that can be painted");
 
@@ -570,6 +570,31 @@ check("every panel label is in every pack",
 check("the packs are not just the English copied across",
   LANGS.filter(([c]) => c !== "en")
     .every(([, p]) => p.chart.grp.volume !== "Volume profile"));
+
+/* ──────────────────── the delta profile ───────────────────────── */
+section("Buys minus sells, as its own drawing");
+
+check("it is in the family, with the hand-drawn span",
+  CH.VP_SPANS.vpdelta && CH.VP_SPANS.vpdelta.anchors === 2
+  && CH.VP_SPANS.vpdelta.reads === "delta"
+  && CH.SHAPE_POINTS.vpdelta === 2
+  && CH.isVolumeProfile("vpdelta"));
+
+check("it reads in delta without being told to",
+  /const mode = d\.vpVolume \|\| spec\.reads \|\|/.test(CHARTS_SRC),
+  "a drawing whose whole point is the delta must not open on up/down");
+
+check("the rail offers it and every pack names it",
+  /id: "vpdelta"/.test(TOOLS_SRC)
+  && LANGS.every(([, p]) => (p.chart.tool || {}).vpdelta));
+
+/* ─────────── the histogram sits on the line it was drawn with ─── */
+section("The profile lines up with the line");
+
+check("a two-anchor profile measures its span from the anchors, not the bar edges",
+  /if \(spec\.anchors === 2\) \{[\s\S]{0,420}blockL = Math\.min\(xs\[0\], xs\[1\]\)/.test(CHARTS_SRC),
+  "the block was measured from the outer edges of the end bars, so the comb "
+  + "sat up to a candle away from its own line at each end");
 
 console.log("\n" + (pass + fail) + " checks, " + pass + " passed, " + fail + " failed");
 if (fail) { console.log("FAIL"); process.exit(1); }

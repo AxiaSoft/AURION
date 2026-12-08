@@ -289,7 +289,7 @@ const SHAPE_POINTS = {
   vprofile: 2,
   /* One click each: the span is read from the chart (the window on
      screen) or from the calendar (the day pointed at). */
-  vpvisible: 1, vpsession: 1,
+  vpvisible: 1, vpsession: 1, vpdelta: 2,
   parallel: 3, channel: 3, flatchannel: 3, pitchfork: 3, schiff: 3, modschiff: 3,
   triangle: 3, rotrect: 3, arc: 3, curve: 3, fibext: 3, fibchannel: 3, fibwedge: 3,
   disjoint: 4, doublecurve: 4, abcd: 4, elliott3: 4,
@@ -372,6 +372,14 @@ const VP_SPANS = {
      periodic drew a comb per day, so zooming out multiplied them
      across the screen. The span is computed, the placement is not:
      one drawing, one profile, movable and resizable like the other. */
+  /* Buying minus selling at each price, as its own drawing.
+     Asked for: "add a delta profile too - it belongs to the volume
+     profile family; at each price it says buyer or seller, that is
+     buys minus sells." The span is the hand-drawn one, because the
+     question is about a stretch the trader chose; what differs is
+     what each row MEASURES, and that is why it is a kind rather
+     than a setting left to be found in a panel. */
+  vpdelta: { anchors: 2, reads: "delta" },
   vpvisible: { anchors: 1, span: "visible" },
   vpsession: { anchors: 1, span: "session" },
 };
@@ -4114,8 +4122,40 @@ class CandleChart {
     const share = (Number(d.vpValueArea) || 70) / 100;
     const va = valueArea(prof, share);
 
-    const blockL = L.xOf(block.i0) - L.bw / 2;
-    const blockR = L.xOf(block.i1) + L.bw / 2;
+    /* The span the histogram covers IS the line the trader drew.
+     *
+     * Reported: "the volume profile does not line up with the line it
+     * was drawn with - make it line up, exactly." It did not: the
+     * block was measured from the OUTER EDGES of the first and last
+     * bars it touches, while the line runs between the two anchors
+     * themselves. On a wide bar that is half a candle of daylight at
+     * each end, which on a short span is most of the drawing - the
+     * comb sat beside its own line rather than over it.
+     *
+     * For a profile with two anchors the ends are now taken from the
+     * anchors, which is where the line's own endpoints are computed
+     * from, so the two cannot disagree. A profile that is still
+     * following new bars keeps the bar edge at the running end,
+     * because that end has no anchor to sit on; and the one-anchor
+     * models (visible range, session) keep the bar edges, which is
+     * what their span means. */
+    let blockL = L.xOf(block.i0) - L.bw / 2;
+    let blockR = L.xOf(block.i1) + L.bw / 2;
+    const spec = VP_SPANS[d.kind] || {};
+    if (spec.anchors === 2) {
+      const pa = this.xyOf(L, d.a);
+      const pb = d.vpExtend ? null : this.xyOf(L, d.b);
+      const xs = [pa && pa.x, pb && pb.x].filter(Number.isFinite);
+      if (xs.length === 2) {
+        blockL = Math.min(xs[0], xs[1]);
+        blockR = Math.max(xs[0], xs[1]);
+      } else if (xs.length === 1) {
+        /* One end anchored, the other running: the anchored end is
+           exact and the other stays with the newest bar. */
+        if (xs[0] <= blockR) blockL = Math.min(xs[0], blockR);
+        else blockR = Math.max(xs[0], blockL);
+      }
+    }
     /* The visible-range profile grows from the right-hand edge by
        default - that is where every chart puts it, and it is the
        edge that stays put while the trader scrolls. */
@@ -4133,7 +4173,9 @@ class CandleChart {
        profiles are read in; Total is one bar; Delta is the one that
        answers "which side was in control at this price" - a single
        bar either side of the base, signed. */
-    const mode = d.vpVolume || (d.vpSplit === false ? "total" : "updown");
+    /* The delta profile reads in delta unless the trader has said
+       otherwise - that is what the drawing IS. */
+    const mode = d.vpVolume || spec.reads || (d.vpSplit === false ? "total" : "updown");
     const scale = mode === "delta" ? (prof.maxAbsDelta || 1) : (prof.max || 1);
     const yTop = (price) => L.yOf(price);
     const boxTop = yTop(prof.hi);

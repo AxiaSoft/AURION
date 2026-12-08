@@ -570,7 +570,18 @@ check("no header is left behind in the top bar",
 check("the replay button is red",
   /\.tv-cell-btn\[data-cell-replay\] \{ color: var\(--bad\) \}/.test(TVCSS));
 
-check("there are three volume profiles, and each draws one histogram",
+check("the delta profile is one of the family",
+  /vpdelta: \{ anchors: 2, reads: "delta" \}/.test(CHARTS)
+  && /id: "vpdelta"/.test(TOOLS)
+  && PACKS.every(([, p]) => p.chart.tool.vpdelta),
+  "buys minus sells at each price, with the hand-drawn span");
+
+check("the histogram is measured from the line that was drawn",
+  /if \(spec\.anchors === 2\) \{/.test(CHARTS)
+  && /blockL = Math\.min\(xs\[0\], xs\[1\]\)/.test(CHARTS),
+  "bar edges put the comb up to a candle away from its own line");
+
+check("there are four volume profiles, and each draws one histogram",
   /vpvisible: \{ anchors: 1, span: "visible" \}/.test(CHARTS)
   && /vpsession: \{ anchors: 1, span: "session" \}/.test(CHARTS)
   && /if \(spec\.span === "visible"\) return \[\{ i0: 0, i1: last \}\]/.test(CHARTS)
