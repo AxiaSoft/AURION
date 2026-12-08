@@ -619,7 +619,8 @@
     "scan_doing": "Analysing {n} candles now - {from} to {to} · {done} of {total} done",
     "offline_title": "The expert is no longer attached",
     "offline_body": "These are the last prices {sym} sent, at {at}. Nothing is updating them. Attach AurionBridge to a chart in MetaTrader and the feed resumes here.",
-    "offline_pill": "Disconnected"
+    "offline_pill": "Disconnected",
+    "pane_offline": "Feed stopped"
   },
   "terminal": {
     "title": "Terminal",
@@ -909,7 +910,19 @@
     "emoji": "Marker",
     "triangle": "Triangle",
     "circle": "Circle",
-    "ellipse": "Ellipse"
+    "ellipse": "Ellipse",
+    "note": "Note",
+    "note_hint": "A longer thought. It stays with the bar you put it on.",
+    "callout": "Callout",
+    "callout_hint": "A short line with a pointer to the price it is about.",
+    "label": "Label",
+    "label_hint": "A word or two, on the chart itself.",
+    "pricelabel": "Price label",
+    "pricelabel_hint": "Leave it empty to show the price it is placed at.",
+    "flag": "Flag",
+    "flag_colour": "Flag colour",
+    "marker": "Marker",
+    "marker_hint": "A short mark - a letter, a number, a word."
   },
   "gate": {
     "title": "Who trades",
@@ -2023,7 +2036,9 @@
     "cell_max": "Full screen this chart",
     "cell_min": "Back to the arrangement",
     "layout_rename": "Rename",
-    "layout_update": "Save this chart over it"
+    "layout_update": "Save this chart over it",
+    "style_move": "Drag to move",
+    "split_need": "Needs {n} instruments; this desk has {have}"
   },
   "quit": {
     "menu": "Shut AURION down",

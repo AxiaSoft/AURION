@@ -784,6 +784,39 @@ html[dir="rtl"] .tv-flyout { transform: translateX(6px) }
   box-shadow: 0 8px 26px rgba(0, 0, 0, .28);
 }
 .tv-style[hidden] { display: none; }
+
+/* ---- it can be dragged out of the way -------------------------------
+ *
+ * Asked for: "make the floating bar movable around the chart." It is
+ * pinned over the drawing it describes, which is right until the
+ * drawing is over the thing you need to look at.
+ *
+ * The handle is a real element rather than the bar's own background,
+ * so the rest of the bar keeps its buttons: a bar that is dragged by
+ * any empty part of itself is a bar whose buttons miss whenever the
+ * finger moves a pixel during the press. */
+.tv-style .tvs-grab {
+  inline-size: 12px; block-size: 20px; flex: none;
+  margin-inline-end: 1px;
+  border-radius: 4px;
+  cursor: grab;
+  touch-action: none;
+  background-image: radial-gradient(circle, var(--faint) 1px, transparent 1px);
+  background-size: 4px 5px;
+  background-position: center;
+  background-repeat: repeat-y;
+  opacity: .75;
+}
+.tv-style .tvs-grab:hover { opacity: 1; background-color: var(--surface-hover) }
+.tv-style.is-dragging { cursor: grabbing; box-shadow: 0 14px 34px rgba(0, 0, 0, .4) }
+.tv-style.is-dragging .tvs-grab { cursor: grabbing }
+/* While it is being dragged nothing inside it should react to the
+   pointer skimming over it. */
+.tv-style.is-dragging * { pointer-events: none }
+@media (pointer: coarse) {
+  .tv-style .tvs-grab { inline-size: 18px; block-size: 26px }
+}
+
 .tv-style .tvs-kind {
   padding-inline: 4px 2px;
   font-size: 11px; color: var(--muted); white-space: nowrap;
@@ -1876,8 +1909,13 @@ html:fullscreen body { background: var(--bg) }
   /* Bigger targets for a thumb, on the keys that are pressed. */
   .tvr-strip .tvr-key { inline-size: 34px; block-size: 34px }
   .tvr-strip .tvr-key.is-main { inline-size: 40px; block-size: 40px }
-  .tvr-scrub .tvr-seek::-webkit-slider-thumb { inline-size: 16px; block-size: 16px; margin-block-start: 3px }
+  /* A 16px thumb on the same 4px track: (4 - 16) / 2 = -6. */
+  .tvr-scrub .tvr-seek::-webkit-slider-thumb {
+    inline-size: 16px; block-size: 16px; margin-block-start: -6px;
+  }
   .tvr-scrub .tvr-seek::-moz-range-thumb { inline-size: 16px; block-size: 16px }
+  /* The trail is inset by half a thumb, so that number moves with it. */
+  .tvr-scrub .tvr-track { inset-inline: 8px }
 
 }
 
@@ -1969,6 +2007,8 @@ html:fullscreen body { background: var(--bg) }
   /* The replay transport: the badge's pulse is the only thing here
      that moves on its own, and the rest are hover transitions. */
   .tvr-strip.is-playing .tvr-mode .tvr-dot { animation: none !important }
+  /* A pane whose feed stopped keeps its badge; only the breathing goes. */
+  .tv-cell.is-offline::after { animation: none !important }
   .tvr-strip .tvr-key,
   .tvr-scrub .tvr-bubble,
   .tvr-scrub .tvr-seek::-webkit-slider-thumb { transition: none !important }
@@ -3100,6 +3140,41 @@ html[data-glass="off"] .tv-rail { background: none }
 .tv-stage[data-max] { grid-template-columns: 1fr; grid-template-rows: 1fr }
 .tv-stage[data-max] > .tv-cell:not(.is-max) { display: none }
 
+/* ---- a pane whose market stopped reporting --------------------------
+ *
+ * Asked for: "when the EA drops in an arrangement, make the
+ * arrangement react faster." Part of that is reacting at all, per
+ * pane: four frames where one is dead and looks identical to the
+ * other three is the failure. The candles stay - they are still the
+ * last true thing known about that market, and throwing them away
+ * loses history that cannot be re-fetched while nothing is attached
+ * - but they are visibly held back, and the frame says why.
+ *
+ * Dimmed rather than covered: the trader must still be able to read
+ * the levels they drew on it. */
+.tv-cell.is-offline .tv-cell-cv,
+.tv-cell.is-offline canvas { opacity: .42; filter: saturate(.5) }
+.tv-cell.is-offline { position: relative }
+.tv-cell.is-offline::after {
+  content: attr(data-offline-label);
+  position: absolute; inset-block-start: 50%; inset-inline: 0;
+  transform: translateY(-50%);
+  text-align: center; pointer-events: none;
+  font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase;
+  color: var(--warning, var(--gold));
+  text-shadow: 0 1px 10px rgb(0 0 0 / .7);
+}
+/* The header keeps its own colour so the instrument is still
+   readable, and takes a warning edge instead. */
+.tv-cell.is-offline .tv-cell-top {
+  box-shadow: inset 0 -2px 0 rgb(var(--warning-rgb, 234 179 8) / .55);
+}
+.tv-cell.is-offline::after { animation: tvPaneDown 2.4s ease-in-out infinite }
+@keyframes tvPaneDown {
+  0%, 100% { opacity: .95 }
+  50%      { opacity: .5 }
+}
+
 /* ---- the replay transport, in the footer of the chart it drives ---- */
 
 .tv-cell-foot {
@@ -3396,11 +3471,39 @@ html[data-glass="off"] .tv-rail { background: none }
   --tvr-h: 30px;
   --tvr-red: var(--bad);
   --tvr-red-rgb: var(--bad-rgb, 244 63 94);
-  display: flex; align-items: center; gap: 10px;
+  display: flex; align-items: center;
   flex-wrap: nowrap;
   padding: 7px 10px;
   min-inline-size: 0;
+  /* ---- tidier, which means fewer distances, not more ---------------
+   *
+   * Asked for: "build the replay control section more neatly."
+   *
+   * It was one flat run of seven things at one gap, so the eye had
+   * no way to tell that the two step keys belong to play and that
+   * the speed chip does not. They are four clusters now - what mode
+   * this is, how it moves, where it is, and the knobs - separated by
+   * a hairline rather than by a bigger gap, because a gap big enough
+   * to group is a gap big enough to look like a mistake on a narrow
+   * strip. Inside a cluster: 6px. Between clusters: the rule. */
+  gap: 6px;
 }
+/* The rule between clusters. Drawn on the element that STARTS a
+   cluster, so removing a cluster at a breakpoint removes its rule
+   with it and the row never ends on a dangling line. */
+.tvr-strip > .tvr-scrub,
+.tvr-strip > .tvr-read,
+.tvr-strip > .tvr-speed-chip {
+  margin-inline-start: 10px;
+}
+.tvr-strip > .tvr-read::before,
+.tvr-strip > .tvr-speed-chip::before {
+  content: ""; position: absolute;
+  inline-size: 1px; block-size: 18px;
+  margin-inline-start: -10px;
+  background: var(--line);
+}
+.tvr-strip > .tvr-read, .tvr-strip > .tvr-speed-chip { position: relative }
 
 /* ---- 1. the mode badge ----------------------------------------------
    The old strip said "you are in replay" only by tinting the play
@@ -3443,8 +3546,23 @@ html[data-glass="off"] .tv-rail { background: none }
   display: flex; align-items: center; gap: 2px; flex: none;
   direction: ltr;
 }
+/* ---- every key keeps its size -------------------------------------
+ *
+ * Reported: "the transport's X is an oval, and it does not work."
+ * One cause, not two.
+ *
+ * A flex item shrinks unless it is told not to. Every other part of
+ * this row carries flex:none or a flex-basis - the badge, the key
+ * group, the readout, the speed chip, the date - and the exit key,
+ * which sits at strip level rather than inside the group, carried
+ * neither. So it was the single shrinkable item on the row: as soon
+ * as the strip was crowded the browser took the space it needed out
+ * of that one button, squashing a 28px circle into an oval a few
+ * pixels wide. That is why it looked wrong AND why pressing it
+ * missed - there was almost nothing left to press. */
 .tvr-strip .tvr-key {
   display: inline-grid; place-items: center;
+  flex: none;
   inline-size: 28px; block-size: 28px; padding: 0;
   border: 0; border-radius: 50%;
   background: transparent; color: var(--muted);
@@ -3529,15 +3647,40 @@ html[data-glass="off"] .tv-rail { background: none }
   appearance: none; -webkit-appearance: none;
   cursor: pointer;
 }
-.tvr-scrub .tvr-seek::-webkit-slider-runnable-track { background: transparent; block-size: 22px }
-.tvr-scrub .tvr-seek::-moz-range-track { background: transparent; block-size: 22px }
-/* box-sizing is the other half of it: the border added two pixels at
-   each end of a 12px thumb, so a margin calculated for twelve sat a
-   sixteen-pixel circle two pixels below a four-pixel bar. */
+/* ---- and the thumb rides ON the bar, not above it -------------------
+ *
+ * Reported: "the circle is in the right place along the bar, but the
+ * bar is below it - when I drag, the circle should be sitting on the
+ * bar and move with it."
+ *
+ * The runnable track was given the input's full 22px height and the
+ * thumb was pushed down into it with a hand-computed margin. That
+ * arithmetic only holds if the browser puts the thumb at the top of
+ * the track, and it does not: it centres the thumb on the track box,
+ * so the 5px margin was five pixels of extra offset on top of a
+ * centring that was already done, and the circle floated above a
+ * trail drawn at a fixed 9px from the top.
+ *
+ * The reliable construction is the other way round: give the track
+ * the height of the BAR, let the browser centre it in the input, and
+ * pull the thumb back by half the difference. 4px track, 12px thumb,
+ * so -4px - and the thumb's centre and the track's centre are then
+ * the same line by construction rather than by a number that has to
+ * be re-derived whenever either size changes. The overlay trail is
+ * drawn at the same centre (9px + half of 4 = 11px = half of 22). */
+.tvr-scrub .tvr-seek::-webkit-slider-runnable-track {
+  background: transparent; block-size: 4px; border: 0;
+}
+.tvr-scrub .tvr-seek::-moz-range-track {
+  background: transparent; block-size: 4px; border: 0;
+}
+/* box-sizing because the border is part of the circle: without it a
+   12px thumb with a 2px border paints as 16px and no longer matches
+   the half-thumb the trail is inset by. */
 .tvr-scrub .tvr-seek::-webkit-slider-thumb {
   appearance: none; -webkit-appearance: none;
   box-sizing: border-box;
-  inline-size: 12px; block-size: 12px; margin-block-start: 5px;
+  inline-size: 12px; block-size: 12px; margin-block-start: -4px;
   border-radius: 50%; border: 2px solid var(--tvr-red);
   background: var(--surface-floating); box-shadow: 0 1px 4px rgb(0 0 0 / .4);
   transition: transform var(--dur-1, .12s) var(--ease-1);

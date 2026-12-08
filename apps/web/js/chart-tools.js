@@ -439,6 +439,9 @@
     dockOpen: true,
     menu: null,
     fullscreen: false,
+    /* Where the trader dragged the floating style editor to, if they
+       have. Session-lived on purpose - see placeStyleBar. */
+    stylePos: null,
   };
 
   function esc(s) {
@@ -1551,12 +1554,43 @@
      * under it, where it reads as the second meaning rather than as
      * the only one. */
     const now = splitRead();
-    const splits = SPLITS.map((sp) => `<button type="button"
+    /* ---- an arrangement it cannot fill is not offered ----------------
+     *
+     * Asked for: "make the layout option smarter - if there is only
+     * one chart the option should be off, and if there are only two
+     * charts it should not open four."
+     *
+     * A pane opens on an instrument no other pane is showing; that is
+     * a rule of this stage, not a preference (freeSymbol, above). So
+     * the number of markets attached to the desk is a hard ceiling on
+     * the number of frames, and asking for four over a desk with two
+     * instruments produced two charts and two empty boxes - which is
+     * what "it does not work" meant. The ceiling is now read before
+     * the menu is drawn: anything above it is shown disabled, with
+     * the reason on it, rather than being offered and then failing.
+     *
+     * Shown rather than hidden on purpose. A trader who attaches a
+     * third expert should be able to see that four became possible,
+     * which they cannot if the button was never there. */
+    const haveSyms = ((ui.ctx && ui.ctx.symbols) || []).filter((x) => x && x.symbol).length;
+    /* No list at all means the desk has not published one yet - at
+       that point nothing is known, and guessing "one" would grey out
+       a working control. Only a list we have counted constrains. */
+    const ceiling = haveSyms > 0 ? haveSyms : Infinity;
+    const splits = SPLITS.map((sp) => {
+      const tooBig = sp.cells > ceiling;
+      const name = tt("chart.split_" + sp.id, sp.label);
+      const why = tooBig
+        ? tt("chart.split_need", "Needs {n} instruments; this desk has {have}")
+            .replace("{n}", String(sp.cells)).replace("{have}", String(haveSyms))
+        : name;
+      return `<button type="button"
       class="tvl-split${sp.id === now ? " on" : ""}" data-split="${sp.id}"
-      aria-pressed="${sp.id === now}"
-      title="${esc(tt("chart.split_" + sp.id, sp.label))}">
-      ${splitGlyph(sp)}<span>${esc(tt("chart.split_" + sp.id, sp.label))}</span>
-    </button>`).join("");
+      aria-pressed="${sp.id === now}"${tooBig ? " disabled" : ""}
+      title="${esc(why)}">
+      ${splitGlyph(sp)}<span>${esc(name)}</span>
+    </button>`;
+    }).join("");
 
     /* ---- whose charts these are -----------------------------------
      *
@@ -1704,7 +1738,18 @@
     cellsSave();
   }
 
+  /** How many frames this desk has the instruments to fill. */
+  function splitCeiling() {
+    const n = ((ui.ctx && ui.ctx.symbols) || []).filter((x) => x && x.symbol).length;
+    return n > 0 ? n : Infinity;
+  }
+
   function applySplit(id) {
+    /* The menu greys these out, but a menu can be stale - the desk
+       may have lost an expert since it was drawn - and the keyboard
+       and the saved layouts reach this directly. One answer, here. */
+    const asked = SPLIT_BY_ID[id];
+    if (asked && asked.cells > splitCeiling()) return;
     /* Rearranging the stage takes every floating sheet with it. They
        are parented to <body> and survive the rebuild below, so they
        have to be closed here rather than left to the stage. */
@@ -3024,7 +3069,9 @@
       data-swatch="${c}" style="--c:${c}" title="${esc(c)}" aria-label="${esc(c)}"></button>`).join("");
     const widths = [1, 1.5, 2.5, 4].map((w) => `<button type="button" class="tvs-w${Math.abs(width - w) < 0.26 ? " on" : ""}"
       data-swidth="${w}" title="${esc(tt("chart.thickness", "Thickness"))} ${w}"><i style="--h:${w}px"></i></button>`).join("");
-    return `<span class="tvs-kind">${esc(nameOf("tool", TOOL_BY_ID[d.kind]) || d.kind)}</span>
+    return `<span class="tvs-grab" data-style-grab role="presentation"
+        title="${esc(tt("chart.style_move", "Drag to move"))}"></span>
+      <span class="tvs-kind">${esc(nameOf("tool", TOOL_BY_ID[d.kind]) || d.kind)}</span>
       <span class="tvs-div"></span>
       ${dots}
       <label class="tvs-dot tvs-custom" title="${esc(tt("chart.color_custom", "Custom colour"))}">
@@ -3068,6 +3115,41 @@
     if (active && active.matches && active.matches("[data-style-color]") && bar.contains(active)) return;
     bar.hidden = false;
     bar.innerHTML = styleBarHtml(d);
+    placeStyleBar();
+  }
+
+  /**
+   * Put the floating editor where the trader last dragged it.
+   *
+   * Nothing is written when it has not been moved: the stylesheet's
+   * own placement - pinned near the top of the chart box - is the
+   * default, and overriding it with the same numbers would stop it
+   * responding to a change of box size. The position is kept per
+   * session rather than stored, because it is answering "get out of
+   * the way of THIS drawing", not a preference.
+   */
+  function placeStyleBar() {
+    const bar = $("tv-style");
+    if (!bar || bar.hidden) return;
+    const at = ui.stylePos;
+    if (!at) { bar.style.left = ""; bar.style.top = ""; bar.style.insetInlineStart = ""; return; }
+    const box = bar.parentElement;
+    if (box) {
+      /* Clamped again on every paint: the bar changes width with the
+         drawing it describes - a profile's editor is wider than a
+         line's - and the pane changes size with the arrangement, so a
+         position that was inside the box when it was dragged can be
+         outside it by the time it is next shown. */
+      at.x = Math.max(4, Math.min(at.x, Math.max(4, box.clientWidth - bar.offsetWidth - 4)));
+      at.y = Math.max(4, Math.min(at.y, Math.max(4, box.clientHeight - bar.offsetHeight - 4)));
+    }
+    /* `left`, not `inset-inline-start`: the number was measured from
+       the box's left edge with getBoundingClientRect, which does not
+       mirror in a right-to-left page. Writing it to the logical
+       property would put the bar on the opposite side in Persian. */
+    bar.style.insetInlineStart = "auto";
+    bar.style.left = at.x + "px";
+    bar.style.top = at.y + "px";
   }
 
   /**
@@ -3787,6 +3869,38 @@
   const SHORTCUT = {};
   GROUPS.forEach((g) => g.tools.forEach((t) => { if (t.key) SHORTCUT[t.key] = t.id; }));
 
+  /* ---- the same table, keyed by the PHYSICAL key ---------------------
+   *
+   * Reported: "the tools' shortcut keys do not work." They worked
+   * perfectly - on an English keyboard.
+   *
+   * `e.key` is the character the layout produces. On the Persian
+   * layout this desk is used in, the key engraved T sends "ف", the
+   * key engraved R sends "ق", and so on; not one of them is ever
+   * equal to "t" or "r", so the table never matched and every single
+   * tool shortcut was dead for every trader not typing in Latin. The
+   * tooltips went on advertising "(T)".
+   *
+   * `e.code` is the key's position on the board and does not change
+   * with the layout: the key engraved T is "KeyT" in every language.
+   * It is consulted when the character did not match, which keeps
+   * the character as the primary - a trader who HAS remapped their
+   * board gets what their board says - and makes the engraving work
+   * everywhere else. */
+  const SHORTCUT_CODE = {};
+  Object.keys(SHORTCUT).forEach((k) => {
+    if (/^[a-z]$/.test(k)) SHORTCUT_CODE["key" + k] = SHORTCUT[k];
+    else if (/^[0-9]$/.test(k)) SHORTCUT_CODE["digit" + k] = SHORTCUT[k];
+  });
+
+  /** The tool a key press asks for, by character first and position second. */
+  function toolForKey(e) {
+    const ch = String(e.key || "").toLowerCase();
+    if (SHORTCUT[ch]) return SHORTCUT[ch];
+    const code = String(e.code || "").toLowerCase();
+    return SHORTCUT_CODE[code] || "";
+  }
+
   function onKey(e) {
     if (!ui.chart || !$("tv")) return;
     /* Someone earlier in the chain has already acted on this - the tab
@@ -3839,8 +3953,16 @@
         return;
       default: break;
     }
-    const k = e.key.toLowerCase();
-    if (SHORTCUT[k]) { e.preventDefault(); pickTool(SHORTCUT[k]); }
+    /* Zoom by POSITION as well, for the same reason the tools are
+       matched that way below: on a layout that does not put + and -
+       where a Latin board does, those characters never arrive. The
+       named keys above - Escape, the arrows, Home - are already
+       layout-independent and need no second spelling. */
+    if (e.code === "Equal" || e.code === "NumpadAdd") { e.preventDefault(); c.zoom(1); return; }
+    if (e.code === "Minus" || e.code === "NumpadSubtract") { e.preventDefault(); c.zoom(-1); return; }
+
+    const want = toolForKey(e);
+    if (want) { e.preventDefault(); pickTool(want); }
   }
 
   function onKeyUp(e) {
@@ -3931,6 +4053,24 @@
       }
       const b = e.target.closest("[data-tool]");
       if (b) { pickTool(b.dataset.tool); return; }
+      /* ---- the group's own area counts as the tool -------------------
+       *
+       * Asked for: "make it so that clicking in the tool's area too
+       * picks that tool."
+       *
+       * A group is a box holding the tool button and, when the group
+       * has more than one tool, the little chevron that opens its
+       * list. The box is wider than the button - on a phone it is a
+       * third of the sheet - so there is a margin all round the icon
+       * that looked exactly like part of the control and did
+       * nothing. Pressing anywhere in the group that is not the
+       * chevron now arms the group's current tool, which is what the
+       * icon in the middle of it says it will do. */
+      const grp = e.target.closest(".tvr-group");
+      if (grp) {
+        const own = grp.querySelector("[data-tool]");
+        if (own) { pickTool(own.dataset.tool); return; }
+      }
       if (e.target.closest("#tv-magnet")) {
         const next = chart.magnet === "off" ? "weak" : chart.magnet === "weak" ? "strong" : "off";
         chart.setMagnet(next);
@@ -4584,31 +4724,98 @@
       // Stop the chart from treating a click on the bar as a click on the
       // canvas behind it, which would deselect the very shape being styled.
       ["mousedown", "pointerdown", "touchstart"].forEach((ev) =>
-        styleBar.addEventListener(ev, (e) => e.stopPropagation()));
-      styleBar.onclick = (e) => {
+        styleBar.addEventListener(ev, (e) => {
+          // Stop the chart from treating a press on the bar as a press on
+          // the canvas behind it, which would deselect the very shape
+          // being styled. The drag handle is exempt: it needs the press.
+          if (!e.target.closest || !e.target.closest("[data-style-grab]")) e.stopPropagation();
+        }));
+
+      /* ---- taken on PRESS, not on click -------------------------------
+       *
+       * Reported: "I put a drawing on the chart and then I cannot
+       * apply any setting with the floating toolbar."
+       *
+       * Nothing was wrong with the handlers. A click is only
+       * delivered if the press and the release happen on the SAME
+       * element - and the press itself changes the drawing, which
+       * makes the chart publish a change, which runs paintStyleBar(),
+       * which rewrites the bar's innerHTML. By the time the finger
+       * came up, the button it went down on had been replaced by a
+       * different node with the same markup, so no click was ever
+       * produced and the bar looked inert. The first press of a
+       * session sometimes worked and the next never did, which is
+       * exactly how it was described.
+       *
+       * Acting on pointerdown settles it: the press is the decision,
+       * and it cannot be lost to a repaint that the press caused. */
+      const styleAct = (e) => {
         /* Whichever chart is selected - the bar is one element that
            moves between the panes, so the chart it was bound with is
            not necessarily the chart it is floating over. */
-        const chart = targetChart() || ui.chart;
-        const d = chart && chart.selected;
-        if (!d) return;
+        const c = targetChart() || ui.chart;
+        const d = c && c.selected;
+        if (!d || !e.target.closest) return;
         const dot = e.target.closest("[data-swatch]");
-        if (dot) { chart.updateObject(d.id, { color: dot.dataset.swatch }); return; }
+        if (dot) { e.preventDefault(); c.updateObject(d.id, { color: dot.dataset.swatch }); return; }
         const w = e.target.closest("[data-swidth]");
-        if (w) { chart.updateObject(d.id, { width: Number(w.dataset.swidth) }); return; }
+        if (w) { e.preventDefault(); c.updateObject(d.id, { width: Number(w.dataset.swidth) }); return; }
         if (e.target.closest("[data-style-price]")) {
-          chart.updateObject(d.id, { showPrice: d.showPrice === false });
+          e.preventDefault();
+          c.updateObject(d.id, { showPrice: d.showPrice === false });
           return;
         }
-        if (e.target.closest("[data-style-more]")) { showDock("props"); return; }
-        if (e.target.closest("[data-style-del]")) { chart.removeObject(d.id); return; }
+        if (e.target.closest("[data-style-more]")) { e.preventDefault(); showDock("props"); return; }
+        if (e.target.closest("[data-style-del]")) { e.preventDefault(); c.removeObject(d.id); }
       };
+      styleBar.addEventListener("pointerdown", styleAct);
       styleBar.oninput = (e) => {
-        const d = chart.selected;
+        /* The selected pane here too. This read the bound chart, so
+           the custom-colour picker wrote to the workspace chart while
+           the swatches beside it wrote to the pane the trader was
+           actually drawing on. */
+        const c = targetChart() || ui.chart;
+        const d = c && c.selected;
         if (d && e.target.dataset.styleColor !== undefined) {
-          chart.updateObject(d.id, { color: e.target.value }, { quiet: true });
+          c.updateObject(d.id, { color: e.target.value }, { quiet: true });
         }
       };
+
+      /* ---- and it can be moved out of the way -------------------------
+       *
+       * Asked for: "make the floating bar something I can move around
+       * the chart." It is pinned over the drawing it describes, which
+       * is right until the drawing is in the corner you need to see.
+       * Dragged by its handle, kept inside the box it floats over, and
+       * remembered for the session so it does not jump back the next
+       * time something is selected. */
+      styleBar.addEventListener("pointerdown", (e) => {
+        const grab = e.target.closest && e.target.closest("[data-style-grab]");
+        if (!grab) return;
+        e.preventDefault();
+        const box = styleBar.parentElement;
+        if (!box) return;
+        const br = box.getBoundingClientRect();
+        const sr = styleBar.getBoundingClientRect();
+        const offX = e.clientX - sr.left;
+        const offY = e.clientY - sr.top;
+        const move = (ev) => {
+          const x = Math.max(4, Math.min(ev.clientX - br.left - offX, br.width - sr.width - 4));
+          const y = Math.max(4, Math.min(ev.clientY - br.top - offY, br.height - sr.height - 4));
+          ui.stylePos = { x, y };
+          placeStyleBar();
+        };
+        const up = () => {
+          document.removeEventListener("pointermove", move);
+          document.removeEventListener("pointerup", up);
+          document.removeEventListener("pointercancel", up);
+          styleBar.classList.remove("is-dragging");
+        };
+        styleBar.classList.add("is-dragging");
+        document.addEventListener("pointermove", move);
+        document.addEventListener("pointerup", up);
+        document.addEventListener("pointercancel", up);
+      });
     }
 
     /* ---- dock ----------------------------------------------------------- */

@@ -516,7 +516,18 @@ check("a drawing on any pane reaches the side panel",
 
 check("the floating editor follows the selected chart, and floats over it",
   /function paintStyleBar\(\)[\s\S]{0,900}?box\.appendChild\(bar\)/.test(TOOLS)
-  && /const chart = targetChart\(\) \|\| ui\.chart;/.test(TOOLS));
+  && (() => {
+    /* Both halves of it read the selected pane: the one that applies
+       a swatch or a thickness, and the one behind the custom-colour
+       input - which used to read the bound chart, so the picker and
+       the swatches beside it wrote to different charts. */
+    const act = TOOLS.indexOf("const styleAct = (e) => {");
+    const inp = TOOLS.indexOf("styleBar.oninput");
+    if (act < 0 || inp < 0) return false;
+    const follows = (at) => /const c = targetChart\(\) \|\| ui\.chart;/
+      .test(TOOLS.slice(at, at + 420));
+    return follows(act) && follows(inp);
+  })());
 
 check("a companion chart is adopted the moment it is built",
   /function adoptChart\(c\)/.test(TOOLS)
