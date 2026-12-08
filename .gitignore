@@ -89,9 +89,3 @@ engine/models/
 apps/android/build/
 *.keystore
 *.jks
-
-# Agent skills installed with `npx skills add`. The skill itself is
-# vendored under .agents/skills; the per-agent symlink trees it makes
-# beside it are local to one machine.
-/agent/
-/data/skills/
