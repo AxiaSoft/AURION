@@ -392,56 +392,26 @@
     if (el.dataset.accentGrad) delete el.dataset.accentGrad;
     try { localStorage.removeItem("aurion.accent.grad"); } catch (e) { /* no store, nothing stale */ }
 
-    syncGlisseOptics();
+    syncGlisseTokens(el, a[0]);
   }
 
-  /* -------------------------------------------------------------------------
-     Glisse Liquid Glass Mode Gate.
-
-     Enables GPU-composited Glisse Liquid Glass (data-glisse="1") across all
-     desk themes while preserving each theme's own palette, and automatically
-     disables it ONLY when Liquid Glass is turned off (data-glass="off"),
-     when the fast rendering tier is active (data-perf="fast"), or when the
-     selected material is Relief (neu) or Velvet (clay).
-
-     Zero SVG displacement filters, zero stretched canvas PNG data URLs, and
-     zero pointermove layout readbacks: all directional specular rims, bevels,
-     and frosted refraction layers run natively on the GPU compositor in CSS.
-     ------------------------------------------------------------------------- */
-  var GLISSE_EXCLUDED_SKINS = {
-    neu: 1,
-    clay: 1,
-  };
-
-  function clearGlisseVars(el) {
-    if (!el) return;
-    if (el.dataset && el.dataset.glisse) delete el.dataset.glisse;
+  function syncGlisseTokens(el, accentHex) {
     try {
-      if (global.document && typeof global.document.getElementById === "function") {
-        var staleSvg = global.document.getElementById("aurion-glisse-svg");
-        if (staleSvg && staleSvg.parentNode) staleSvg.parentNode.removeChild(staleSvg);
-      }
-    } catch (e) { /* nothing to remove */ }
-  }
-
-  function syncGlisseOptics() {
-    try {
-      var el = root();
       if (!el || !el.dataset) return;
       var skin = el.dataset.skin || "glass";
       var glassOff = el.dataset.glass === "off";
       var perfFast = el.dataset.perf === "fast";
-      if (glassOff || perfFast || GLISSE_EXCLUDED_SKINS[skin]) {
-        clearGlisseVars(el);
-        return;
+      var refractionOff = glassOff || perfFast || skin === "neu" || skin === "clay";
+      el.dataset.glisseRefraction = refractionOff ? "off" : "on";
+      if (accentHex) {
+        el.style.setProperty("--lg-fill", accentHex);
+        el.style.setProperty("--lg-on", accentHex);
       }
-      if (el.dataset.glisse !== "1") el.dataset.glisse = "1";
     } catch (e) { /* non-fatal */ }
   }
 
-  // Readability values and Glisse optical rims depend on the light/dark
-  // theme, the active skin/material, the Liquid Glass toggle, and the
-  // rendering tier, so they are re-derived whenever those attributes change.
+  // Readability values and Glisse refraction depend on the light/dark theme,
+  // material, Liquid Glass switch and performance tier.
   function watchTheme() {
     try {
       var el = root();
@@ -453,7 +423,7 @@
           if (name === "data-theme" || name === "data-skin") needApply = true;
         }
         if (needApply) apply();
-        else syncGlisseOptics();
+        else syncGlisseTokens(el, null);
       }).observe(el, { attributes: true, attributeFilter: ["data-theme", "data-skin", "data-glass", "data-perf"] });
     } catch (e) { /* not fatal */ }
   }
