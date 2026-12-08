@@ -3551,3 +3551,37 @@ html[data-glass="off"] .tv-rail { background: none }
     transform var(--dur-2, .18s) cubic-bezier(.2, .9, .25, 1.1);
 }
 .tv-menu.in { transform: none }
+
+/* ---- a header name with no drawer behind it ------------------------
+ *
+ * Asked for: with only one to four charts attached there is nothing
+ * for the instrument drawer to offer, so the chart page must not
+ * carry one. The name is still written - it is the thing the header
+ * is for - but as type rather than as a control: no plate, no
+ * border, no caret, no pointer. */
+.tv-cell-sym.is-plain {
+  min-inline-size: 0;
+  padding-inline: 0;
+  border-color: transparent;
+  background: none;
+  cursor: default;
+}
+.tv-cell-sym.is-plain:hover { background: none; border-color: transparent }
+
+/* ---- which markets this menu is talking about ----------------------
+ *
+ * The layouts window's own header. "This chart" and "the first
+ * chart" needed names against them, so the instruments on the stage
+ * are listed across the top of the menu, in frame order. */
+.tvl-head {
+  display: flex; flex-wrap: wrap; gap: 5px;
+  padding: 9px 8px 2px;
+}
+.tvl-chip {
+  padding: 2px 7px;
+  border: 1px solid var(--line); border-radius: 999px;
+  background: rgb(var(--s8) / .55);
+  color: var(--ink);
+  font-size: 10.5px; font-weight: 700; letter-spacing: .03em;
+  white-space: nowrap;
+}
