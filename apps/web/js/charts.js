@@ -1160,6 +1160,34 @@ class CandleChart {
     this.changed();
   }
 
+  /**
+   * Point this chart at another saved sheet of drawings.
+   *
+   * A companion pane is one long-lived chart that is re-pointed at a
+   * new instrument whenever its header changes, so its storage key
+   * has to move with it. Reported: a drawing made on the chart the
+   * desk was entered from is still there afterwards, and one made on
+   * any other pane is gone - panes were built with no key at all, so
+   * nothing they drew was ever written down.
+   *
+   * The undo history goes with the old sheet. Undoing a line drawn on
+   * a market this chart is no longer showing would put that line on
+   * top of a different instrument.
+   */
+  useKey(key) {
+    const k = String(key || "");
+    if (k === this.key) return;
+    this.key = k;
+    this.selected = null;
+    this.past = [];
+    this.future = [];
+    this.drawings = k
+      ? CandleChart.keepOneProfile(CandleChart.load(k).map((d) => this.hydrate(d)))
+      : [];
+    this.draw();
+    this.changed();
+  }
+
   clearDrawings() {
     if (!this.drawings.length) return;
     this.snapshot();

@@ -304,12 +304,21 @@ function edgeNote({ held, oldest, have, tf = "M15" }) {
       },
     },
     fmt: (n) => String(n),
+    /* No stage, so no pane: deskPane falls back to the chart in
+       focus, which is what a single-chart desk is. */
+    document: { querySelector: () => null },
+    AurionChartUI: undefined,
     Date,
     isNaN,
   };
   vm.createContext(sandbox);
   vm.runInContext(
-    liftFn("historyDepthOf") + "\n" + liftFn("histDate") + "\n" + liftFn("historyEdgeNote")
+    /* deskPane and deskBars go in too: the note is about the pane the
+       trader is working in now, not about the chart the page was
+       opened on, so the real functions come along rather than being
+       stubbed into something that cannot disagree. */
+    liftFn("deskPane") + "\n" + liftFn("deskChart") + "\n" + liftFn("deskBars") + "\n"
+    + liftFn("historyDepthOf") + "\n" + liftFn("histDate") + "\n" + liftFn("historyEdgeNote")
     + "\nthis.out = historyEdgeNote();", sandbox);
   return sandbox.out;
 }

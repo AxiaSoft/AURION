@@ -540,7 +540,9 @@ check("when it finishes it says which period is on screen", () => {
   /* From the BARS, not from the depth the expert reports: that one says
      what the terminal holds, which is a different number for as long as
      a download is running. */
-  if (!/S\.candles/.test(f)) throw new Error("the sentence is not about what is drawn");
+  /* deskBars(), which IS the drawn series - the selected pane's bars,
+     falling back to S.candles when the desk is one chart. */
+  if (!/deskBars\(\)/.test(f)) throw new Error("the sentence is not about what is drawn");
   if (/histDepth|historyDepthOf/.test(f)) throw new Error("it describes the terminal rather than the chart");
   const p = liftFn(APP, "paintHistoryEdge");
   if (!/historyShownNote\(\)/.test(p)) throw new Error("the sentence is never painted");

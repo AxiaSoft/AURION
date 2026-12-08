@@ -928,7 +928,7 @@ async function onChartLevelEdit(kind, current) {
      decimals and the same arrow-key step as the field it writes into.
      Without it a four-decimal pair was typed into a two-decimal box
      and the last two digits were dropped on the way back. */
-  const sym = (S.chartFocus && S.chartFocus.symbol) || S.symbol;
+  const sym = deskSymbol();
   const got = await askPrice({
     title: I18N.t(which),
     body: I18N.t("exec.exact_price"),
@@ -3857,10 +3857,33 @@ function closeAllPickers(except) {
   });
 }
 
+/**
+ * Where a portalled popover has to be parented.
+ *
+ * Normally <body>: a menu has to escape every ancestor that clips or
+ * transforms it. But when something is in ELEMENT-level fullscreen -
+ * which the EA chart workspace is, every time a chart is opened from
+ * the chart list - the browser paints only that element's subtree,
+ * and a menu on <body> is not drawn at all.
+ *
+ * That is the whole of the reported fault: "on the chart page the
+ * instrument drawer does not change the instrument, single chart or
+ * several." The drawer was opening, its rows were being built and the
+ * click handler was waiting for them; none of it was on screen. The
+ * chart's own menus already did this (see openMenu in chart-tools);
+ * the desk's drawers did not, so they worked everywhere except the
+ * one page that goes fullscreen.
+ */
+function portalHost() {
+  const fs = document.fullscreenElement;
+  if (fs && fs !== document.documentElement && fs !== document.body) return fs;
+  return document.body;
+}
+
 function closeAllDropdowns() {
   document.querySelectorAll(".dd-wrap.open").forEach((w) => w.classList.remove("open"));
   document.querySelectorAll(".dd-btn[aria-expanded='true']").forEach((b) => b.setAttribute("aria-expanded", "false"));
-  document.querySelectorAll("body > .dd-menu").forEach((m) => { m.hidden = true; });
+  document.querySelectorAll(".dd-menu[data-portal]").forEach((m) => { m.hidden = true; });
   /* One drawer open at a time, whichever kind of drawer it is. */
   closeAllPickers();
 }
@@ -3904,7 +3927,7 @@ function closeDropdown(menu) {
  */
 function repositionOpenDropdowns() {
   const vh = window.innerHeight;
-  document.querySelectorAll("body > .dd-menu:not([hidden])").forEach((menu) => {
+  document.querySelectorAll(".dd-menu[data-portal]:not([hidden])").forEach((menu) => {
     const btn = menu._btn;
     if (!btn || !btn.isConnected) { closeDropdown(menu); return; }
     const r = btn.getBoundingClientRect();
@@ -4060,7 +4083,7 @@ function labelFor(id) {
 }
 
 function enhanceSelects(root) {
-  document.querySelectorAll("body > .dd-menu").forEach((m) => {
+  document.querySelectorAll(".dd-menu[data-portal]").forEach((m) => {
     if (!m._sel || !m._sel.isConnected) m.remove();
   });
   (root || document).querySelectorAll("select").forEach((sel) => {
@@ -4120,7 +4143,11 @@ function enhanceSelects(root) {
        re-placed when the page moves under it. */
     menu._btn = btn;
     wrap.appendChild(btn);
-    document.body.appendChild(menu);
+    /* Marked, because the host is no longer always <body>: inside an
+       element-level fullscreen the menu is parented to that element
+       (see portalHost), so "body > .dd-menu" would stop finding it. */
+    menu.dataset.portal = "dd";
+    portalHost().appendChild(menu);
 
     /* A label around a dropdown opens NOTHING.
      *
@@ -4928,7 +4955,14 @@ function bindInstrumentPicker(id, opts) {
      that replaces this picker leaves the old popover orphaned there -
      carrying the same ids as the new one. Sweeping it up afterwards is
      too late: getElementById would already have handed us the corpse. */
-  for (const stale of document.querySelectorAll(`body > [data-portal="${id}"]`)) stale.remove();
+  /* Any copy of this popover left parented outside its own picker by
+     an earlier mount. The host is no longer always <body> - inside an
+     element-level fullscreen it is that element - so the sweep is by
+     the marker rather than by where it was put. */
+  for (const stale of document.querySelectorAll(`[data-portal="${id}"]`)) {
+    const home = stale.parentElement;
+    if (!home || home.id !== id) stale.remove();
+  }
 
   const root = $(id);
   if (!root || root.classList.contains("is-empty")) return;
@@ -4997,7 +5031,7 @@ function bindInstrumentPicker(id, opts) {
       try { AurionChartUI.closeMenu(); } catch (e) { /* the list still opens */ }
     }
     pop.setAttribute("data-portal", id);
-    document.body.appendChild(pop);
+    portalHost().appendChild(pop);
     pop.hidden = false;
     btn.setAttribute("aria-expanded", "true");
     input.value = "";
@@ -5705,7 +5739,7 @@ function show(view, opts) {
      * enhanceSelects will not rebuild a menu for a select it has
      * already wrapped. The result would be a dropdown that opens
      * nothing. */
-    document.querySelectorAll("body > .dd-menu").forEach((m) => {
+    document.querySelectorAll(".dd-menu[data-portal]").forEach((m) => {
       if (!m._sel || !m._sel.isConnected) m.remove();
     });
     /* Same reason as the calendar card above: the settings sheet, its
@@ -6690,7 +6724,7 @@ function preferredStrategy() {
 function chartTicketHtml() {
   const t = S.ticket || S.manual || {};
   const who = operatorName();
-  const sym = (S.chartFocus && S.chartFocus.symbol) || S.symbol;
+  const sym = deskSymbol();
   /* The lot field steps the way this broker's book does, not the way
      0.01 books do. Re-applied on every repaint too, because the
      specification can arrive after the ticket has been drawn. */
@@ -6798,7 +6832,7 @@ function chartTicketHtml() {
  * built.
  */
 function paintTicketPrices() {
-  const sym = (S.chartFocus && S.chartFocus.symbol) || S.symbol;
+  const sym = deskSymbol();
   const tick = (S.snap && S.snap.ticks && S.snap.ticks[sym]) || null;
   const bid = $("ct-bid"), ask = $("ct-ask");
   if (bid) bid.textContent = tick ? price(tick.bid, sym) : "-";
@@ -7178,7 +7212,7 @@ function fmtMoney(n, currency) {
 function paintTicketRisk() {
   const host = $("ct-risk");
   if (!host) return;
-  const symbol = (S.chartFocus && S.chartFocus.symbol) || S.symbol || "";
+  const symbol = deskSymbol();
   /* The broker's lot ladder, re-applied here because this runs on every
      repaint and the specification often arrives after the field was
      drawn. Cheap, idempotent, and it keeps the +/- buttons honest -
@@ -7304,7 +7338,7 @@ function onChartPrice(p) {
   /* Rounded to this instrument's decimals, not the desk's default: a
      level picked off a EURUSD chart and written back as 1.08 is a
      different level from the one that was clicked. */
-  const sym = (S.chartFocus && S.chartFocus.symbol) || S.symbol;
+  const sym = deskSymbol();
   if (S._pickLevel === "sl" && $("ct-sl")) $("ct-sl").value = priceField(px, sym);
   else if (S._pickLevel === "tp" && $("ct-tp")) $("ct-tp").value = priceField(px, sym);
   else if (S._pickLevel === "price" && $("ct-price")) $("ct-price").value = priceField(px, sym);
@@ -7316,7 +7350,7 @@ function onChartPrice(p) {
 }
 function onChartPending(p) {
   if (!p) return;
-  const sym = (S.chartFocus && S.chartFocus.symbol) || S.symbol;
+  const sym = deskSymbol();
   if (p.kind === "sl" && $("ct-sl")) $("ct-sl").value = priceField(p.sl, sym);
   if (p.kind === "tp" && $("ct-tp")) $("ct-tp").value = priceField(p.tp, sym);
   rememberTicket();
@@ -7414,7 +7448,7 @@ async function sendDeskOrder(opts) {
  * two orders.
  */
 function showRestingOrder(o) {
-  const focus = (S.chartFocus && S.chartFocus.symbol) || S.symbol || "";
+  const focus = deskSymbol();
   if (focus && o.symbol && focus !== o.symbol) return;
   if (!S.chart || typeof S.chart.setOrders !== "function") return;
   const now = [...(S.chart.orders || [])];
@@ -7562,7 +7596,7 @@ function bindChartTicket() {
     const kind = pendingType();
     return sendDeskOrder({
       side,
-      symbol: (S.chartFocus && S.chartFocus.symbol) || S.symbol,
+      symbol: deskSymbol(),
       volume: Number($("ct-vol")?.value || 0),
       sl: Number($("ct-sl")?.value || 0),
       tp: Number($("ct-tp")?.value || 0),
@@ -17926,7 +17960,22 @@ function btPdfData(bt, t, code) {
   try {
     const lib = typeof AurionPropStages !== "undefined" ? AurionPropStages : null;
     const st = propStagesState();
-    if (lib && st.enabled && st.stages.length && curve.length > 1 && start > 0) {
+    /* Only when the run itself was a prop run, and the rulebook is
+       still switched on.
+     *
+     * Asked for twice: the challenge card must appear when the
+     * backtest was run WITH the prop challenge and prop is enabled,
+     * and otherwise not be in the document at all. The ladder was
+     * drawn whenever the trader happened to have stages configured,
+     * so an ordinary backtest - no caps applied, no rulebook - came
+     * out with a page of challenge progress measured against a run
+     * that was never judged by it. pr.applied is the run's own
+     * answer to "were the prop rules in force?"; the switch is the
+     * desk's. Both have to be true. */
+    const propRun = Boolean(pr && pr.applied);
+    const propOn = ((S.snap && S.snap.prop) || {}).enabled !== false;
+    if (lib && propRun && propOn && st.enabled && st.stages.length
+        && curve.length > 1 && start > 0) {
       const read = lib.evaluate(
         { stages: st.stages, index: 0, start },
         { balance: final, locked: Boolean(pr && pr.locked) },
@@ -19864,7 +19913,7 @@ function applyChartLevels(force) {
     S._lvlTimer = setTimeout(() => { S._lvlTimer = null; applyChartLevels(true); }, 140);
     return;
   }
-  const symbol = (S.chartFocus && S.chartFocus.symbol) || S.symbol || "";
+  const symbol = deskSymbol();
 
   /* The whole book, and the part of it that belongs on this chart.
      They are two different questions and were answered as one.
@@ -20493,7 +20542,12 @@ async function loadSplitCell(cv, symbol, timeframe) {
   const haveBars = (cv._splitAll || []).length;
   if (box && !haveBars) paintVeil(box, symbol, timeframe);
   if (!cv._splitChart) {
-    cv._splitChart = new CandleChart(cv);
+    /* Keyed, exactly like the chart opened from the list: the key is
+       what makes drawings, the chart type and the scale survive the
+       pane being rebuilt. Without one a pane's drawings lived only
+       until the next layout change - "a drawing made on one of the
+       other charts does not come back". */
+    cv._splitChart = new CandleChart(cv, { key });
     /* A pane is a full member of the workspace from its first frame:
        its drawings reach the side panel, its selection raises the
        floating editor, and the rail acts on it when it is picked. */
@@ -20504,6 +20558,12 @@ async function loadSplitCell(cv, symbol, timeframe) {
        by hand since, and the trader's own choice outranks the one it
        was born with. */
     matchDeskChart(cv._splitChart);
+  }
+  /* The pane is being re-pointed at another market, so its sheet of
+     drawings moves with it rather than following the instrument that
+     has just left the frame. */
+  if (cv._splitChart.key !== key && typeof cv._splitChart.useKey === "function") {
+    cv._splitChart.useKey(key);
   }
   syncChartPrecision(cv._splitChart, symbol);
   const held = cachedCandlesFor(symbol, timeframe);
@@ -20557,6 +20617,77 @@ async function loadSplitCell(cv, symbol, timeframe) {
  * back on by the next tick, which is exactly the "my settings land on
  * the other chart" the desk was reported for.
  */
+/* ── the pane in focus ────────────────────────────────────────────
+ *
+ * A desk with four charts on it has one order ticket, one activity
+ * list and one analysis line, and all three used to describe the
+ * chart the workspace was entered from whatever the trader had
+ * selected since. Reported in those words: manual trading, and the
+ * activity, only work on the chart opened from the EA list, not on
+ * the pane I picked.
+ *
+ * The workspace owns the selection, so it tells the desk when it
+ * moves (see onSelectCell) and the desk keeps the answer here.
+ * Everything that is about "the chart in front of me" reads these
+ * two rather than S.chartFocus, which stays what it is: the chart
+ * this page was opened on, and the one the bars and the signal feed
+ * are fetched for.
+ */
+function deskPane() {
+  const f = S.chartFocus || null;
+  const p = S._pane || null;
+  if (!f) return p && p.symbol ? { symbol: p.symbol, timeframe: p.timeframe || S.timeframe } : null;
+  if (!p || !p.symbol || Number(p.n) === 1) return { symbol: f.symbol, timeframe: f.timeframe };
+  /* A pane whose frame has gone - the arrangement was changed back to
+     a single chart - is not a pane any more. */
+  const cv = document.querySelector(`[data-cell-cv="${Number(p.n)}"]`);
+  const cell = cv && cv.closest(".tv-cell");
+  if (!cv || !cell || cell.hidden) return { symbol: f.symbol, timeframe: f.timeframe };
+  return { symbol: p.symbol, timeframe: p.timeframe || f.timeframe };
+}
+
+/** The instrument the trader is working on right now. */
+function deskSymbol() {
+  const p = deskPane();
+  return (p && p.symbol) || S.symbol || "";
+}
+
+/** The chart object of the pane in focus. */
+function deskChart() {
+  if (typeof AurionChartUI !== "undefined" && AurionChartUI.targetChart) {
+    try { return AurionChartUI.targetChart() || S.chart; } catch (e) { /* */ }
+  }
+  return S.chart;
+}
+
+/** The bars of the pane in focus. */
+function deskBars() {
+  const c = deskChart();
+  if (c && c !== S.chart && Array.isArray(c.bars) && c.bars.length) return c.bars;
+  if (c && c !== S.chart) {
+    const cv = c.canvas;
+    if (cv && Array.isArray(cv._splitAll) && cv._splitAll.length) return cv._splitAll;
+  }
+  return S.candles || [];
+}
+
+/** The pane in focus has moved: repaint everything that follows it. */
+function onDeskPaneSelected(n, symbol, timeframe) {
+  S._pane = { n: Number(n) || 1, symbol: String(symbol || ""), timeframe: String(timeframe || "") };
+  /* The whole ticket, not just its prices: the instrument's name,
+     its lot bounds and its risk line are all in the markup, and the
+     element carries its own id - so it is REPLACED, not filled. */
+  const host = $("chart-ticket");
+  if (host) {
+    const box = document.createElement("div");
+    box.innerHTML = chartTicketHtml();
+    const fresh = box.firstElementChild;
+    if (fresh) { host.replaceWith(fresh); bindChartTicket(); }
+  }
+  applyChartLevels(true);
+  paintHistoryEdge();
+}
+
 function matchDeskChart(chart) {
   const main = S.chart;
   if (!chart || !main) return;
@@ -20856,6 +20987,10 @@ function bindChartDesk() {
   const cv = $("cv-desk");
   if (!cv || !S.chartFocus) return;
   const key = S.chartFocus.symbol + "." + S.chartFocus.timeframe;
+  /* A fresh mount selects the chart it was opened on, so the ticket
+     and the activity do not go on describing a pane from the last
+     visit that no longer exists. */
+  S._pane = { n: 1, symbol: S.chartFocus.symbol, timeframe: S.chartFocus.timeframe };
 
   S.chart = new CandleChart(cv, {
     analyze: true,
@@ -20917,6 +21052,9 @@ function bindChartDesk() {
          only the desk knows how to get bars for an instrument and
          what the tick stream is. */
       onSplit: (sp, cells) => { paintChartSplit(sp, cells); bindCellReplay(); mountChartPickers(); },
+      /* Which pane the trader is working in. The ticket, the levels
+         on the chart and the activity list all follow it. */
+      onSelectCell: (n, sym, tf) => onDeskPaneSelected(n, sym, tf),
       /* ---- the chart page uses the desk's controls, not its own ----
          The workspace draws a mount point in each cell header and the
          desk fills it: the markets instrument picker, bound by the
@@ -21498,11 +21636,14 @@ function historyDepthOf(symbol, timeframe) {
  * limit: while bars are still arriving the desk says nothing, because
  * "this is all there is" is the one thing it would be wrong about. */
 function historyEdgeNote() {
-  const f = S.chartFocus;
+  /* The pane in focus, not the chart the page was opened on.
+     Reported: the activity only ever reports the chart entered from
+     the EA list. */
+  const f = deskPane();
   if (!f) return "";
   const d = historyDepthOf(f.symbol, f.timeframe);
   if (!d) return "";
-  const have = (S.candles || []).length;
+  const have = (deskBars() || []).length;
   const held = Number(d.available) || 0;
   if (!held || have < held - 2) return "";   // still filling in
   const when = histDate(d.oldest);
@@ -21774,9 +21915,9 @@ function historyProgressOf(symbol, timeframe) {
  * the TERMINAL holds, and the two differ for as long as a download is
  * running. This sentence is about what is drawn. */
 function historyShownNote() {
-  const f = S.chartFocus;
+  const f = deskPane();
   if (!f) return "";
-  const bars = S.candles || [];
+  const bars = deskBars();
   if (bars.length < 2) return "";
   const from = histDate(bars[0] && bars[0].time);
   const to = histDate(bars[bars.length - 1] && bars[bars.length - 1].time);
@@ -21793,8 +21934,9 @@ function paintHistoryEdge() {
   paintChartVeils();
   const el = $("tv-hint");
   if (!el) return;
-  const f = S.chartFocus;
-  const atEdge = S.chart && (S.chart.maxOffset() - S.chart.offset) <= CHART_HISTORY_LEAD;
+  const f = deskPane();
+  const dc = deskChart();
+  const atEdge = dc && (dc.maxOffset() - dc.offset) <= CHART_HISTORY_LEAD;
   const p = f ? historyProgressOf(f.symbol, f.timeframe) : null;
   const fresh = p && (Date.now() - p.at) < 60000;
   const running = Boolean(S._histBusy || (fresh && !p.done));
