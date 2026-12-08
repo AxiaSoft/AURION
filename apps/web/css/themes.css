@@ -2765,53 +2765,147 @@ html[data-theme="light"][data-skin] :is(.term, .robot-term, .st-src)::-webkit-sc
    Upgrades the desk's existing surfaces, chrome and controls to authentic
    Glisse Liquid Glass optics (Snell's-law refraction lens filters, -45deg
    directional specular rims, crisp inner/outer refraction bevels, squircle
-   corners, and pointer-tracked caustic sheen) while preserving every single
-   DOM node, layout rule, and opaque-mode contract intact. */
+   corners, and pointer-tracked caustic sheen) across every theme except
+   Relief (neu) and Velvet (clay), while preserving each theme's own glass
+   palette, every single DOM node, layout rule, and opaque-mode contract. */
 
 html[data-glisse="1"]{
   --lg-corner-shape:squircle;
-  --lg-edge-hi:rgba(255,255,255,.20);
-  --lg-edge-mid:rgba(255,255,255,.10);
-  --lg-edge-lo:rgba(255,255,255,.04);
-  --lg-lip-top:rgba(255,255,255,.32);
-  --lg-lip-bot:rgba(255,255,255,.08);
-  --lg-bevel-shade:rgba(0,0,0,.28);
-  --lg-drop-soft:0 12px 38px rgba(0,0,0,.34), 0 2px 6px rgba(0,0,0,.22);
-  --lg-drop-pop:0 22px 64px rgba(0,0,0,.52), 0 4px 12px rgba(0,0,0,.28);
-  --lg-field-lip:rgba(255,255,255,.22);
-  --lg-field-shade:rgba(0,0,0,.22);
-  --lg-field-inner:rgba(255,255,255,.025);
-  --lg-sheen-hi:rgba(255,255,255,.11);
-  --lg-sheen-mid:rgba(255,255,255,.035);
+  --lg-edge-hi:rgba(255,255,255,.24);
+  --lg-edge-mid:rgba(255,255,255,.13);
+  --lg-edge-lo:rgba(255,255,255,.05);
+  --lg-lip-top:rgba(255,255,255,.38);
+  --lg-lip-bot:rgba(255,255,255,.10);
+  --lg-bevel-shade:rgba(0,0,0,.30);
+  --lg-drop-soft:0 14px 40px rgba(0,0,0,.36), 0 2px 6px rgba(0,0,0,.22);
+  --lg-drop-pop:0 24px 68px rgba(0,0,0,.54), 0 4px 12px rgba(0,0,0,.28);
+  --lg-field-lip:rgba(255,255,255,.26);
+  --lg-field-shade:rgba(0,0,0,.24);
+  --lg-field-inner:rgba(255,255,255,.035);
+  --lg-sheen-hi:rgba(255,255,255,.13);
+  --lg-sheen-mid:rgba(255,255,255,.042);
+  /* Effective optical blur & saturation floors so themes whose baseline
+     knobs shipped flat or tight (minimal, mono, midnight, cyber) still
+     render as authentic Glisse Liquid Glass tinted in their own palette. */
+  --lg-blur-sm:max(8px, var(--blur-sm));
+  --lg-blur-md:max(18px, var(--blur-md));
+  --lg-blur-lg:max(26px, var(--blur-lg));
+  --lg-sat:max(135%, var(--sat));
+  --lg-alpha:min(.70, max(.48, var(--surface-alpha)));
+  --lg-card-tint:linear-gradient(180deg,
+    rgb(var(--s7) / var(--lg-alpha)),
+    rgb(var(--s4) / calc(var(--lg-alpha) * .84)));
 }
 
 html[data-glisse="1"][data-theme="light"]{
-  --lg-edge-hi:rgba(255,255,255,.88);
-  --lg-edge-mid:rgba(255,255,255,.62);
+  --lg-edge-hi:rgba(255,255,255,.92);
+  --lg-edge-mid:rgba(255,255,255,.68);
   --lg-edge-lo:rgba(15,23,42,.08);
-  --lg-lip-top:rgba(255,255,255,.95);
-  --lg-lip-bot:rgba(255,255,255,.55);
-  --lg-bevel-shade:rgba(15,23,42,.09);
-  --lg-drop-soft:0 12px 34px rgba(20,28,45,.11), 0 2px 5px rgba(20,28,45,.06);
-  --lg-drop-pop:0 22px 58px rgba(20,28,45,.18), 0 4px 12px rgba(20,28,45,.08);
-  --lg-field-lip:rgba(255,255,255,.92);
+  --lg-lip-top:rgba(255,255,255,.98);
+  --lg-lip-bot:rgba(255,255,255,.60);
+  --lg-bevel-shade:rgba(15,23,42,.10);
+  --lg-drop-soft:0 12px 36px rgba(20,28,45,.12), 0 2px 6px rgba(20,28,45,.06);
+  --lg-drop-pop:0 24px 62px rgba(20,28,45,.19), 0 4px 12px rgba(20,28,45,.08);
+  --lg-field-lip:rgba(255,255,255,.95);
   --lg-field-shade:rgba(15,23,42,.08);
-  --lg-field-inner:rgba(15,23,42,.025);
-  --lg-sheen-hi:rgba(255,255,255,.55);
-  --lg-sheen-mid:rgba(255,255,255,.18);
+  --lg-field-inner:rgba(15,23,42,.028);
+  --lg-sheen-hi:rgba(255,255,255,.62);
+  --lg-sheen-mid:rgba(255,255,255,.22);
+  --lg-sat:max(128%, var(--sat));
+  --lg-alpha:min(.74, max(.54, var(--surface-alpha)));
+}
+
+/* Preserve each theme's distinct colour & directional glass tint while
+   converting previously solid/semi-opaque skins (minimal, mono, midnight,
+   cyber) into full translucent Liquid Glass. (neu & clay never get data-glisse.) */
+html[data-glisse="1"][data-skin="frost"]{
+  --lg-card-tint:linear-gradient(140deg,
+    rgb(var(--s9) / min(.76, calc(var(--lg-alpha) * 1.25))),
+    rgb(var(--s4) / calc(var(--lg-alpha) * .62)));
+}
+html[data-glisse="1"][data-skin="aurora"]{
+  --lg-card-tint:linear-gradient(160deg,
+    rgb(var(--s8) / var(--lg-alpha)),
+    rgb(var(--s3) / calc(var(--lg-alpha) * .86)));
+}
+html[data-glisse="1"][data-skin="ocean"]{
+  --lg-card-tint:linear-gradient(0deg,
+    rgb(var(--s8) / var(--lg-alpha)),
+    rgb(var(--s4) / calc(var(--lg-alpha) * .80)));
+}
+html[data-glisse="1"][data-skin="sunset"]{
+  --lg-card-tint:linear-gradient(200deg,
+    rgb(var(--s8) / var(--lg-alpha)),
+    rgb(var(--s3) / calc(var(--lg-alpha) * .84)));
+}
+html[data-glisse="1"][data-skin="cyber"]{
+  --lg-alpha:.58;
+  --lg-card-tint:linear-gradient(180deg,
+    rgb(var(--s4) / .60),
+    rgb(var(--s1) / .52));
+}
+html[data-glisse="1"][data-skin="cyber"][data-theme="light"]{
+  --lg-alpha:.66;
+  --lg-card-tint:linear-gradient(180deg,
+    rgb(var(--s8) / .70),
+    rgb(var(--s3) / .58));
+}
+html[data-glisse="1"][data-skin="midnight"]{
+  --lg-alpha:.62;
+  --lg-card-tint:linear-gradient(180deg,
+    rgb(var(--s7) / .64),
+    rgb(var(--s3) / .54));
+}
+html[data-glisse="1"][data-skin="midnight"][data-theme="light"]{
+  --lg-alpha:.68;
+  --lg-card-tint:linear-gradient(180deg,
+    rgb(var(--s8) / .72),
+    rgb(var(--s3) / .60));
+}
+html[data-glisse="1"][data-skin="minimal"]{
+  --lg-alpha:.60;
+  --lg-sat:120%;
+  --lg-card-tint:linear-gradient(180deg,
+    rgb(var(--s7) / .62),
+    rgb(var(--s3) / .50));
+}
+html[data-glisse="1"][data-skin="minimal"][data-theme="light"]{
+  --lg-alpha:.66;
+  --lg-card-tint:linear-gradient(180deg,
+    rgb(var(--s9) / .72),
+    rgb(var(--s2) / .56));
+}
+html[data-glisse="1"][data-skin="mono"]{
+  --lg-alpha:.60;
+  --lg-sat:0%;
+  --lg-card-tint:linear-gradient(180deg,
+    rgb(var(--s7) / .62),
+    rgb(var(--s3) / .50));
+}
+html[data-glisse="1"][data-skin="mono"][data-theme="light"]{
+  --lg-alpha:.66;
+  --lg-sat:0%;
+  --lg-card-tint:linear-gradient(180deg,
+    rgb(var(--s9) / .72),
+    rgb(var(--s2) / .56));
 }
 
 /* Squircle geometry where supported (Chromium 139+, Safari 27.3+). */
-:where(html[data-glisse="1"]) :where(.card, .auth-card, .modal-card, .plan-card, .set-block, .set-jump, .sj-open, .dd-menu, .sympick-pop, .sym-panel, .dt-pop, .cp-pop, .notify-card, .toast, .btn, .icon-btn, .menu-btn, .dsk-search, .ctrl, .dd-btn, .sympick-btn, .tabs, .seg, .lang-pills, .nav button.nav-tab, .set-jump button[data-jump]){
+:where(html[data-glisse="1"]) :where(.card, .auth-card, .modal-card, .ovr-card, .sup-bar, .plan-card, .set-block, .set-jump, .sj-open, .dd-menu, .sympick-pop, .sym-panel, .dt-pop, .cp-pop, .cal-pop, .notify-card, .toast, .btn, .icon-btn, .menu-btn, .dsk-search, .ctrl, .dd-btn, .sympick-btn, .sym-btn, .dt-btn, .tabs, .seg, .cal-seg, .cal-nav, .lang-pills, .nav button.nav-tab, .set-jump button[data-jump]){
   corner-shape:var(--lg-corner-shape, round);
 }
 
-/* ---- Primary Liquid Glass Panes: cards, auth gate, settings blocks ----- */
+/* ---- Primary Liquid Glass Panes: cards, auth gate, settings blocks -----
+   Uses :where([data-skin]) + [data-glisse="1"] (specificity (0,2,1) + source
+   order at the end of themes.css) so per-skin rules like [data-skin="minimal"]
+   and [data-skin="cyber"] are cleanly upgraded to Glisse Liquid Glass while
+   keeping specificity well below light-mode dark-console rules (0,3,1). */
 html[data-glisse="1"] .card,
-html[data-glisse="1"] .auth-card{
+html[data-glisse="1"] .auth-card,
+html[data-glisse="1"][data-skin] .card,
+html[data-glisse="1"][data-skin] .auth-card{
   border-color:var(--lg-edge-mid);
-  background-image:var(--lg-rim-card, none), var(--card-bg);
-  background-size:100% 100%, 100% 100%;
+  background:var(--lg-rim-card, none) 0 0 / 100% 100%, var(--lg-card-tint);
   box-shadow:
     inset 0 1px 0.5px var(--lg-lip-top),
     inset 1px 0 0.5px var(--lg-edge-mid),
@@ -2819,11 +2913,25 @@ html[data-glisse="1"] .auth-card{
     inset 0 0 0 0.5px var(--lg-edge-lo),
     0 0 0 0.5px var(--lg-bevel-shade),
     var(--lg-drop-soft);
-  backdrop-filter:blur(calc(var(--blur-md) * .92)) var(--lg-filter-card, brightness(1.04)) saturate(calc(var(--sat) * 1.18));
-  -webkit-backdrop-filter:blur(calc(var(--blur-md) * .92)) saturate(calc(var(--sat) * 1.18));
+  backdrop-filter:blur(calc(var(--lg-blur-md) * .96)) var(--lg-filter-card, brightness(1.04)) saturate(calc(var(--lg-sat) * 1.16));
+  -webkit-backdrop-filter:blur(calc(var(--lg-blur-md) * .96)) saturate(calc(var(--lg-sat) * 1.16));
 }
 
-html[data-glisse="1"] .card:hover{
+/* Cyber keeps its signature neon edge halo fused with the Liquid Glass bevel. */
+html[data-glisse="1"][data-skin="cyber"] .card,
+html[data-glisse="1"][data-skin="cyber"] .auth-card{
+  border-color:color-mix(in srgb, rgb(var(--accent-rgb) / .42) 58%, var(--lg-edge-hi));
+  box-shadow:
+    inset 0 1px 0.5px var(--lg-lip-top),
+    inset 1px 0 0.5px var(--lg-edge-mid),
+    inset 0 -1px 0.5px var(--lg-lip-bot),
+    0 0 0 1px rgb(var(--accent-rgb) / .24),
+    0 0 22px rgb(var(--accent-rgb) / .14),
+    var(--lg-drop-soft);
+}
+
+html[data-glisse="1"] .card:hover,
+html[data-glisse="1"][data-skin] .card:hover{
   border-color:color-mix(in srgb, var(--border-accent) 68%, var(--lg-lip-top));
   box-shadow:
     inset 0 1px 1px var(--lg-lip-top),
@@ -2833,32 +2941,67 @@ html[data-glisse="1"] .card:hover{
     var(--shadow-lg);
 }
 
-/* Interactive Glisse specular caustic sheen following the pointer on cards. */
-html[data-glisse="1"] .card::after{
+/* Re-enable top accent refraction hairline & interactive pointer caustic sheen
+   across all Liquid Glass themes (including minimal and mono). */
+html[data-glisse="1"][data-skin] .card::before{
+  display:block;
+  background:linear-gradient(90deg, transparent,
+    rgb(var(--accent-rgb) / calc(.42 * max(.55, var(--accent-edge, 1)))),
+    rgb(var(--accent-3-rgb) / calc(.30 * max(.55, var(--accent-edge, 1)))),
+    transparent);
+}
+
+html[data-glisse="1"] .card::after,
+html[data-glisse="1"][data-skin] .card::after{
+  display:block;
   inset:0;
   height:100%;
   border-radius:inherit;
   background:
-    radial-gradient(circle 250px at var(--lg-x, 22%) var(--lg-y, 0%), var(--lg-sheen-hi), var(--lg-sheen-mid) 48%, transparent 74%),
-    linear-gradient(155deg, rgb(var(--wash) / .065) 0%, transparent 42%, rgb(var(--wash) / .02) 100%);
+    radial-gradient(circle 260px at var(--lg-x, 22%) var(--lg-y, 0%), var(--lg-sheen-hi), var(--lg-sheen-mid) 48%, transparent 74%),
+    linear-gradient(155deg, rgb(var(--wash) / .075) 0%, transparent 42%, rgb(var(--wash) / .022) 100%);
   transition:opacity .24s ease;
 }
 
-html[data-glisse="1"] .set-main .set-block{
+/* Nested sub-cards, plan cards, KPI tiles, auth feature pills & calendar cells */
+html[data-glisse="1"] .plan-card,
+html[data-glisse="1"] .hdr-kpi,
+html[data-glisse="1"] .auth-points li,
+html[data-glisse="1"] .cal-cell,
+html[data-glisse="1"] .sig-row{
+  border-color:var(--lg-edge-lo);
+  box-shadow:
+    inset 0 1px 0.5px var(--lg-edge-mid),
+    inset 0 -0.5px 0.5px var(--lg-edge-lo);
+}
+html[data-glisse="1"] .plan-card{
   border-color:var(--lg-edge-mid);
   background-image:var(--lg-rim-card, none);
   background-size:100% 100%;
   box-shadow:
     inset 0 1px 0.5px var(--lg-lip-top),
     inset 0 -1px 0.5px var(--lg-lip-bot),
-    0 0 0 0.5px var(--lg-bevel-shade),
-    var(--lg-drop-soft);
-  backdrop-filter:blur(calc(var(--blur-md) * .95)) var(--lg-filter-card, brightness(1.03)) saturate(calc(var(--sat) * 1.15));
-  -webkit-backdrop-filter:blur(calc(var(--blur-md) * .95)) saturate(calc(var(--sat) * 1.15));
+    0 8px 24px rgba(0,0,0,.18);
+  backdrop-filter:blur(var(--lg-blur-sm)) saturate(var(--lg-sat));
+  -webkit-backdrop-filter:blur(var(--lg-blur-sm)) saturate(var(--lg-sat));
 }
 
-/* Sticky settings jumper: keep backdrop-filter:none per WebView compositing
-   invariant in app.css, and dress its rim and specular bevel purely via light. */
+html[data-glisse="1"] .set-main .set-block{
+  border-color:var(--lg-edge-mid);
+  background:var(--lg-rim-card, none) 0 0 / 100% 100%,
+    rgb(var(--s4) / calc(var(--lg-alpha) * .88));
+  box-shadow:
+    inset 0 1px 0.5px var(--lg-lip-top),
+    inset 0 -1px 0.5px var(--lg-lip-bot),
+    0 0 0 0.5px var(--lg-bevel-shade),
+    var(--lg-drop-soft);
+  backdrop-filter:blur(var(--lg-blur-md)) var(--lg-filter-card, brightness(1.03)) saturate(calc(var(--lg-sat) * 1.14));
+  -webkit-backdrop-filter:blur(var(--lg-blur-md)) saturate(calc(var(--lg-sat) * 1.14));
+}
+
+/* Sticky desktop settings jumper: keep backdrop-filter:none per WebView
+   compositing invariant in app.css, and dress its rim and specular bevel
+   purely via light and translucent theme tint. */
 html[data-glisse="1"] .set-jump,
 html[data-glisse="1"] .sj-open,
 html[data-glisse="1"] .set-rail .set-jump{
@@ -2871,39 +3014,70 @@ html[data-glisse="1"] .set-rail .set-jump{
     var(--lg-drop-soft);
 }
 
+/* Mobile Settings Bottom Pill & Pull-Up Sheet (parented outside .set-rail) */
+@media (max-width:1000px){
+  html[data-glisse="1"][data-skin] .sj-bar > .sj-open{
+    background:var(--lg-rim-pill, none) 0 0 / 100% 100%,
+      rgb(var(--s4) / calc(var(--lg-alpha) * 1.08));
+    border-color:var(--lg-edge-hi);
+    box-shadow:
+      inset 0 1px 0.5px var(--lg-lip-top),
+      inset 0 -1px 0.5px var(--lg-lip-bot),
+      var(--lg-drop-soft);
+    backdrop-filter:blur(var(--lg-blur-md)) var(--lg-filter-pill, brightness(1.04)) saturate(calc(var(--lg-sat) * 1.2));
+    -webkit-backdrop-filter:blur(var(--lg-blur-md)) saturate(calc(var(--lg-sat) * 1.2));
+  }
+  html[data-glisse="1"][data-skin] .set-jump.is-sheet{
+    background:var(--lg-rim-card, none) 0 0 / 100% 100%,
+      rgb(var(--s3) / calc(var(--lg-alpha) * 1.12));
+    border-color:var(--lg-edge-hi);
+    box-shadow:
+      inset 0 1px 1px var(--lg-lip-top),
+      0 -18px 48px rgba(0,0,0,.38);
+    backdrop-filter:blur(var(--lg-blur-lg)) var(--lg-filter-pop, brightness(1.04)) saturate(calc(var(--lg-sat) * 1.22));
+    -webkit-backdrop-filter:blur(var(--lg-blur-lg)) saturate(calc(var(--lg-sat) * 1.22));
+  }
+}
+
 /* ---- Secondary Chrome: Side Rail, Top Bar, Header Drawer --------------- */
-html[data-glisse="1"] .nav{
+html[data-glisse="1"] .nav,
+html[data-glisse="1"][data-skin] .nav{
+  background:rgb(var(--s2) / calc(var(--lg-alpha) * .92));
   border-inline-end-color:var(--lg-edge-mid);
   box-shadow:
     inset -0.5px 0 0 var(--lg-edge-hi),
     inset 0 1px 0 var(--lg-edge-mid),
     4px 0 28px rgba(0,0,0,.18);
-  backdrop-filter:blur(var(--blur-lg)) saturate(calc(var(--sat) * 1.22)) brightness(1.03);
-  -webkit-backdrop-filter:blur(var(--blur-lg)) saturate(calc(var(--sat) * 1.22)) brightness(1.03);
+  backdrop-filter:blur(var(--lg-blur-lg)) saturate(calc(var(--lg-sat) * 1.20)) brightness(1.03);
+  -webkit-backdrop-filter:blur(var(--lg-blur-lg)) saturate(calc(var(--lg-sat) * 1.20)) brightness(1.03);
 }
 
-html[data-glisse="1"] .top{
+html[data-glisse="1"] .top,
+html[data-glisse="1"][data-skin] .top{
+  background:rgb(var(--s2) / calc(var(--lg-alpha) * .76));
   border-bottom-color:var(--lg-edge-mid);
   box-shadow:
     inset 0 1px 0 var(--lg-edge-mid),
     inset 0 -0.5px 0 var(--lg-edge-hi),
     0 8px 28px rgba(0,0,0,.16);
-  backdrop-filter:blur(var(--blur-md)) var(--lg-filter-card, brightness(1.03)) saturate(calc(var(--sat) * 1.24));
-  -webkit-backdrop-filter:blur(var(--blur-md)) saturate(calc(var(--sat) * 1.24));
+  backdrop-filter:blur(var(--lg-blur-md)) var(--lg-filter-card, brightness(1.03)) saturate(calc(var(--lg-sat) * 1.22));
+  -webkit-backdrop-filter:blur(var(--lg-blur-md)) saturate(calc(var(--lg-sat) * 1.22));
 }
 
 html[data-glisse="1"] .hdr-drawer,
-html[data-glisse="1"] .notif-panel{
+html[data-glisse="1"] .notif-panel,
+html[data-glisse="1"] .ovr-card,
+html[data-glisse="1"] .sup-bar{
   border-color:var(--lg-edge-hi);
-  background-image:var(--lg-rim-pop, none);
-  background-size:100% 100%;
+  background:var(--lg-rim-pop, none) 0 0 / 100% 100%,
+    rgb(var(--s6) / calc(var(--lg-alpha) * 1.18));
   box-shadow:
     inset 0 1px 0.5px var(--lg-lip-top),
     inset 0 -1px 0.5px var(--lg-lip-bot),
     0 0 0 0.5px var(--lg-bevel-shade),
     var(--lg-drop-pop);
-  backdrop-filter:blur(var(--blur-lg)) var(--lg-filter-pop, brightness(1.05)) saturate(calc(var(--sat) * 1.25));
-  -webkit-backdrop-filter:blur(var(--blur-lg)) saturate(calc(var(--sat) * 1.25));
+  backdrop-filter:blur(var(--lg-blur-lg)) var(--lg-filter-pop, brightness(1.05)) saturate(calc(var(--lg-sat) * 1.24));
+  -webkit-backdrop-filter:blur(var(--lg-blur-lg)) saturate(calc(var(--lg-sat) * 1.24));
 }
 
 /* Navigation & Settings Jumper Selection Lenses */
@@ -2914,86 +3088,108 @@ html[data-glisse="1"] .set-jump button[data-jump].on{
   box-shadow:
     inset 0 1px 0.5px var(--lg-lip-top),
     inset 0 -0.5px 0.5px var(--lg-lip-bot),
-    inset 0 0 0 0.5px rgb(var(--accent-rgb) / .28),
+    inset 0 0 0 0.5px rgb(var(--accent-rgb) / .30),
     0 4px 14px rgba(0,0,0,.16);
+}
+
+/* Tables inside Liquid Glass cards: crisp frosted header lip & hover lens */
+html[data-glisse="1"][data-skin] table th{
+  background:rgb(var(--s5) / calc(var(--lg-alpha) * .56));
+  box-shadow:inset 0 1px 0 var(--lg-edge-lo), inset 0 -1px 0 var(--lg-edge-mid);
 }
 
 /* ---- Elevated Popovers, Menus, Pickers, Dialogs & Toasts --------------- */
 html[data-glisse="1"] .modal-card,
-html[data-glisse="1"] .modal .card{
+html[data-glisse="1"] .modal .card,
+html[data-glisse="1"][data-skin] .modal-card{
   border-color:var(--lg-edge-hi);
-  background-image:var(--lg-rim-card, none),
+  background:var(--lg-rim-card, none) 0 0 / 100% 100%,
     linear-gradient(180deg,
-      rgb(var(--s8) / calc(var(--surface-alpha) * 1.32 + .08)),
-      rgb(var(--s5) / calc(var(--surface-alpha) * 1.26 + .08)));
-  background-size:100% 100%, 100% 100%;
+      rgb(var(--s8) / min(.88, calc(var(--lg-alpha) * 1.24 + .06))),
+      rgb(var(--s5) / min(.84, calc(var(--lg-alpha) * 1.16 + .06))));
   box-shadow:
     inset 0 1px 1px var(--lg-lip-top),
     inset 1px 0 0.5px var(--lg-edge-hi),
     inset 0 -1px 0.5px var(--lg-lip-bot),
     0 0 0 0.5px var(--lg-bevel-shade),
     var(--lg-drop-pop);
-  backdrop-filter:blur(calc(var(--blur-lg) * 1.08)) var(--lg-filter-pop, brightness(1.05)) saturate(calc(var(--sat) * 1.25));
-  -webkit-backdrop-filter:blur(calc(var(--blur-lg) * 1.08)) saturate(calc(var(--sat) * 1.25));
+  backdrop-filter:blur(calc(var(--lg-blur-lg) * 1.06)) var(--lg-filter-pop, brightness(1.05)) saturate(calc(var(--lg-sat) * 1.24));
+  -webkit-backdrop-filter:blur(calc(var(--lg-blur-lg) * 1.06)) saturate(calc(var(--lg-sat) * 1.24));
 }
-html[data-glisse="1"] .modal-card.is-danger{ border-top:3px solid var(--rose) }
+html[data-glisse="1"] .modal-card.is-danger,
+html[data-glisse="1"][data-skin] .modal-card.is-danger{ border-top:3px solid var(--rose) }
 
+/* Keep .dd-menu and .sympick-pop strictly paired in every rule! */
 html[data-glisse="1"] .dd-menu,
 html[data-glisse="1"] .sympick-pop,
 html[data-glisse="1"] .sym-panel,
 html[data-glisse="1"] .st-drop,
 html[data-glisse="1"] .dt-pop,
 html[data-glisse="1"] .cp-pop,
+html[data-glisse="1"] .cal-pop,
 html[data-glisse="1"] .notify-card,
-html[data-glisse="1"] .toast{
+html[data-glisse="1"] .toast,
+html[data-glisse="1"][data-skin] .dd-menu,
+html[data-glisse="1"][data-skin] .sympick-pop,
+html[data-glisse="1"][data-skin] .notify-card,
+html[data-glisse="1"][data-skin] .toast{
   border-color:var(--lg-edge-hi);
-  background-image:var(--lg-rim-pop, none);
-  background-size:100% 100%;
+  background:var(--lg-rim-pop, none) 0 0 / 100% 100%,
+    rgb(var(--s8) / min(.88, calc(var(--lg-alpha) * 1.24 + .08)));
   box-shadow:
     inset 0 1px 0.5px var(--lg-lip-top),
     inset 1px 0 0.5px var(--lg-edge-mid),
     inset 0 -1px 0.5px var(--lg-lip-bot),
     0 0 0 0.5px var(--lg-bevel-shade),
     var(--lg-drop-pop);
-  backdrop-filter:blur(var(--blur-lg)) var(--lg-filter-pop, brightness(1.06)) saturate(calc(var(--sat) * 1.28));
-  -webkit-backdrop-filter:blur(var(--blur-lg)) saturate(calc(var(--sat) * 1.28));
+  backdrop-filter:blur(var(--lg-blur-lg)) var(--lg-filter-pop, brightness(1.06)) saturate(calc(var(--lg-sat) * 1.26));
+  -webkit-backdrop-filter:blur(var(--lg-blur-lg)) saturate(calc(var(--lg-sat) * 1.26));
 }
 
 /* ---- Interactive Liquid Glass Controls: Buttons, Fields, Switches ------ */
-html[data-glisse="1"] .btn{
+html[data-glisse="1"] .btn,
+html[data-glisse="1"][data-skin] .btn{
   box-shadow:
-    inset 0 1px 0.5px rgba(255,255,255,.46),
+    inset 0 1px 0.5px rgba(255,255,255,.48),
     inset 0 -1px 1px rgba(0,0,0,.18),
     0 0 0 0.5px rgba(0,0,0,.16),
-    0 6px 18px rgb(var(--accent-rgb) / .20);
+    0 6px 18px rgb(var(--accent-rgb) / .22);
 }
-html[data-glisse="1"] .btn:hover{
+html[data-glisse="1"] .btn:hover,
+html[data-glisse="1"][data-skin] .btn:hover{
   box-shadow:
-    inset 0 1px 1px rgba(255,255,255,.58),
+    inset 0 1px 1px rgba(255,255,255,.60),
     inset 0 -1px 1px rgba(0,0,0,.16),
-    0 10px 26px rgb(var(--accent-rgb) / .30);
+    0 10px 26px rgb(var(--accent-rgb) / .32);
 }
 
 html[data-glisse="1"] .btn.ghost,
 html[data-glisse="1"] .icon-btn,
-html[data-glisse="1"] .menu-btn{
+html[data-glisse="1"] .menu-btn,
+html[data-glisse="1"] .welcome-sound,
+html[data-glisse="1"][data-skin] .btn.ghost,
+html[data-glisse="1"][data-skin] .icon-btn{
   border-color:var(--lg-edge-mid);
-  background-image:var(--lg-rim-field, none);
-  background-size:100% 100%;
+  background:var(--lg-rim-field, none) 0 0 / 100% 100%,
+    rgb(var(--s4) / calc(var(--lg-alpha) * .56));
   box-shadow:
     inset 0 1px 0.5px var(--lg-field-lip),
     inset 0 4px 10px var(--lg-field-inner),
     inset 0 -0.5px 0.5px var(--lg-lip-bot),
     0 0 0 0.5px var(--lg-field-shade),
     0 2px 6px rgba(0,0,0,.12);
-  backdrop-filter:blur(calc(var(--blur-sm) * .85)) var(--lg-filter-pill, brightness(1.04)) saturate(calc(var(--sat) * 1.2));
-  -webkit-backdrop-filter:blur(calc(var(--blur-sm) * .85)) saturate(calc(var(--sat) * 1.2));
+  backdrop-filter:blur(var(--lg-blur-sm)) var(--lg-filter-pill, brightness(1.04)) saturate(calc(var(--lg-sat) * 1.18));
+  -webkit-backdrop-filter:blur(var(--lg-blur-sm)) saturate(calc(var(--lg-sat) * 1.18));
 }
 
 html[data-glisse="1"] .btn.ghost:hover,
 html[data-glisse="1"] .icon-btn:hover,
-html[data-glisse="1"] .menu-btn:hover{
+html[data-glisse="1"] .menu-btn:hover,
+html[data-glisse="1"][data-skin] .btn.ghost:hover,
+html[data-glisse="1"][data-skin] .icon-btn:hover{
   border-color:color-mix(in srgb, var(--border-accent) 65%, var(--lg-lip-top));
+  background:var(--lg-rim-field, none) 0 0 / 100% 100%,
+    rgb(var(--s6) / calc(var(--lg-alpha) * .68));
   box-shadow:
     inset 0 1px 1px var(--lg-lip-top),
     inset 0 4px 12px var(--lg-field-inner),
@@ -3003,15 +3199,18 @@ html[data-glisse="1"] .menu-btn:hover{
 
 /* Glisse Field Glass: Search shells, Dropdowns, Pickers, Stepper & Inputs.
    NOTE: Never target .dsk-search-i or .ct-step input — their outer shells
-   (.dsk-search, .ct-step) own the Liquid Glass capsule! */
+   (.dsk-search, .ct-step) own the Liquid Glass capsule! Keep specificity at
+   (0,2,0)/(0,2,1) so light-mode console rules (0,3,1) on .st-src/.tg-src win. */
 html[data-glisse="1"] .dsk-search,
 html[data-glisse="1"] .sympick-btn,
 html[data-glisse="1"] .dd-btn,
+html[data-glisse="1"] .sym-btn,
 html[data-glisse="1"] .dt-btn,
 html[data-glisse="1"] .ctrl,
 html[data-glisse="1"] .field > .ct-step,
 html[data-glisse="1"] .field select{
   border-color:var(--lg-edge-mid);
+  background-color:rgb(var(--s3) / calc(var(--lg-alpha) * .72));
   background-image:var(--lg-rim-field, none);
   background-size:100% 100%;
   box-shadow:
@@ -3020,6 +3219,8 @@ html[data-glisse="1"] .field select{
     inset 0 -0.5px 0.5px var(--lg-lip-bot),
     0 0 0 0.5px var(--lg-field-shade),
     0 1px 3px rgba(0,0,0,.10);
+  backdrop-filter:blur(var(--lg-blur-sm)) saturate(var(--lg-sat));
+  -webkit-backdrop-filter:blur(var(--lg-blur-sm)) saturate(var(--lg-sat));
 }
 
 /* Standalone text inputs inside .field (lower specificity than the (0,3,2)
@@ -3027,6 +3228,7 @@ html[data-glisse="1"] .field select{
    below so search & stepper inner inputs stay 100% transparent). */
 html[data-glisse="1"] .field input{
   border-color:var(--lg-edge-mid);
+  background-color:rgb(var(--s3) / calc(var(--lg-alpha) * .72));
   background-image:var(--lg-rim-field, none);
   background-size:100% 100%;
   box-shadow:
@@ -3035,13 +3237,16 @@ html[data-glisse="1"] .field input{
     inset 0 -0.5px 0.5px var(--lg-lip-bot),
     0 0 0 0.5px var(--lg-field-shade),
     0 1px 3px rgba(0,0,0,.10);
+  backdrop-filter:blur(var(--lg-blur-sm)) saturate(var(--lg-sat));
+  -webkit-backdrop-filter:blur(var(--lg-blur-sm)) saturate(var(--lg-sat));
 }
 html[data-glisse="1"] .field input:focus,
 html[data-glisse="1"] .field select:focus,
 html[data-glisse="1"] .ctrl:focus,
 html[data-glisse="1"] .sympick-btn:focus,
-html[data-glisse="1"] .dd-btn:focus{
-  border-color:rgb(var(--accent-rgb) / .62);
+html[data-glisse="1"] .dd-btn:focus,
+html[data-glisse="1"] .sym-btn:focus{
+  border-color:rgb(var(--accent-rgb) / .65);
   box-shadow:
     inset 0 1px 0.5px var(--lg-lip-top),
     0 0 0 4px rgb(var(--accent-rgb) / .16);
@@ -3067,13 +3272,18 @@ html[data-glisse="1"] .field .ct-step input:focus-visible{
   border:0;
   box-shadow:none;
   outline:none;
+  backdrop-filter:none;
+  -webkit-backdrop-filter:none;
 }
 
-/* Segmented controls, Tab capsules & Language pills */
+/* Segmented controls, Tab capsules, Calendar pills & Language pills */
 html[data-glisse="1"] .tabs,
 html[data-glisse="1"] .seg,
+html[data-glisse="1"] .cal-seg,
+html[data-glisse="1"] .cal-nav,
 html[data-glisse="1"] .lang-pills,
 html[data-glisse="1"] .auth-modes{
+  background-color:rgb(var(--s3) / calc(var(--lg-alpha) * .62));
   background-image:var(--lg-rim-pill, none);
   background-size:100% 100%;
   border-color:var(--lg-edge-mid);
@@ -3082,12 +3292,15 @@ html[data-glisse="1"] .auth-modes{
     inset 0 3px 8px var(--lg-field-inner),
     0 0 0 0.5px var(--lg-field-shade),
     0 2px 6px rgba(0,0,0,.10);
+  backdrop-filter:blur(var(--lg-blur-sm)) saturate(var(--lg-sat));
+  -webkit-backdrop-filter:blur(var(--lg-blur-sm)) saturate(var(--lg-sat));
 }
 html[data-glisse="1"] .tabs button.on,
 html[data-glisse="1"] .seg button.on,
+html[data-glisse="1"] .cal-seg button.on,
 html[data-glisse="1"] .lang-pills button.on{
   box-shadow:
-    inset 0 1px 0.5px rgba(255,255,255,.45),
+    inset 0 1px 0.5px rgba(255,255,255,.48),
     inset 0 -1px 0.5px rgba(0,0,0,.14),
     0 3px 10px rgba(0,0,0,.20);
 }
@@ -3104,34 +3317,42 @@ html[data-glisse="1"] .switch.on{
   background:rgb(var(--accent-rgb) / .34);
   border-color:rgb(var(--accent-rgb) / .58);
   box-shadow:
-    inset 0 1px 0.5px rgba(255,255,255,.28),
+    inset 0 1px 0.5px rgba(255,255,255,.30),
     inset 0 -1px 2px rgba(0,0,0,.18),
     0 0 14px rgb(var(--accent-rgb) / .22);
 }
 html[data-glisse="1"] .switch i{
   background:linear-gradient(180deg, #ffffff, #dfe6f2);
   box-shadow:
-    0 3px 10px rgba(0,0,0,.32),
-    inset 0 0 0 1px rgba(255,255,255,.78),
-    inset 0 2px 1px rgba(255,255,255,.65),
-    inset -1px -3px 6px rgba(0,0,0,.12);
+    0 4px 14px rgba(0,0,0,.26),
+    inset 0 0 0 1.5px rgba(255,255,255,.72),
+    inset 0 2px 1px rgba(255,255,255,.62),
+    inset 2px 5px 14px rgba(0,0,0,.09),
+    inset -2px -5px 14px rgba(255,255,255,.18);
 }
 html[data-glisse="1"] .switch.on i{
   background:var(--accent);
   box-shadow:
-    0 3px 12px rgb(var(--accent-rgb) / .42),
-    inset 0 0 0 1px rgba(255,255,255,.55),
+    0 4px 14px rgb(var(--accent-rgb) / .42),
+    inset 0 0 0 1.5px rgba(255,255,255,.55),
     inset 0 2px 1px rgba(255,255,255,.45),
-    inset -1px -3px 6px rgba(0,0,0,.18);
+    inset -2px -5px 14px rgba(0,0,0,.18);
 }
 
-/* Pills & Chips */
+/* Pills, Chips & Status Badges */
 html[data-glisse="1"] .pill,
-html[data-glisse="1"] .chip{
+html[data-glisse="1"] .chip,
+html[data-glisse="1"] .cal-chip,
+html[data-glisse="1"] .sym-chip{
   background-image:var(--lg-rim-pill, none);
   background-size:100% 100%;
   box-shadow:
     inset 0 1px 0.5px var(--lg-edge-mid),
     0 1px 3px rgba(0,0,0,.10);
+}
+html[data-glisse="1"] .st-chip{
+  box-shadow:
+    inset 0 1px 0.5px var(--lg-edge-mid),
+    0 2px 6px rgba(0,0,0,.12);
 }
 

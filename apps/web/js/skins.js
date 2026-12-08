@@ -402,17 +402,14 @@
      maps, chromatic dispersion SVG filter graphs, and 9-slice directional
      specular rim data URLs (--lg-rim-card, --lg-rim-pill, --lg-rim-field,
      --lg-rim-pop) onto the root element without touching a single desk DOM
-     node's layout or hierarchy. Automatically disables itself when Liquid
-     Glass is off, when the fast rendering tier is active, or when the chosen
-     skin is a non-glass material (neu, clay, minimal, mono, midnight, cyber).
+     node's layout or hierarchy. Active across all themes while preserving
+     each theme's own palette, and automatically disables itself ONLY when
+     Liquid Glass is turned off, when the fast rendering tier is active, or
+     when the chosen material is Relief (neu) or Velvet (clay).
      ------------------------------------------------------------------------- */
-  var GLISSE_SKINS = {
-    glass: 1,
-    frost: 1,
-    aurora: 1,
-    ocean: 1,
-    sunset: 1,
-    custom: 1,
+  var GLISSE_EXCLUDED_SKINS = {
+    neu: 1,
+    clay: 1,
   };
 
   var GLISSE_BEZEL = (function () {
@@ -684,11 +681,11 @@
         host.style.cssText = "position:fixed;width:0;height:0;pointer-events:none;overflow:hidden;opacity:0";
         global.document.body.appendChild(host);
       }
-      var shine = light ? -0.85 : 0.72;
+      var shine = light ? -0.92 : 0.84;
       host.innerHTML = "<defs>" +
-        buildGlisseFilterXml("aurion-lg-lens-card", mapsCard, 0.032, 0.044, 0.65, shine) +
-        buildGlisseFilterXml("aurion-lg-lens-pop", mapsPop, 0.046, 0.056, 0.75, shine) +
-        buildGlisseFilterXml("aurion-lg-lens-pill", mapsPill, 0.055, 0.085, 0.55, shine) +
+        buildGlisseFilterXml("aurion-lg-lens-card", mapsCard, 0.044, 0.056, 0.72, shine) +
+        buildGlisseFilterXml("aurion-lg-lens-pop", mapsPop, 0.058, 0.070, 0.80, shine) +
+        buildGlisseFilterXml("aurion-lg-lens-pill", mapsPill, 0.068, 0.098, 0.62, shine) +
         "</defs>";
       glisseDefsReady = true;
       return true;
@@ -708,9 +705,9 @@
       var ly = 0;
       global.document.addEventListener("pointermove", function (ev) {
         var html = root();
-        if (!html || !html.dataset || html.dataset.glass === "off" || html.dataset.perf === "fast") return;
+        if (!html || !html.dataset || html.dataset.glisse !== "1") return;
         if (!ev || !ev.target || typeof ev.target.closest !== "function") return;
-        var card = ev.target.closest(".card, .modal-card, .auth-card, .btn, .nav button.nav-tab, .set-jump button[data-jump]");
+        var card = ev.target.closest(".card, .modal-card, .auth-card, .plan-card, .set-block, .btn, .nav button.nav-tab, .set-jump button[data-jump]");
         if (!card || !card.style || typeof card.getBoundingClientRect !== "function") {
           if (activeTarget && activeTarget.style) {
             activeTarget.removeAttribute("data-lg-lit");
@@ -756,16 +753,16 @@
       var skin = el.dataset.skin || "glass";
       var glassOff = el.dataset.glass === "off";
       var perfFast = el.dataset.perf === "fast";
-      if (glassOff || perfFast || !GLISSE_SKINS[skin]) {
+      if (glassOff || perfFast || GLISSE_EXCLUDED_SKINS[skin]) {
         clearGlisseVars(el);
         return;
       }
       var light = el.dataset.theme === "light";
-      var edge = light ? [0, 0, 0, 0.09] : [255, 255, 255, 0.11];
-      var rimCard = glisseRimUrl(84, 84, 20, light ? 0.34 : 0.20, edge, false);
-      var rimPop = glisseRimUrl(72, 72, 16, light ? 0.38 : 0.24, edge, false);
-      var rimField = glisseRimUrl(64, 42, 14, light ? 0.50 : 0.28, edge, true);
-      var rimPill = glisseRimUrl(64, 34, 17, light ? 0.46 : 0.26, edge, true);
+      var edge = light ? [0, 0, 0, 0.11] : [255, 255, 255, 0.14];
+      var rimCard = glisseRimUrl(84, 84, 20, light ? 0.42 : 0.25, edge, false);
+      var rimPop = glisseRimUrl(72, 72, 16, light ? 0.46 : 0.30, edge, false);
+      var rimField = glisseRimUrl(64, 42, 14, light ? 0.56 : 0.34, edge, true);
+      var rimPill = glisseRimUrl(64, 34, 17, light ? 0.52 : 0.32, edge, true);
 
       if (rimCard) el.style.setProperty("--lg-rim-card", 'url("' + rimCard + '")');
       if (rimPop) el.style.setProperty("--lg-rim-pop", 'url("' + rimPop + '")');
@@ -786,9 +783,9 @@
     } catch (e) { /* optical upgrade degrades cleanly to CSS Liquid Glass */ }
   }
 
-  // Both readability values and Glisse optical rims depend on the light/dark
-  // theme, the Liquid Glass toggle, and the rendering tier, so they are
-  // re-derived whenever those attributes change.
+  // Readability values and Glisse optical rims depend on the light/dark
+  // theme, the active skin/material, the Liquid Glass toggle, and the
+  // rendering tier, so they are re-derived whenever those attributes change.
   function watchTheme() {
     try {
       var el = root();
@@ -796,11 +793,12 @@
       new MutationObserver(function (records) {
         var needApply = false;
         for (var i = 0; i < records.length; i++) {
-          if (records[i].attributeName === "data-theme") needApply = true;
+          var name = records[i].attributeName;
+          if (name === "data-theme" || name === "data-skin") needApply = true;
         }
         if (needApply) apply();
         else syncGlisseOptics();
-      }).observe(el, { attributes: true, attributeFilter: ["data-theme", "data-glass", "data-perf"] });
+      }).observe(el, { attributes: true, attributeFilter: ["data-theme", "data-skin", "data-glass", "data-perf"] });
     } catch (e) { /* not fatal */ }
   }
 
