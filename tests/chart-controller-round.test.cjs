@@ -380,6 +380,89 @@ check("an empty pane is not an offline one",
     return i > 0 && /if \(!sym\) return;/.test(b);
   })());
 
+/* ================= the replay transport, reported again ============= */
+
+section("the replay transport: the strip survives being pressed");
+
+/* Reported, after the first round of fixes: "I press replay and
+ * nothing happens, the controller does not work, the X still does
+ * nothing and is still an oval, the other buttons do nothing, and
+ * the scrubber's circle is still not on the bar and cannot be
+ * dragged."
+ *
+ * Two causes, one in each file.
+ *
+ *  - CSS: the side-panel transport's stylesheet was still in the
+ *    sheet. `.tvr-exit { min-block-size: 36px }` was not contradicted
+ *    by anything in the rebuilt strip, so the exit key was 28px wide
+ *    and 36px tall - the oval - and `.tvr-track { margin-block: 8px }`
+ *    pushed the trail eight pixels below the thumb that was supposed
+ *    to be riding on it.
+ *  - JS: the desk selects a pane from a CAPTURING pointerdown, pane
+ *    selection calls refresh(), and refresh() rewrote the footer. The
+ *    button under the finger was replaced between pointerdown and
+ *    pointerup, so no click was ever delivered and no drag ever
+ *    started. */
+check("the panel transport's stylesheet is gone, not overridden",
+  !/\.tvr-exit\s*\{[^}]*min-block-size/.test(TVCSS)
+  && !/^\.tvr-track\s*\{/m.test(TVCSS)
+  && !/^\.tvr-speed\s*\{/m.test(TVCSS),
+  "min-block-size on .tvr-exit is what made the X an oval");
+check("the one exit rule left is the strip's own round key",
+  /\.tvr-strip \.tvr-key\s*\{[^}]*border-radius: 50%/.test(TVCSS)
+  && /\.tvr-strip \.tvr-key\s*\{[^}]*flex: none/.test(TVCSS));
+check("the trail is positioned only by the strip's rule",
+  /\.tvr-scrub \.tvr-track\s*\{[^}]*inset-inline: 6px/.test(TVCSS),
+  "half a thumb in at each end, so the fill and the circle share one travel");
+check("choosing the pane you are already in does nothing",
+  /const same = ui\.sel === want/.test(TOOLS) && /if \(same\) return;/.test(TOOLS));
+check("the footer is only rewritten when the strip changes shape",
+  /live\.dataset\.shape === want/.test(TOOLS)
+  && /made\.dataset\.shape = want/.test(TOOLS));
+
+if (LIVE) {
+  const { win, chart } = LIVE;
+  const d = win.document;
+  const fire = (el, type) => el.dispatchEvent(new win.MouseEvent(type, { bubbles: true }));
+  const pointer = (el) => el.dispatchEvent(new win.Event("pointerdown", { bubbles: true }));
+
+  const arm = d.querySelector('[data-cell-replay="1"]');
+  fire(arm, "click");
+  check("pressing replay arms it and draws the transport", !!chart.replay
+    && !!d.querySelector(".tvr-strip"));
+
+  const before = d.querySelector(".tvr-strip");
+  pointer(d.querySelector('[data-replay="fwd"]'));
+  check("a pointerdown on the strip does not replace the strip",
+    d.querySelector(".tvr-strip") === before,
+    "the press used to destroy the button it was landing on");
+
+  const seek = d.querySelector("#tvr-seek");
+  const seekBefore = seek;
+  pointer(seek);
+  check("...nor the scrubber under the finger", d.querySelector("#tvr-seek") === seekBefore);
+
+  const at0 = chart.replay.at;
+  pointer(d.querySelector('[data-replay="fwd"]'));
+  fire(d.querySelector('[data-replay="fwd"]'), "click");
+  check("next candle steps forward", chart.replay.at === at0 + 1, String(chart.replay.at));
+  fire(d.querySelector('[data-replay="back"]'), "click");
+  check("previous candle steps back", chart.replay.at === at0);
+  fire(d.querySelector('[data-replay="rewind"]'), "click");
+  check("rewind goes to the start", chart.replay.at === 0);
+
+  const sp = d.querySelector("[data-replay-speed]");
+  fire(sp, "click");
+  check("the speed chip cycles", !!d.querySelector("[data-replay-speed]"));
+
+  const x = d.querySelector('[data-replay="exit"]');
+  check("the exit key is on the strip", !!x && x.classList.contains("tvr-key"));
+  pointer(x);
+  fire(x, "click");
+  check("the X leaves replay and takes the strip with it",
+    !chart.replay && !d.querySelector(".tvr-strip"));
+}
+
 console.log(fails
   ? `\nchart controller round: ${fails} FAILED`
   : "\nchart controller round: all checks passed");

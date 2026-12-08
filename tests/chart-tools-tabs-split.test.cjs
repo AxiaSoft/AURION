@@ -42,10 +42,16 @@ const rule = (sel) => {
 
 console.log("\nThe border round the tool buttons");
 
-check("the rule that drew it names the transport it was written for",
-  /\.tvr-keys \.tvr-btn \{/.test(CSS) && !/^\.tvr-btn \{[^}]*border: 1px solid var\(--line\)/m.test(CSS),
-  "it was a bare .tvr-btn 550 lines below the rail's own rule, so it won by source "
-  + "order - the box around every tool was the replay transport's chrome, leaking");
+/* The transport's keys no longer share a class with the rail at all:
+   the panel-shaped transport and its `.tvr-keys .tvr-btn` rules were
+   deleted when the strip was rebuilt (they were also what made the
+   exit key an oval), and every key on the strip is a `.tvr-key`. So
+   the collision cannot come back by source order - there is no bare
+   `.tvr-btn` border rule left to leak. */
+check("no bare .tvr-btn rule draws a box any more",
+  !/^\.tvr-btn \{[^}]*border: 1px solid var\(--line\)/m.test(CSS)
+  && !/\.tvr-keys \.tvr-btn \{/.test(CSS),
+  "the box around every tool was the replay transport's chrome, leaking");
 
 /* The palette is a column again - floating it put its buttons over
    the candles and over the positions list, which is what the trader
@@ -68,8 +74,9 @@ check("...and is lit by a lighter patch instead, on hover and when armed",
   })(),
   "asked for exactly: no border, just lighten the button a little so it can be seen");
 
-check("the transport still has its own chrome",
-  /\.tvr-keys \.tvr-btn \{[^}]*border: 1px solid var\(--line\)/.test(CSS));
+check("the transport still has chrome of its own, under its own class",
+  /\.tvr-strip \.tvr-key \{/.test(CSS)
+  && /\.tvr-strip \.tvr-key\.is-main \{/.test(CSS));
 
 console.log("\nThe side panel's tabs");
 
