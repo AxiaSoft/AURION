@@ -46,6 +46,26 @@
    file, because this sheet loads last and an answer written anywhere else
    would lose to the material above.
 
+   WHAT THIS SHEET IS NOT ALLOWED TO TOUCH
+   ---------------------------------------
+   Geometry. This file states MATERIAL - tint, frost, rim, shadow, motion -
+   and never `position`, `inset`, `display`, `width` or `z-index` on a real
+   element. It learned that the hard way: an early version set
+   `position:relative` on its surface list, and `.welcome` - the opening
+   film - is `position:fixed; inset:0`. Relative dropped that full-screen
+   curtain into normal flow, which hid the video and pushed the header into
+   the middle of the page. `.modal`, `.notif-panel`, `.hdr-drawer`, `.sj-bar`
+   and every popover are fixed or absolute too, and all of them broke the
+   same way.
+
+   So the specular highlight is not a pseudo-element at all: it is two
+   gradient layers stacked over the tint inside the surface's own
+   `background`. No element is created, nothing is positioned, and nothing
+   has to be restacked to keep content above the light. The
+   startup and shutdown curtains (.welcome, .upd-welcome, .shutdown-veil)
+   and the page veils (.modal, .pay-veil, .nav-scrim) are left entirely to
+   app.css. tests/liquid-glass.test.cjs enforces both rules.
+
    Load order: app.css (layout) -> skins.css (rhythm) -> chart.css ->
    themes.css (palettes and the two opaque materials) -> this.
    =========================================================================== */
@@ -140,44 +160,21 @@ html[data-skin]:not([data-skin="neu"]):not([data-skin="clay"]) :is(
   .card, .gate-card, .auth-card, .modal-card, .plan-card, .lic-card,
   .notify-card, .notif-panel, .hdr-drawer, .toast, .chart-card, .set-jump,
   .sj-bar, .sj-open, .set-block, .set-main .set-block, .sym-panel, .sx-card,
-  .prop-guide, .keybox, .secret-box, .term, .welcome, .tape-banner,
-  .outlook-banner, .pos-pane, .q-how, .upd-nag-card, .upd-welcome,
+  .prop-guide, .keybox, .secret-box, .term, .tape-banner,
+  .outlook-banner, .pos-pane, .q-how, .upd-nag-card,
   .dd-menu, .sympick-pop, .tv-menu, .tv-flyout, .tv-kit, .tv-cell, .tv-dock,
   .tv-posdock, .tv-rail, .tv-top, .tv-status, .nav, .top
 ){
-  position:relative;
-  background:var(--lg-glass);
+  background:
+    radial-gradient(120% 70% at 12% -20%, rgb(var(--wash) / var(--lg-spec-a)), transparent 60%),
+    linear-gradient(180deg, rgb(var(--wash) / var(--lg-spec-b)), transparent 38%),
+    var(--lg-glass);
   backdrop-filter:blur(var(--lg-blur)) saturate(var(--lg-sat));
   -webkit-backdrop-filter:blur(var(--lg-blur)) saturate(var(--lg-sat));
   border-color:var(--lg-rim-ink);
   corner-shape:var(--lg-corner-shape);
   box-shadow:var(--lg-rim), var(--lg-ring), var(--lg-floor), var(--lg-shadow);
 }
-
-/* The specular highlight: light gathering in the top-leading corner and
-   falling away. A pseudo-element rather than a layer of the background,
-   because the background is the tint and the two must be able to move
-   independently. pointer-events:none, because light is not a control. */
-html[data-skin]:not([data-skin="neu"]):not([data-skin="clay"]) :is(
-  .card, .gate-card, .auth-card, .modal-card, .plan-card, .notify-card,
-  .notif-panel, .hdr-drawer, .toast, .set-block, .sx-card, .welcome,
-  .dd-menu, .sympick-pop, .tv-menu, .tv-flyout, .tv-cell, .nav, .top
-)::before{
-  content:"";
-  position:absolute;
-  inset:0;
-  border-radius:inherit;
-  pointer-events:none;
-  z-index:0;
-  background:
-    radial-gradient(120% 70% at 12% -20%, rgb(var(--wash) / var(--lg-spec-a)), transparent 60%),
-    linear-gradient(180deg, rgb(var(--wash) / var(--lg-spec-b)), transparent 38%);
-}
-/* Everything a surface holds sits above the surface's own light. */
-html[data-skin]:not([data-skin="neu"]):not([data-skin="clay"]) :is(
-  .card, .gate-card, .auth-card, .modal-card, .notify-card, .toast,
-  .dd-menu, .sympick-pop, .tv-menu, .tv-cell
-) > *{ position:relative; z-index:1 }
 
 /* Approaching a card lifts it and brightens its rim. */
 html[data-skin]:not([data-skin="neu"]):not([data-skin="clay"]) :is(
@@ -192,23 +189,14 @@ html[data-skin]:not([data-skin="neu"]):not([data-skin="clay"]) :is(
   .dd-menu, .sympick-pop, .tv-menu, .tv-flyout, .notif-panel, .modal-card,
   .toast, .notify-card
 ){
-  background:var(--lg-glass-strong);
+  background:
+    radial-gradient(120% 70% at 12% -20%, rgb(var(--wash) / var(--lg-spec-a)), transparent 60%),
+    linear-gradient(180deg, rgb(var(--wash) / var(--lg-spec-b)), transparent 38%),
+    var(--lg-glass-strong);
   backdrop-filter:blur(calc(var(--lg-blur) * 1.4)) saturate(var(--lg-sat));
   -webkit-backdrop-filter:blur(calc(var(--lg-blur) * 1.4)) saturate(var(--lg-sat));
   box-shadow:var(--lg-rim), var(--lg-ring), var(--lg-shadow-lift);
 }
-
-/* The two full-page veils are the same material at page scale: the dialog
-   on top of them is glass, so the thing behind it must be a wash and not a
-   flat black sheet, or the stack loses its depth. */
-html[data-skin]:not([data-skin="neu"]):not([data-skin="clay"]) :is(
-  .modal, .pay-veil, .nav-scrim, .shutdown-veil, .theme-veil
-){
-  background:rgb(var(--s1) / .55);
-  backdrop-filter:blur(calc(var(--lg-blur) * .5)) saturate(120%);
-  -webkit-backdrop-filter:blur(calc(var(--lg-blur) * .5)) saturate(120%);
-}
-
 
 /* ===========================================================================
    3. Controls
@@ -222,11 +210,10 @@ html[data-skin]:not([data-skin="neu"]):not([data-skin="clay"]) :is(
   .st-chip, .cal-chip, .tabs button, .seg button, .lang-pills button,
   .set-jump button, .sj-bar button, .nav button
 ){
-  position:relative;
   background:var(--lg-glass-thin);
   backdrop-filter:blur(calc(var(--lg-blur) * .7)) saturate(var(--lg-sat));
   -webkit-backdrop-filter:blur(calc(var(--lg-blur) * .7)) saturate(var(--lg-sat));
-  border:1px solid var(--lg-rim-ink);
+  border-color:var(--lg-rim-ink);
   color:var(--lg-foreground);
   corner-shape:var(--lg-corner-shape);
   box-shadow:var(--lg-rim-soft), var(--lg-shadow-sm);
@@ -297,7 +284,7 @@ html[data-skin]:not([data-skin="neu"]):not([data-skin="clay"]) :is(
    reads as sunken rather than raised. */
 html[data-skin]:not([data-skin="neu"]):not([data-skin="clay"]) :is(
   .field input, .field select, .field textarea, input.ctrl, select.ctrl,
-  textarea.ctrl, .dsk-search-i, .num-wrap, .ct-step
+  textarea.ctrl, .dsk-search-i
 ){
   background:var(--lg-glass-sunken);
   border-color:var(--lg-rim-ink);
@@ -412,13 +399,26 @@ html[data-skin]:not([data-skin="neu"]):not([data-skin="clay"]) .nav button.on{
    The desk ships in Persian and Arabic. Light gathers in the top-LEADING
    corner, which is the right-hand one there. */
 html[dir="rtl"][data-skin]:not([data-skin="neu"]):not([data-skin="clay"]) :is(
-  .card, .gate-card, .auth-card, .modal-card, .plan-card, .notify-card,
-  .notif-panel, .hdr-drawer, .toast, .set-block, .sx-card, .welcome,
-  .dd-menu, .sympick-pop, .tv-menu, .tv-flyout, .tv-cell, .nav, .top
-)::before{
+  .card, .gate-card, .auth-card, .modal-card, .plan-card, .lic-card,
+  .notify-card, .notif-panel, .hdr-drawer, .toast, .chart-card, .set-jump,
+  .sj-bar, .sj-open, .set-block, .sym-panel, .sx-card, .prop-guide, .keybox,
+  .secret-box, .term, .tape-banner, .outlook-banner, .pos-pane, .q-how,
+  .upd-nag-card, .tv-kit, .tv-cell, .tv-dock, .tv-posdock, .tv-rail,
+  .tv-top, .tv-status, .nav, .top
+){
   background:
     radial-gradient(120% 70% at 88% -20%, rgb(var(--wash) / var(--lg-spec-a)), transparent 60%),
-    linear-gradient(180deg, rgb(var(--wash) / var(--lg-spec-b)), transparent 38%);
+    linear-gradient(180deg, rgb(var(--wash) / var(--lg-spec-b)), transparent 38%),
+    var(--lg-glass);
+}
+html[dir="rtl"][data-skin]:not([data-skin="neu"]):not([data-skin="clay"]) :is(
+  .dd-menu, .sympick-pop, .tv-menu, .tv-flyout, .notif-panel, .modal-card,
+  .toast, .notify-card
+){
+  background:
+    radial-gradient(120% 70% at 88% -20%, rgb(var(--wash) / var(--lg-spec-a)), transparent 60%),
+    linear-gradient(180deg, rgb(var(--wash) / var(--lg-spec-b)), transparent 38%),
+    var(--lg-glass-strong);
 }
 
 
@@ -433,10 +433,10 @@ html[data-glass="off"][data-skin]:not([data-skin="neu"]):not([data-skin="clay"])
   .card, .gate-card, .auth-card, .modal-card, .plan-card, .lic-card,
   .notify-card, .notif-panel, .hdr-drawer, .toast, .chart-card, .set-jump,
   .sj-bar, .sj-open, .set-block, .sym-panel, .sx-card, .prop-guide, .keybox,
-  .secret-box, .term, .welcome, .tape-banner, .outlook-banner, .pos-pane,
-  .q-how, .upd-nag-card, .upd-welcome, .dd-menu, .sympick-pop, .tv-menu,
+  .secret-box, .term, .tape-banner, .outlook-banner, .pos-pane,
+  .q-how, .upd-nag-card, .dd-menu, .sympick-pop, .tv-menu,
   .tv-flyout, .tv-kit, .tv-cell, .tv-dock, .tv-posdock, .tv-rail, .tv-top,
-  .tv-status, .nav, .top, .modal, .pay-veil, .nav-scrim, .shutdown-veil,
+  .tv-status, .nav, .top,
   .btn, .btn.ghost, .icon-btn, .ctrl, .dd-btn, .sympick-btn, .tv-btn,
   .tv-icon, .tv-round, .tv-cell-btn, .tv-chip, .pill, .chip, .st-chip,
   .tabs button, .seg button, .lang-pills button, .nav button
@@ -445,11 +445,6 @@ html[data-glass="off"][data-skin]:not([data-skin="neu"]):not([data-skin="clay"])
   -webkit-backdrop-filter:none;
   box-shadow:none;
 }
-html[data-glass="off"][data-skin]:not([data-skin="neu"]):not([data-skin="clay"]) :is(
-  .card, .gate-card, .auth-card, .modal-card, .notify-card, .notif-panel,
-  .hdr-drawer, .toast, .set-block, .sx-card, .welcome, .dd-menu,
-  .sympick-pop, .tv-menu, .tv-flyout, .tv-cell, .nav, .top
-)::before{ display:none }
 
 /* The platform's own accessibility settings say the same thing, and the
    desk honours them without being asked. */
@@ -462,17 +457,13 @@ html[data-glass="off"][data-skin]:not([data-skin="neu"]):not([data-skin="clay"])
   }
   html[data-skin]:not([data-skin="neu"]):not([data-skin="clay"]) :is(
     .card, .gate-card, .auth-card, .modal-card, .notify-card, .notif-panel,
-    .hdr-drawer, .toast, .set-block, .dd-menu, .sympick-pop, .tv-menu,
+    .hdr-drawer, .toast, .dd-menu, .sympick-pop, .tv-menu,
     .tv-flyout, .tv-cell, .tv-rail, .tv-dock, .tv-top, .tv-status, .nav,
-    .top, .modal, .pay-veil, .nav-scrim, .btn, .icon-btn, .ctrl, .dd-btn,
-    .pill, .st-chip
+    .top, .btn, .icon-btn, .ctrl, .dd-btn, .pill, .st-chip
   ){
     backdrop-filter:none;
     -webkit-backdrop-filter:none;
   }
-  html[data-skin]:not([data-skin="neu"]):not([data-skin="clay"]) :is(
-    .card, .dd-menu, .tv-menu, .tv-cell, .nav, .top
-  )::before{ display:none }
 }
 
 /* One block, and it is this one: every spring on the glass settles at once,

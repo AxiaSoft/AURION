@@ -68,6 +68,49 @@ check("the per-skin tweaks only move numbers, never paint",
         .every((b) => !PAINTS.test(b.decl)),
   "a skin-specific block is allowed to retune --lg-*, not to draw");
 
+/* ---- 2b. it states material, never geometry --------------------------- *\
+ *
+ * The bug this exists for: an early version set `position:relative` on its
+ * surface list, and `.welcome` - the opening film - is `position:fixed;
+ * inset:0`. Relative dropped that full-screen curtain into normal flow, so
+ * the video vanished and the header landed in the middle of the page.
+ * `.modal`, `.notif-panel`, `.hdr-drawer`, `.sj-bar` and every popover are
+ * fixed or absolute too, and broke the same way.
+ */
+
+const GEOMETRY = /(^|[;{\s])(position|inset|inset-[\w-]+|top|right|bottom|left|display|float|width|height|z-index|grid-area)\s*:/;
+
+const geo = blocks.filter((b) => GEOMETRY.test(b.decl) && !/::before/.test(b.sel));
+check("no rule in here moves, sizes or restacks a real element",
+  geo.length === 0,
+  "this sheet states material only; geometry belongs to app.css\n"
+  + geo.map((b) => "    " + b.sel.slice(0, 80)).join("\n"));
+
+check("the sheet creates no elements at all",
+  !/::(?:before|after)/.test(BODY),
+  "the specular is two gradient layers inside the surface's own background, "
+  + "so nothing has to be positioned and nothing has to be restacked to keep "
+  + "content above the light");
+
+check("and the light really is stacked over the tint, not instead of it",
+  (() => {
+    const m = BODY.match(/background:[^;]*radial-gradient[^;]*var\(--lg-glass[^;]*;/g) || [];
+    return m.length >= 4;
+  })(),
+  "a gradient that replaces --lg-glass would leave the surface transparent");
+
+/* The curtains and veils are app.css's business and nothing else's. */
+const HANDS_OFF = [".welcome", ".upd-welcome", ".shutdown-veil", ".theme-veil",
+                   ".pay-veil", ".nav-scrim"];
+check("the startup and shutdown curtains are left alone entirely",
+  HANDS_OFF.every((c) => !new RegExp("\\" + c + "(?![\\w-])").test(BODY)),
+  "the opening film is a full-screen fixed element; it is not a panel: "
+  + HANDS_OFF.filter((c) => new RegExp("\\" + c + "(?![\\w-])").test(BODY)).join(", "));
+
+check("`.modal` itself is untouched - only the card inside it is glass",
+  !/(^|[\s,(])\.modal(?![\w-])/.test(BODY),
+  "the veil is positioned and already has its own backdrop-filter");
+
 /* ---- 3. it outweighs themes.css ---------------------------------------- */
 /* themes.css paints at html[data-skin] .card = (0,2,1). A bare `.card` here
    would be (0,1,0) and lose no matter how late this sheet loads. The scope
