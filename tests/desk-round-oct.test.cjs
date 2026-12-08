@@ -656,5 +656,49 @@ check("the challenge ladder is printed only for a prop run",
   && /if \(lib && propRun && propOn && st\.enabled/.test(APP),
   "an ordinary backtest came out with a page of progress against rules it never ran under");
 
+section("16. The seventeenth round: every pane steers, and the transport");
+
+const DT = read("apps/web/js/datetime.js");
+const THEMES = read("apps/web/css/themes.css");
+
+check("zoom, auto scale, fit and the live edge are on every pane",
+  /function cellNavHtml\(n\)/.test(TOOLS)
+  && /\$\{cellNavHtml\(1\)\}/.test(TOOLS)
+  && /data-cell-cv="\$\{n\}"><\/canvas>\$\{cellNavHtml\(n\)\}/.test(TOOLS)
+  && /const b = e\.target\.closest\("\[data-nav\]"\);/.test(TOOLS)
+  && /function chartOfCell\(n\)/.test(TOOLS),
+  "they were written inline into the main chart's box, so three panes of four had none");
+
+check("the live-edge button is answered pane by pane",
+  /document\.querySelectorAll\("\[data-nav=\\"latest\\"\]"\)\.forEach/.test(TOOLS));
+
+check("replay joins the other switches when there is one chart",
+  /rep\.classList\.add\("tv-cell-btn-kit"\);/.test(TOOLS)
+  && /kit\.insertBefore\(rep, kit\.firstChild\);/.test(TOOLS)
+  && /\.tv-cell-btn\.tv-cell-btn-kit \{/.test(TVCSS),
+  "the header's own spacer left it stranded in the middle of the page bar");
+
+check("play and the progress bar are the red of replay",
+  /\.tvr-strip \.tvr-key\.is-main \{[\s\S]{0,120}background: var\(--bad\)/.test(TVCSS)
+  && /\.tvr-scrub \.tvr-track > i \{[\s\S]{0,120}background: var\(--bad\)/.test(TVCSS)
+  && /--on-bad:#ffffff/.test(CSS));
+
+check("the transport reads the way its icons point, in every language",
+  /\.tvr-strip \.tvr-keys \{[\s\S]{0,160}direction: ltr/.test(TVCSS)
+  && /\.tvr-scrub \{[\s\S]{0,200}direction: ltr/.test(TVCSS),
+  "in a right-to-left page the row mirrored and previous was drawn where next belongs");
+
+check("previous and next keep one order everywhere on the desk",
+  /html\[dir="rtl"\] \.chart-slider,\n?[\s\S]{0,120}\.dt-head \{ flex-direction: row-reverse \}/.test(CSS)
+  && !/\[dir="rtl"\] \.cal-arrow svg\{transform:scaleX\(-1\)\}/.test(CSS)
+  && !/\[dir="rtl"\] \.dt-nav\{ transform:scaleX\(-1\) \}/.test(THEMES)
+  && /data-dt-step="-1"/.test(DT),
+  "the month arrows in the date window were the case the trader could name");
+
+check("the footer no longer carries a second copy of the transport's styling",
+  !/\.tv-cell-foot \.tvr-track \{ display: none \}/.test(TVCSS)
+  && !/\.tv-cell-foot \.tvr-at \{/.test(TVCSS),
+  "written later than the rules it was replaced by, it hid the progress bar in a pane's footer");
+
 console.log(`\n${bad ? bad + " failed" : "all good"}`);
 process.exit(bad ? 1 : 0);

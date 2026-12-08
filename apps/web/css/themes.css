@@ -2571,8 +2571,11 @@ html[data-bg="photo"] .aurora::after{
 }
 .dt-nav:hover:not(:disabled){ background:rgb(var(--wash) / .10); color:var(--ink) }
 .dt-nav:disabled{ opacity:.25; cursor:default }
-/* The chevrons are written the way the text runs. */
-[dir="rtl"] .dt-nav{ transform:scaleX(-1) }
+/* The chevrons are NOT mirrored. The head is reversed in a
+   right-to-left page instead (see app.css), which puts previous back
+   on the left with the arrow that points left - reported as "the
+   previous and next buttons are the wrong way round in the
+   date-picking window". */
 
 .dt-wd,.dt-grid{ display:grid; grid-template-columns:repeat(7,1fr); gap:4px }
 .dt-wdn{ text-align:center; font-size:10px; opacity:.5; padding-bottom:2px }

@@ -50,9 +50,15 @@ check("the buttons have no plate of their own behind them",
 /* ──────────────────── 2. the panes are alike ───────────────────── */
 section("Every pane looks like every other");
 
-check("the leftover single-chart toolbar is hidden once the stage splits",
-  /\.tv-stage:not\(\[data-split="1"\]\)[\s\S]{0,200}\.tv-nav[\s\S]{0,80}display:\s*none/.test(CSS),
-  "the first pane kept a navigation strip the others never had");
+/* The cluster is no longer hidden in a split - every pane has one.
+   Hiding it was the old answer to "the first pane kept a navigation
+   strip the others never had"; giving the others one is the answer
+   the trader asked for: "fit, zoom in, zoom out, auto scale and go
+   to the last candle are only on the chart I came in on". */
+check("every pane carries the zoom and fit cluster, not just the first",
+  /function cellNavHtml\(n\)/.test(TOOLS)
+  && /data-cell-cv="\$\{n\}"><\/canvas>\$\{cellNavHtml\(n\)\}/.test(TOOLS)
+  && /\.tv-stage:not\(\[data-split="1"\]\) \.tv-cell:hover \.tv-nav/.test(CSS));
 check("and the panes are given the same border and corners",
   /\.tv-cell,\s*\.tv-cell-main|\.tv-cell-main[\s\S]{0,120}border:\s*/.test(CSS));
 

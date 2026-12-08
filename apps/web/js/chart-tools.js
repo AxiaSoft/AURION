@@ -660,6 +660,41 @@
       </header>`;
   }
 
+  /**
+   * Zoom, auto-scale, fit, and the way back to the live candle.
+   *
+   * One builder for every pane. Reported: "fit, zoom in, zoom out,
+   * auto scale and go to the last candle only exist on the chart I
+   * entered from the EA list - the other charts do not have them,
+   * not even in an arrangement." They did not: this cluster was
+   * written inline into the main chart's box and nowhere else, so
+   * three quarters of a four-chart desk had no way to zoom except
+   * the wheel and no way home at all.
+   *
+   * Cell one keeps its original ids, because the keyboard shortcuts
+   * and the existing handlers address it by them; every pane also
+   * carries data-nav, which is what the delegated handler reads.
+   */
+  function cellNavHtml(n) {
+    const id = (name) => (n === 1 ? ` id="tv-${name}"` : "");
+    const key = (name, cmd, label, path, cls) =>
+      `<button type="button" class="tv-round${cls ? " " + cls : ""}"${id(name)}
+         data-nav="${cmd}" data-nav-cell="${n}"
+         title="${esc(label)}" aria-label="${esc(label)}">${svg(path)}</button>`;
+    return `<div class="tv-nav" data-cell-nav="${n}">
+      ${key("zin", "zin", tt("draw.zoom_in", "Zoom in") + " (+)", I.zoomIn)}
+      ${key("zout", "zout", tt("draw.zoom_out", "Zoom out") + " (\u2212)", I.zoomOut)}
+      ${key("auto", "auto", tt("chart.auto_scale", "Auto scale"), I.auto)}
+      ${key("fit", "fit", tt("draw.fit", "Reset view") + " (Home)", I.fit)}
+      <!-- Back to the live edge. It only exists while there is
+           somewhere to go back to, which syncNav decides per pane. -->
+      <button type="button" class="tv-round tv-latest"${n === 1 ? ' id="tv-latest"' : ""}
+              data-nav="latest" data-nav-cell="${n}" hidden
+              title="${esc(tt("chart.to_latest", "Go to the latest candle"))}"
+              aria-label="${esc(tt("chart.to_latest", "Go to the latest candle"))}">${svg(I.toEnd)}</button>
+    </div>`;
+  }
+
   /** The footer a cell's replay transport is drawn into. Empty until armed. */
   function cellFootHtml(n) {
     return `<footer class="tv-cell-foot" data-cell-foot="${n}" hidden></footer>`;
@@ -950,18 +985,7 @@
           <div class="chart-box" id="tv-chartbox">
             <canvas id="cv-desk"></canvas>
             <div class="tv-style" id="tv-style" hidden></div>
-            <div class="tv-nav">
-              <button type="button" class="tv-round" id="tv-zin" title="${esc(tt("draw.zoom_in", "Zoom in"))} (+)">${svg(I.zoomIn)}</button>
-              <button type="button" class="tv-round" id="tv-zout" title="${esc(tt("draw.zoom_out", "Zoom out"))} (−)">${svg(I.zoomOut)}</button>
-              <button type="button" class="tv-round" id="tv-auto" title="${esc(tt("chart.auto_scale", "Auto scale"))}">${svg(I.auto)}</button>
-              <button type="button" class="tv-round" id="tv-fit" title="${esc(tt("draw.fit", "Reset view"))} (Home)">${svg(I.fit)}</button>
-              <!-- Back to the live edge. Scrolling into history is one
-                   gesture; getting back was a long drag with no landmark
-                   to stop at, which on a phone is most of a screen. It
-                   only exists while there is somewhere to go back to. -->
-              <button type="button" class="tv-round tv-latest" id="tv-latest" hidden
-                title="${esc(tt("chart.to_latest", "Go to the latest candle"))}">${svg(I.toEnd)}</button>
-            </div>
+            ${cellNavHtml(1)}
           </div>
           ${cellFootHtml(1)}
          </div>
@@ -1032,7 +1056,7 @@
        chart, from the same two builders, so the trader cannot find a
        difference between the chart they opened and the ones beside
        it. */
-    cellTopHtml, cellFootHtml,
+    cellTopHtml, cellFootHtml, cellNavHtml,
   };
 })(typeof window !== "undefined" ? window : this);
 
@@ -1654,6 +1678,13 @@
         btn.classList.remove("tv-cell-maxfloat");
         head.appendChild(btn);
       }
+      /* And its replay button, which is parked with the settings
+         while that header is the solo one. */
+      const rep = document.querySelector(`[data-cell-replay="${hn}"]`);
+      if (rep && rep.classList.contains("tv-cell-btn-kit")) {
+        rep.classList.remove("tv-cell-btn-kit");
+        head.insertBefore(rep, btn && btn.parentElement === head ? btn : null);
+      }
       head.classList.remove("is-solo");
       home.insertBefore(head, home.firstChild);
     });
@@ -1671,16 +1702,35 @@
          full-screen button is still there in the one-chart layout. */
       if (btn) btn.hidden = count <= 1;
       const solo = n === up;
+      /* Replay, with the rest of the chart's switches.
+       *
+       * Reported: "move the replay button in the header over to the
+       * other settings - it is sitting in the middle of the bar."
+       * It was: the header carries a spacer, so once the header is
+       * hoisted into the top bar the only thing after that spacer -
+       * replay - landed in the middle of the page, a long way from
+       * the switches it belongs with. With the header back inside
+       * its own pane the button is where it has always been. */
+      const rep = document.querySelector(`[data-cell-replay="${n}"]`);
+      const kit = $("tv-kit-inline");
       if (solo) {
         if (btn && btn.parentElement !== cell) {
           btn.classList.add("tv-cell-maxfloat");
           cell.appendChild(btn);
+        }
+        if (rep && kit && rep.parentElement !== kit) {
+          rep.classList.add("tv-cell-btn-kit");
+          kit.insertBefore(rep, kit.firstChild);
         }
         if (head.parentElement !== slot) { slot.appendChild(head); flyHeader(head); }
       } else {
         if (btn && btn.classList.contains("tv-cell-maxfloat")) {
           btn.classList.remove("tv-cell-maxfloat");
           head.appendChild(btn);
+        }
+        if (rep && rep.classList.contains("tv-cell-btn-kit")) {
+          rep.classList.remove("tv-cell-btn-kit");
+          head.insertBefore(rep, btn && btn.parentElement === head ? btn : null);
         }
         if (head.parentElement !== cell) { cell.insertBefore(head, cell.firstChild); flyHeader(head); }
       }
@@ -1835,6 +1885,14 @@
    * same drawing calls, which is what makes "apply this to the pane I
    * picked" a one-line idea rather than a second code path.
    */
+  /** The chart mounted on one cell. Cell one is the workspace's own. */
+  function chartOfCell(n) {
+    if (Number(n) === 1) return ui.chart;
+    const cv = document.querySelector(`[data-cell-cv="${Number(n)}"]`);
+    return (cv && cv._splitChart) || null;
+  }
+  ui.chartOfCell = chartOfCell;
+
   function targetChart() {
     const n = Number((($("tv-stage") || {}).dataset || {}).sel) || 1;
     if (n === 1) return ui.chart;
@@ -1870,6 +1928,7 @@
 
   const cellTopHtml = (n, o) => global.AurionChartUI.cellTopHtml(n, o);
   const cellFootHtml = (n) => global.AurionChartUI.cellFootHtml(n);
+  const cellNavHtml = (n) => global.AurionChartUI.cellNavHtml(n);
 
   function cellEl(n) {
     const el = document.createElement("div");
@@ -1888,7 +1947,7 @@
       symbol: kept.symbol || freeSymbol(),
       timeframe: kept.timeframe || nextTimeframe((ui.ctx && ui.ctx.timeframe) || ""),
     })
-      + `<div class="tv-cell-box"><canvas data-cell-cv="${n}"></canvas></div>`
+      + `<div class="tv-cell-box"><canvas data-cell-cv="${n}"></canvas>${cellNavHtml(n)}</div>`
       + cellFootHtml(n);
     return el;
   }
@@ -4110,25 +4169,43 @@
       });
     }
 
-    /* ---- navigation ----------------------------------------------------- */
-    const box = $("tv-chartbox");
-    if (box) box.onclick = (e) => {
-      if (e.target.closest("#tv-zin")) chart.zoom(1);
-      else if (e.target.closest("#tv-zout")) chart.zoom(-1);
-      else if (e.target.closest("#tv-auto")) chart.setAutoScale(true);
-      else if (e.target.closest("#tv-fit")) chart.fit();
-      else if (e.target.closest("#tv-latest")) chart.scrollToLatest();
+    /* ---- navigation -----------------------------------------------------
+     *
+     * Delegated on the stage, not on cell one's box: every pane has
+     * this cluster now, and each press acts on the chart of the pane
+     * it was pressed in. Reported: these five only existed on the
+     * chart entered from the EA list.
+     */
+    const stageEl = $("tv-stage");
+    if (stageEl) stageEl.addEventListener("click", (e) => {
+      const b = e.target.closest("[data-nav]");
+      if (!b) return;
+      const n = Number(b.dataset.navCell) || 1;
+      const c = chartOfCell(n);
+      if (!c) return;
+      /* Pressing anything in a pane is also choosing that pane. */
+      selectCell(n);
+      const cmd = b.dataset.nav;
+      if (cmd === "zin") c.zoom(1);
+      else if (cmd === "zout") c.zoom(-1);
+      else if (cmd === "auto") c.setAutoScale(true);
+      else if (cmd === "fit") c.fit();
+      else if (cmd === "latest") c.scrollToLatest();
       syncNav();
-    };
+    });
 
     /* The jump button is only useful when the live edge is off-screen, and
-       a control that does nothing is worse than no control. */
+       a control that does nothing is worse than no control - so it is
+       answered for every pane, each from its own chart. */
     function syncNav() {
-      const b = $("tv-latest");
-      if (b) b.hidden = chart.atLatest();
+      document.querySelectorAll("[data-nav=\"latest\"]").forEach((b) => {
+        const c = chartOfCell(Number(b.dataset.navCell) || 1);
+        b.hidden = !c || c.atLatest();
+      });
       const hg = $("tv-headgap");
-      if (hg) {
-        const on = chart.headGapOn();
+      const tc = targetChart() || chart;
+      if (hg && tc) {
+        const on = tc.headGapOn();
         hg.classList.toggle("on", on);
         hg.setAttribute("aria-pressed", on ? "true" : "false");
       }

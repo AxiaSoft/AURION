@@ -34,6 +34,10 @@
   --s6:16 18 28; --s7:18 20 30; --s8:20 24 36; --s9:22 26 38;
   --field:#141824; --field2:#12141c; --field-hi:#181c2a; --deep:#05070c;
   --on-accent:#061014;
+  /* Text drawn ON a red fill. White in both themes: red is dark
+     enough in each of them that the on-accent ink would be unreadable
+     on it, and the replay transport's play key is a red fill. */
+  --on-bad:#ffffff;
   --scroll-thumb:rgba(255,255,255,.18);
   --scroll-thumb-hover:rgb(var(--accent-rgb) / .55);
   --chart-grid:rgba(255,255,255,.045);
@@ -2221,6 +2225,24 @@ fieldset.prop-fields.is-locked{
   transition:transform .22s var(--ease), background .22s, border-color .22s;
   z-index:2;
 }
+/* Previous and next keep one order in every language.
+ *
+ * Reported in Persian: "the previous and next buttons are swapped -
+ * next has been put where previous should be." In a right-to-left
+ * page a flex row is mirrored, so the FIRST child - previous - was
+ * drawn on the right and the arrow beside it was mirrored to match,
+ * which is defensible on paper and is not what anyone reaches for on
+ * a transport or a stepper. Reversing the row puts the controls back
+ * in the order their icons describe - previous on the left, next on
+ * the right - while leaving every word inside them running the way
+ * the language does.
+ *
+ * One rule, listing every stepper on the desk, so a new one is added
+ * here rather than rediscovered as a bug. */
+html[dir="rtl"] .chart-slider,
+html[dir="rtl"] .cal-nav,
+html[dir="rtl"] .dt-head { flex-direction: row-reverse }
+
 .chart-nav:hover{transform:scale(1.08);background:rgb(var(--wash) / .06)}
 .chart-nav:active{transform:scale(.92)}
 /* The slide is a slide.
@@ -3056,7 +3078,8 @@ body.st-page-open{overflow:hidden}
   transition:background .15s ease,color .15s ease}
 .cal-arrow svg{width:18px;height:18px}
 /* The chevron is drawn pointing the way the text runs. */
-[dir="rtl"] .cal-arrow svg{transform:scaleX(-1)}
+/* No mirror: the row itself is reversed in RTL (see .cal-nav above),
+   so the chevron that points left is on the left again. */
 .cal-now{height:34px;padding:0 14px;border:0;border-radius:9px;background:transparent;
   color:inherit;font:inherit;font-size:.82rem;font-weight:600;cursor:pointer;
   transition:background .15s ease}
@@ -3587,6 +3610,7 @@ html[data-theme="light"]{
   --s6:251 253 255; --s7:252 254 255; --s8:253 255 255; --s9:255 255 255;
   --field:#ffffff; --field2:#edf1f7; --field-hi:#e0e7f1; --deep:#ffffff;
   --on-accent:#ffffff;
+  --on-bad:#ffffff;
   --scroll-thumb:rgba(21,27,40,.28);
   --scroll-thumb-hover:rgb(var(--accent-rgb) / .6);
   --chart-grid:rgba(21,27,40,.07);
