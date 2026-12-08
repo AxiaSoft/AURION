@@ -629,19 +629,18 @@
      * there is nothing left on this page that can drift away from
      * the rest of the desk.
      */
-    /* ---- and the interval sits at the END of the strip -------------
+    /* ---- the interval sits NEXT TO the instrument ------------------
      *
-     * Reported: "when the drawer is there, the interval picker is
-     * sitting in the middle of the header - put it to the side." It
-     * was: instrument, interval, spacer, buttons, so the interval
-     * floated between the name and a gap. The spacer moves up, which
-     * puts the name hard against one edge of the strip and the
-     * interval next to the two buttons at the other - one group of
-     * controls instead of one control adrift. */
+     * And it stays there. The last round moved the spacer above it,
+     * which pushed the interval across to the buttons - reported at
+     * once: "the interval has moved into the middle of the header
+     * and is separated from the instrument drawer, in the layouts
+     * window and in the main header both." The two pickers are one
+     * statement - this market, at this interval - so they are one
+     * group at the start of the strip, and the gap is after them. */
     return `<header class="tv-cell-top" data-cell-top="${n}">
         <span class="tv-cell-sym" data-cell-sym="${n}" data-value="${esc(cur)}"
               data-pick-id="tv-cellsym-${n}"></span>
-        <span class="tv-spacer"></span>
         <select class="ctrl tv-cell-tf" data-cell-tf="${n}" data-value="${esc(o.timeframe || "")}"
                 aria-label="${esc(tt("markets.timeframe", "Timeframe"))}">${tfs}</select>
         <!-- No price and no percentage here.
@@ -654,6 +653,7 @@
              made the interval picker look squeezed and over-long at
              once. The tick stream is unchanged; it simply has one
              fewer place to print. -->
+        <span class="tv-spacer"></span>
         <!-- Replay belongs to a chart, not to the workspace: with four
              of them on the stage there is no such thing as "the"
              replay. Each cell arms its own, and the transport appears
@@ -1999,10 +1999,37 @@
 
   /** One interval coarser than this one, or the same at the top. */
   /** The instruments already on the stage, main chart included. */
+  /**
+   * How many frames the current arrangement actually shows.
+   *
+   * NOT document.querySelectorAll(".tv-cell:not([hidden])"): a
+   * companion that is out of the arrangement can be out of it by the
+   * hidden attribute, by a CSS rule on data-split, or by having its
+   * header parked in the page bar while one chart is maximised. All
+   * three looked "on the stage" to a DOM query, which is why a pick
+   * could be refused against a pane nobody could see.
+   *
+   * The arrangement knows. Cells one to N are shown and the rest are
+   * remembered state, whatever the DOM happens to say.
+   */
+  function cellsShown() {
+    const sp = SPLIT_BY_ID[splitRead()];
+    return (sp && sp.cells) || 1;
+  }
+
+  /** Is cell n part of the arrangement on screen right now? */
+  function cellOnStage(n) {
+    return Number(n) >= 1 && Number(n) <= cellsShown();
+  }
+  ui.cellsShown = cellsShown;
+
+  /* The markets the CURRENT ARRANGEMENT is showing. Frames that are
+     put away still hold what they had last time, and counting those
+     is how a four-frame stage ran out of markets to offer. */
   function stageSymbols() {
     const on = new Set();
     document.querySelectorAll("[data-cell-sym]").forEach((b) => {
-      if (b.closest(".tv-cell[hidden]")) return;
+      if (!cellOnStage(b.dataset.cellSym)) return;
       if (b.dataset.value) on.add(b.dataset.value);
     });
     return on;
@@ -2151,9 +2178,10 @@
    * writes the name as text, which is what the trader wanted it to
    * say anyway.
    */
+
   function pickerUseful() {
     const have = ((ui.ctx || {}).symbols || []).length;
-    const shown = document.querySelectorAll(".tv-cell:not([hidden])").length || 1;
+    const shown = cellsShown();
     /* Nothing known yet is not the same as nothing available: the
        desk fills its list after the first paint, and a drawer that
        never came back would be the worse of the two mistakes. */
@@ -2182,12 +2210,20 @@
       ctx.mountPicker(host, {
         id: host.dataset.pickId,
         current: () => host.dataset.value || "",
-        /* The panes may not show the same market twice: the desk's
-           picker has no idea about that rule, so it is kept here,
-           where the stage is. */
-        taken: () => [...document.querySelectorAll("[data-cell-sym]")]
-          .filter((b) => b !== host && !b.closest(".tv-cell[hidden]"))
-          .map((b) => b.dataset.value).filter(Boolean),
+        /* ---- nothing in this drawer is refused any more -----------
+         *
+         * It used to list the markets already on the stage as taken,
+         * and pickCellSymbol refused them on top of that. Two panes
+         * showing one market is still not wanted - but "you may not
+         * have this" is the wrong answer to a trader who wants gold
+         * in THIS frame. The right one is to swap: the pane that had
+         * it takes the one this frame is giving up, both change at
+         * once, and no market is ever shown twice.
+         *
+         * Asked for in those words: any symbol that is not currently
+         * displayed must be pickable, and a layout of three must not
+         * end up with one market in two frames. */
+        taken: () => [],
         onPick: (sym) => pickCellSymbol(n, sym),
       });
     });
@@ -2240,31 +2276,52 @@
     if (face) face.textContent = String(text === undefined ? value : text);
   }
 
+  /** The header that carries cell n's instrument, wherever it is parked. */
+  function symHost(n) {
+    return document.querySelector(`[data-cell-sym="${n}"]`);
+  }
+
+  /**
+   * Put a market in a frame.
+   *
+   * The rule is still "no market twice on one stage", but it is kept
+   * by SWAPPING rather than by refusing. Reported, twice: "whatever I
+   * press in the drawer the chart does not change." It did not -
+   * every pick that happened to name a market another pane already
+   * held was dropped on the floor, and with four frames out of a
+   * handful of attached charts that is most picks. Worse, a frame
+   * that is not in the current arrangement still holds the market it
+   * had last time, so picks were being refused against panes that
+   * were not even on screen.
+   *
+   * Now: a market shown in another FRAME OF THIS ARRANGEMENT trades
+   * places with this one; a market held only by a frame that is put
+   * away is simply taken.
+   */
   function pickCellSymbol(n, symbol) {
     if (!symbol) return;
-    /* Already on the stage, in another pane. The row is disabled, so
-       this is the belt to that brace - a keyboard activation or a
-       stale menu must not be able to put one market in two frames. */
+    const host = symHost(n);
+    const was = (host && host.dataset.value) || "";
+    if (was === symbol) return;
+
     const other = [...document.querySelectorAll("[data-cell-sym]")]
       .find((b) => Number(b.dataset.cellSym) !== n && b.dataset.value === symbol
-        && !b.closest(".tv-cell[hidden]"));
-    if (other) {
-      /* Said out loud rather than silently ignored. The desk's picker
-         lists every attached chart - it is the desk's list, not this
-         page's - so the one rule that belongs to the stage is
-         enforced here, with a reason. */
-      if (ui.ctx && typeof ui.ctx.toast === "function") {
-        ui.ctx.toast(tt("chart.sym_busy", "already on the stage"));
-      }
-      return;
-    }
-    setPickerLabel(document.querySelector(`[data-cell-sym="${n}"]`), symbol);
+        && cellOnStage(b.dataset.cellSym));
+    /* The swap, before anything is saved: the other frame takes what
+       this one is giving up. With nothing to give up - a frame that
+       was empty - the other one is left alone and the market moves. */
+    if (other && was) setPickerLabel(other, was);
+
+    setPickerLabel(host, symbol);
     cellsSave();
-    if (n === 1) {
-      /* Re-charting the instrument already shown would tear the
-         workspace down and rebuild it for no visible change. */
-      if (symbol !== ui.ctx.symbol && ui.ctx.onSymbol) ui.ctx.onSymbol(symbol);
-      return;
+
+    const swapped1 = other && Number(other.dataset.cellSym) === 1;
+    if (n === 1 || swapped1) {
+      /* Cell one is the workspace's own chart, so its instrument is
+         the desk's to change - and that rebuilds the stage, which is
+         how the swapped pane is repainted too. */
+      const first = n === 1 ? symbol : was;
+      if (first && first !== ui.ctx.symbol && ui.ctx.onSymbol) { ui.ctx.onSymbol(first); return; }
     }
     const stage = $("tv-stage");
     if (stage && ui.ctx.onSplit) ui.ctx.onSplit(SPLIT_BY_ID[splitRead()], cellStates(stage));

@@ -199,9 +199,12 @@ check("a companion gets its own chart, and never touches the main one",
     const at = APP.indexOf("async function loadSplitCell(");
     const body = APP.slice(at, APP.indexOf("\n}\n", at));
     /* With a key, and only with a key does anything a trader draws on
-       a pane survive the pane being rebuilt. Still its own chart: the
-       main one is never mentioned in here. */
-    return /cv\._splitChart = new CandleChart\(cv, \{ key \}\)/.test(body)
+       a pane survive the pane being rebuilt. Still its own chart
+       object - the main one is never mentioned in here - but built
+       from deskChartOpts, the same option bag the chart opened from
+       the EA list is built from: asked for over and over, a pane
+       must not be a private, cut-down viewer. */
+    return /cv\._splitChart = new CandleChart\(cv, deskChartOpts\(cv, key\)\)/.test(body)
       && /cv\._splitChart\.useKey\(key\)/.test(body)
       && !/S\.chart\b/.test(body);
   })());

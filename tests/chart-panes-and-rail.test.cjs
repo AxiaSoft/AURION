@@ -79,11 +79,17 @@ check("the delegation is bound to the desk, not to the stage",
   "with one chart the header is moved out of the stage, so stage-bound clicks never arrive");
 check("the stage knows which symbols are already on it",
   /function stageSymbols\(/.test(TOOLS) && /function mountCellPickers[\s\S]{0,1800}taken/.test(TOOLS));
-check("a symbol already shown is refused out loud, not silently",
-  /chart\.sym_busy/.test(TOOLS) && /ui\.ctx\.toast\(tt\("chart\.sym_busy"/.test(TOOLS));
-check("and picking one anyway is refused",
-  /function pickCellSymbol\(n, symbol\) \{[\s\S]{0,600}?b\.dataset\.value === symbol[\s\S]{0,160}?if \(other\) \{/.test(TOOLS),
-  "a keyboard activation must not get past a row that is merely disabled");
+check("a symbol already on the stage is swapped for, not refused",
+  /function pickCellSymbol\(n, symbol\) \{[\s\S]{0,1600}?if \(other && was\) setPickerLabel\(other, was\);/.test(TOOLS)
+  && !/ui\.ctx\.toast\(tt\("chart\.sym_busy"/.test(TOOLS),
+  "refusing a pick is how 'whatever I press, the chart does not change' happened twice");
+check("and nothing in the drawer is greyed out",
+  /taken: \(\) => \[\],/.test(TOOLS),
+  "every attached chart must be pickable into any frame");
+check("a pane that is not in the arrangement does not hold a symbol hostage",
+  /function cellOnStage\(n\)/.test(TOOLS)
+  && /function stageSymbols\(\)[\s\S]{0,260}cellOnStage\(b\.dataset\.cellSym\)/.test(TOOLS),
+  "put-away frames keep their last market, and counting those left nothing to offer");
 check("a pane that opens new opens on a symbol nobody else has",
   /function freeSymbol\(/.test(TOOLS));
 for (const code of ["en", "fa", "ar"]) {

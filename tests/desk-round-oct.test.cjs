@@ -311,7 +311,7 @@ check("a companion keeps the settings it is given by hand",
   (() => {
     const at = APP.indexOf("function syncChartSplit()");
     return !/matchDeskChart/.test(APP.slice(at, at + 900))
-      && /if \(!cv\._splitChart\) \{[\s\S]{0,900}matchDeskChart\(cv\._splitChart\);/.test(APP);
+      && /if \(!cv\._splitChart\) \{[\s\S]{0,1400}matchDeskChart\(cv\._splitChart\);/.test(APP);
   })(),
   "re-matching on every tick undid the trader's own choice a second later");
 
@@ -633,7 +633,7 @@ check("the header and the tools panel act on the selected pane",
   "undo, redo, the gap before the price column and the bulk locks all went to cell one");
 
 check("a pane's drawings are written down like any other chart's",
-  /cv\._splitChart = new CandleChart\(cv, \{ key \}\);/.test(APP)
+  /cv\._splitChart = new CandleChart\(cv, deskChartOpts\(cv, key\)\);/.test(APP)
   && /useKey\(key\) \{/.test(CHARTS)
   && /cv\._splitChart\.useKey\(key\);/.test(APP),
   "a companion had no storage key, so nothing drawn on it survived a rebuild");
@@ -726,9 +726,10 @@ check("and the drawer comes back when the desk has more charts than frames",
   /if \(!have\) return true;/.test(TOOLS),
   "an empty list is the desk not having answered yet, not an answer");
 
-check("the interval sits at the side of the header, not in the middle of it",
-  /data-cell-sym="\$\{n\}"[\s\S]{0,200}<span class="tv-spacer"><\/span>\s*<select class="ctrl tv-cell-tf"/.test(TOOLS)
-  && !/data-cell-tf="\$\{n\}"[\s\S]{0,900}?<span class="tv-spacer"><\/span>[\s\S]{0,200}?data-cell-replay/.test(TOOLS));
+check("the interval sits next to the instrument, and the gap is after both",
+  /data-pick-id="tv-cellsym-\$\{n\}"><\/span>\s*<select class="ctrl tv-cell-tf"/.test(TOOLS)
+  && /<span class="tv-spacer"><\/span>[\s\S]{0,400}?data-cell-replay/.test(TOOLS),
+  "moving the spacer above the interval pushed it into the middle of the header");
 
 check("the layouts window names the markets it is talking about",
   /const onStage = \[\.\.\.document\.querySelectorAll\(".tv-cell:not\(\[hidden\]\) \[data-cell-sym\]"\)\]/.test(TOOLS)
@@ -786,6 +787,38 @@ for (const [code, pack] of PACKS) {
   check(`chart.pos_height is in the ${code} pack`,
     typeof pack.chart?.pos_height === "string" && pack.chart.pos_height.length > 0);
 }
+
+/* ───────────────── 19. the twentieth round ─────────────────────── */
+section("A pane is the same chart, and the drawer actually moves it");
+
+check("picking a market another frame has swaps the two",
+  /if \(other && was\) setPickerLabel\(other, was\);/.test(TOOLS)
+  && /const swapped1 = other && Number\(other\.dataset\.cellSym\) === 1;/.test(TOOLS),
+  "the old answer was to refuse the pick, which is why nothing changed");
+
+check("whether a frame counts is decided by the arrangement, not by the DOM",
+  /function cellsShown\(\)[\s\S]{0,200}SPLIT_BY_ID\[splitRead\(\)\]/.test(TOOLS)
+  && /function cellOnStage\(n\)[\s\S]{0,120}<= cellsShown\(\)/.test(TOOLS),
+  "hidden attribute, a data-split rule and a parked header are three ways to be off stage");
+
+check("a pane is built with the chart-from-the-list's own options",
+  /function deskChartOpts\(cv, key, extra\)/.test(APP)
+  && /S\.chart = new CandleChart\(cv, deskChartOpts\(cv, key, \{/.test(APP)
+  && /cv\._splitChart = new CandleChart\(cv, deskChartOpts\(cv, key\)\);/.test(APP),
+  "{ key } and nothing else is what made the other panes pictures");
+
+check("so a pane analyses, edits levels, loads history and asks for text in place",
+  /function deskChartOpts[\s\S]{0,700}analyze: true,[\s\S]{0,400}onLevelMove: onChartLevelMove,[\s\S]{0,200}onScroll: maybeLoadMoreHistory,[\s\S]{0,200}onText: deskTextPrompt\(cv\)/.test(APP)
+  && /function deskTextPrompt\(cv\)/.test(APP));
+
+check("every pane is given the book for its own market",
+  /document\.querySelectorAll\("\[data-cell-cv\]"\)\.forEach\(\(cv\) => \{[\s\S]{0,600}setLevels\(allPos\.filter/.test(APP)
+  && /setOrders\(allOrd\.filter/.test(APP),
+  "a stop about to be hit was drawn on one chart out of four");
+
+check("and it wears the desk's studies and scales",
+  /function matchDeskChart[\s\S]{0,1400}main\.indicators\.forEach/.test(APP)
+  && /setAutoScale\(sc\.auto\)/.test(APP) && /setMagnet\(main\.magnet\)/.test(APP));
 
 console.log(`\n${bad ? bad + " failed" : "all good"}`);
 process.exit(bad ? 1 : 0);

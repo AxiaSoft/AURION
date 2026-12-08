@@ -19963,6 +19963,25 @@ function applyChartLevels(force) {
      on this desk, so it is called whenever the levels move, which is
      what the rest of this function exists to notice. */
   paintChartPositions(allPos, allOrd, symbol);
+  /* ---- and every other pane gets its own lines ---------------------
+     Asked for, repeatedly: a chart in an arrangement is not a
+     picture of a market, it is the same desk pointed at another
+     market. Open positions and resting orders are the clearest case
+     - they were drawn on the chart from the EA list and nowhere
+     else, so three quarters of a four-chart desk could not see a
+     stop that was about to be hit. Each pane is given the rows for
+     ITS instrument, by the same rule the main chart is. */
+  document.querySelectorAll("[data-cell-cv]").forEach((cv) => {
+    const c = cv._splitChart;
+    if (!c) return;
+    const sym = String(cv._splitKey || ".").split(".")[0];
+    if (!sym) return;
+    try {
+      syncChartPrecision(c, sym);
+      if (typeof c.setLevels === "function") c.setLevels(allPos.filter((r) => r.symbol === sym));
+      if (typeof c.setOrders === "function") c.setOrders(allOrd.filter((r) => r.symbol === sym));
+    } catch (e) { /* a pane with no lines is still a chart */ }
+  });
   /* The companion charts are fed from the same place and on the same
      beat as the main one, so a split stage does not have one live
      chart and three stale ones. */
@@ -20547,7 +20566,11 @@ async function loadSplitCell(cv, symbol, timeframe) {
        pane being rebuilt. Without one a pane's drawings lived only
        until the next layout change - "a drawing made on one of the
        other charts does not come back". */
-    cv._splitChart = new CandleChart(cv, { key });
+    cv._splitChart = new CandleChart(cv, deskChartOpts(cv, key));
+    /* Same starting tool as the chart from the list. A pane that
+       opened in whatever mode the engine defaults to was a pane the
+       rail then disagreed with. */
+    if (typeof cv._splitChart.setTool === "function") cv._splitChart.setTool("cursor");
     /* A pane is a full member of the workspace from its first frame:
        its drawings reach the side panel, its selection raises the
        floating editor, and the rail acts on it when it is picked. */
@@ -20695,10 +20718,25 @@ function matchDeskChart(chart) {
     if (typeof chart.setType === "function") chart.setType(main.type);
     if (typeof chart.setGrid === "function") chart.setGrid(main.grid);
     if (typeof chart.setCrosshair === "function") chart.setCrosshair(main.crosshair);
+    if (typeof chart.setMagnet === "function") chart.setMagnet(main.magnet);
+    if (typeof chart.setSnapTime === "function") chart.setSnapTime(main.snapTime);
     const sc = main.scale || {};
+    if (typeof chart.setAutoScale === "function") chart.setAutoScale(sc.auto);
     if (typeof chart.setLogScale === "function") chart.setLogScale(sc.log);
     if (typeof chart.setPercentScale === "function") chart.setPercentScale(sc.percent);
     if (typeof chart.setInvertScale === "function") chart.setInvertScale(sc.invert);
+    /* And the studies. A pane without the moving average the desk is
+       set to is not "the same chart somewhere else", it is a
+       different chart - which is the whole of the complaint. The
+       pane's own list is cleared first so this can be run again
+       without stacking two of everything. */
+    if (typeof chart.addIndicator === "function" && Array.isArray(main.indicators)) {
+      (chart.indicators || []).slice().forEach((ind) => chart.removeIndicator(ind.id));
+      main.indicators.forEach((ind) => {
+        const added = chart.addIndicator(ind.type, ind.params);
+        if (added && ind.visible === false) chart.updateIndicator(added.id, { visible: false });
+      });
+    }
   } catch (e) { /* a companion on the defaults is still a chart */ }
 }
 
@@ -20983,6 +21021,63 @@ function syncChartSplit() {
   });
 }
 
+/**
+ * Asking for a drawing's text, over the chart it is being drawn on.
+ *
+ * Built per canvas because the little field is appended to that
+ * canvas's own box - a pane's text must be asked for on the pane.
+ */
+function deskTextPrompt(cv) {
+  return (seed, done) => {
+    let pop = cv.parentElement && cv.parentElement.querySelector(".chart-text-pop");
+    if (!pop) {
+      pop = document.createElement("div");
+      pop.className = "chart-text-pop";
+      if (cv === $("cv-desk")) pop.id = "chart-text-pop";
+      if (cv.parentElement) cv.parentElement.appendChild(pop);
+    }
+    pop.innerHTML = `<input class="ctrl chart-text-in" value="${esc(seed || "")}" /><button class="btn tiny chart-text-ok" type="button">OK</button>`;
+    pop.hidden = false;
+    const inp = pop.querySelector(".chart-text-in");
+    const go = () => { const v = String(inp?.value || "").trim(); pop.hidden = true; done(v); };
+    pop.querySelector(".chart-text-ok").onclick = go;
+    if (inp) { inp.focus(); inp.onkeydown = (ev) => { if (ev.key === "Enter") go(); }; }
+  };
+}
+
+/**
+ * ---- ONE chart, built one way ---------------------------------------
+ *
+ * Said again, and this is the sentence: "the charts in an arrangement
+ * must not be a private thing - they must be what I get when I open a
+ * chart from the EA list."
+ *
+ * They were not. The chart from the list was built with analysis on,
+ * with the ticket's price picking, the level editor, the level drag,
+ * history loading on scroll and the in-place text prompt; a pane was
+ * built with `{ key }` and nothing else. Everything that made the
+ * first chart a trading surface and the others pictures came from
+ * that one difference.
+ *
+ * So there is one option bag and both callers use it. The callbacks
+ * are the desk's own and every one of them already asks deskSymbol()
+ * which pane is in focus, so handing them to a pane is not a second
+ * copy of anything - it is the same desk, reachable from four frames
+ * instead of one.
+ */
+function deskChartOpts(cv, key, extra) {
+  return Object.assign({
+    analyze: true,
+    key,
+    onPrice: onChartPrice,
+    onPending: onChartPending,
+    onLevelEdit: onChartLevelEdit,
+    onLevelMove: onChartLevelMove,
+    onScroll: maybeLoadMoreHistory,
+    onText: deskTextPrompt(cv),
+  }, extra || {});
+}
+
 function bindChartDesk() {
   const cv = $("cv-desk");
   if (!cv || !S.chartFocus) return;
@@ -20992,34 +21087,16 @@ function bindChartDesk() {
      visit that no longer exists. */
   S._pane = { n: 1, symbol: S.chartFocus.symbol, timeframe: S.chartFocus.timeframe };
 
-  S.chart = new CandleChart(cv, {
-    analyze: true,
-    key,
-    onPrice: onChartPrice,
-    onPending: onChartPending,
-    onLevelEdit: onChartLevelEdit,
-    onLevelMove: onChartLevelMove,
-    /* pan() reports every scroll, which is the moment to find out
-       whether the trader has reached the end of what we hold. */
-    onScroll: maybeLoadMoreHistory,
+  /* pan() reports every scroll, which is the moment to find out
+     whether the trader has reached the end of what we hold - that,
+     and everything else this chart is built with, is deskChartOpts,
+     which the panes are built with too. */
+  S.chart = new CandleChart(cv, deskChartOpts(cv, key, {
     // Text is asked for in place, over the chart, rather than with a
-    // browser prompt that steals the window.
-    onText: (seed, done) => {
-      let pop = $("chart-text-pop");
-      if (!pop) {
-        pop = document.createElement("div");
-        pop.id = "chart-text-pop";
-        pop.className = "chart-text-pop";
-        cv.parentElement.appendChild(pop);
-      }
-      pop.innerHTML = `<input class="ctrl" id="chart-text-in" value="${esc(seed || "")}" /><button class="btn tiny" type="button" id="chart-text-ok">OK</button>`;
-      pop.hidden = false;
-      const inp = $("chart-text-in");
-      const go = () => { const v = String(inp?.value || "").trim(); pop.hidden = true; done(v); };
-      $("chart-text-ok").onclick = go;
-      if (inp) { inp.focus(); inp.onkeydown = (ev) => { if (ev.key === "Enter") go(); }; }
-    },
-  });
+    // browser prompt that steals the window. Shared with the panes -
+    // see deskChartOpts.
+    onText: deskTextPrompt(cv),
+  }));
   S.chart.setTool("cursor");
   S.chart.setSignals(S.chartSignals || [], S.showSignals);
   // Arriving here from a notification: if the marks for this symbol are
