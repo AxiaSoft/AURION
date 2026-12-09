@@ -814,7 +814,13 @@
     "conn_unpaired": "Not paired",
     "mt5_account": "Terminal and account",
     "mt5_account_sub": "Where MetaTrader is, and which account the desk trades.",
-    "appearance_sub": "appearance and display"
+    "appearance_sub": "appearance and display",
+    "shared_with_classic": "SHARED WITH CLASSIC DESK",
+    "theme_hint2": "Auto follows the system; Light and Dark pin it. Stored in aurion.theme.",
+    "glass_hint2": "Off falls back to flat surfaces everywhere - stored in aurion.glass.",
+    "perf_hint2": "Drops backdrop blur and refraction on weaker GPUs - stored in aurion.perf.",
+    "lang_hint2": "Reloads the desk with the matching pack (RTL for FA/AR) - aurion.lang.",
+    "shared_note": "These are the same keys the classic desk reads before first paint; the choice is honoured by both builds and persists across reloads."
   },
   "style": {
     "title": "Trade model",
@@ -902,7 +908,8 @@
     "copy": "Copy",
     "copied": "Copied",
     "apply": "Apply",
-    "list_sep": ", "
+    "list_sep": ", ",
+    "probing": "PROBING..."
   },
   "draw": {
     "cursor": "Hand",
@@ -2433,5 +2440,13 @@
     "won_body": "Every stage is behind you. The account is through.",
     "lost_title": "Challenge lost",
     "lost_body": "A rule was breached and the account is locked. Nothing here is a reason to trade bigger next time."
+  },
+  "mig": {
+    "preview": "MIGRATION PREVIEW",
+    "not_ported": "This view has not been ported yet. It ships with the classic desk in the installer build, where the full implementation works today.",
+    "note": "The React port lands view-by-view under PR #199 (Draft). Nothing is disabled on your account; this screen simply is not drawn yet."
+  },
+  "desk": {
+    "foot_note": "GitHub Pages build of the Liquid Glass migration. Sample data only in demo mode; nothing is traded. Not financial advice."
   }
 }
