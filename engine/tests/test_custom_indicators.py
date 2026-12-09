@@ -25,14 +25,17 @@ from aurion.indicators.store import (
 )
 
 ROOT = Path(__file__).resolve().parents[2]
-TEMPLATE = ROOT / "engine" / "indicators" / "template.py"
+TEMPLATE = ROOT / "engine" / "aurion" / "indicators" / "template.py.txt"
 
 
 # --------------------------------------------------------------- the template
 
 def test_the_template_ships_and_is_python():
     assert TEMPLATE.exists(), "the indicator template is part of the product"
-    assert TEMPLATE.suffix == ".py"
+    # Inside the package, because that is the only part of the tree an
+    # update delivers - see PACKAGED_TEMPLATE. It is a .txt so nothing
+    # can import it; the trader downloads it as .py.
+    assert TEMPLATE.parent == ROOT / "engine" / "aurion" / "indicators"
 
 
 def test_the_template_states_the_language_and_the_extension():
@@ -167,6 +170,54 @@ def test_the_template_is_never_listed_as_the_traders_own(tmp_path, monkeypatch):
     store = _store(tmp_path, monkeypatch)
     (store.dir / "template.py").write_text(TEMPLATE.read_text(encoding="utf-8"), encoding="utf-8")
     assert "template" not in [i["name"] for i in store.list()]
+
+
+# ------------------------------------------------------- reaching the trader
+
+def test_an_update_alone_puts_the_template_on_the_desk(tmp_path, monkeypatch):
+    """No reinstall: the store serves the copy inside the package.
+
+    The install folder is empty here - exactly the state of a machine
+    that has taken an update but never run the new installer - and the
+    download must still answer.
+    """
+    store = _store(tmp_path, monkeypatch)
+    for path in store.dir.glob("*.py"):
+        path.unlink()
+    assert "def calc(" in store.template()
+
+
+def test_the_working_folder_copy_is_refreshed_from_the_package(tmp_path, monkeypatch):
+    store = _store(tmp_path, monkeypatch)
+    dest = store.dir / "template.py"
+    assert dest.exists(), "the shipped template is laid down beside the trader's files"
+    dest.write_text("# an older build left this here\n", encoding="utf-8")
+    assert store.heal_template() is True
+    assert dest.read_text(encoding="utf-8") == TEMPLATE.read_text(encoding="utf-8")
+    # And it is idempotent: a desk that restarts twice rewrites nothing.
+    assert store.heal_template() is False
+
+
+def test_a_read_only_install_tree_costs_only_the_convenience_copy(tmp_path, monkeypatch):
+    store = _store(tmp_path, monkeypatch)
+
+    def refuse(*a, **k):
+        raise OSError("read-only")
+
+    monkeypatch.setattr(type(store.dir / "x"), "write_text", refuse, raising=False)
+    assert store.heal_template() is False
+    assert "def calc(" in store.template()
+
+
+def test_the_template_sits_where_the_updater_can_deliver_it():
+    """The whole point of moving it. Both update channels must carry it."""
+    rel = "engine/aurion/indicators/template.py.txt"
+    gh = (ROOT / "backend" / "src" / "github-update.js").read_text(encoding="utf-8")
+    dirs = gh.split("const INCLUDE_DIRS = [")[1].split("]")[0]
+    assert '"engine/aurion"' in dirs, "the package is no longer shipped by the updater"
+    assert not rel.endswith((".pyc", ".log")), "the updater skips these extensions"
+    upd = (ROOT / "backend" / "src" / "updater.js").read_text(encoding="utf-8")
+    assert '"engine", "aurion"' in upd, "the local manifest no longer walks the package"
 
 
 # ------------------------------------------------------------------- the gate

@@ -32,6 +32,25 @@ log = get("indicators")
 #: next sync.
 SHIPPED = {"template"}
 
+#: The template itself, and the one thing in this file that is about
+#: DELIVERY rather than about indicators.
+#:
+#: It used to live at engine/indicators/template.py, and from there it
+#: could only ever arrive with a fresh install: the updater ships a
+#: fixed set of directories - backend/src, engine/aurion, engine/ea,
+#: apps/web, lang, scripts - and engine/indicators was in none of them,
+#: deliberately, because that folder is where a trader's own files go
+#: and an update has no business writing into it.
+#:
+#: So the product's copy lives INSIDE the package, which every update
+#: does deliver, as a .txt so that nothing ever imports it by accident
+#: (it is a file to be read and handed over, not a module). The copy in
+#: the working folder is a convenience for a trader who opens the
+#: folder in an editor, and is refreshed from this one at startup -
+#: which means an update to the template reaches an existing
+#: installation with no reinstall and nothing to copy by hand.
+PACKAGED_TEMPLATE = Path(__file__).resolve().with_name("template.py.txt")
+
 #: Names the desk already uses for its own indicators. An upload called
 #: one of these would sit in the picker beside a built-in of the same
 #: name with no way to tell which line is which.
@@ -155,6 +174,9 @@ class IndicatorStore:
         self.dir = ROOT / str(paths.get("indicators") or "engine/indicators")
         self.dir.mkdir(parents=True, exist_ok=True)
         self.vault = DATA_DIR / "indicators"
+        # The shipped template, written back whenever this build's copy
+        # differs from the one on disk. See PACKAGED_TEMPLATE.
+        self.heal_template()
         try:
             self.sync_vault()
         except Exception:
@@ -231,10 +253,40 @@ class IndicatorStore:
         return {"name": path.stem, "file": path.name, "source": path.read_text(encoding="utf-8")}
 
     def template(self) -> str:
-        path = self.dir / "template.py"
-        if not path.exists():
-            raise IndicatorError("the indicator template is missing from this installation")
-        return path.read_text(encoding="utf-8")
+        """The template the desk hands the trader.
+
+        Read from the packaged copy first, because that is the one an
+        update refreshes. The working folder is only a fallback, for a
+        tree assembled by hand.
+        """
+        for path in (PACKAGED_TEMPLATE, self.dir / "template.py"):
+            try:
+                if path.exists():
+                    return path.read_text(encoding="utf-8")
+            except OSError:
+                log.exception("could not read the indicator template at %s", path)
+        raise IndicatorError("the indicator template is missing from this installation")
+
+    def heal_template(self) -> bool:
+        """Put the shipped template in the working folder, or refresh it.
+
+        Returns True when the file on disk changed. Never raises: a
+        read-only install tree (which is what an MSI leaves behind) must
+        cost the trader the convenience copy and nothing else - the
+        download button reads the packaged file directly.
+        """
+        try:
+            if not PACKAGED_TEMPLATE.exists():
+                return False
+            want = PACKAGED_TEMPLATE.read_text(encoding="utf-8")
+            dest = self.dir / "template.py"
+            if dest.exists() and dest.read_text(encoding="utf-8") == want:
+                return False
+            dest.write_text(want, encoding="utf-8")
+            return True
+        except OSError:
+            log.exception("could not refresh the indicator template on disk")
+            return False
 
     # -------------------------------------------------------------- writes
 
