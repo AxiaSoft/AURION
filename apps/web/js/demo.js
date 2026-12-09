@@ -860,6 +860,11 @@
 
   function clone(v) { return JSON.parse(JSON.stringify(v)); }
 
+  /** A timestamp for the demo AI activity, newest first, a minute apart. */
+  function AI_STAMP(n) {
+    return new Date(Date.now() - n * 60000).toISOString().slice(11, 19);
+  }
+
   /** The captured snapshot, dressed with the sample book. */
   function snapshot() {
     const base = fixture("/api/snapshot") || { ok: true, data: {} };
@@ -914,9 +919,9 @@
       status: "live",
       direction: "bull",
       confidence: 0.63,
-      regime: { name: "trend", vol: "normal" },
+      regime: { name: "trend_up", vol: "normal" },
       pattern: { name: "higher-low", bias: "bull", score: 0.58 },
-      reason: "Sample data - the AI panel is showing a canned reading",
+      reason: "",
       samples: 1840,
       updated: new Date().toISOString(),
       symbol: "EURUSD",
@@ -924,6 +929,97 @@
       hint: "bull",
       display_direction: "bull",
       need: 160,
+      /* The four readings the engine attaches to a live AI state, and the
+         Intelligence page draws: the votes behind the confidence, the
+         feature set it was computed from, the activity log, and the wording
+         of the explanation. The fixture snapshot predates all four, so a
+         demo desk showed an Intelligence page whose confidence meter, feature
+         dump and activity feed were all empty - honest data, but not a
+         picture of the page. These are the numbers that go with the canned
+         reading above; nothing here claims to be a market. */
+      confidence_why: { model: 0.71, agreement: 0.63 },
+      outlook_strength: 0.63,
+      outlook_votes: { bull: 4, bear: 1, total: 5 },
+      activity: [
+        { ts: AI_STAMP(0), text: "EURUSD M15 read: bullish, 63% confidence" },
+        { ts: AI_STAMP(1), text: "EMA stack aligned up; MACD above signal" },
+        { ts: AI_STAMP(2), text: "Regime trend, volatility normal" },
+        { ts: AI_STAMP(3), text: "Held: robot gate closed (kill switch)" },
+        { ts: AI_STAMP(4), text: "Model retrained on 1840 live bars" },
+      ],
+      features: {
+        ema_fast: 1.09123, ema_slow: 1.08991, ema_gap: 0.00132,
+        macd: 0.00041, macd_signal: 0.00028, macd_hist: 0.00013,
+        di_plus: 24.1, di_minus: 18.3, adx: 27.4,
+        rsi: 61.2, atr: 0.00042, atr_pct: 0.038,
+        close: 1.09145, range: 0.00071, body: 0.00038,
+        pattern_score: 0.58, trend_score: 0.66, chop: 0.21,
+      },
+    });
+
+    /* One state per attached chart, the way the engine ships ai_by_symbol, so
+       the Intelligence page's per-chart slider has something to slide through
+       and its analysis card has a symbol to follow. Each entry is the same
+       shape as the global state above. */
+    const aiBase = d.ai;
+    d.ai_by_symbol = (d.agents || []).map((a, i) => {
+      const dir = i % 3 === 1 ? "bear" : i % 3 === 2 ? "neutral" : "bull";
+      const conf = [0.63, 0.41, 0.5, 0.57, 0.35, 0.52][i] || 0.5;
+      return Object.assign({}, aiBase, {
+        symbol: a.symbol,
+        timeframe: a.timeframe,
+        direction: dir,
+        display_direction: dir,
+        hint: dir,
+        confidence: conf,
+        outlook_strength: conf,
+        outlook_votes: dir === "bull" ? { bull: 4, bear: 1, total: 5 }
+          : dir === "bear" ? { bull: 1, bear: 4, total: 5 } : { bull: 2, bear: 2, total: 4 },
+        regime_obj: { name: i % 3 === 1 ? "range" : (dir === "bear" ? "trend_down" : "trend_up"), vol: i % 2 ? "high" : "normal" },
+        pattern_obj: { name: ["higher-low", "lower-high", "inside-bar", "engulfing", "doji", "pin-bar"][i % 6], bias: dir, score: 0.4 + (i % 4) * 0.1 },
+        features: Object.assign({}, aiBase.features),
+        activity: aiBase.activity.slice(0, 2 + (i % 2)),
+        confidence_why: { model: conf + 0.08, agreement: conf },
+      });
+    });
+
+    /* And the live-analysis card: what the robot makes of the selected symbol
+       with the selected strategy, right now. The engine sends one per symbol
+       under by_symbol; this is the demo counterpart. The blockers are the
+       demo's real state (the kill switch is armed, no strategy is enabled),
+       in the engine's code + English pair, so the desk's own translation of
+       them is what a Persian visitor reads. */
+    const anFor = (a, i) => {
+      const st = d.ai_by_symbol[i] || aiBase;
+      return {
+        symbol: a.symbol,
+        timeframe: a.timeframe,
+        strategy: (d.strategy && d.strategy.items && d.strategy.items[i % Math.max(1, d.strategy.items.length)] || {}).name || "ema_rsi",
+        strategy_enabled: false,
+        ready: false,
+        setup: false,
+        ai: { confidence: st.confidence, min_confidence: 0.6, gate: true },
+        blockers: [
+          { code: "kill", text: "The kill switch is armed", fix: "Turn it off in the header" },
+          { code: "no_strategy", text: "No strategy is enabled", fix: "Enable one in Strategies" },
+        ],
+        refusals: [{ reason: "kill_switch", count: 3 }],
+        when: "",
+        /* The next look is a countdown in the engine and arrives as finished
+           text; the desk prints it exactly as it came, in every language. A
+           numeral with its unit is the same in all three, which is the
+           honest shape for a demo - so it is not English prose with a
+           Persian translator's problem attached. */
+        next_eval: { text: "+7m " + a.timeframe },
+        resting: [],
+        console: [
+          { ts: new Date().toISOString(), level: "info", code: "read", message: a.symbol + " " + a.timeframe + " " + Math.round(st.confidence * 100) + "%" },
+          { ts: new Date().toISOString(), level: "warn", code: "gate", message: a.symbol + " " + Math.round(st.confidence * 100) + "% / 60%" },
+        ],
+      };
+    };
+    d.analysis = Object.assign(anFor(d.agents[0] || { symbol: "EURUSD", timeframe: "M15" }, 0), {
+      by_symbol: Object.fromEntries((d.agents || []).map((a, i) => [a.symbol, anFor(a, i)])),
     });
 
     // The engine publishes every strategy file that would not load, and the

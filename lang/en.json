@@ -256,7 +256,15 @@
       "strategy_says": "The strategy says",
       "desk_says": "The desk says",
       "waiting": "Waiting for the engine…",
-      "needs": "Needs"
+      "needs": "Needs",
+      "when_none": "The robot prices the next candle as it closes and takes a setup the moment one appears.",
+      "log_code": {
+        "read": "read",
+        "gate": "gate",
+        "block": "block",
+        "fault": "fault",
+        "retrain": "retrain"
+      }
     },
     "kill_title": "The kill switch is on",
     "kill_body": "Nothing on this page can lead to a trade while the kill switch is armed. The robot keeps reading the market, but no order will be sent and no signal will be acted on.",
@@ -268,7 +276,15 @@
     "learning_reason": "Learning: {have} of {need} complete candles so far.",
     "outlook_text": "{dir} on {tf} · confidence {conf} · {bull} up / {bear} down · {pattern} · {regime}",
     "no_pattern": "no pattern",
-    "unknown_regime": "regime unknown"
+    "unknown_regime": "regime unknown",
+    "patterns": {
+      "higher-low": "Higher low",
+      "lower-high": "Lower high",
+      "inside-bar": "Inside bar",
+      "engulfing": "Engulfing",
+      "doji": "Doji",
+      "pin-bar": "Pin bar"
+    }
   },
   "strategies": {
     "title": "Strategies",
