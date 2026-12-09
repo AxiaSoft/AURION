@@ -3463,6 +3463,14 @@ class CandleChart {
     for (let i = 0; i < rows.length; i++) {
       timeMap.set(barTime(rows[i].t), i);
     }
+    /* The bar the replay transport has stopped on belongs to the
+       playhead and to nothing else. A confirmed mark drawn there is
+       covered by the pointer, reads as part of it, and answers a hover
+       with a signal card the trader was not asking for - which is
+       exactly what was reported. It is not lost: step the replay on and
+       the bar stops being the head, and the mark is drawn like any
+       other. */
+    const headIdx = this.isReplaying() ? rows.length - 1 : -1;
     for (const sig of this.signals) {
       /* The bar's own time decides where this goes. The engine's
          index is numbered from the start of the window IT analysed,
@@ -3481,6 +3489,7 @@ class CandleChart {
         idx = Number(sig.index) - L.start;
       }
       if (idx < 0 || idx >= rows.length) continue;
+      if (idx === headIdx) continue;
       const row = rows[idx];
       if (!row) continue;
       const x = L.xOf(idx);
@@ -3560,14 +3569,14 @@ class CandleChart {
   }
 
   /**
-   * The replay playhead: one red triangle over the newest candle of
-   * the clip.
+   * The replay playhead: two red triangles bracketing the newest
+   * candle of the clip, above the high and below the low.
    *
    * Deliberately the whole of it. No label, because a word next to an
    * arrow on a chart is read as a side; no up/down colouring, for the
-   * same reason; no hit box, because there is nothing to interrogate.
-   * It points down at the bar the transport has reached, and that is
-   * the only thing it says.
+   * same reason - both ends are the replay red; no hit box, because
+   * there is nothing to interrogate. It points at the bar the
+   * transport has reached, and that is the only thing it says.
    */
   /** Is this chart showing a clip rather than the live series?
    *
@@ -3590,14 +3599,38 @@ class CandleChart {
     const row = rows[i];
     if (!row) return;
     const x = L.xOf(i);
-    const y = L.yOf(row.h) - 10;
     const ctx = this.ctx;
+    /* Both ends of the bar, in the one colour.
+     *
+     * Reported: on the replay head the arrow above the candle was the
+     * playhead's red and the one below it was a green BUY mark, and
+     * hovering either of them produced a signal card. Two different
+     * things were being drawn on top of each other - the pointer, and
+     * whatever confirmed mark happened to land on the last bar of the
+     * clip - and the trader read the pair as one control.
+     *
+     * So the head owns that bar: paintSignals leaves it alone while a
+     * replay is running (see the headIdx guard there), and the pointer
+     * brackets the candle in the replay red at both ends. No label, no
+     * up/down colouring and no hit box: it points at the bar the
+     * transport has reached and says nothing else about it. */
+    const red = chartTheme().down;
     ctx.save();
-    ctx.fillStyle = chartTheme().down;
+    ctx.fillStyle = red;
+    // Above the high, pointing down at the candle.
+    const yTop = L.yOf(row.h) - 10;
     ctx.beginPath();
-    ctx.moveTo(x, y + 8);
-    ctx.lineTo(x - 6, y - 2);
-    ctx.lineTo(x + 6, y - 2);
+    ctx.moveTo(x, yTop + 8);
+    ctx.lineTo(x - 6, yTop - 2);
+    ctx.lineTo(x + 6, yTop - 2);
+    ctx.closePath();
+    ctx.fill();
+    // Below the low, pointing up at it.
+    const yBot = L.yOf(row.l) + 10;
+    ctx.beginPath();
+    ctx.moveTo(x, yBot - 8);
+    ctx.lineTo(x - 6, yBot + 2);
+    ctx.lineTo(x + 6, yBot + 2);
     ctx.closePath();
     ctx.fill();
     ctx.restore();

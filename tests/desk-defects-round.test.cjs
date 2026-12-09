@@ -291,7 +291,14 @@ check("a pane showing something else is cleared rather than skipped",
   (() => {
     const i = APP.indexOf("function paintLiveSignals(");
     const b = APP.slice(i, APP.indexOf("\n}", i));
-    return i > 0 && /return \(k && reads\[k\]\) \|\| \[\]/.test(b)
+    /* The lookup is the pane's own series first, then anything held
+       for the same INSTRUMENT (the engine only publishes the interval
+       its strategies work on, and a companion pane opens one interval
+       up - see live-signalling.test.cjs). A pane on another market
+       still gets an empty list rather than being skipped. */
+    return i > 0 && /if \(k && reads\[k\]\) return reads\[k\]/.test(b)
+      && /key\.split\("\|"\)\[0\] !== want/.test(b)
+      && /return \[\];/.test(b)
       && /c\.setLiveSignals\(mine\(parts\[0\], parts\[1\]\)\)/.test(b);
   })(),
   "stale marks on the wrong market are worse than no marks");

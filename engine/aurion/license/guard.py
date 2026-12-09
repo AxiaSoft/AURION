@@ -39,6 +39,9 @@ FREEMIUM_LOCKED = (
     "prop",
     "scalping",
     "strategy_upload",
+    # A custom indicator is the trader's own code on the same terms as a
+    # custom strategy, so it sits behind the same line.
+    "indicator_upload",
     "telegram",
     "news",
     "chart_signals",

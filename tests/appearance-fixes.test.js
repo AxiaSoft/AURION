@@ -377,19 +377,27 @@ check("the editor hides what it cannot change, rather than greying it", () => {
   return "hidden, with a reason";
 });
 
-check("the typeface survives the hiding of the colour section", () => {
-  /* It lives inside the colours section in the markup, so the hiding has
-     to stop short of it or the one colour choice that IS allowed in light
-     mode disappears with the ones that are not. */
+check("the typeface and the candles survive the hiding of the colour section", () => {
+  /* They live inside the colours section in the markup, so the hiding has
+     to stop short of them or the choices that ARE allowed in light mode
+     disappear with the ones that are not. The hidden block now holds only
+     the panel and ink rows: it has to close before the candle heading. */
   const i = appJs.indexOf('id="set-theme-custom"');
   const card = appJs.slice(i, i + 7000);
   const hide = card.indexOf('<div${lightNow ? " hidden" : ""}>');
-  const close = card.indexOf("</div>", card.indexOf('id="col-warn"'));
+  const candles = card.indexOf('class="cndl-h"');
+  const close = card.lastIndexOf("</div>", candles);
   const font = card.indexOf('id="knob-font"');
-  if (!(hide > 0 && close > hide && font > close)) {
+  if (!(hide > 0 && candles > hide && close > hide)) {
+    throw new Error("the candle section is inside the block that light mode hides");
+  }
+  if (!(font > close)) {
     throw new Error("the typeface field is inside the block that light mode hides");
   }
-  return "outside the hidden block";
+  if (card.indexOf('colourRow("candle_up"') < close) {
+    throw new Error("the candle rows are still hidden on a light desk");
+  }
+  return "candles and typeface outside the hidden block";
 });
 
 check("switching the cut redraws the builder", () => {
