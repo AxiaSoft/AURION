@@ -91,7 +91,9 @@
     "upgrade": "ترقية الحساب",
     "about": "حول",
     "backtest": "الاختبار الخلفي",
-    "calendar": "التقويم"
+    "calendar": "التقويم",
+    "prop": "قواعد Prop",
+    "journal": "السجل"
   },
   "auth": {
     "title": "الدخول إلى AURION",

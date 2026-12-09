@@ -91,7 +91,9 @@
     "upgrade": "Account upgrade",
     "about": "About",
     "backtest": "Backtest",
-    "calendar": "Calendar"
+    "calendar": "Calendar",
+    "prop": "Prop Rules",
+    "journal": "Journal"
   },
   "auth": {
     "title": "Sign in to AURION",

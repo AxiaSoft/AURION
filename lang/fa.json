@@ -91,7 +91,9 @@
     "upgrade": "ارتقای حساب",
     "about": "درباره",
     "backtest": "بک‌تست",
-    "calendar": "تقویم"
+    "calendar": "تقویم",
+    "prop": "قوانین پراپ",
+    "journal": "ژورنال"
   },
   "auth": {
     "title": "ورود به AURION",
