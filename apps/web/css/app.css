@@ -1381,10 +1381,15 @@ input.is-locked{cursor:not-allowed}
   display:none;
   position:fixed;inset:0;z-index:70;
   border:0;padding:0;margin:0;
-  background:rgba(4,5,10,.56);
-  backdrop-filter:blur(calc(var(--blur, 18px) * 8 / 18));
-  -webkit-backdrop-filter:blur(calc(var(--blur, 18px) * 8 / 18));
+  /* Enough to push the desk back without hiding it: at 0.62 the header and
+     the cards still read as "behind", which is what a drawer is for. */
+  background:rgba(4,5,10,.62);
+  backdrop-filter:blur(calc(var(--blur, 18px) * 10 / 18)) saturate(90%);
+  -webkit-backdrop-filter:blur(calc(var(--blur, 18px) * 10 / 18)) saturate(90%);
+  opacity:0;
+  transition:opacity .28s var(--ease-out);
 }
+#desk.menu-open .nav-scrim.is-on, body.menu-open .nav-scrim.is-on{opacity:1}
 .nav-scrim[hidden]{display:none !important}
 
 .top{
@@ -1461,7 +1466,11 @@ html[dir="rtl"] .top-actions{justify-content:flex-start}
 @keyframes floaty{0%,100%{transform:translateY(0)}50%{transform:translateY(-4px)}}
 @keyframes toastIn{from{opacity:0;transform:translateY(-14px) scale(.96)}to{opacity:1;transform:none}}
 
-.grid{display:grid;gap:14px;min-width:0}
+/* One column rhythm for the whole desk. The counts were 14 in the grids,
+   18 in the stage padding and 22 in the cards, which makes every page a
+   slightly different density. These are the same three steps everywhere:
+   12 between rows of one thought, 18 between thoughts, 26 around the page. */
+.grid{display:grid;gap:18px;min-width:0}
 .g-4{grid-template-columns:repeat(4,minmax(0,1fr))}
 .g-3{grid-template-columns:repeat(3,minmax(0,1fr))}
 .g-2{grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -1472,8 +1481,10 @@ html[dir="rtl"] .top-actions{justify-content:flex-start}
 .card{
   background:linear-gradient(180deg, rgb(var(--s7) / .62), rgb(var(--s4) / .5));
   border:1px solid var(--line);
-  border-radius:var(--r);
-  padding:16px 16px 14px;
+  border-radius:20px;
+  /* 18px, the same step as the grid gap: a card's own margin should not be
+     a third number nobody chose. */
+  padding:18px;
   box-shadow:0 10px 40px rgba(0,0,0,.22);
   backdrop-filter:blur(calc(var(--blur, 18px) * 18 / 18)) saturate(130%);
   -webkit-backdrop-filter:blur(calc(var(--blur, 18px) * 18 / 18)) saturate(130%);
@@ -1673,24 +1684,36 @@ tr:hover td{background:rgb(var(--wash) / .02)}
       "top"
       "stage";
   }
+  /* The open drawer is a sheet, not the rail slid sideways.
+
+     Two faults came from treating it as the rail. It was translucent enough
+     (62%) to read the page through it, and it began at the very top of the
+     window under a header that is 38% opaque - so the bar showed through the
+     first rows of the menu and the two surfaces stacked into mud. And it had
+     no edge of its own: the same border and the same tint as the panels it
+     covered, which is why it read as "the menu went behind the header".
+
+     So: nearly opaque, its own blur, a real shadow, and it starts UNDER the
+     bar - which is also the honest geometry, because the menu button that
+     opened it lives there. */
   .nav{
     position:fixed;
-    inset-block:0;
+    inset-block:var(--top) 0;
     inset-inline-start:0;
     inset-inline-end:auto;
     width:var(--drawer);
     max-width:100%;
-    height:100dvh;
+    height:calc(100dvh - var(--top));
     z-index:80;
     grid-area:unset;
     transform:translateX(-104%);
     transition:transform .32s var(--ease-out), box-shadow .32s;
-    border-inline-end:1px solid var(--line);
+    border-inline-end:1px solid rgb(var(--wash) / .14);
     border-top:0;
-    background:rgb(var(--s2) / .78);
-    backdrop-filter:blur(calc(var(--blur, 18px) * 28 / 18)) saturate(150%);
-    -webkit-backdrop-filter:blur(calc(var(--blur, 18px) * 28 / 18)) saturate(150%);
-    padding:max(18px, var(--safe-t)) 12px max(18px, var(--safe-b));
+    background:rgb(var(--s2) / .97);
+    backdrop-filter:blur(calc(var(--blur, 18px) * 30 / 18)) saturate(170%);
+    -webkit-backdrop-filter:blur(calc(var(--blur, 18px) * 30 / 18)) saturate(170%);
+    padding:18px 12px max(18px, var(--safe-b));
     box-shadow:none;
     overflow-x:hidden;
     overflow-y:auto;
@@ -1698,7 +1721,7 @@ tr:hover td{background:rgb(var(--wash) / .02)}
     justify-content:flex-start;
   }
   html[dir="rtl"] .nav{transform:translateX(104%)}
-  #desk.menu-open .nav{
+  #desk.menu-open .nav, body.menu-open .nav{
     transform:none;
     box-shadow:28px 0 70px rgba(0,0,0,.5);
   }
@@ -2990,21 +3013,27 @@ body.st-page-open{overflow:hidden}
   grid-template-rows:minmax(0,1fr);
   grid-template-areas:"nav stage";
 }
+/* The bar is opaque now, and deliberately so.
+   It was 78% - enough that a sheet starting underneath it could be read
+   THROUGH the bar, which is what "the menu goes behind the header" looked
+   like. A header is the edge of the work area; it does not need to show the
+   work. The blur stays for the skins that put something behind it. */
 .top{
   position:absolute;
   top:0;
   inset-inline-start:var(--nav);
   inset-inline-end:0;
   z-index:60;
-  background:rgb(var(--s2) / .78);
-  backdrop-filter:blur(calc(var(--blur, 18px) * 18 / 18)) saturate(140%);
-  -webkit-backdrop-filter:blur(calc(var(--blur, 18px) * 18 / 18)) saturate(140%);
+  background:rgb(var(--s2) / .97);
+  backdrop-filter:blur(calc(var(--blur, 18px) * 22 / 18)) saturate(150%);
+  -webkit-backdrop-filter:blur(calc(var(--blur, 18px) * 22 / 18)) saturate(150%);
   border-bottom:1px solid var(--line);
+  box-shadow:0 1px 0 rgb(var(--wash) / .04), 0 10px 26px -18px rgb(0 0 0 / .6);
 }
 .stage{
-  padding-top:calc(var(--top) + 12px);
+  padding-top:calc(var(--top) + 18px);
   padding-bottom:max(36px, var(--safe-b));
-  scroll-padding-top:calc(var(--top) + 8px);
+  scroll-padding-top:calc(var(--top) + 12px);
 }
 @media (max-width:1200px){
   #desk{

@@ -4021,7 +4021,20 @@ function setMenu(open) {
     btn.setAttribute("aria-expanded", on ? "true" : "false");
     btn.setAttribute("aria-label", I18N.t("common.menu"));
   }
-  if (scrim) scrim.hidden = !on;
+  /* The scrim fades rather than snapping: `hidden` removes it from the
+     cascade, so it is un-hidden first and only `hidden` again once the
+     drawer has finished closing. Snapping it made the dim disappear a frame
+     before the sheet did, which read as the menu flickering. */
+  if (scrim) {
+    if (on) {
+      scrim.hidden = false;
+      requestAnimationFrame(() => scrim.classList.add("is-on"));
+    } else {
+      scrim.classList.remove("is-on");
+      const done = () => { if (!document.body.classList.contains("menu-open")) scrim.hidden = true; };
+      setTimeout(done, 300);
+    }
+  }
   if (nav) {
     nav.setAttribute("aria-hidden", isCompactNav() && !on ? "true" : "false");
     // Open at the top. On a phone the rail keeps its scroll position while it
