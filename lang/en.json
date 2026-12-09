@@ -816,11 +816,8 @@
     "mt5_account_sub": "Where MetaTrader is, and which account the desk trades.",
     "appearance_sub": "appearance and display",
     "shared_with_classic": "SHARED WITH CLASSIC DESK",
-    "theme_hint2": "Auto follows the system; Light and Dark pin it. Stored in aurion.theme.",
-    "glass_hint2": "Off falls back to flat surfaces everywhere - stored in aurion.glass.",
-    "perf_hint2": "Drops backdrop blur and refraction on weaker GPUs - stored in aurion.perf.",
-    "lang_hint2": "Reloads the desk with the matching pack (RTL for FA/AR) - aurion.lang.",
-    "shared_note": "These are the same keys the classic desk reads before first paint; the choice is honoured by both builds and persists across reloads."
+    "shared_note": "These are the same keys the classic desk reads before first paint; the choice is honoured by both builds and persists across reloads.",
+    "theme_hint": "Auto follows the system; Light and Dark pin it. Stored in aurion.theme."
   },
   "style": {
     "title": "Trade model",
