@@ -71,6 +71,43 @@ overlay), not on the classic desk's `#stage`. Artifact names are stable
   is network-first, so returning visitors converge immediately.
 - `npm test` exit 0 (all suites green) on the tip of the branch.
 
+## React app - what is actually wired (2026-12-09, honest)
+
+The React desktop is no longer only a static showcase. It is wired to the
+same contracts as the classic desk:
+
+- Routing: hash route (`#/command|charts|prop|journal|settings`), seeded from
+  and persisted to `aurion.view` - the key the classic desk reads on boot.
+- Backend probe on mount: `GET /api/health` then `GET /api/meta`, then
+  `GET /api/snapshot`. On a backend-served install (the real product) the
+  hero card shows the LIVE account: equity, balance, P/L, margin free,
+  margin, leverage, login, broker, server. On GitHub Pages (no backend) it
+  keeps labelled SAMPLE data and the chip reads PAGES DEMO - SAMPLE DATA.
+- Write-back: `POST /api/profile/settings {last_view, symbol, timeframe}`
+  debounced 900 ms, only when a token exists - mirrors classic show().
+- Settings view (real, shared): Theme Auto/Light/Dark -> `aurion.theme` +
+  resolved `<html data-theme>`; Liquid Glass on/off -> `aurion.glass` +
+  `data-glass`; Fast rendering tier -> `aurion.perf` + `data-perf`; Language
+  EN/FA/AR -> `aurion.lang` (+ `<html lang>`); all applied without reload and
+  shared with the classic desk on its next boot.
+- ASCII-clean bundle (`no-emoji` compatible), glisse `Glass/Button/Switch/
+  SegmentedControl/Progress/ScrollArea`, `--lg-*` mapped onto the AURION
+  palette, `glisse/styles.css` bundled.
+- Hooks on the host element (`data-mark`, `data-classic-url`) let the same
+  bundle serve the root page and the embedded overlay in the desk.
+
+Not yet ported (each still served, intact, by the classic desk behind the
+React chrome - zero functionality removed): the licence gate + welcome, EA
+chart workspace, journal, backtest pipeline + PDF, prop rule engine UI,
+strategy/indicator editors, calendar/events, billing/upgrade screens, the
+eight-section Settings sheet (React ships appearance + display section only),
+i18n strings for every React string (until ported, the React chrome ships
+English labels; lang key is honoured, the strings are not yet translated).
+
+Feature parity status: NOT met. The public Pages URL renders the React
+desktop; feature parity (Phases 3, 5 fully, 6 fully, 8, 11) is pending and is
+tracked in docs/MIGRATION_COMPLETE_INVENTORY.md, Phase 11/12 section.
+
 ## Build / test procedure
 
 ```bash
