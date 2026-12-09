@@ -272,8 +272,8 @@ check("the page states the language and the file extension", () => {
 });
 
 check("there is a template, and it is Python with a .py extension", () => {
-  const tpl = path.join(ROOT, "engine", "indicators", "template.py");
-  if (!fs.existsSync(tpl)) throw new Error("engine/indicators/template.py does not ship");
+  const tpl = path.join(ROOT, "engine", "aurion", "indicators", "template.py.txt");
+  if (!fs.existsSync(tpl)) throw new Error("the packaged indicator template does not ship");
   const text = fs.readFileSync(tpl, "utf8");
   for (const token of ["NAME", "TITLE", "PANE", "PARAMS", "PLOTS", "def calc("]) {
     if (!text.includes(token)) throw new Error("the template does not declare " + token);
@@ -312,6 +312,27 @@ check("a custom indicator is premium, exactly like a custom strategy", () => {
   if (!/"indicator_upload",/.test(guard)) throw new Error("the engine does not lock it in freemium");
   const server = fs.readFileSync(path.join(ROOT, "engine", "aurion", "api", "server.py"), "utf8");
   if (!/feature\("indicator_upload"\)/.test(server)) throw new Error("the upload endpoint is not gated");
+  return true;
+});
+
+check("the template reaches an existing desk by update alone", () => {
+  /* Reported: "make the indicator template arrive with an update, not
+     with a reinstall." It lived in engine/indicators, which the updater
+     ships from neither channel - that folder is where the trader's own
+     files go. The product's copy is now inside engine/aurion, which
+     every update delivers, and the engine lays it back down in the
+     working folder on startup. */
+  const gh = fs.readFileSync(path.join(ROOT, "backend", "src", "github-update.js"), "utf8");
+  const dirs = gh.split("const INCLUDE_DIRS = [")[1].split("]")[0];
+  if (!dirs.includes('"engine/aurion"')) throw new Error("the package is not shipped");
+  const store = fs.readFileSync(path.join(ROOT, "engine", "aurion", "indicators", "store.py"), "utf8");
+  if (!/PACKAGED_TEMPLATE = Path\(__file__\)/.test(store)) {
+    throw new Error("the template is not read from inside the package");
+  }
+  if (!/def heal_template/.test(store)) throw new Error("nothing refreshes the copy on disk");
+  if (fs.existsSync(path.join(ROOT, "engine", "indicators", "template.py.in"))) {
+    throw new Error("a second canonical copy has appeared");
+  }
   return true;
 });
 

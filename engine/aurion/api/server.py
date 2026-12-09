@@ -52,6 +52,18 @@ async def _lifespan(_: FastAPI) -> AsyncIterator[None]:
         heal_packaged_files()
     except Exception:
         pass
+    try:
+        # The indicator template, laid back down in the working folder
+        # from the copy inside the package. This is what makes a new
+        # template arrive with an UPDATE rather than with a reinstall:
+        # the updater ships engine/aurion and nothing under
+        # engine/indicators, which is the trader's own folder.
+        _indicator_store()
+    except Exception:
+        # A template that could not be written costs the trader the
+        # convenience copy; the download button reads the packaged file
+        # directly and still works. It must never stop the engine.
+        pass
     await trader.start()
     yield
     await trader.stop()
