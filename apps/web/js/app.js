@@ -20718,6 +20718,9 @@ function cellReplay(n, cmd, value) {
     if (cv._rep && cv._rep.timer) clearInterval(cv._rep.timer);
     cv._rep = null;
     if (foot) { foot.hidden = true; foot.innerHTML = ""; }
+    /* Off the clip, so the pane goes back to drawing the live
+       market's forming marks instead of the replay playhead. */
+    if (typeof cv._splitChart.setReplayHead === "function") cv._splitChart.setReplayHead(false);
     if (all.length) cv._splitChart.setBars(all);
     markCellReplayButton(n, false);
   };
@@ -20728,6 +20731,11 @@ function cellReplay(n, cmd, value) {
        step through, recent enough that the trader recognises where
        they are. */
     cv._rep = { at: Math.floor(all.length * 0.66), speed: 1, timer: 0 };
+    /* A pane is replayed by being handed a growing prefix of its own
+       bars rather than by the chart holding a window, so it has to be
+       TOLD it is replaying - otherwise the newest bar of the clip is
+       marked up as if it were the live candle. */
+    if (typeof cv._splitChart.setReplayHead === "function") cv._splitChart.setReplayHead(true);
     markCellReplayButton(n, true);
     paintCellReplay(n);
     return;
@@ -20777,6 +20785,8 @@ function cellReplay(n, cmd, value) {
      one, which is exactly the sort of difference that made the two
      players feel like two products. */
   if (cmd === "rewind") cv._rep.at = 1;
+  /* And its mirror: the newest candle in the window. */
+  if (cmd === "end") cv._rep.at = all.length - 1;
   if (cmd === "seek") cv._rep.at = Math.max(1, Math.min(all.length - 1, Number(value) || 1));
   /* A date, not a bar number: the first bar on or after the day
      chosen, and the nearest end when the window does not reach it. */
@@ -20821,6 +20831,16 @@ function paintCellReplay(n) {
     if (clock) { clock.textContent = when.slice(11, 16) || "--:--"; clock.title = when; }
     const count = strip.querySelector(".tvr-count");
     if (count) count.textContent = `${st.at + 1} / ${all.length}`;
+    const bubble = strip.querySelector(".tvr-bubble > b");
+    if (bubble) bubble.textContent = (when.slice(5, 10) + " " + (when.slice(11, 16) || "--:--")).trim();
+    /* Rewritten from the template the builder left on the element,
+       so the sentence is the pack's and not a regex over a language
+       this file knows nothing about. */
+    const bubbleN = strip.querySelector(".tvr-bubble > i");
+    if (bubbleN) {
+      bubbleN.textContent = String(bubbleN.dataset.tpl || "{n} / {t}")
+        .replace("{n}", String(st.at + 1)).replace("{t}", String(all.length));
+    }
     const seek = strip.querySelector(".tvr-seek");
     if (seek && document.activeElement !== seek) seek.value = String(st.at);
     const scrub = strip.querySelector(".tvr-scrub");

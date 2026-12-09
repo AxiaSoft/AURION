@@ -256,24 +256,104 @@ check("every key keeps its size",
    below it." The track was given the input's full height and the
    thumb pushed into it with a hand-computed margin, on top of the
    centring the browser had already done. */
-/* Re-reported, and the construction was the cause. The track had been
-   given the height of the BAR and the thumb pulled back onto it with
-   a hand-computed negative margin - which only holds in a browser
-   that aligns the thumb to the top of its track, and is applied
-   twice in one that centres it. Now: the runnable track is the full
-   height of the input, both engines centre the thumb on it, and the
-   painted trail is drawn on that same centre line. No arithmetic. */
-check("the runnable track is the full height of the input",
-  /::-webkit-slider-runnable-track \{[\s\S]{0,80}block-size: 22px/.test(TVCSS)
-  && /::-moz-range-track \{[\s\S]{0,80}block-size: 22px/.test(TVCSS),
-  "a 4px track leaves the thumb to be positioned by hand");
-check("and no thumb is positioned by hand any more",
-  ![...TVCSS.matchAll(/\.tvr-(?:scrub|seek)[^{}]*\{[^}]*\}/g)]
-    .some((m) => /margin-block-start:/.test(m[0])),
-  "a hand-computed offset is the bug, in either direction");
+/* Reported again, the other way: the construction that had been
+   replaced was the one whose circle sat correctly on the bar, so it
+   is back. A 4px runnable track, centred in the 22px input by the
+   browser, and the thumb pulled back by half the difference between
+   the two. The two fixes that were real - the panel stylesheet's
+   `margin-block` on the trail and the `transition: width` on its
+   fill - stay removed. */
+check("the runnable track is the height of the bar, not of the input",
+  /::-webkit-slider-runnable-track \{[\s\S]{0,80}block-size: 4px/.test(TVCSS)
+  && /::-moz-range-track \{[\s\S]{0,80}block-size: 4px/.test(TVCSS));
+check("and the thumb is pulled back by half the difference",
+  /::-webkit-slider-thumb \{[\s\S]{0,200}margin-block-start: -4px/.test(TVCSS),
+  "(4 - 12) / 2 = -4");
+check("the phone's bigger thumb uses the same construction",
+  /margin-block-start: -6px;/.test(TVCSS),
+  "(4 - 16) / 2 = -6");
 check("the trail is drawn on that same centre line",
   /\.tvr-scrub \.tvr-track \{[^}]*inset-block-start: 9px/.test(TVCSS),
   "9px + half of its 4px = 11px = half of 22px");
+check("and neither of the two real faults came back with it",
+  !/\.tvr-track \{[^}]*margin-block:/.test(TVCSS)
+  && !/\.tvr-track > i \{[^}]*transition: width/.test(TVCSS),
+  "a transition on the fill is the line arriving after the thumb");
+
+/* ---- the rest of the round ---------------------------------------- */
+
+check("there is a key for the last candle, opposite the one for the first",
+  /data-replay="end"|"end", tt\("chart.replay_end_key"/.test(TOOLS)
+  || /key\("end"/.test(TOOLS));
+
+check("nothing on the strip is sized by the text in it",
+  /\.tvr-strip \.tvr-at-s \{[^}]*min-inline-size:/.test(TVCSS)
+  && /\.tvr-strip \.tvr-count \{[^}]*min-inline-size:/.test(TVCSS)
+  && /\.tvr-strip \.tvr-speed-chip \{[^}]*inline-size: 46px/.test(TVCSS)
+  && /\.tvr-strip \.tvr-date \.dt-btn \{[^}]*min-inline-size: 112px/.test(TVCSS),
+  "the clock, the count, the speed chip and the date all used to be "
+  + "shrink-to-fit, so the scrubber moved as their text changed");
+
+check("the strip narrows by its own pane, not by the window",
+  /\.tv-cell-foot \{[^}]*container-type: inline-size/.test(TVCSS)
+  && /@container tvrfoot \(max-width: 380px\)/.test(TVCSS),
+  "a quarter-split footer is 300px wide on a 1400px screen");
+
+/* ---- driven, because every one of these read fine in the source --- */
+if (LIVE) {
+  const { win, chart, UI } = LIVE;
+  const total = chart.startReplay("2026-01-01", "2026-01-01T23:59:59");
+  check("the clip is a window of the series", total > 10, total + " bars");
+
+  /* The key that goes to the end. It is built by the shared builder,
+     so it is on both transports or on neither. */
+  const strip = win.document.createElement("div");
+  strip.innerHTML = UI.replayBarHtml({
+    at: 3, total, time: "2026-01-01T00:03:00", playing: false, speed: 1,
+    attr: (cmd) => `data-replay="${cmd}"`,
+  });
+  const keys = [...strip.querySelectorAll("[data-replay]")].map((b) => b.dataset.replay);
+  check("the transport offers a key for the last candle",
+    keys.includes("end"), keys.join(" "));
+  check("...on the far side of play from the one for the first",
+    keys.indexOf("end") > keys.indexOf("play")
+    && keys.indexOf("rewind") < keys.indexOf("play"),
+    keys.join(" "));
+
+  chart.seekReplay(0);
+  chart.seekReplay(Math.max(0, total - 1));
+  check("seeking to the end lands on the last candle of the clip",
+    chart.replayState().at === total - 1, String(chart.replayState().at));
+
+  /* The playhead. A replaying chart must not draw the live market's
+     buy/sell marks on the newest bar of a clip from last week. */
+  chart.setLiveSignals([{ side: "buy", time: chart.replayState().time, price: 1 }]);
+  const calls = [];
+  const realFill = chart.ctx.fillText;
+  chart.ctx.fillText = (...a) => { calls.push(String(a[0])); if (realFill) realFill.apply(chart.ctx, a); };
+  chart.draw();
+  chart.ctx.fillText = realFill;
+  check("no BUY, SELL or FORMING is written on the replayed candle",
+    !calls.some((t) => /BUY|SELL|FORMING/i.test(t)),
+    calls.filter((t) => /BUY|SELL|FORMING/i.test(t)).join(",") || "none");
+  check("and the chart knows it is replaying, so it draws the head instead",
+    chart.isReplaying() === true);
+  chart.setLiveSignals([]);
+  chart.stopReplay();
+  check("a pane driven from outside can say the same",
+    (() => {
+      chart.setReplayHead(true);
+      const on = chart.isReplaying();
+      chart.setReplayHead(false);
+      return on === true && chart.isReplaying() === false;
+    })(),
+    "a companion pane is replayed by being handed a growing prefix");
+}
+
+check("the scrubber's bubble says what its number is",
+  /\.tvr-bubble > i/.test(TVCSS) && /replay_bubble/.test(TOOLS),
+  "a bare 13:45 over a progress bar could be the time, the elapsed "
+  + "time or the time left");
 
 check("the row is grouped rather than evenly spaced",
   /\.tvr-strip > \.tvr-read::before/.test(TVCSS)

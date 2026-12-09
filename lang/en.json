@@ -1948,6 +1948,8 @@
     "replay_fwd": "Next candle",
     "replay_back": "Previous candle",
     "replay_rewind": "Back to the start",
+    "replay_end_key": "To the last candle",
+    "replay_bubble": "bar {n} of {t}",
     "replay_seek": "Replay position",
     "replay_date": "Jump to a date",
     "replay_speed": "Speed",

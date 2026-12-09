@@ -1948,6 +1948,8 @@
     "replay_fwd": "کندل بعدی",
     "replay_back": "کندل قبلی",
     "replay_rewind": "بازگشت به ابتدا",
+    "replay_end_key": "به آخرین کندل",
+    "replay_bubble": "کندل {n} از {t}",
     "replay_seek": "موقعیت بازپخش",
     "replay_date": "پرش به تاریخ",
     "replay_speed": "سرعت",

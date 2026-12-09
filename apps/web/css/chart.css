@@ -1865,9 +1865,8 @@ html:fullscreen body { background: var(--bg) }
   .tvr-strip .tvr-key.is-main { inline-size: 40px; block-size: 40px }
   /* A 16px thumb on the same 4px track: (4 - 16) / 2 = -6. */
   .tvr-scrub .tvr-seek::-webkit-slider-thumb {
-    /* No margin: the track is the full height of the input and both
-       engines centre the thumb on it. */
-    inline-size: 16px; block-size: 16px;
+    /* A 16px thumb on the same 4px track: (4 - 16) / 2 = -6. */
+    inline-size: 16px; block-size: 16px; margin-block-start: -6px;
   }
   .tvr-scrub .tvr-seek::-moz-range-thumb { inline-size: 16px; block-size: 16px }
   /* The trail is inset by half a thumb, so that number moves with it. */
@@ -3137,6 +3136,18 @@ html[data-glass="off"] .tv-rail { background: none }
   flex: none;
   border-block-start: 1px solid rgb(255 255 255 / .07);
   background: rgb(var(--s8) / .4);
+  /* ---- the strip answers to its PANE, not to the window ----------
+     Reported: the replay transport is not responsive in the smaller
+     windows of an arrangement. It was not: every rule that dropped a
+     cluster was a @media query, and a four-way split puts a 300px
+     footer on a 1400px screen - so the strip kept the badge, the
+     date, the day and the "left" count in a quarter of the room and
+     overflowed. This makes the footer a query container; the rules
+     under "what goes first as the row narrows" ask it how wide IT
+     is, so one pane can be in its narrowest form while the pane
+     beside it is in its widest. */
+  container-type: inline-size;
+  container-name: tvrfoot;
 }
 .tv-cell-foot[hidden] { display: none }
 /* The transport itself is one component with one stylesheet, further
@@ -3588,11 +3599,19 @@ html[data-glass="off"] .tv-rail { background: none }
 /* The bubble names the bar you are about to land on, so a drag can be
    aimed before it is let go. Shown on hover and while dragging only -
    a label that is always up is a label nobody reads. */
+/* ---- and it says what it is ----------------------------------------
+   Reported: "I do not understand the 13:45 inside the replay
+   progress bar." Fair: a bare clock floating over a scrubber could
+   be the time of day, the elapsed time, or how long is left. It now
+   carries the date with it and, under that, which bar of how many -
+   the same two registers as the readout, so the bubble and the row
+   can be checked against each other at a glance. */
 .tvr-scrub .tvr-bubble {
-  position: absolute; inset-block-end: calc(100% + 2px);
-  inset-inline-start: clamp(0px, calc(var(--tvr-at) - 20px), calc(100% - 40px));
-  inline-size: 40px; text-align: center;
-  padding: 2px 0; border-radius: 5px;
+  position: absolute; inset-block-end: calc(100% + 4px);
+  inset-inline-start: clamp(0px, calc(var(--tvr-at) - 46px), calc(100% - 92px));
+  inline-size: 92px; text-align: center;
+  display: grid; gap: 1px;
+  padding: 3px 0; border-radius: 6px;
   background: var(--tvr-red); color: var(--on-bad, #06131a);
   font-size: 10px; font-weight: 700;
   font-variant-numeric: tabular-nums;
@@ -3600,6 +3619,22 @@ html[data-glass="off"] .tv-rail { background: none }
   opacity: 0; transform: translateY(3px);
   transition: opacity var(--dur-1, .12s) var(--ease-1),
               transform var(--dur-1, .12s) var(--ease-1);
+}
+.tvr-scrub .tvr-bubble > b { font-size: 10.5px; line-height: 1.1 }
+.tvr-scrub .tvr-bubble > i { font-style: normal; font-size: 9px; opacity: .85 }
+/* The little tail, so it is read as pointing at the thumb rather
+   than as a chip parked above the bar. */
+.tvr-scrub .tvr-bubble::after {
+  content: ""; position: absolute;
+  inset-block-start: 100%;
+  /* Centred under the bubble rather than chased along it: --tvr-at is
+     a share of the SCRUBBER, and a percentage inside this element
+     would resolve against the bubble instead. The bubble is centred
+     on the thumb everywhere except the last half-bubble at each end,
+     which is the one place a tail a few pixels off is unreadable
+     anyway. */
+  inset-inline-start: calc(50% - 4px);
+  border: 4px solid transparent; border-block-start-color: var(--tvr-red);
 }
 .tvr-scrub:hover .tvr-bubble,
 .tvr-scrub:focus-within .tvr-bubble { opacity: 1; transform: none }
@@ -3617,29 +3652,27 @@ html[data-glass="off"] .tv-rail { background: none }
  * on the line, it is above it, and it is not in step with it - I drag
  * it and the line arrives later."
  *
- * Three separate mistakes, and this is the last of them. The other
- * two were the panel stylesheet that was still in this file: it put
- * `margin-block: 8px 2px` on `.tvr-track`, which pushed the painted
- * trail eight pixels below the circle, and `transition: width .15s`
- * on its fill, which is literally the line arriving later than the
- * thumb. Both are deleted.
+ * Three mistakes were found. Two of them were real and are still
+ * fixed: the panel stylesheet that put `margin-block: 8px 2px` on
+ * `.tvr-track`, which pushed the painted trail eight pixels below the
+ * circle, and `transition: width .15s` on its fill, which is
+ * literally the line arriving later than the thumb. Both stay
+ * deleted.
  *
- * This third one was the construction here. The track was given the
- * height of the BAR (4px) and the thumb pulled back onto it with a
- * hand-computed negative margin - which only holds in a browser that
- * aligns the thumb to the top of the track, and is doubly applied in
- * one that centres it.
- *
- * So: no arithmetic. The runnable track is the full height of the
- * input, both engines centre a thumb on their track box, and the
- * painted trail is drawn on that same centre line (9px + half of its
- * 4px = 11px = half of 22px). Nothing here has to be re-derived when
- * a size changes. */
+ * The third was not a mistake. This construction - a 4px runnable
+ * track, the browser centring it in the 22px input, and the thumb
+ * pulled back by half the difference between the two - was reported
+ * as having had the circle in the right place, and the rewrite that
+ * replaced it with a 22px track was reported as worse. So it is back
+ * as it was: 4px track, 12px thumb, -4px, and the overlay trail on
+ * the same centre line (9px + half of 4 = 11px = half of 22px).
+ * A size change here means re-deriving that one number, which is the
+ * price of a construction that is known to look right. */
 .tvr-scrub .tvr-seek::-webkit-slider-runnable-track {
-  background: transparent; block-size: 22px; border: 0;
+  background: transparent; block-size: 4px; border: 0;
 }
 .tvr-scrub .tvr-seek::-moz-range-track {
-  background: transparent; block-size: 22px; border: 0;
+  background: transparent; block-size: 4px; border: 0;
 }
 /* box-sizing because the border is part of the circle: without it a
    12px thumb with a 2px border paints as 16px and no longer matches
@@ -3647,7 +3680,7 @@ html[data-glass="off"] .tv-rail { background: none }
 .tvr-scrub .tvr-seek::-webkit-slider-thumb {
   appearance: none; -webkit-appearance: none;
   box-sizing: border-box;
-  inline-size: 12px; block-size: 12px;
+  inline-size: 12px; block-size: 12px; margin-block-start: -4px;
   border-radius: 50%; border: 2px solid var(--tvr-red);
   background: var(--surface-floating); box-shadow: 0 1px 4px rgb(0 0 0 / .4);
   transition: transform var(--dur-1, .12s) var(--ease-1);
@@ -3673,7 +3706,20 @@ html[data-glass="off"] .tv-rail { background: none }
   line-height: 1.15; flex: none;
   font-variant-numeric: tabular-nums;
 }
-.tvr-strip .tvr-at-s { font-size: 12.5px; font-weight: 700 }
+/* ---- a cell is sized by the row, never by what is written in it ----
+ *
+ * Reported twice over, for the readout and for the options under the
+ * chart: the strip changes size as its text changes. It did - every
+ * one of these was shrink-to-fit, so the clock going from 9:05 to
+ * 13:45, the count rolling past ten, the speed chip swapping 1x for
+ * 0.5x and the date picker taking a longer month all moved the
+ * scrubber sideways under the trader's pointer. Each is given the
+ * room for its widest value and told to keep it, in ch units so the
+ * reservation follows the font rather than a pixel guess. */
+.tvr-strip .tvr-at-s {
+  font-size: 12.5px; font-weight: 700;
+  min-inline-size: 5ch; text-align: end;
+}
 .tvr-strip .tvr-sub {
   display: flex; align-items: center; gap: 5px;
   font-size: 9.5px; color: var(--faint);
@@ -3686,14 +3732,20 @@ html[data-glass="off"] .tv-rail { background: none }
   background: currentColor; opacity: .45;
   vertical-align: -1px;
 }
-.tvr-strip .tvr-left { color: var(--muted) }
+.tvr-strip .tvr-day { min-inline-size: 5ch; text-align: end }
+.tvr-strip .tvr-count { min-inline-size: 9ch; text-align: end }
+.tvr-strip .tvr-left { color: var(--muted); min-inline-size: 7ch; text-align: end }
+.tvr-strip .tvr-read { min-inline-size: 118px }
 
 /* ---- 5. the knobs, then the way out ---------------------------------
    Speed is one chip that cycles, not five buttons competing with the
    transport for the eye. */
 .tvr-strip .tvr-speed-chip {
   flex: none;
-  min-inline-size: 38px; block-size: 24px; padding: 0 7px;
+  /* Fixed, not a minimum: "0.5x" is wider than "1x" and the chip
+     cycles between them on every press. */
+  inline-size: 46px; block-size: 24px; padding: 0;
+  text-align: center;
   border: 1px solid var(--line); border-radius: 999px;
   background: rgb(var(--s8) / .5); color: var(--ink);
   font: inherit; font-size: 11px; font-weight: 650;
@@ -3708,7 +3760,9 @@ html[data-glass="off"] .tv-rail { background: none }
 .tvr-strip .tvr-date { flex: none }
 .tvr-strip .tvr-date .dt-btn {
   block-size: 26px; padding: 0 8px; font-size: 11px;
-  min-inline-size: 0; max-inline-size: 132px;
+  /* One width for every date it can show, for the same reason. */
+  inline-size: 112px; min-inline-size: 112px; max-inline-size: 112px;
+  justify-content: center; overflow: hidden; white-space: nowrap;
 }
 .tvr-strip .tvr-exit { margin-inline-start: 2px }
 .tvr-strip .tvr-exit:hover { background: rgb(var(--tvr-red-rgb) / .16); color: var(--tvr-red) }
@@ -3718,12 +3772,51 @@ html[data-glass="off"] .tv-rail { background: none }
    badge's word (the dot stays, because the warning is the point),
    then the date, then the day, then the count. The transport and the
    scrubber never go. */
-@media (max-width: 1100px) {
+@container tvrfoot (max-width: 900px) {
   .tvr-strip .tvr-left { display: none }
+  .tvr-strip .tvr-read { min-inline-size: 86px }
 }
-@media (max-width: 1000px) {
+@container tvrfoot (max-width: 760px) {
   .tvr-strip .tvr-mode b { display: none }
   .tvr-strip .tvr-mode { padding-inline: 8px }
+}
+@container tvrfoot (max-width: 560px) {
+  /* The date is the first whole control to go: the scrubber lands on
+     any bar in the window, so it is the slower way to do the same
+     thing. */
+  .tvr-strip .tvr-date { display: none }
+}
+@container tvrfoot (max-width: 380px) {
+  .tvr-strip .tvr-day { display: none }
+  .tvr-strip .tvr-read { min-inline-size: 64px }
+  /* A quarter-stage pane. What is left is the warning dot, the keys
+     and the scrubber - move it, see where you are, get out. */
+  .tvr-strip { gap: 4px; padding-inline: 6px }
+  .tvr-strip > .tvr-scrub,
+  .tvr-strip > .tvr-read,
+  .tvr-strip > .tvr-speed-chip { margin-inline-start: 6px }
+  .tvr-strip > .tvr-read::before,
+  .tvr-strip > .tvr-speed-chip::before { margin-inline-start: -6px }
+  .tvr-strip .tvr-mode { padding-inline: 0; border: 0; background: none }
+  .tvr-strip .tvr-count { display: none }
+  .tvr-strip .tvr-key { inline-size: 24px; block-size: 24px;
+    min-inline-size: 24px; min-block-size: 24px;
+    max-inline-size: 24px; max-block-size: 24px }
+  .tvr-strip .tvr-key.is-main { inline-size: 28px; block-size: 28px;
+    min-inline-size: 28px; min-block-size: 28px;
+    max-inline-size: 28px; max-block-size: 28px }
+  .tvr-strip .tvr-key svg { inline-size: 13px; block-size: 13px }
+  .tvr-strip .tvr-speed-chip { inline-size: 40px; font-size: 10px }
+  .tvr-scrub { flex: 1 1 60px; min-inline-size: 56px }
+}
+/* A browser without container queries keeps the old window-keyed
+   behaviour rather than a strip that never narrows at all. */
+@supports not (container-type: inline-size) {
+  @media (max-width: 1100px) { .tvr-strip .tvr-left { display: none } }
+  @media (max-width: 1000px) {
+    .tvr-strip .tvr-mode b { display: none }
+    .tvr-strip .tvr-mode { padding-inline: 8px }
+  }
 }
 
 /* ---- the layout save button ----------------------------------------
