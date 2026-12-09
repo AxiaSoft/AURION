@@ -30,11 +30,9 @@
   #react-desktop { position: fixed; inset: 0; z-index: 9000; overflow: hidden; background: #06070b; }
   #boot-fallback { min-height: 100vh; display: grid; place-content: center; gap: 14px;
                    text-align: center; color: #8b93a7;
-                   font: 14px/1.6 "Segoe UI", system-ui, sans-serif; padding: 16px }
+                   font: 14px/1.6 "Segoe UI", system-ui, sans-serif; padding: 16px; margin: 0 }
   #boot-fallback a { color: #3ee0c4 }
   #boot-fallback h1 { color: #e8ecf6; letter-spacing: .24em; font-size: 18px; margin: 0 }
-  /* Hidden as soon as the React bundle mounts (see the inline script below). */
-  #boot-fallback.gone, #boot-fallback[hidden] { display: none }
 </style>
 </head>
 <body>
@@ -46,26 +44,35 @@
       <a href="apps/web/index.html?demo=1">Classic AURION desk</a></p>
     </div>
   </noscript>
-  <div id="boot-fallback" hidden>
-    <h1>AURION</h1>
-    <p>Liquid Glass failed to load.<br />
-    <a href="apps/web/index.html?demo=1">Open the classic AURION desk instead</a></p>
-  </div>
   <script type="module" src="apps/web/build-react/js/main.js"></script>
   <script>
-    /* If the module bundle fails (blocked network, stale cache), reveal a
-       working link to the classic desk rather than a black screen. */
-    window.addEventListener("error", function reveal() {
-      window.removeEventListener("error", reveal, true);
+    /* Only if the module bundle fails (blocked network, stale cache), reveal
+       a working link to the classic desk - created on demand, never rendered
+       on the happy path. */
+    function revealClassicDeskLink() {
       var host = document.getElementById("react-desktop");
-      var fallback = document.querySelector("#boot-fallback[hidden]");
-      if (fallback && host && !host.childElementCount) fallback.hidden = false;
+      if (!host || host.childElementCount) return;
+      if (document.getElementById("boot-fallback")) return;
+      var box = document.createElement("div");
+      box.id = "boot-fallback";
+      box.innerHTML = '<h1>AURION</h1><p>Liquid Glass failed to load.<br />' +
+        '<a href="apps/web/index.html?demo=1">Open the classic AURION desk instead</a></p>';
+      document.body.appendChild(box);
+    }
+    window.addEventListener("error", function onErr() {
+      window.removeEventListener("error", onErr, true);
+      revealClassicDeskLink();
     }, true);
-    window.setTimeout(function () {
-      var host = document.getElementById("react-desktop");
-      var fallback = document.querySelector("#boot-fallback[hidden]");
-      if (fallback && host && !host.childElementCount) fallback.hidden = false;
-    }, 4000);
+    window.setTimeout(revealClassicDeskLink, 5000);
+    /* The React bundle mounts children into #react-desktop; when it does,
+       drop the fallback trigger window entirely. */
+    var host = document.getElementById("react-desktop");
+    if (host && window.MutationObserver) {
+      var obs = new MutationObserver(function () {
+        if (host.childElementCount) obs.disconnect();
+      });
+      obs.observe(host, { childList: true });
+    }
   </script>
 </body>
 </html>
