@@ -257,72 +257,19 @@ check("the count is positions plus resting orders", () => withChart((win, T) => 
   return "2 + 1 = 3, and 12 reads 9+";
 }));
 
-/* ==================================== 3. the Markets page's own position list */
-
-check("the Markets page shows the open book, not just the chart's instrument", () => {
-  const win = boot();
-  const T = win.__T;
-  T.S.snap = {
-    engine: "online", ticks: { EURUSD: { bid: 1.085, ask: 1.0851 } }, agents: [],
-    positions: POS, orders: [], license: { premium: true }, gates: [],
-    mt5: { connected: true, account: { equity: 1e4, balance: 1e4, currency: "USD" } },
-  };
-  T.S.symbol = "EURUSD"; T.S.candles = [];
-  const host = win.document.createElement("div");
-  win.document.body.appendChild(host);
-  host.innerHTML = T.views.markets();
-
-  const card = host.querySelector(".mk-pos");
-  if (!card) throw new Error("no positions card on the Markets page");
-  /* Rows of the shared .tvp-list, not a table. The header row carries
-     .tvp-head and is not a trade. */
-  const rows = card.querySelectorAll(".tvp-row:not(.tvp-head)");
-  if (rows.length !== 2) throw new Error("expected both trades, got " + rows.length);
-  const syms = [...card.querySelectorAll(".tvp-row:not(.tvp-head) .tvp-sym")]
-    .map((t) => t.textContent.trim()).sort();
-  if (syms.join(",") !== "EURUSD,XAUUSD") {
-    throw new Error("the card is filtered to the chart's symbol: " + syms.join(","));
+/* ============================ 3. the Markets page: removed on request ==
+   Four checks stood here, all about that page's copy of the open
+   book: that it showed the whole book rather than the chart's
+   instrument, that it showed it once, that it was patched live, and
+   that its card spanned the grid. The section was removed on
+   request. The book itself is unaffected - the Command Centre's
+   table and the chart's own positions dock are checked above and
+   below this. */
+check("the Markets page's book is gone with the page", () => {
+  if (/mk-pos/.test(appJs) || /mk-pos/.test(appCss)) {
+    throw new Error("the Markets position pane is still built");
   }
-  /* The whole point of the pane: thirty trades must not make a card
-     thirty rows tall. */
-  if (!card.querySelector(".pos-pane")) throw new Error("the list is not in a capped pane");
-  if (!card.querySelector("[data-close]")) throw new Error("the positions cannot be closed from here");
-  return "both instruments listed";
-});
-
-check("Markets shows the book once, in the whole-book pane", () => {
-  /* This used to assert the opposite: the per-symbol strip above the
-     chart and the whole-book card below it were both meant to be here,
-     the strip answering "what am I holding in this instrument".
-
-     Two answers to one question on one page is one answer too many.
-     The strip is filtered to the symbol on screen and the table is
-     not, so the same trade appeared twice in two shapes, and switching
-     instrument made the upper copy disagree with the lower one. The
-     whole-book card is the one that stays true, so it is the one
-     that stays. It is the same row shape as the strip was, now, which
-     is what makes having only one of them unambiguous rather than a
-     loss. */
-  const view = appJs.slice(appJs.indexOf("  markets() {"), appJs.indexOf("  intelligence() {"));
-  if (/positionsStripHtml\(/.test(view)) throw new Error("the per-symbol strip is back");
-  if (!/class="card pos-card mk-pos"/.test(view)) throw new Error("the whole-book card is missing");
-  return "one book, in the table";
-});
-
-check("the Markets table is patched live, like the Command Centre's", () => {
-  const block = appJs.slice(appJs.indexOf('if (v === "markets")'), appJs.indexOf('if (v === "intelligence")'));
-  if (!/paintPositions\("mk-pos"/.test(block)) throw new Error("the table is never repainted on a snapshot");
-  if (!/allPositions\(\)/.test(block)) throw new Error("the repaint is not fed every position");
-  /* Rebuilding the card wholesale would tear down the table under the
-     trader; paintPositions updates cells in place. */
-  if (/\$\("mk-pos"\)\.innerHTML/.test(block)) throw new Error("the card is rebuilt rather than patched");
-  return "paintPositions on every snapshot";
-});
-
-check("the Markets card uses the full width of the grid", () => {
-  const body = rule(appCss, ".mk-pos");
-  if (!/grid-column:\s*1\s*\/\s*-1/.test(body)) throw new Error(".mk-pos does not span both columns");
-  return "grid-column: 1 / -1";
+  return "no .mk-pos left";
 });
 
 check("both position lists are translated in all three languages", () => {

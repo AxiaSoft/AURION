@@ -65,7 +65,7 @@ check("the automatic models are gone from the rail",
   + " is still offered - these are the ones that multiplied");
 
 check("...and gone from the span table too",
-  CH.VP_KINDS.join() === "vprofile,vpdelta"
+  CH.VP_KINDS.join() === "vprofile"
   && GONE.every((k) => !CH.isVolumeProfile(k)),
   "a kind in the table is a kind that can be painted");
 
@@ -451,12 +451,16 @@ for (const prop of ["vpRows", "vpValueArea", "vpWidth", "vpPoc", "vpVa", "vpLabe
 /* ──────────────────── the other profile types ──────────────────── */
 section("More than one kind of profile, as asked");
 
-check("total, up/down and delta are three named modes, not a tickbox",
+check("total and up/down are named modes, not a tickbox",
   /data-prop-set="\$\{prop\}" data-prop-value="\$\{esc\(value\)\}"/.test(TOOLS_SRC)
   && /"total", tt\("chart.vp_v_total"/.test(TOOLS_SRC)
-  && /"updown", tt\("chart.vp_v_updown"/.test(TOOLS_SRC)
-  && /"delta", tt\("chart.vp_v_delta"/.test(TOOLS_SRC),
-  "a split-or-not tickbox cannot say 'delta'");
+  && /"updown", tt\("chart.vp_v_updown"/.test(TOOLS_SRC),
+  "a split-or-not tickbox cannot name its modes");
+
+check("the delta mode is gone, in the menu and in the packs",
+  !/vp_v_delta/.test(TOOLS_SRC)
+  && LANGS.every(([, p]) => !p.chart.vp_v_delta),
+  "the delta profile was removed on request");
 
 check("rows can be asked for by count or by price per row",
   /"rows", tt\("chart.vp_l_rows"/.test(TOOLS_SRC)
@@ -554,22 +558,26 @@ check("the packs are not just the English copied across",
   LANGS.filter(([c]) => c !== "en")
     .every(([, p]) => p.chart.grp.volume !== "Volume profile"));
 
-/* ──────────────────── the delta profile ───────────────────────── */
-section("Buys minus sells, as its own drawing");
+/* ──────────────── the delta profile: removed ───────────────────── */
+section("The delta profile was taken out again");
 
-check("it is in the family, with the hand-drawn span",
-  CH.VP_SPANS.vpdelta && CH.VP_SPANS.vpdelta.anchors === 2
-  && CH.VP_SPANS.vpdelta.reads === "delta"
-  && CH.SHAPE_POINTS.vpdelta === 2
-  && CH.isVolumeProfile("vpdelta"));
+/* It was asked for, built, and then asked for in the other direction:
+   "delete the delta profile". What matters is that it left nothing
+   behind that can still be reached - and that a desk whose saved
+   drawings or remembered rail still name it opens the plain profile
+   over the same two anchors rather than nothing at all. */
 
-check("it reads in delta without being told to",
-  /const mode = d\.vpVolume \|\| spec\.reads \|\|/.test(CHARTS_SRC),
-  "a drawing whose whole point is the delta must not open on up/down");
+check("it is out of the family and off the rail",
+  !CH.VP_SPANS.vpdelta && !CH.SHAPE_POINTS.vpdelta
+  && !CH.isVolumeProfile("vpdelta")
+  && !/id: "vpdelta"/.test(TOOLS_SRC));
 
-check("the rail offers it and every pack names it",
-  /id: "vpdelta"/.test(TOOLS_SRC)
-  && LANGS.every(([, p]) => (p.chart.tool || {}).vpdelta));
+check("every pack has stopped naming it",
+  LANGS.every(([, p]) => !(p.chart.tool || {}).vpdelta));
+
+check("a saved delta profile is hydrated into the plain one",
+  /vpdelta: "vprofile"/.test(CHARTS_SRC),
+  "a drawing on a trader's chart must not vanish because a tool did");
 
 /* ─────────── the histogram sits on the line it was drawn with ─── */
 section("The profile lines up with the line");
@@ -579,16 +587,11 @@ check("a two-anchor profile measures its span from the anchors, not the bar edge
   "the block was measured from the outer edges of the end bars, so the comb "
   + "sat up to a candle away from its own line at each end");
 
-check("the delta profile is a mirror, not one signed bar",
-  /ctx\.fillRect\(axisX, y, upW, h\);/.test(CHARTS_SRC)
-  && /ctx\.fillRect\(axisX - dnW, y, dnW, h\);/.test(CHARTS_SRC)
-  && /const axisX = baseX \+ dir \* \(full \/ 2\);/.test(CHARTS_SRC),
-  "buyers to the right of the line and sellers to the left, on one row");
-
-check("...and both halves are measured against the same side scale",
-  /let sideScale = 1;/.test(CHARTS_SRC)
-  && /if \(prof\.down\[i\] > sideScale\) sideScale = prof\.down\[i\];/.test(CHARTS_SRC),
-  "two scales would make the mirror lie about which side was bigger");
+check("the up/down profile splits one row, rather than drawing two",
+  /const upW = w \* \(prof\.up\[i\] \/ \(prof\.total\[i\] \|\| 1\)\);/.test(CHARTS_SRC)
+  && /const dw = w - upW;/.test(CHARTS_SRC),
+  "buying and selling share the row's own width, so the split cannot "
+  + "lie about which side was bigger");
 
 console.log("\n" + (pass + fail) + " checks, " + pass + " passed, " + fail + " failed");
 if (fail) { console.log("FAIL"); process.exit(1); }

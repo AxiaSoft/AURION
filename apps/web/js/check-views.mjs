@@ -26,7 +26,9 @@ const defined = new Set([...block.matchAll(/^  (\w+)\(\)/gm)].map((m) => m[1]));
 
 // Every destination the navigation or a stored preference can ask for.
 const required = [
-  "command", "markets", "intelligence", "calendar", "strategies", "charts",
+  /* Markets was removed on request; a desk that still has it stored
+     is sent to the chart workspace (see app.js). */
+  "command", "intelligence", "calendar", "strategies", "charts",
   "terminal", "backtest", "history", "upgrade", "settings", "about", "profile",
 ];
 const missing = required.filter((v) => !defined.has(v));

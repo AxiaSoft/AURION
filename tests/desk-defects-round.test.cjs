@@ -281,15 +281,18 @@ check("...and one ticket draws one set of lines",
   })(),
   "without the clear, every pane keeps the lines from when it was selected");
 
-check("the forming analysis is fanned out to the panes showing that market",
-  /function fanOutLiveSignals\(/.test(APP)
-  && /_splitKey/.test(APP) && /_signalsOn === false/.test(APP));
+check("the forming analysis reaches every pane showing that market",
+  /function paintLiveSignals\(/.test(APP)
+  && /_splitKey/.test(APP) && /_signalsOn === false/.test(APP),
+  "the fan-out was replaced by one painter: readings are held per "
+  + "series and each chart is given the one for the series it shows");
 
 check("a pane showing something else is cleared rather than skipped",
   (() => {
-    const i = APP.indexOf("function fanOutLiveSignals(");
+    const i = APP.indexOf("function paintLiveSignals(");
     const b = APP.slice(i, APP.indexOf("\n}", i));
-    return i > 0 && /mine \? \(rows \|\| \[\]\) : \[\]/.test(b);
+    return i > 0 && /return \(k && reads\[k\]\) \|\| \[\]/.test(b)
+      && /c\.setLiveSignals\(mine\(parts\[0\], parts\[1\]\)\)/.test(b);
   })(),
   "stale marks on the wrong market are worse than no marks");
 
@@ -297,7 +300,7 @@ check("and turning the whole thing off reaches them",
   (() => {
     const i = APP.indexOf("function clearLiveSignals(");
     const b = APP.slice(i, APP.indexOf("\n}", i));
-    return i > 0 && /fanOutLiveSignals\("", "", \[\]\)/.test(b);
+    return i > 0 && /S\.liveReads = \{\}/.test(b) && /paintLiveSignals\(\)/.test(b);
   })());
 
 /* 7. "the pending positions I plant should show in the desk's own

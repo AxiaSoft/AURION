@@ -455,14 +455,18 @@ if (!jsdom) {
       }
     });
 
-    check("the markets view renders the searchable control, not a <select>", () => {
-      const html = T.views.markets();
-      if (!html.includes('id="sym-q"')) throw new Error("no search box in the markets toolbar");
+    /* The Markets toolbar this used to be read off was removed with the
+       section. The picker itself is unchanged and is still mounted by
+       the chart workspace, the execution form and the backtest form,
+       so it is read off the builder. */
+    check("the instrument control is the searchable one, not a <select>", () => {
+      const html = T.symbolPickerHtml("sym", "XAUUSD");
+      if (!html.includes('id="sym-q"')) throw new Error("no search box in the picker");
       if (/<select[^>]*id="sym"/.test(html)) throw new Error("the old <select> is still there");
     });
 
     check("every class the picker uses has a rule in the stylesheet", () => {
-      const html = T.symbolPickerHtml("sym", "XAUUSD") + T.views.markets();
+      const html = T.symbolPickerHtml("sym", "XAUUSD");
       const used = new Set();
       for (const m of html.matchAll(/class="([^"]+)"/g)) {
         for (const c of m[1].split(/\s+/)) if (c.startsWith("sympick")) used.add(c);

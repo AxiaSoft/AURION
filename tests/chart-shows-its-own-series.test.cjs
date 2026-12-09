@@ -249,11 +249,13 @@ const veils = APP.slice(APP.indexOf("function paintChartVeils()"),
   APP.indexOf("function noteHistoryProgress"));
 ok(/\$\("tv-chartbox"\)/.test(veils), "the chart desk has one");
 ok(/canvas\[data-mini\]/.test(veils), "the expert list's cards have one");
-ok(/\$\("cv"\)/.test(veils), "and the markets chart, which had none, now has one");
+/* The third chart this covered was the Markets page's; the page was
+   removed on request, and its veil with it. */
+ok(!/\$\("cv"\)/.test(veils), "the Markets veil went with the Markets page");
 
-/* Driven, not read. The markets veil is new, so it is run against a
-   DOM to prove it actually appears and actually says it is loading -
-   the source naming $("cv") proves only that the source names it. */
+/* Driven, not read: run against a DOM to prove the veil actually
+   appears and actually says it is loading - the source naming the box
+   proves only that the source names it. */
 {
   const grab = (src, name) => {
     const at = src.indexOf("function " + name + "(");
@@ -296,11 +298,10 @@ ok(/\$\("cv"\)/.test(veils), "and the markets chart, which had none, now has one
     };
     return el;
   };
-  const box = mk();                       // the markets .chart-box
-  const cv = mk();                        // #cv inside it
-  cv.parentElement = box;
+  const box = mk();                       // the chart desk's #tv-chartbox
 
-  const S = { symbol: "XAUUSD", timeframe: "M15", histProgress: {}, histDepth: {} };
+  const S = { symbol: "XAUUSD", timeframe: "M15", histProgress: {}, histDepth: {},
+    chartFocus: { symbol: "XAUUSD", timeframe: "M15" } };
   const freshMs = /const HIST_FRESH_MS = (\d+);/.exec(APP);
   if (!freshMs) throw new Error("app.js no longer states HIST_FRESH_MS");
 
@@ -322,11 +323,11 @@ ok(/\$\("cv"\)/.test(veils), "and the markets chart, which had none, now has one
     + grab(APP, "haveBarsFor") + "\n" + grab(APP, "historyRunning") + "\n"
     + grab(APP, "seriesReady") + "\n" + grab(APP, "enoughBarsFor") + "\n"
     + grab(APP, "paintChartVeils")
-    + "\nreturn { paintChartVeils };")(S, mk, { cv }, cached);
+    + "\nreturn { paintChartVeils };")(S, mk, { "tv-chartbox": box }, cached);
 
   kitWith(() => null).paintChartVeils();
   const veil = box.querySelector(":scope > .chart-veil");
-  ok(Boolean(veil), "the markets chart with no candles is covered");
+  ok(Boolean(veil), "a chart with no candles is covered");
   ok(/veil_loading|veil_getting/.test(String(veil && veil.innerHTML)),
     "...and says it is downloading, rather than sitting empty");
 

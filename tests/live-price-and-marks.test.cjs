@@ -66,85 +66,28 @@ function method(src, name) {
 
 /* ======================================================= 2. the price ==== */
 
-/* A row of the watchlist, small enough to read. */
-function row() {
-  const cell = () => {
-    const el = { textContent: "", classes: new Set() };
-    el.classList = {
-      add: (...cs) => cs.forEach((c) => el.classes.add(c)),
-      remove: (...cs) => cs.forEach((c) => el.classes.delete(c)),
-      contains: (c) => el.classes.has(c),
-    };
-    return el;
-  };
-  const cells = { ".wl-bid": cell(), ".wl-ask": cell(), ".wl-sp": cell() };
-  return { querySelector: (sel) => cells[sel] || null, cells };
-}
-
-function priceKit(opts) {
-  const S = opts.S;
-  const theRow = opts.row;
-  const stub = `
-    const S = __S;
-    const tickMemo = new Map();
-    const price = (n) => (Number.isFinite(Number(n)) ? Number(n).toFixed(2) : "-");
-    const fmt = (n, dp) => Number(n).toFixed(dp);
-    const I18N = { t: (k) => k, lang: "en" };
-    const CSS = { escape: (s) => s };
-    const document = { querySelector: () => __row, querySelectorAll: () => [] };
-    const $ = (id) => __byId[id] || null;
-    const liveSymbols = () => (__S.symbols || []).map((s) => ({ symbol: s }));
-    const emptyMini = () => "";
-    const watchlistHtml = () => "<div class='wl-list'></div>";
-  `;
-  return new Function("__S", "__row", "__byId",
-    stub
-    + grab(APP, "watchRowEl") + "\n" + grab(APP, "patchWatchRow") + "\n"
-    + grab(APP, "tickLabel") + "\n" + grab(APP, "paintLivePrice")
-    + "\nreturn { patchWatchRow, paintLivePrice, tickMemo };")(
-    S, theRow, opts.byId || {});
-}
+/* This section used to drive watchRowEl/patchWatchRow/tickLabel through
+   a stub DOM and assert a tick wrote the bid, the ask and the spread
+   into a watchlist row, flashing up or down. All of that markup was the
+   Markets page's, and the page was removed on request. A chart now
+   draws its own live price - on the axis and at the live edge - from
+   setTick, so that is what a tick has to reach. */
 
 {
-  const S = { symbol: "EURUSD", symbols: ["EURUSD"],
-    snap: { ticks: { EURUSD: { symbol: "EURUSD", bid: 1.2345, ask: 1.2347 } } } };
-  const r = row();
-  const lbl = { textContent: "" };
-  const kit = priceKit({ S, row: r, byId: { "tick-lbl": lbl } });
-
-  kit.paintLivePrice("EURUSD");
-  ok(r.cells[".wl-bid"].textContent === "1.23", "a tick writes the bid into the row it already has");
-  ok(r.cells[".wl-ask"].textContent === "1.23", "...and the ask");
-  ok(/0\.0002/.test(r.cells[".wl-sp"].textContent),
-    "the spread keeps the broker's precision - at two decimals it reads 0.00 on every pair");
-  ok(/1\.23/.test(lbl.textContent), "the chart's own price label moves with it");
-
-  /* The direction flash. It used to be computed only while the whole
-     list was being rebuilt, so a patched row could never show it. */
-  S.snap.ticks.EURUSD = { symbol: "EURUSD", bid: 1.2400, ask: 1.2402 };
-  kit.paintLivePrice("EURUSD");
-  ok(r.cells[".wl-bid"].classes.has("up"), "a rising price still flashes up");
-  S.snap.ticks.EURUSD = { symbol: "EURUSD", bid: 1.2300, ask: 1.2302 };
-  kit.paintLivePrice("EURUSD");
-  ok(r.cells[".wl-bid"].classes.has("down") && !r.cells[".wl-bid"].classes.has("up"),
-    "and a falling one flashes down, with the old direction cleared");
-}
-
-{
-  /* The whole point: the socket handler must not leave this to the
-     next refresh pass. */
   const handler = APP.slice(APP.indexOf('if (msg.type === "tick")'),
-    APP.indexOf('if (msg.type === "account")'));
-  ok(/paintLivePrice\(/.test(handler),
-    "a tick repaints the price on the spot, not at the next refresh");
+    APP.indexOf('if (msg.type === "candle")'));
+  ok(/S\.chart\.setTick\(t\)/.test(handler),
+    "a tick goes straight to the chart, which draws the live price");
+  ok(/S\.chartFocus && t\.symbol === S\.chartFocus\.symbol/.test(handler),
+    "...including when the workspace is focused on another instrument");
+  ok(/S\.snap\.ticks\[t\.symbol\] = t/.test(handler),
+    "and the quote is remembered, for whatever reads it next");
   ok(!/scheduleSync\(\)/.test(handler),
     "a tick no longer waits on the 200ms coalesce before anything is shown");
-
-  const markets = APP.slice(APP.indexOf('if (v === "markets")'), APP.indexOf('if (v === "intelligence")'));
-  ok(/paintWatchlist\(\)/.test(markets) && !/box\.innerHTML = symbols\.length/.test(markets),
-    "the refresh patches the list instead of rebuilding it under the trader's cursor");
-  const wl = grab(APP, "paintWatchlist");
-  ok(/_wlKey/.test(wl), "the list is only rebuilt when the symbols in it change");
+  for (const dead of ["watchRowEl", "patchWatchRow", "paintWatchlist", "tickLabel"]) {
+    ok(!new RegExp("function " + dead + "\\b").test(APP),
+      dead + " went with the Markets page, rather than being left dead");
+  }
 }
 
 {

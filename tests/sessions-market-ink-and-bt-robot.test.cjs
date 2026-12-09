@@ -115,17 +115,17 @@ console.log("\n2. The market selector is live");
 check("no price is printed in the drawer or on the button",
   !/data-sym-px|symbolTickText|paintSymbolTicks/.test(APP) && !/sympick-px/.test(CSS));
 
-/* What the live market list does have to say is which instrument is
-   on the chart, and it has to say it when the pick is made. */
-check("the selected row is marked after every repaint of the list",
-  /function markWatchRow\(/.test(APP)
-  && /for \(const sym of symbols\) patchWatchRow\(sym\);\s*\n\s*markWatchRow\(box\);/.test(APP),
-  "the list is rebuilt only when the set of instruments changes, so a tick "
-  + "drawn at build time never moved again");
+/* The watchlist those two checks were about - the rows that had to
+   be re-marked after every repaint and on every pick - was the
+   Markets page's, and the page was removed on request. The picker
+   itself is what every remaining page mounts, and it still has to
+   show which instrument is selected. */
+check("the picker marks the instrument that is selected",
+  /aria-selected="\$\{/.test(APP) || /sympick-row[^"]*is-on/.test(APP),
+  "a drawer that does not say what is picked is a drawer you read twice");
 
-check("...and the moment a row or the picker is used",
-  /S\.symbol = sym;\s*\n\s*markWatchRow\(wl\);/.test(APP)
-  && /onPick\(name\);\s*\n\s*if \(typeof markWatchRow === "function"\) markWatchRow\(\);/.test(APP));
+check("the watchlist's own marking went with the page",
+  !/markWatchRow|patchWatchRow/.test(APP));
 
 console.log("\n3. Black ink or white ink on the order buttons");
 

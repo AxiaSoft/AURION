@@ -309,7 +309,7 @@ check("the risk figures say their numbers, not just their colour", () => {
   /* Where the state went. A bar that turns amber at 75% and red at
      100% is telling a sighted user something and nobody else, so the
      figure and its limit are in the accessible name too. */
-  const cmd = appJs.slice(appJs.indexOf("  command() {"), appJs.indexOf("\n  markets() {"));
+  const cmd = appJs.slice(appJs.indexOf("  command() {"), appJs.indexOf("\n  intelligence() {"));
   if (!cmd) throw new Error("could not find the Command view");
   const bar = cmd.slice(cmd.indexOf('class="ccx-risk-bar"'));
   if (!/role="img"/.test(bar.slice(0, 200))) throw new Error("the risk bar is not exposed as an image");

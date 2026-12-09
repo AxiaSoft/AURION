@@ -291,18 +291,28 @@ async function main() {
 
   // The chart. The whole reason the demo claims attached chart agents is so
   // a visitor has something to pan, zoom and draw on.
-  const navCharts = window.document.querySelector("[data-view='markets'], [data-nav='markets']")
+  /* The Markets section was removed; the chart a visitor pans and
+     draws on is the chart workspace, which is where its instrument
+     picker, its tools and its arrangements live. */
+  const navCharts = window.document.querySelector("[data-view='charts'], [data-nav='charts']")
     || Array.from(window.document.querySelectorAll("nav a, nav button, [data-view]"))
-      .find((el) => /markets|بازار/i.test(el.textContent || ""));
-  check("the markets view is reachable", Boolean(navCharts),
+      .find((el) => /charts|chart|نمودار/i.test(el.textContent || ""));
+  check("the chart view is reachable", Boolean(navCharts),
     navCharts ? (navCharts.textContent || "").trim().slice(0, 24) : "no nav entry");
 
   if (navCharts) {
     navCharts.click();
     await sleep(2000);
   }
+  /* The charts page lists the attached experts; the workspace with the
+     canvas in it opens from one of those cards. */
+  const card = window.document.querySelector(".chart-card[data-open-chart]");
+  if (card) {
+    card.click();
+    await sleep(2500);
+  }
 
-  const cv = $("cv");
+  const cv = $("cv-desk") || $("cv");
   check("the chart canvas mounted", Boolean(cv));
 
   // The recording context makes the drawing itself assertable. A candle is a

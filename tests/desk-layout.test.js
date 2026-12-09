@@ -30,7 +30,7 @@ function check(name, cond) {
 /* ================================================= the AI summary is gone == */
 
 check("the command centre no longer prints a bias with no symbol", (() => {
-  const view = appJs.slice(appJs.indexOf("  command() {"), appJs.indexOf("  markets() {"));
+  const view = appJs.slice(appJs.indexOf("  command() {"), appJs.indexOf("  intelligence() {"));
   return (view.indexOf("live-ai") < 0 && view.indexOf("ai.title") < 0) ||
     "the AI card is still rendered in the command view";
 })());
@@ -63,7 +63,7 @@ check("the per-chart version survives, because that one says which symbol", (() 
 /* ====================================================== positions, wider == */
 
 check("positions get a full-width card of their own", (() => {
-  const view = appJs.slice(appJs.indexOf("  command() {"), appJs.indexOf("  markets() {"));
+  const view = appJs.slice(appJs.indexOf("  command() {"), appJs.indexOf("  intelligence() {"));
   const card = view.indexOf('class="card pos-card"');
   if (card < 0) return "no pos-card in the command view";
   // It must not be back inside a two-column grid with the side panel.

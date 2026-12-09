@@ -416,7 +416,7 @@ if (!jsdom) {
     .map((f) => fs.readFileSync(path.join(WEB, f), "utf8")).join("\n;\n");
   let T = null;
   try {
-    win.eval(bundle + "\n;window.__T = { S, views, chartTicketHtml, watchlistHtml, I18N };");
+    win.eval(bundle + "\n;window.__T = { S, views, chartTicketHtml, I18N };");
     T = win.__T;
   } catch (e) {
     console.log("FAIL  the desk bundle loads\n      " + e.message);
@@ -451,87 +451,24 @@ if (!jsdom) {
       return [...out];
     };
 
-    /* ---- 5. markets ---------------------------------------------------- */
+    /* ---- 5. markets: the page was removed on request -------------------
+       Nine checks stood here, all of them about the Markets view: its
+       watchlist, that toolbar being one row rather than two, every
+       class in it having a rule, and its phone layout. The section is
+       gone - markup, stylesheet and renderer - so what is checked now
+       is that it is gone, and that nothing else was taken with it. */
 
-    const wl = T.watchlistHtml();
+    check("the markets view is gone, renderer and all", () => {
+      if (typeof T.views.markets === "function") throw new Error("views.markets still exists");
+      if (/mk-bar|wl-row|live-ticks/.test(bundle)) throw new Error("its markup is still built");
+      if (/\.mk-|\.wl-/.test(css)) throw new Error("its stylesheet is still here");
+    });
 
-    check("the watchlist lists every quoting symbol", () => {
-      for (const s of ["EURUSD", "XAUUSD", "GBPJPY"]) {
-        if (!wl.includes(s)) throw new Error(s + " is missing");
+    check("the pages it sat between still render", () => {
+      for (const v of ["command", "intelligence", "charts"]) {
+        const html = T.views[v]();
+        if (typeof html !== "string" || !html) throw new Error(v + " renders nothing");
       }
-    });
-
-    check("the watchlist marks the symbol the chart is showing", () => {
-      const rows = [...wl.matchAll(/data-wl="([^"]+)"[\s\S]*?aria-current="(true|false)"/g)];
-      const on = rows.filter((r) => r[2] === "true").map((r) => r[1]);
-      if (on.length !== 1 || on[0] !== "XAUUSD") {
-        throw new Error("marked: " + JSON.stringify(on) + ", expected exactly XAUUSD");
-      }
-    });
-
-    check("each symbol can be pressed to put it on the chart", () => {
-      const n = (wl.match(/data-wl="/g) || []).length;
-      if (n !== 3) throw new Error(n + " pressable rows for 3 symbols");
-      if (!/<button[^>]*class="wl-row/.test(wl)) throw new Error("rows are not buttons");
-    });
-
-    check("the watchlist shows the spread, which the old table did not", () => {
-      if (!/wl-sp/.test(wl)) throw new Error("no spread column rendered");
-      /* XAUUSD: 2412.68 - 2412.31 = 0.37, and it must be computed, not
-         copied from one side of the quote. */
-      if (!wl.includes("0.37")) throw new Error("the gold spread of 0.37 is not shown");
-    });
-
-    check("tick direction is only claimed once there is a previous tick", () => {
-      /* First paint has nothing to compare against, so no row may claim a
-         direction. Inventing one would be a made-up number on screen. */
-      if (/wl-bid (up|down)/.test(wl)) throw new Error("a direction was shown on the very first paint");
-      T.S.snap.ticks.EURUSD.bid = 1.08600;      // now it really has moved
-      const second = T.watchlistHtml();
-      if (!/wl-bid up/.test(second)) throw new Error("a genuine rise was not marked");
-    });
-
-    check("the markets view renders and keeps the chart canvas", () => {
-      const html = T.views.markets();
-      if (html.includes("[object")) throw new Error("the view returned a Promise");
-      if (!html.includes('id="cv"')) throw new Error("the chart canvas is gone");
-      if (!html.includes('id="live-ticks"')) throw new Error("the watchlist host is gone");
-    });
-
-    check("the markets toolbar is one row, not two stacked ones", () => {
-      const html = T.views.markets();
-      if (!html.includes('class="mk-bar"')) throw new Error("no single toolbar");
-      /* This used to assert the two groups sat within 600 characters of
-         each other in the source, as a stand-in for "same bar". That
-         broke the moment the instrument <select> became a searchable
-         combobox, which is more markup but no more rows. Ask the DOM
-         where the elements actually are. */
-      const box = win.document.createElement("div");
-      box.innerHTML = html;
-      const bar = box.querySelector(".mk-bar");
-      if (!bar) throw new Error("no single toolbar");
-      if (!bar.querySelector(".mk-pick")) throw new Error("the instrument controls are outside the bar");
-      if (!bar.querySelector(".mk-sig")) throw new Error("the signal switches are outside the bar");
-      if (box.querySelectorAll(".mk-bar").length !== 1) {
-        throw new Error("the toolbar was split into " + box.querySelectorAll(".mk-bar").length + " rows");
-      }
-    });
-
-    check("every class the markets view uses has a rule in the stylesheet", () => {
-      const missing = classesIn(T.views.markets() + wl)
-        .filter((c) => /^(mk|wl)-|^mk$|^wl$/.test(c))
-        .filter((c) => !css.includes("." + c));
-      if (missing.length) throw new Error("no CSS for: " + missing.join(", "));
-    });
-
-    check("the markets layout is told what to do on a phone", () => {
-      /* A desktop-only redesign is half the request. */
-      if (!/@media \(max-width:560px\)\{[\s\S]*?\.mk-pick/.test(css.replace(/\s*\n\s*/g, ""))) {
-        const narrow = css.split("@media").filter((b) => /max-width:\s*560px/.test(b)).join("");
-        if (!narrow.includes(".mk-")) throw new Error("no phone rules for the markets toolbar");
-      }
-      const narrow = css.split("@media").filter((b) => /max-width:\s*560px/.test(b)).join("");
-      if (!narrow.includes(".wl-row")) throw new Error("no phone rules for the watchlist rows");
     });
 
     /* ---- 6. the trade panel -------------------------------------------- */

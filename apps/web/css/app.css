@@ -384,7 +384,7 @@ html[dir="rtl"] .field span,html[dir="rtl"] .field > label{letter-spacing:0}
  * the 148px was really there for. No floor is restated, because a
  * minimum width that suits one toolbar is the thing that makes the next
  * one overflow on a phone; a dropdown that needs a particular width
- * asks for it where it lives (see .mk-pick). */
+ * asks for it where it lives. */
 .dd-wrap{
   position:relative;
   display:flex;flex-direction:column;
@@ -4622,9 +4622,9 @@ html[dir="rtl"] .q-how[open] summary::before{ transform:rotate(0deg) }
   .ct-step .ct-pm{width:44px;height:44px}
   .ct-row input,.ct-step input{min-height:44px}
 
-  /* Signals on and off, and the AI carousel's arrows: short by a
-     couple of pixels each. */
-  .mk-sig .btn.tiny{min-height:44px}
+  /* The AI carousel's arrows: short by a couple of pixels. The signal
+     buttons that used to be listed here belonged to the Markets
+     toolbar and went with it. */
   #ai-prev,#ai-next{min-width:44px}
 
   /* The header stays 34px. That is a deliberate density choice below
@@ -5849,129 +5849,15 @@ p.ok > svg, .ok > svg{ width:15px; height:15px; vertical-align:-3px; margin-inli
 
 
 /* ======================================================================
-   Markets, redesigned
+   The Markets page is gone, and its stylesheet with it.
    ----------------------------------------------------------------------
-   The view was a chart card beside a three-column table of symbol, bid
-   and ask. The table said nothing a trader watches for, gave no sign of
-   which symbol was on the chart, and the controls above the chart sat on
-   two separate rows - on a phone that was four rows of chrome above a
-   chart with no height left.
+   Asked for: "remove the Markets section completely." What stood here
+   was that page's furniture: the toolbar over its chart, the quote
+   strip, the OHLC legend and the watchlist. None of it was
+   referenced from anywhere else -
+   the chart workspace has a picker in every pane header, its own
+   price axis and its own legend.
    ====================================================================== */
-
-/* ---- toolbar ---------------------------------------------------------- */
-.mk-bar{
-  display:flex;align-items:center;gap:10px;flex-wrap:wrap;
-  margin-block-end:10px;
-}
-/* The instrument control is a <button> inside a positioned wrapper and the
-   timeframe is a native <select>. Two different elements standing side by
-   side, which is why they did not match: the select sized itself from its
-   content ("M15") while the picker sized itself from the symbol, and the
-   button kept its own min-height inside a wrapper that was being stretched
-   by the row. Equal flex basis gives them one width, stretch plus a
-   full-height button gives them one height, and the select borrows the
-   picker's type so the two labels carry the same weight. */
-.mk-pick{display:flex;gap:8px;min-width:0;flex:1 1 260px;align-items:stretch}
-.mk-pick > *{min-width:0;flex:1 1 0}
-.mk-pick .sympick{display:flex}
-.mk-pick .sympick-btn,.mk-pick .dd-btn{block-size:100%}
-/* The symbol picker absorbs the slack and the timeframe keeps a fixed
-   seat, rather than the two bidding for the row with their content.
-
-   `flex:1 1 auto` gave both of them a content-sized basis, so the
-   longest label won the row: with no EA attached the symbol button
-   carried a 55-character sentence, took 403px of a 411px row and left
-   the timeframe a 30px stub with its label clipped and spilling over
-   the tick readout. A label is content; it must not be able to resize
-   a neighbouring control. The sentence is shortened at the source too,
-   but the row no longer depends on that. */
-.mk-pick > .sympick{flex:1 1 0;min-inline-size:0}
-.mk-pick > .dd-wrap{flex:0 0 auto;inline-size:clamp(104px, 28%, 148px)}
-.mk-pick .dd-label,.mk-pick .sympick-cur{font-weight:650;letter-spacing:.02em}
-.mk-tick{
-  flex:0 1 auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
-  color:var(--gold);font-size:12px;
-}
-.mk-sig{display:flex;align-items:center;gap:6px;flex:0 0 auto;margin-inline-start:auto}
-
-/* The chart is the point of the view, so it gets the height. */
-.mk-chart .chart-box{min-height:clamp(300px,52vh,620px)}
-
-/* The open book under the market grid. Both columns wide, because it is
-   the Command Centre's table and that table needs the room; at one
-   column it simply follows the watchlist. */
-.mk-pos{grid-column:1 / -1}
-.mk-pos .table-wrap{max-height:min(360px,42vh)}
-
-/* ---- watchlist -------------------------------------------------------- */
-.mk-watch{display:flex;flex-direction:column;min-height:0}
-.mk-watch > #live-ticks{flex:1 1 auto;min-height:0;display:flex;flex-direction:column}
-.wl{display:flex;flex-direction:column;min-height:0;gap:2px}
-.wl-head,
-.wl-row{
-  display:grid;
-  grid-template-columns:minmax(0,1.1fr) minmax(0,1.5fr) minmax(0,.6fr);
-  align-items:center;gap:10px;
-}
-.wl-head{
-  padding:0 10px 6px;font-size:10px;letter-spacing:.06em;text-transform:uppercase;
-  color:var(--muted);border-bottom:1px solid var(--line);
-}
-html[dir="rtl"] .wl-head{letter-spacing:0;text-transform:none;font-size:11px}
-.wl-head .wl-quote{display:grid;grid-template-columns:1fr 1fr;gap:8px;text-align:end}
-.wl-head .wl-quote i{font-style:normal}
-.wl-head > span:last-child{text-align:end}
-
-.wl-list{overflow:auto;min-height:0;padding-top:4px;display:flex;flex-direction:column;gap:2px}
-.wl-row{
-  width:100%;text-align:start;cursor:pointer;
-  padding:9px 10px;border:1px solid transparent;border-radius:12px;
-  background:transparent;color:var(--ink);font:inherit;
-  transition:background .16s var(--ease), border-color .16s var(--ease);
-}
-.wl-row:hover{background:rgb(var(--wash) / .06)}
-.wl-row.is-on{
-  background:rgb(var(--accent-rgb) / .10);
-  border-color:rgb(var(--accent-rgb) / .35);
-}
-.wl-id{display:flex;align-items:baseline;gap:6px;min-width:0}
-.wl-id b{font-weight:600;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.wl-tf{
-  font-style:normal;font-size:10px;color:var(--muted);
-  border:1px solid var(--line);border-radius:999px;padding:1px 6px;flex:none;
-}
-.wl-quote{display:grid;grid-template-columns:1fr 1fr;gap:8px;text-align:end;min-width:0}
-.wl-quote b{font-weight:500;font-size:12.5px;overflow:hidden;text-overflow:ellipsis}
-.wl-ask{color:var(--muted)}
-/* Direction of the last change in the bid. Colour only - no arrow glyph,
-   and nothing at all when the price has not moved. */
-/* A ticking price is a number too - --ok/--bad, not the candle pair. */
-.wl-bid.up{color:var(--ok)}
-.wl-bid.down{color:var(--bad)}
-.wl-sp{text-align:end;font-size:12px;color:var(--muted)}
-
-/* ---- phone ------------------------------------------------------------
-   The watchlist stops being a column beside the chart and becomes a short
-   list under it, with the rows left as rows: a horizontal strip of cards
-   reads worse here, because the columns are what let you compare spreads
-   down the list at a glance. */
-@media (max-width:1000px){
-  .mk-watch{max-height:none}
-  .wl-list{max-height:min(46vh,340px)}
-}
-@media (max-width:560px){
-  .mk-bar{gap:8px}
-  .mk-pick{flex:1 1 100%}
-  .mk-sig{margin-inline-start:0;flex:1 1 100%}
-  .mk-sig .btn{flex:1 1 auto}
-  .mk-tick{flex:1 1 100%;order:3}
-  .mk-chart .chart-box{min-height:clamp(260px,42vh,420px)}
-  .wl-head,
-  .wl-row{grid-template-columns:minmax(0,1fr) minmax(0,1.3fr) minmax(0,.55fr);gap:6px}
-  .wl-row{padding:11px 8px}          /* a comfortable thumb target */
-  .wl-id b{font-size:12.5px}
-  .wl-quote b{font-size:12px}
-}
 
 /* ======================================================================
    The manual ticket, redesigned
@@ -8290,77 +8176,6 @@ html.sup-locked{overflow:hidden}
 /* A detached EA keeps its card and its last prices (by request) but
    must not look like a working one. */
 body.ea-offline .chc-state.is-on .chc-dot{animation:none}
-
-/* ==================================================================
-   The full-screen chart: a quote, and the candle it is drawing.
-
-   Asked for as a modern, professional chart page. The toolbar read
-   "EURUSD  1.0850 / 1.0852" in one run of gold monospace - the symbol
-   repeated from the picker beside it, both sides of the market in the
-   same weight and colour, and the spread, which is what a trade
-   costs, left to be subtracted by eye. And the chart itself carried
-   no legend at all: the page could state the market price to four
-   decimals and nothing whatever about the bar on screen.
-=================================================================== */
-.mk-quote{
-  display:flex;align-items:stretch;gap:0;flex:0 1 auto;min-width:0;
-  border:1px solid var(--line);border-radius:10px;overflow:hidden;
-  background:rgb(var(--s2) / .4);
-}
-.mk-q{
-  display:flex;flex-direction:column;gap:1px;justify-content:center;
-  padding:5px 11px;min-width:0;
-}
-.mk-q + .mk-q{border-inline-start:1px solid var(--line)}
-.mk-q-k{
-  font-size:9.5px;line-height:1;color:var(--muted);
-  text-transform:uppercase;letter-spacing:.6px;font-style:normal;
-  white-space:nowrap;
-}
-.mk-q-v{
-  font-size:13.5px;font-weight:650;line-height:1.2;
-  font-variant-numeric:tabular-nums;white-space:nowrap;
-}
-/* The spread is a cost, so it is never dressed as good news. */
-.mk-q-sp .mk-q-v{color:var(--muted)}
-
-/* ---- the legend on the chart ---------------------------------------
-   Over the canvas, not above it, so it costs the chart no height -
-   which is the whole reason the toolbar was flattened to one row in
-   the first place. pointer-events:none, because everything underneath
-   it is draggable. */
-.mk-ohlc{
-  position:absolute;inset-block-start:8px;inset-inline-start:10px;
-  z-index:3;pointer-events:none;max-inline-size:calc(100% - 20px);
-}
-.mk-ohlc-in{
-  display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;
-  padding:4px 9px;border-radius:8px;
-  background:rgb(var(--s1) / .62);
-  backdrop-filter:blur(calc(var(--blur, 18px) / 3));
-  border:1px solid var(--line);
-}
-.mk-ohlc-c{display:inline-flex;align-items:baseline;gap:4px;white-space:nowrap}
-.mk-ohlc-c > i{
-  font-style:normal;font-size:9.5px;color:var(--muted);
-  letter-spacing:.5px;
-}
-.mk-ohlc-c > b{font-size:11.5px;font-weight:600;font-variant-numeric:tabular-nums}
-/* The four prices take the candle's own direction; the change takes
-   its own sign, which is not always the same thing - a bar can close
-   above its open and still be below the bar before it. */
-.mk-ohlc-in.up .mk-ohlc-c > b{color:var(--up, #2bd47d)}
-.mk-ohlc-in.down .mk-ohlc-c > b{color:var(--down, #f4596c)}
-.mk-ohlc-d{gap:5px}
-.mk-ohlc-in .mk-ohlc-d.up > b{color:var(--up, #2bd47d)}
-.mk-ohlc-in .mk-ohlc-d.down > b{color:var(--down, #f4596c)}
-.mk-ohlc-in .mk-ohlc-d:not(.up):not(.down) > b{color:var(--muted)}
-@media (max-width:560px){
-  /* On a phone the legend would cover the candles it describes. The
-     four prices go; the change is the part that cannot be read off
-     the chart by looking at it. */
-  .mk-ohlc-c:not(.mk-ohlc-d){display:none}
-}
 
 /* ==================================================================
    The backtest form: three questions, in order.

@@ -256,15 +256,24 @@ check("every key keeps its size",
    below it." The track was given the input's full height and the
    thumb pushed into it with a hand-computed margin, on top of the
    centring the browser had already done. */
-check("the track is the height of the bar, not of the input",
-  /::-webkit-slider-runnable-track \{[\s\S]{0,80}block-size: 4px/.test(TVCSS)
-  && /::-moz-range-track \{[\s\S]{0,80}block-size: 4px/.test(TVCSS));
-check("and the thumb is pulled back by half the difference",
-  /::-webkit-slider-thumb \{[\s\S]{0,200}margin-block-start: -4px/.test(TVCSS),
-  "(4 - 12) / 2 = -4, so the two centres are the same line by construction");
-check("the phone's bigger thumb uses the same construction",
-  /margin-block-start: -6px/.test(TVCSS),
-  "(4 - 16) / 2 = -6");
+/* Re-reported, and the construction was the cause. The track had been
+   given the height of the BAR and the thumb pulled back onto it with
+   a hand-computed negative margin - which only holds in a browser
+   that aligns the thumb to the top of its track, and is applied
+   twice in one that centres it. Now: the runnable track is the full
+   height of the input, both engines centre the thumb on it, and the
+   painted trail is drawn on that same centre line. No arithmetic. */
+check("the runnable track is the full height of the input",
+  /::-webkit-slider-runnable-track \{[\s\S]{0,80}block-size: 22px/.test(TVCSS)
+  && /::-moz-range-track \{[\s\S]{0,80}block-size: 22px/.test(TVCSS),
+  "a 4px track leaves the thumb to be positioned by hand");
+check("and no thumb is positioned by hand any more",
+  ![...TVCSS.matchAll(/\.tvr-(?:scrub|seek)[^{}]*\{[^}]*\}/g)]
+    .some((m) => /margin-block-start:/.test(m[0])),
+  "a hand-computed offset is the bug, in either direction");
+check("the trail is drawn on that same centre line",
+  /\.tvr-scrub \.tvr-track \{[^}]*inset-block-start: 9px/.test(TVCSS),
+  "9px + half of its 4px = 11px = half of 22px");
 
 check("the row is grouped rather than evenly spaced",
   /\.tvr-strip > \.tvr-read::before/.test(TVCSS)

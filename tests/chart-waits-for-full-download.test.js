@@ -144,11 +144,8 @@ function body(name) {
   ok(/enoughBarsFor\(f\.symbol, f\.timeframe/.test(veils),
     "the EA chart desk is gated");
 
-  // The markets page.
-  ok(/seriesReady\(S\.symbol, S\.timeframe, held\)/.test(veils),
-    "the markets chart is gated on the same rule, not on holding one bar");
-  ok(!/if \(held && held\.length\) clearVeil\(mktBox\)/.test(veils),
-    "...and no longer lifts at the first bar it is handed");
+  // The markets page had a third chart here; it was removed on request.
+  ok(!/mktBox/.test(veils), "the Markets chart's veil went with the page");
 
   // The expert list.
   ok(/seriesReady\(symbol, tf, held\)/.test(veils),
@@ -190,10 +187,15 @@ section("5. nothing partial is put into a chart object");
 
   ok(/if \(S\.chart && seriesReady\(S\.chartFocus\.symbol, S\.chartFocus\.timeframe, S\.candles\)\)/.test(APP),
     "...nor the one the refresh just fetched");
-  ok(/if \(eaLive\(\) && seriesReady\(S\.symbol, S\.timeframe, heldM\)\)/.test(APP),
-    "the markets page does not either, when it mounts");
-  ok(/if \(S\.chart && seriesReady\(symbol, timeframe, S\.candles\)\) S\.chart\.setBars\(S\.candles\);/.test(APP),
-    "nor when pickMarket comes back");
+  /* Switching instrument used to paint through its own ungated
+     setBars. It has none now: it moves the focus and repaints the
+     veils, and the gated refresh path above is what puts bars on the
+     chart. */
+  const pick = grab(APP, "pickMarket");
+  ok(!/S\.chart\.setBars\(/.test(pick),
+    "switching instrument does not paint a series of its own, gated or not");
+  ok(/paintChartVeils\(\)/.test(pick),
+    "...it shows the download state until the gated path has the bars");
 }
 
 section("6. the loading state really covers the backtest box");

@@ -70,78 +70,19 @@ function rule(css, sel) {
   return m[3];
 }
 
-/* ===================================================== 6. the paired controls */
-
-check("the Markets toolbar still puts the two controls side by side", () => {
-  /* The premise. If the picker and the select stop sharing .mk-pick the
-     rules below are matching nothing. */
-  const bar = appJs.slice(appJs.indexOf('<div class="mk-pick">'));
-  const head = bar.slice(0, 400);
-  if (!/symbolPickerHtml\("sym"/.test(head)) throw new Error("the instrument picker left .mk-pick");
-  /* Matched on the id alone. The first version of this pinned the whole
-     opening tag, so adding an aria-label to the select - which it badly
-     needed - failed a check about LAYOUT. */
-  if (!/<select[^>]*\bid="tf"/.test(head)) throw new Error("the timeframe select left .mk-pick");
-  return "sympick + select#tf";
+/* ================================== 6. the paired controls: page removed ==
+   The four checks that stood here pinned the Markets toolbar's two
+   controls - the instrument picker and the timeframe select - to one
+   row, one height, one weight and a width that never came from their
+   own text. The Markets section was removed on request and its
+   stylesheet with it, so what they were describing no longer exists.
+   The same pairing lives on in every chart pane's header, and it is
+   checked where it is built, in the chart tests. */
+check("the Markets toolbar is gone, rules and markup together", () => {
+  if (/^\s*\.mk-[a-z-]*\s*[,{]/m.test(appCss)) throw new Error("the Markets toolbar still has a stylesheet");
+  if (/mk-pick|mk-bar|mk-quote|wl-row/.test(appJs)) throw new Error("the Markets markup is still built");
+  return "no .mk-* left";
 });
-
-check("neither control takes its width from its own text", () => {
-  /* This began as "the two controls are given the same width", because
-     an `auto` basis made the symbol wider than M15. Equal halves were
-     the wrong cure for the right diagnosis: with no EA attached the
-     symbol button carries a message rather than a ticker, and a
-     content-sized basis then handed it 403px of a 411px row and left
-     the timeframe a 30px stub. The invariant worth pinning is the one
-     underneath - a label must never size a control - so the symbol
-     picker takes the row's slack from a zero basis and the timeframe
-     keeps a bounded seat of its own. */
-  const base = rule(appCss, ".mk-pick > *");
-  if (!/flex:\s*1\s+1\s+0\b/.test(base)) {
-    throw new Error(".mk-pick > * is '" + base.trim() + "', which still sizes from content");
-  }
-  const sym = exact(appCss, ".mk-pick > .sympick");
-  if (!/flex:\s*1\s+1\s+0\b/.test(sym)) {
-    throw new Error("the symbol picker sizes from content: '" + sym.trim() + "'");
-  }
-  const tf = exact(appCss, ".mk-pick > .dd-wrap");
-  if (!/flex:\s*0\s+0\s+auto/.test(tf) || !/inline-size:\s*clamp\(/.test(tf)) {
-    throw new Error("the timeframe control has no fixed seat: '" + tf.trim() + "'");
-  }
-  return "zero basis + a clamped seat";
-});
-
-check("the two controls are given the same height", () => {
-  const pick = exact(appCss, ".mk-pick");
-  if (!/align-items:\s*stretch/.test(pick)) throw new Error(".mk-pick does not stretch its children");
-  /* Stretching the WRAPPER is not enough: the button inside it keeps its
-     own min-height and sits short in a taller row. */
-  const btn = rule(appCss, ".mk-pick .sympick-btn");
-  if (!/block-size:\s*100%/.test(btn) && !/height:\s*100%/.test(btn)) {
-    throw new Error("the picker's button does not fill its stretched wrapper");
-  }
-  if (!/display:\s*flex/.test(rule(appCss, ".mk-pick .sympick"))) {
-    throw new Error("the wrapper is not a flex container, so 100% height resolves against nothing");
-  }
-  return "stretch + full-height button";
-});
-
-check("the two controls read with the same weight", () => {
-  /* This used to read the weight off `.mk-pick > select.ctrl`. That
-     element is the native <select>, which enhanceSelects hides and
-     replaces with a .dd-btn - so the rule was dressing something
-     invisible and the two labels matched only by luck. Both visible
-     labels are now weighted by one declaration. */
-  const body = rule(appCss, ".mk-pick .dd-label");
-  if (!/\.mk-pick \.sympick-cur/.test(
-    (appCss.match(/[^{}]*\.mk-pick \.dd-label[^{}]*\{/) || [""])[0])) {
-    throw new Error("the timeframe label and the symbol label are weighted separately");
-  }
-  const w = (body.match(/font-weight:\s*(\d+)/) || [])[1];
-  if (!w) throw new Error("no font-weight on the shared label rule");
-  return "both " + w;
-});
-
-/* ======================================================= 7. the search boxes */
 
 check("the rectangle is identified: the skin outlines every focused thing", () => {
   /* Guards the diagnosis itself. If this global rule is ever removed the
@@ -640,49 +581,17 @@ check("the tiles did not break the row alignment that was already there", () => 
 });
 
 /* ------------------------------------------------------------------
-   The signals eye on the Markets toolbar
+   The signals eye on the Markets toolbar: removed with the toolbar.
+   Two checks stood here - that the eye is hidden and revealed by the
+   same mechanism, and that it says which state it is in. Both were
+   about #sig-toggle-m and #sig-show-m, which were markup of the
+   Markets page. The chart workspace has its own per-pane signals
+   switch and it is checked with the chart.
    ------------------------------------------------------------------ */
 
-check("turning signals on reveals the eye the same way the markup hid it", () => {
-  /* The toolbar hides the eye with the `hidden` attribute. The toggle
-     un-hid it by clearing style.display, which does nothing at all
-     while [hidden]{display:none} is still matching - so the button only
-     turned up later, when some unrelated snapshot re-rendered the
-     toolbar and the template re-evaluated the attribute. That is the
-     "it appears late" report: the state changed at once, the button
-     just had no way to show it. Hide and reveal must use one mechanism. */
-  const view = appJs.slice(appJs.indexOf("  markets() {"), appJs.indexOf("  intelligence() {"));
-  if (!/S\.signalsEnabled \? "" : " hidden"/.test(view)) {
-    throw new Error("the markup no longer hides the eye with the hidden attribute");
-  }
-  /* Comments stripped: the one above this fix names the old mechanism
-     in order to explain it, and a check that trips over its own
-     explanation is a check that gets deleted rather than fixed. */
-  const nc = (t) => t.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
-  const handler = nc(appJs.slice(appJs.indexOf('const sigToggleM = $("sig-toggle-m")'),
-    appJs.indexOf('const sigShowM = $("sig-show-m")')));
-  if (/style\.display/.test(handler)) {
-    throw new Error("the toggle is still fighting the hidden attribute with style.display");
-  }
-  if (!/showBtn\.hidden = !S\.signalsEnabled/.test(handler)) {
-    throw new Error("the toggle does not set .hidden");
-  }
-  return "hidden attribute both ways";
-});
-
-check("the eye says which state it is in, not just which icon it wears", () => {
-  /* An icon is not an accessible name. It swapped eye for eye-off and
-     left aria-pressed, aria-label and the tooltip frozen at whatever
-     they were when the page rendered. */
-  const at = appJs.indexOf('const sigShowM = $("sig-show-m")');
-  const handler = appJs.slice(at, at + 1100);
-  for (const attr of ["aria-pressed", "aria-label", "title"]) {
-    if (!handler.includes(attr)) throw new Error(attr + " is never updated when the eye is pressed");
-  }
-  if (!/chart\.signals_hide/.test(handler) || !/chart\.signals_show/.test(handler)) {
-    throw new Error("the new name is not taken from the two translated strings");
-  }
-  return "pressed + label + title";
+check("the Markets signal buttons are gone", () => {
+  if (/sig-toggle-m|sig-show-m/.test(appJs)) throw new Error("the Markets signal buttons are still built");
+  return "no sig-*-m left";
 });
 
 console.log(fails ? "\nappearance-fixes: " + fails + " FAILED" : "\nappearance-fixes: all checks passed");
