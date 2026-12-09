@@ -1948,6 +1948,8 @@
     "replay_fwd": "الشمعة التالية",
     "replay_back": "الشمعة السابقة",
     "replay_rewind": "العودة إلى البداية",
+    "replay_end_key": "إلى آخر شمعة",
+    "replay_bubble": "الشمعة {n} من {t}",
     "replay_seek": "موضع الإعادة",
     "replay_date": "الانتقال إلى تاريخ",
     "replay_speed": "السرعة",

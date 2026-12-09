@@ -137,6 +137,9 @@
     stepFwd: "M5 5l9 7-9 7zM18 5v14",
     stepBack: "M19 5l-9 7 9 7zM6 5v14",
     rewind: "M6 5v14M20 5l-9 7 9 7z",
+    /* The mirror of rewind: jump to the newest candle in the window.
+       Asked for beside the one that goes back to the first. */
+    forward: "M18 5v14M4 5l9 7-9 7z",
     /* A volume profile: horizontal bars growing from the left edge,
        longest in the middle where the point of control sits. Drawn as
        four rules rather than filled boxes so it reads at 20px. */
@@ -3394,11 +3397,17 @@
         ${key("back", tt("chart.replay_back", "Previous candle"), I.stepBack)}
         ${key(playing ? "pause" : "play", playLabel, playing ? I.pause : I.play, "is-main")}
         ${key("fwd", tt("chart.replay_fwd", "Next candle"), I.stepFwd)}
+        ${key("end", tt("chart.replay_end_key", "To the last candle"), I.forward)}
       </div>
 
       <div class="tvr-scrub" style="--tvr-at:${pct.toFixed(3)}%">
         <div class="tvr-track"><i></i></div>
-        <output class="tvr-bubble" aria-hidden="true">${esc(clock)}</output>
+        <output class="tvr-bubble" aria-hidden="true">
+          <b>${esc(dayShort ? dayShort + " " + clock : clock)}</b>
+          <i data-tpl="${esc(tt("chart.replay_bubble", "bar {n} of {t}"))}">${esc(
+            tt("chart.replay_bubble", "bar {n} of {t}")
+              .replace("{n}", String(at + 1)).replace("{t}", String(total)))}</i>
+        </output>
         <input type="range" class="tvr-seek" ${o.seekAttr || ""}
                min="0" max="${total - 1}" value="${at}" step="1"
                aria-label="${esc(tt("chart.replay_seek", "Replay position"))}"
@@ -3409,7 +3418,7 @@
         <b class="mono tvr-at-s">${esc(clock)}</b>
         <span class="tvr-sub mono">
           <span class="tvr-day">${esc(dayShort)}</span>
-          <span class="tvr-count">${at + 1}/${total}</span>
+          <span class="tvr-count">${at + 1} / ${total}</span>
           <span class="tvr-left">${esc(tt("chart.replay_left", "{n} left").replace("{n}", String(left)))}</span>
         </span>
       </div>
@@ -4503,6 +4512,13 @@
           if (what === "fwd") c.stepReplay(1);
           if (what === "back") c.stepReplay(-1);
           if (what === "rewind") c.seekReplay(0);
+          /* ...and the mirror of it. A replay is wound back far more
+             often than it is wound on, but a transport that can only
+             go one way makes the trader drag for the other. */
+          if (what === "end") {
+            const st2 = typeof c.replayState === "function" ? c.replayState() : null;
+            c.seekReplay(Math.max(0, (st2 && st2.total ? st2.total : 1) - 1));
+          }
           renderReplay();
           return;
         }

@@ -2435,7 +2435,12 @@ class CandleChart {
     /* After the confirmed marks, so a forming setup on the newest bar
        is never hidden under one, and inside the same clip so it
        cannot spill past the axes. */
-    this.paintLiveSignals(L);
+    /* The replay playhead is not a signal and is not governed by the
+       signals switch: it is how a trader finds the candle the
+       transport has reached. Drawn here, before the forming marks,
+       which a replaying chart does not draw at all. */
+    if (this.isReplaying()) this.paintReplayHead(L);
+    else this.paintLiveSignals(L);
     this.paintLastPrice(L);
     ctx.restore();
 
@@ -3555,6 +3560,50 @@ class CandleChart {
   }
 
   /**
+   * The replay playhead: one red triangle over the newest candle of
+   * the clip.
+   *
+   * Deliberately the whole of it. No label, because a word next to an
+   * arrow on a chart is read as a side; no up/down colouring, for the
+   * same reason; no hit box, because there is nothing to interrogate.
+   * It points down at the bar the transport has reached, and that is
+   * the only thing it says.
+   */
+  /** Is this chart showing a clip rather than the live series?
+   *
+   *  Two kinds of replay reach this class. The workspace chart holds
+   *  its own window (this.replay, see startReplay); a pane in an
+   *  arrangement is driven from outside, by being handed a longer
+   *  prefix of its bars on every step, and says so with this flag. */
+  isReplaying() { return Boolean(this.replay || this._replayHead); }
+
+  /** Told by a transport that drives the chart from outside. */
+  setReplayHead(on) {
+    this._replayHead = Boolean(on);
+    this.draw();
+  }
+
+  paintReplayHead(L) {
+    const rows = L.rows;
+    if (!rows || !rows.length) return;
+    const i = rows.length - 1;
+    const row = rows[i];
+    if (!row) return;
+    const x = L.xOf(i);
+    const y = L.yOf(row.h) - 10;
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.fillStyle = chartTheme().down;
+    ctx.beginPath();
+    ctx.moveTo(x, y + 8);
+    ctx.lineTo(x - 6, y - 2);
+    ctx.lineTo(x + 6, y - 2);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
+  /**
    * The provisional marks, on the candle that is still being written.
    *
    * Everything here says "not yet": the triangle is an outline rather
@@ -3575,6 +3624,19 @@ class CandleChart {
    */
   paintLiveSignals(L) {
     if (!this.showSignals) return;
+    /* ---- not during a replay ----------------------------------------
+     *
+     * Reported: in replay the last candle is marked with the buy and
+     * sell arrows, and that is wrong. It is: those arrows say "a
+     * strategy sees a setup on the bar being written NOW", and in a
+     * replay the bar being written is a bar from last Tuesday. The
+     * engine's forming read is about the live market, so on a
+     * replaying chart it is about a different candle entirely.
+     *
+     * What the last candle of a replay needs is simply to be found,
+     * so it gets a plain red triangle over it - a pointer, not a
+     * claim, and with no word beside it to be read as a side. */
+    if (this.isReplaying()) return;
     const live = this.liveSignals || [];
     if (!live.length) return;
     const rows = L.rows;
