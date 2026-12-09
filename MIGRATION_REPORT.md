@@ -307,3 +307,40 @@ appearance.
   becomes a classic-anchored panel restyled with Glisse primitives.
 - The unpublished views (charts, backtest, journal, ...) are still honest
   placeholders - that is the standing scope, not a regression.
+
+## This round (round 5)
+
+### Intelligence: the whole classic page, on Glisse
+
+The classic desk's `intelligence()` screen is now the React desk's
+Intelligence page, ported detail for detail:
+
+| Classic (`apps/web/js/app.js`) | React (`src/main.jsx`) |
+| --- | --- |
+| `aiKillBlockHtml()` / `bindAiKillBlock()` | `AiKillCard` - replaces the page, both actions, `POST /api/kill {armed:false}` |
+| `chartSliderHtml()` / `bindChartSlider()` / `aiSlideInnerHtml()` | `AiSlider` + `AiHero` - arrows, dots, RTL-aware swipe, no timer |
+| `analysisCardHtml()` (verdict, meter, blockers, when, console) | `AiAnalysisCard` |
+| `currentAnalysis()` + `aiSlides()` / `aiPerSymbol()` | `analysisForSlide()` + `aiSlidesOf()` - the card follows the slider |
+| the three read tiles + `#btn-train` | the tiles + retrain (`POST /api/ai/train {symbol,timeframe}`) |
+| `#ai-feed`, `#ai-feat`, `#ai-why`, `chart.regime_hint` | the activity card, the folded feature dump, the reasoning line, the hint |
+| `aiWhyText` / `aiReasonText` / `aiOutlookText` / `regLabel` / `shownDir` | same functions, same keys (`ai.*`, `ai.an.*`, `blocker.*`) |
+
+Containers are Glisse `Glass`, controls Glisse `Button`, the meter Glisse
+`Progress` (the threshold is a sibling line, because a bar can show a value
+and not a limit). Classic measurements kept: the 3px verdict edge, the
+120px gauge on `--p`, 42x54 arrows, 8px meter, the folded `<details>`.
+
+RTL: logical properties throughout; the slider row reverses so previous
+stays on the left in every language, as the classic rule does, and the
+slide animation mirrors; timestamps stay isolated LTR. The light theme has
+its own pass. The bundle stays pure ASCII (`·` `×` `‹` `›` as escapes).
+
+### Glisse everywhere in the desk
+
+The four remaining hand-rolled containers on the Command Center - the gate
+card, the connect wizard, positions and the robot grid - are Glisse `Glass`
+now. Every `.r-card` on the desk is a `.lg-glass`.
+
+Verified: `node /tmp/ai-view.cjs` 47 checks (kill switch, slider, analysis,
+per-symbol follow, Persian, containers, stylesheet rules), `probe-final.cjs`
+109 checks, `lang-theme.cjs` 65 checks, `npm test` (react-pages-entry 6/6).
