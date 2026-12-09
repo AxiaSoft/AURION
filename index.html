@@ -15,6 +15,35 @@
   visited directly) is likewise canned and refuses every write.
 -->
 <html lang="en" data-theme="dark">
+<script>
+  /* Pre-paint: the same four keys the classic desk reads in <head>, so the
+     Pages build never paints a dark frame over a trader who chose light, nor
+     an LTR frame over a trader reading Persian or Arabic. */
+  (function () {
+    try {
+      var t = localStorage.getItem("aurion.theme");
+      t = (t === "light" || t === "dark" || t === "auto") ? t : "auto";
+      var r = t;
+      if (t === "auto") {
+        try { r = (window.matchMedia && matchMedia("(prefers-color-scheme: light)").matches) ? "light" : "dark"; }
+        catch (e) { r = "dark"; }
+      }
+      var root = document.documentElement;
+      root.dataset.theme = r;
+      root.dataset.glass = (localStorage.getItem("aurion.glass") === "off") ? "off" : "on";
+      var perf = localStorage.getItem("aurion.perf") || "auto";
+      if (perf === "auto") {
+        var c = navigator.hardwareConcurrency || 0, m = navigator.deviceMemory || 0;
+        perf = ((c > 0 && c <= 4) || (m > 0 && m <= 4)) ? "fast" : "rich";
+      }
+      root.dataset.perf = perf;
+      var l = localStorage.getItem("aurion.lang");
+      if (l === "fa" || l === "ar") { root.lang = l; root.dir = "rtl"; }
+      var meta = document.querySelector('meta[name="theme-color"]');
+      if (meta) meta.setAttribute("content", r === "light" ? "#e9edf4" : "#06070b");
+    } catch (e) { document.documentElement.dataset.theme = "dark"; }
+  })();
+</script>
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
@@ -27,7 +56,9 @@
 <link rel="stylesheet" href="apps/web/build-react/assets/main.css" />
 <style>
   html, body { height: 100%; margin: 0; background: #06070b; }
+  html[data-theme="light"] body { background: #e9edf4; }
   #react-desktop { position: fixed; inset: 0; z-index: 9000; overflow: hidden; background: #06070b; }
+  html[data-theme="light"] #react-desktop { background: #e9edf4; }
   #boot-fallback { min-height: 100vh; display: grid; place-content: center; gap: 14px;
                    text-align: center; color: #8b93a7;
                    font: 14px/1.6 "Segoe UI", system-ui, sans-serif; padding: 16px; margin: 0 }

@@ -169,7 +169,12 @@
     "ea_waiting": "EA is on the chart but has not reached the desk yet - recompile AurionBridge.mq5 (F7)",
     "ea_file_hint": "AurionBridge feeds the desk from the MT5 common Files folder even if WebRequest is blocked. Compile engine\\ea\\AurionBridge.mq5 with F7, remove it from the chart, attach it again.",
     "market_weekend": "The FX market is closed ({day}) - Friday 17:00 New York to Sunday 17:00 New York.",
-    "news_blackout": "News window - “{event}” is inside the blackout; no new trades are opened."
+    "news_blackout": "News window - “{event}” is inside the blackout; no new trades are opened.",
+    "live": "LIVE",
+    "stale": "stale",
+    "sample": "PAGES DEMO - SAMPLE DATA",
+    "live_hint": "Backend reachable on this origin",
+    "sample_hint": "This page has no backend; every figure is sample data"
   },
   "command": {
     "title": "Command centre",
@@ -808,7 +813,8 @@
     "conn_paired": "Paired",
     "conn_unpaired": "Not paired",
     "mt5_account": "Terminal and account",
-    "mt5_account_sub": "Where MetaTrader is, and which account the desk trades."
+    "mt5_account_sub": "Where MetaTrader is, and which account the desk trades.",
+    "appearance_sub": "appearance and display"
   },
   "style": {
     "title": "Trade model",
@@ -1272,7 +1278,8 @@
     "themes": "Eleven materials, a custom builder and the full accent range unlock with a key."
   },
   "hdr": {
-    "drawer": "Status, equity and account"
+    "drawer": "Status, equity and account",
+    "local_time": "Local time"
   },
   "calendar": {
     "title": "Economic Calendar",

@@ -44,6 +44,24 @@
     } catch (e) { document.documentElement.dataset.theme = "dark"; }
   </script>
   <script>
+    /* Language and direction, before the React overlay beside this desk
+       paints. The classic desk gets them from js/i18n.js near the end of the
+       body, which is later than the overlay's first frame - so a trader
+       reading Persian or Arabic saw an LTR frame (and the overlay's own
+       pre-paint language, from localStorage, is the same key read here). */
+    (function () {
+      try {
+        var l = localStorage.getItem("aurion.lang");
+        if (l === "fa" || l === "ar" || l === "en") {
+          document.documentElement.lang = l;
+          document.documentElement.dir = (l === "en") ? "ltr" : "rtl";
+          /* <html dir> carries the direction; the body is not given one, for
+             the same reason js/i18n.js does not give it one. */
+        }
+      } catch (e) { /* the desk's own i18n.js still runs */ }
+    })();
+  </script>
+  <script>
     /* Last-resort error trap.
 
        One uncaught error while the desk is being built leaves the shell on
@@ -288,7 +306,7 @@
   
   <!--\n    Loaded before everything that talks to the network.  It is inert unless\n    the page is opened as a demo (?demo=1, a github.io host, or file://), so\n    the real desk pays one parse and nothing else.\n  -->
   <script src="js/demo.js?v=desk241"></script>
-  <script src="js/i18n.js?v=lang8e663387d8"></script>
+  <script src="js/i18n.js?v=lang0a0c9a9c45"></script>
   <script src="js/api.js?v=desk221"></script>
   <script src="js/calendar.js?v=desk241"></script>
   <script src="js/prop-stages.js?v=desk1"></script>
