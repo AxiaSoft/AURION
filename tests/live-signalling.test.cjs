@@ -289,10 +289,26 @@ const lift = (name) => {
       sent.length === 1 && sent[0].length === 0);
   }
   {
+    /* ---- the same market, read on another interval -------------------
+     *
+     * This used to assert the opposite, and the trader reported the
+     * consequence twice: "the live analysis shows on one arrangement
+     * and on none of the others". The engine only ever publishes a
+     * forming read for the interval its strategies are working on,
+     * while a companion pane deliberately opens one interval up, so
+     * under the old rule every pane but the desk's own asked for a
+     * reading that is never sent.
+     *
+     * A forming read is a statement about the market as it stands -
+     * "a strategy sees a setup in EURUSD" - and the interval is where
+     * the strategy was looking, not what the statement is about. The
+     * chart still places the mark on the bar covering the read's
+     * timestamp and still refuses to draw it once that bar has closed,
+     * so nothing provisional is presented as settled. */
     const { fn, sent } = make({ symbol: "EURUSD", timeframe: "M15", signalsEnabled: true, showSignals: true });
     fn(mark("EURUSD", "H1"));
-    check("another timeframe's reading is not drawn on this chart either",
-      sent.length === 1 && sent[0].length === 0);
+    check("the same market read on another interval still reaches this chart",
+      sent.length === 1 && sent[0].length === 1);
   }
   {
     const { fn, sent, S } = make({ symbol: "EURUSD", timeframe: "M15", signalsEnabled: true, showSignals: true });

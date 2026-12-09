@@ -117,6 +117,7 @@
     "exports": "data/exports",
     "uploads": "data/uploads",
     "strategies": "engine/strategies",
+    "indicators": "engine/indicators",
     "lang": "lang"
   },
   "billing": {

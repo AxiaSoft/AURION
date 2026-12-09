@@ -1160,6 +1160,15 @@ guarded.get("/strategies/source", passthrough("GET", "/v1/strategies/source"));
 guarded.post("/strategies/update", passthrough("POST", "/v1/strategies/update"));
 guarded.post("/strategies/delete", passthrough("POST", "/v1/strategies/delete"));
 guarded.get("/strategies/template", passthrough("GET", "/v1/strategies/template"));
+// The trader's own chart indicators. Reading the list and the template is
+// open - the page has to be able to show a freemium trader what they would
+// be getting - while uploading and deleting are gated in the engine, on the
+// same premium line as a custom strategy.
+guarded.get("/indicators", passthrough("GET", "/v1/indicators"));
+guarded.get("/indicators/template", passthrough("GET", "/v1/indicators/template"));
+guarded.get("/indicators/source", passthrough("GET", "/v1/indicators/source"));
+guarded.post("/indicators/upload", passthrough("POST", "/v1/indicators/upload"));
+guarded.post("/indicators/delete", passthrough("POST", "/v1/indicators/delete"));
 // The MetaTrader experts: which ones this build ships, which version each
 // attached chart is running, and the source itself so the desk can hand the
 // user the file to compile instead of telling them to go and find it.

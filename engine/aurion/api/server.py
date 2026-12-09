@@ -19,6 +19,7 @@ from ..config import heal_packaged_files, load, merge, save
 from ..mt5.protocol import parse_ea_json
 from ..runtime.bus import QUEUE_MAX as BUS_QUEUE_MAX
 from ..runtime.trader import Trader
+from ..indicators import IndicatorError, IndicatorStore
 from ..strategy.loader import BUILTIN_NAMES
 from ..util.log import RING, get as get_log
 from ..util.clock import utc_iso
@@ -520,6 +521,99 @@ async def strategy_template() -> dict[str, Any]:
 
     path = ROOT / "engine" / "strategies" / "template.py"
     return {"ok": True, "data": path.read_text(encoding="utf-8"), "filename": "template.py"}
+
+
+# ---------------------------------------------------------------- indicators
+#
+# A custom indicator is the trader's own code, in the same language and
+# under the same rules as a custom strategy, so it is behind the same
+# premium gate. READING the list is open: the page has to be able to
+# show a freemium trader what the indicators are and what the custom
+# ones would be, otherwise the upgrade is being sold blind.
+
+_indicators: IndicatorStore | None = None
+
+
+def _indicator_store() -> IndicatorStore:
+    global _indicators
+    if _indicators is None:
+        _indicators = IndicatorStore()
+    return _indicators
+
+
+def _indicator_gate() -> dict[str, Any] | None:
+    if trader.license.feature("indicator_upload"):
+        return None
+    return {"ok": False, "error": "premium_required", "feature": "indicator_upload", "upgrade": True}
+
+
+@app.get("/v1/indicators")
+async def indicators() -> dict[str, Any]:
+    try:
+        items = _indicator_store().list()
+    except Exception as exc:
+        return {"ok": False, "error": str(exc), "data": {"items": []}}
+    return {
+        "ok": True,
+        "data": {
+            "items": items,
+            "language": "python",
+            "extension": ".py",
+            "allowed": trader.license.feature("indicator_upload"),
+        },
+    }
+
+
+@app.get("/v1/indicators/template")
+async def indicator_template() -> dict[str, Any]:
+    try:
+        return {
+            "ok": True,
+            "data": _indicator_store().template(),
+            "filename": "indicator_template.py",
+            "language": "python",
+            "extension": ".py",
+        }
+    except Exception as exc:
+        return {"ok": False, "error": str(exc)}
+
+
+@app.get("/v1/indicators/source")
+async def indicator_source(name: str = "") -> dict[str, Any]:
+    try:
+        return {"ok": True, "data": _indicator_store().source(name)}
+    except Exception as exc:
+        return {"ok": False, "error": str(exc)}
+
+
+@app.post("/v1/indicators/upload")
+async def upload_indicator(body: dict[str, Any]) -> dict[str, Any]:
+    locked = _indicator_gate()
+    if locked:
+        return locked
+    try:
+        info = _indicator_store().save_upload(
+            str(body.get("filename") or "my_indicator.py"),
+            str(body.get("source") or ""),
+        )
+        return {"ok": True, "data": info}
+    except IndicatorError as exc:
+        return {"ok": False, "error": str(exc)}
+    except Exception as exc:
+        return {"ok": False, "error": readable_error(exc)}
+
+
+@app.post("/v1/indicators/delete")
+async def delete_indicator(body: dict[str, Any]) -> dict[str, Any]:
+    locked = _indicator_gate()
+    if locked:
+        return locked
+    try:
+        return {"ok": True, "data": _indicator_store().delete(str(body.get("name") or ""))}
+    except IndicatorError as exc:
+        return {"ok": False, "error": str(exc)}
+    except Exception as exc:
+        return {"ok": False, "error": readable_error(exc)}
 
 
 @app.get("/v1/prop")

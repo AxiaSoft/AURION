@@ -21,6 +21,14 @@ const S = {
      every chart on the stage can be given the reading for the market
      IT is showing. */
   liveReads: {},
+  /* Which half of the strategies page is showing: "strategies" or
+     "indicators". Not stored - a trader who opens the page is
+     overwhelmingly opening it for the strategies. */
+  stTab: "strategies",
+  /* What the engine last said about the trader's own indicators.
+     null means "not asked yet", which is a different thing from an
+     empty list and is shown differently. */
+  indicators: null,
   showSignals: localStorage.getItem("aurion.showSignals") !== "0",
   signalsEnabled: localStorage.getItem("aurion.signalsEnabled") === "1",
   signalsLoading: false,
@@ -8077,6 +8085,283 @@ function strategyUploadCard() {
       <p class="sub" id="st-up-msg"></p>
     </div>`;
 }
+/* ===========================================================================
+   Strategies AND indicators: one page, two tabs.
+   ===========================================================================
+   Asked for: "we can write a custom strategy from the template AURION
+   gives us - add a tab to that page for indicators too, with a template,
+   the language and the file extension stated, and the default indicators
+   listed with a short description. A custom indicator is premium, like a
+   custom strategy."
+
+   So the page is tabbed rather than doubled. The two things are written
+   the same way, by the same person, in the same language, and splitting
+   them across two entries in the rail would have meant a second page that
+   repeats the first one's upload card, its drop zone and its template
+   button. The rail entry is now "Strategies & indicators" - it says what
+   is behind it instead of naming half of it.
+
+   What an indicator is NOT, here: a strategy. It opens nothing. It reads
+   candles and returns numbers, and the engine refuses, at upload, any file
+   that reaches outside that. See engine/aurion/indicators/store.py.
+   =========================================================================== */
+
+const ST_TABS = ["strategies", "indicators"];
+
+/** Which half of the page is showing. */
+function stTab() {
+  return ST_TABS.indexOf(S.stTab) >= 0 ? S.stTab : "strategies";
+}
+
+function setStTab(id) {
+  if (ST_TABS.indexOf(id) < 0 || id === stTab()) return;
+  S.stTab = id;
+  show("strategies", { animate: false, closeMenu: false, nav: false });
+}
+
+function stTabsHtml() {
+  const now = stTab();
+  const tab = (id) => `<button type="button" role="tab" data-st-tab="${id}"
+      aria-selected="${id === now}" class="${id === now ? "on" : ""}">${esc(I18N.t("strategies.tab_" + id))}</button>`;
+  return `<div class="pc-seg st-seg" id="st-tabs" role="tablist"
+      aria-label="${esc(I18N.t("strategies.page_title"))}">${ST_TABS.map(tab).join("")}</div>`;
+}
+
+/* ------------------------------------------------------------ indicators */
+
+/** The indicators the desk computes itself, grouped as the picker groups them. */
+function builtinIndicatorRows() {
+  const lib = (typeof window !== "undefined" && window.AurionSeries) || null;
+  const list = (lib && lib.INDICATORS) || [];
+  const text = (typeof AurionChartUI !== "undefined" && AurionChartUI.indicatorText)
+    ? AurionChartUI.indicatorText
+    : (id) => [id, ""];
+  return list.map((ind) => {
+    const [name, about] = text(ind.id);
+    return {
+      id: ind.id,
+      group: ind.group || "",
+      pane: ind.pane || "main",
+      short: ind.short || ind.id,
+      name: name || ind.id,
+      about: about || "",
+    };
+  });
+}
+
+function indicatorPaneLabel(pane) {
+  return I18N.t(pane === "sub" ? "strategies.ind_pane_sub" : "strategies.ind_pane_main");
+}
+
+function builtinIndicatorsHtml() {
+  const rows = builtinIndicatorRows();
+  if (!rows.length) return emptyMini(I18N.t("strategies.ind_none_builtin"));
+  const groups = [];
+  for (const row of rows) {
+    let g = groups.find((x) => x.id === row.group);
+    if (!g) { g = { id: row.group, rows: [] }; groups.push(g); }
+    g.rows.push(row);
+  }
+  return groups.map((g) => `<div class="ind-group">
+      <h4>${esc(I18N.t("chart.indgrp." + g.id))}</h4>
+      <div class="ind-rows">${g.rows.map((row) => `<div class="ind-row">
+          <div class="ind-row-top">
+            <b>${esc(row.name)}</b>
+            <span class="pill is-sm mono">${esc(row.short)}</span>
+            <span class="sub">${esc(indicatorPaneLabel(row.pane))}</span>
+          </div>
+          ${row.about ? `<p class="sub">${esc(row.about)}</p>` : ""}
+        </div>`).join("")}</div>
+    </div>`).join("");
+}
+
+/** How a custom indicator is written: the language, the extension, the shape. */
+function indicatorSpecCard() {
+  return `<div class="card ind-spec">
+      <div class="st-up-hero">
+        <div>
+          <h3>${esc(I18N.t("strategies.ind_write_title"))}</h3>
+          <p class="sub">${esc(I18N.t("strategies.ind_write_hint"))}</p>
+        </div>
+        <a class="btn tiny ghost" id="ind-tpl" href="#">${esc(I18N.t("strategies.ind_template"))}</a>
+      </div>
+      <div class="kv ind-kv">
+        <span>${esc(I18N.t("strategies.ind_language"))}</span><b class="mono">Python 3.11+</b>
+        <span>${esc(I18N.t("strategies.ind_extension"))}</span><b class="mono">.py</b>
+        <span>${esc(I18N.t("strategies.ind_folder"))}</span><b class="mono">engine/indicators/</b>
+        <span>${esc(I18N.t("strategies.ind_entry"))}</span><b class="mono">calc(candles, params)</b>
+      </div>
+      <p class="sub">${esc(I18N.t("strategies.ind_contract"))}</p>
+    </div>`;
+}
+
+/** Upload a custom indicator - premium, on the same terms as a strategy. */
+function indicatorUploadCard() {
+  if (!licFeat("indicator_upload")) return lockedUpgradeCard("indicator_upload");
+  return `<div class="card st-upload" id="ind-upload">
+      <div class="st-up-hero">
+        <div>
+          <h3>${esc(I18N.t("strategies.ind_upload"))}</h3>
+          <p class="sub">${esc(I18N.t("strategies.ind_file_hint"))}</p>
+        </div>
+      </div>
+      <label class="st-drop" id="ind-drop" for="ind-file-pick" tabindex="0" role="button"
+             aria-label="${esc(I18N.t("strategies.ind_drop"))}">
+        <input type="file" id="ind-file-pick" accept=".py" hidden />
+        <span class="st-drop-ico" aria-hidden="true"></span>
+        <b>${esc(I18N.t("strategies.ind_drop"))}</b>
+        <small>${esc(I18N.t("strategies.ind_browse"))}</small>
+        <small class="st-drop-name mono" id="ind-drop-name"></small>
+      </label>
+      <input class="ctrl" id="ind-file" placeholder="my_indicator.py"
+             aria-label="${esc(I18N.t("strategies.file_name"))}" />
+      <textarea id="ind-src" class="ctrl st-src" placeholder="# Python indicator"
+                spellcheck="false" wrap="off"
+                aria-label="${esc(I18N.t("strategies.source"))}"></textarea>
+      <div class="row" style="margin-top:10px;align-items:center;gap:8px">
+        <button class="btn" id="ind-up" type="button">${esc(I18N.t("strategies.ind_upload"))}</button>
+      </div>
+      <p class="sub" id="ind-up-msg"></p>
+    </div>`;
+}
+
+/** The trader's own indicators, as the engine last described them. */
+function customIndicatorsHtml() {
+  const state = S.indicators;
+  if (!state) return `<p class="sub" id="ind-list-wait">${esc(I18N.t("status.loading"))}</p>`;
+  const items = state.items || [];
+  if (!items.length) return emptyMini(I18N.t("strategies.ind_none_custom"));
+  const allowed = licFeat("indicator_upload");
+  return items.map((it) => `<div class="card ind-row is-custom">
+      <div class="ind-row-top">
+        <b>${esc(it.title || it.name)}</b>
+        <span class="pill is-sm mono">${esc(it.file || (it.name + ".py"))}</span>
+        ${it.ok === false ? `<span class="pill is-sm is-warn">${esc(I18N.t("strategies.ind_broken"))}</span>`
+          : `<span class="sub">${esc(indicatorPaneLabel(it.pane))}</span>`}
+        ${allowed ? `<button class="btn tiny ghost" type="button" data-ind-del="${esc(it.name)}">${esc(I18N.t("strategies.ind_delete"))}</button>` : ""}
+      </div>
+      <p class="sub">${esc(it.ok === false ? (it.error || "") : (it.about || ""))}</p>
+    </div>`).join("");
+}
+
+function indicatorsPanelHtml() {
+  return `${indicatorSpecCard()}
+    ${indicatorUploadCard()}
+    <section class="card">
+      <h3>${esc(I18N.t("strategies.ind_mine"))}</h3>
+      <p class="sub">${esc(I18N.t("strategies.ind_mine_hint"))}</p>
+      <div id="ind-list">${customIndicatorsHtml()}</div>
+    </section>
+    <section class="card">
+      <h3>${esc(I18N.t("strategies.ind_builtin"))}</h3>
+      <p class="sub">${esc(I18N.t("strategies.ind_builtin_hint"))}</p>
+      ${builtinIndicatorsHtml()}
+    </section>`;
+}
+
+/** Ask the engine what the trader has uploaded, then repaint just that list. */
+async function loadIndicators(force) {
+  if (S.indicators && !force) return S.indicators;
+  let r;
+  try { r = await API.get("/api/indicators"); } catch (e) { r = { ok: false }; }
+  S.indicators = (r && r.ok && r.data) ? r.data : { items: [], error: errText(r) };
+  const host = $("ind-list");
+  if (host) host.innerHTML = customIndicatorsHtml();
+  bindIndicatorRows();
+  return S.indicators;
+}
+
+function bindIndicatorRows() {
+  document.querySelectorAll("[data-ind-del]").forEach((b) => {
+    if (b._bound) return;
+    b._bound = true;
+    b.onclick = async () => {
+      const name = b.getAttribute("data-ind-del") || "";
+      if (!name) return;
+      const r = await API.post("/api/indicators/delete", { name });
+      toast(r && r.ok ? I18N.t("strategies.ind_deleted", { name }) : errText(r));
+      await loadIndicators(true);
+    };
+  });
+}
+
+function bindIndicators() {
+  const tpl = $("ind-tpl");
+  if (tpl && !tpl._bound) {
+    tpl._bound = true;
+    tpl.onclick = async (e) => {
+      e.preventDefault();
+      const r = await API.get("/api/indicators/template");
+      if (!r || !r.ok) { toast(errText(r)); return; }
+      /* Into the editor AND onto the disk. The trader who wants to read
+         it reads it here; the one who wants to write it wants the file. */
+      if ($("ind-src")) $("ind-src").value = r.data;
+      const blob = new Blob([r.data], { type: "text/x-python" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = "aurion_indicator_template.py";
+      a.click();
+    };
+  }
+  const pick = $("ind-file-pick");
+  if (pick && !pick._bound) {
+    pick._bound = true;
+    pick.addEventListener("change", () => takeIndicatorFile(pick.files && pick.files[0]));
+  }
+  const drop = $("ind-drop");
+  if (drop && !drop._bound) {
+    drop._bound = true;
+    ["dragenter", "dragover"].forEach((ev) => drop.addEventListener(ev, (e) => {
+      e.preventDefault(); drop.classList.add("is-over");
+    }));
+    ["dragleave", "drop"].forEach((ev) => drop.addEventListener(ev, (e) => {
+      e.preventDefault(); drop.classList.remove("is-over");
+    }));
+    drop.addEventListener("drop", (e) => {
+      const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+      takeIndicatorFile(f);
+    });
+  }
+  const up = $("ind-up");
+  if (up && !up._bound) {
+    up._bound = true;
+    up.onclick = () => uploadIndicator();
+  }
+  bindIndicatorRows();
+}
+
+function takeIndicatorFile(file) {
+  if (!file) return;
+  const name = $("ind-drop-name");
+  if (name) name.textContent = file.name;
+  if ($("ind-file")) $("ind-file").value = file.name;
+  const reader = new FileReader();
+  reader.onload = () => { if ($("ind-src")) $("ind-src").value = String(reader.result || ""); };
+  reader.readAsText(file);
+}
+
+async function uploadIndicator() {
+  const msg = $("ind-up-msg");
+  const filename = String(($("ind-file") || {}).value || "").trim() || "my_indicator.py";
+  const source = String(($("ind-src") || {}).value || "");
+  if (!source.trim()) {
+    if (msg) msg.textContent = I18N.t("strategies.ind_empty");
+    return;
+  }
+  if (msg) msg.textContent = I18N.t("status.loading");
+  const r = await API.post("/api/indicators/upload", { filename, source });
+  /* The engine's refusal is a sentence about THIS file - "NAME is
+     'x' but the file is 'y.py'" - so it is shown where the file was
+     chosen, not thrown as a toast that is gone before it is read. */
+  if (msg) msg.textContent = r && r.ok ? I18N.t("strategies.ind_saved") : errText(r);
+  if (r && r.ok) {
+    if ($("ind-src")) $("ind-src").value = "";
+    if ($("ind-file")) $("ind-file").value = "";
+    if ($("ind-drop-name")) $("ind-drop-name").textContent = "";
+    await loadIndicators(true);
+  }
+}
+
 function strategyLiveCards() {
   return strategyItems().map((it) => {
     const state = stState(it);
@@ -11559,9 +11844,14 @@ const views = {
      *
      * Wrapped in .cmd like every other view, so the blocks space
      * themselves instead of leaning on sibling margins. */
+    /* Two tabs, one page: the strategies as they were, and the
+       indicators beside them. See stTabsHtml / indicatorsPanelHtml. */
+    const tab = stTab();
     return `<div class="cmd">
+      ${stTabsHtml()}
+      ${tab === "indicators" ? indicatorsPanelHtml() : `
       <div class="grid g-2" id="st-live-grid">${strategyLiveCards()}</div>
-      ${strategyUploadCard()}
+      ${strategyUploadCard()}`}
     </div>`;
   },
   execution() {
@@ -14468,8 +14758,19 @@ function bindView(view) {
     };
   }
   if (view === "strategies") {
-    bindStrategyToggles();
-    bindStrategyUpload();
+    document.querySelectorAll("[data-st-tab]").forEach((b) => {
+      b.onclick = () => setStTab(b.getAttribute("data-st-tab") || "strategies");
+    });
+    if (stTab() === "indicators") {
+      bindIndicators();
+      /* Fetched once per visit rather than once per session: an
+         indicator uploaded from another window, or deleted, must not
+         still be listed here. */
+      loadIndicators(true);
+    } else {
+      bindStrategyToggles();
+      bindStrategyUpload();
+    }
   }
   if (view === "execution") {
     bindGateSlider();
@@ -22580,9 +22881,43 @@ function applyLiveSignals(d) {
  */
 function paintLiveSignals() {
   const reads = S.liveReads || {};
+  /* ---- the interval the engine looked at is not the only one it is
+   *      talking about -------------------------------------------------
+   *
+   * Reported again: "the live analysis shows on one arrangement and on
+   * none of the others." Keying the readings by series fixed the
+   * symbol half of it; this is the other half. The engine only ever
+   * publishes a forming read for the interval its strategies are
+   * working on (trader.py, _publish_forming, active_timeframe), while
+   * a companion pane deliberately opens ONE INTERVAL UP so the
+   * arrangement is not four copies of the same chart. So every pane in
+   * every arrangement but the desk's own asked for a reading that is
+   * never published, and showed nothing.
+   *
+   * A forming read is a statement about the market as it stands now -
+   * "this strategy sees a setup in gold" - and the interval is where
+   * the strategy happened to be looking, not what the statement is
+   * about. So a pane on the same INSTRUMENT is given it, whatever its
+   * interval: the chart then places the mark on the bar that covers
+   * the read's timestamp, which on a slower pane is the bar still
+   * being written, and refuses to draw it at all once that bar has
+   * closed (see paintLiveSignals in charts.js). The mark is provisional
+   * on both panes and says so in the same way.
+   *
+   * Still nothing is cross-posted between instruments: a pane on gold
+   * shows gold's forming setups or none. */
   const mine = (sym, tf) => {
     const k = seriesKey(sym, tf);
-    return (k && reads[k]) || [];
+    if (k && reads[k]) return reads[k];
+    const want = String(sym || "").trim();
+    if (!want) return [];
+    let out = [];
+    for (const key of Object.keys(reads)) {
+      if (key.split("|")[0] !== want) continue;
+      const rows = reads[key];
+      if (rows && rows.length) out = out.concat(rows);
+    }
+    return out;
   };
   if (S.chart && typeof S.chart.setLiveSignals === "function") {
     const rows = mine(S.symbol, S.timeframe);

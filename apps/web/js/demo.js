@@ -1158,6 +1158,13 @@
 
     if (p === "/api/agents") return { ok: true, data: agents() };
 
+    /* The indicators page. The demo has no engine and no disk, so the
+       trader's own list is honestly empty; the built-in list on that
+       page is computed in the browser and needs nothing from here. */
+    if (p === "/api/indicators") {
+      return { ok: true, data: { items: [], language: "python", extension: ".py", allowed: false } };
+    }
+
     if (p === "/api/symbols") {
       const f = fixture("/api/symbols") || { ok: true, data: {} };
       f.data = Object.assign({}, f.data, {

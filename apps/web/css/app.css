@@ -8337,3 +8337,31 @@ body.ea-offline .chc-state.is-on .chc-dot{animation:none}
    card's other groups get - not a heading floating on the same field. */
 .ccx-stages { border-block-start: 1px solid var(--line); margin-block-start: 12px; padding-block-start: 4px }
 .ccx-stages .pst-ladder { margin-block-end: 0 }
+
+/* ===========================================================================
+   Strategies & indicators — the page's two tabs, and the indicator list.
+   ===========================================================================
+   The tab strip reuses .pc-seg (the P/L modes) rather than inventing a
+   second segmented control: two of them on one desk that looked almost
+   the same would be the thing a trader has to learn twice. */
+.st-seg{ margin:0 0 14px; width:fit-content; max-width:100% }
+.ind-spec .ind-kv{ margin-block:10px }
+/* Label / value pairs, with the value monospaced because every one of
+   them is something the trader types verbatim: a path, an extension, a
+   function signature. */
+.ind-kv{ display:grid; grid-template-columns:minmax(120px,max-content) 1fr; gap:6px 14px; align-items:baseline }
+.ind-kv span{ color:var(--muted); font-size:12px }
+.ind-kv b{ font-weight:500; font-size:13px; word-break:break-word }
+.ind-group{ margin-block-start:14px }
+.ind-group>h4{ margin:0 0 8px; font-size:13px; color:var(--muted); font-weight:600 }
+.ind-rows{ display:grid; grid-template-columns:repeat(auto-fill,minmax(260px,1fr)); gap:10px }
+.ind-row{ border:1px solid var(--line); border-radius:12px; padding:10px 12px; background:rgba(0,0,0,.10) }
+.ind-row.is-custom{ margin-block-end:10px }
+.ind-row-top{ display:flex; flex-wrap:wrap; align-items:center; gap:8px }
+.ind-row-top b{ font-size:13px; font-weight:600 }
+.ind-row p.sub{ margin:6px 0 0 }
+/* The delete button sits at the far end of its row, away from the name
+   it would remove - on a touch screen the two are otherwise one thumb
+   apart. */
+.ind-row-top [data-ind-del]{ margin-inline-start:auto }
+#ind-src{ margin-block-start:10px; min-height:160px }
