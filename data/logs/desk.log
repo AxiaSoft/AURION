@@ -141,3 +141,5 @@
 [2026-12-09T01:21:19.499Z] supervisor: the engine has not answered 3 checks in a row - starting it (attempt 1 of 5)
 [2026-12-09T01:26:42.924Z] supervisor: the engine is not answering but still holds port 44645 - it is busy, not gone; not starting a second one
 [2026-12-09T01:27:02.960Z] supervisor: the engine has not answered 3 checks in a row - starting it (attempt 1 of 5)
+[2026-12-09T01:44:45.250Z] supervisor: the engine is not answering but still holds port 45813 - it is busy, not gone; not starting a second one
+[2026-12-09T01:45:05.278Z] supervisor: the engine has not answered 3 checks in a row - starting it (attempt 1 of 5)

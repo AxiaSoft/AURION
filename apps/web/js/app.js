@@ -1459,6 +1459,25 @@ function refreshChartPalette() {
   try { paintMiniCharts(); } catch {}
 }
 
+/* Any republish of the theme's variables, from wherever. AurionTheme
+   fires this at the end of its apply(), so a pair changed by the
+   gallery, by an edit, or by the MutationObserver that watches the
+   cut all reach the canvas by the same route rather than each
+   remembering to repaint. */
+let _paletteFrame = 0;
+try {
+  window.addEventListener("aurion:palette", () => {
+    /* Coalesced to one frame: dragging a knob republishes the whole
+       block on every pointermove, and re-feeding the chart its bars
+       that often is a visible stutter for no extra correctness. */
+    if (_paletteFrame) return;
+    _paletteFrame = requestAnimationFrame(() => {
+      _paletteFrame = 0;
+      try { refreshChartPalette(); } catch { /* not fatal */ }
+    });
+  });
+} catch { /* no window, no repaint */ }
+
 function setThemeNow(mode) {
   const m = mode === "light" ? "light" : mode === "dark" ? "dark" : "auto";
   const next = resolveTheme(m);
@@ -1477,6 +1496,14 @@ function setThemeNow(mode) {
      we just left and leave them stale until something else forced a
      redraw. That is what "I switch to light and back to dark and my
      candles are green and red again" actually was. */
+  /* BOTH engines, and the theme one first. AurionSkin owns the accent
+     and the readable forms of it; AurionTheme owns the published
+     colour block - and the candle pair lives in that block, not in
+     the accent. This line used to call only AurionSkin, so the pair
+     was still the one for the cut being left when the canvas was
+     repainted on the line below: light came up with the dark pair and
+     dark came up with the light one. Exactly backwards, as reported. */
+  try { if (window.AurionTheme) window.AurionTheme.apply(); } catch {}
   try { if (window.AurionSkin) window.AurionSkin.apply(); } catch {}
   refreshChartPalette();
   /* The theme builder offers a different set of controls in each cut - the
@@ -1731,7 +1758,15 @@ function themeBuilderHtml() {
     catch { return false; }
   })();
   const colourRow = (key, label, hint) => {
-    const chosen = colours[key] || "";
+    const isCandle = key === "candle_up" || key === "candle_down";
+    /* On a light desk the candle pair is stored per cut. What counts as
+       "chosen" here - and so whether Clear is offered - is a choice made
+       for THIS cut: an inherited dark pick is being shown, not held, and
+       a Clear beside it would appear to undo something the trader did on
+       a desk they are not looking at. */
+    const chosen = (held && isCandle)
+      ? (colours[key + "_own"] ? colours[key] : "")
+      : (colours[key] || "");
     const shown = (chosen && !held) ? chosen : themeColourNow(key);
     /* A button, not <input type="color">. The native control opens an
        operating-system window over the desk, which hides the surface being
@@ -1768,11 +1803,17 @@ function themeBuilderHtml() {
         </div>
 
         <div class="tb-sec">
-          <!-- On a light desk this section is the typeface and nothing
-               else. The colours and the candle pair are not disabled
-               controls that can be hovered and wondered about, they are
-               simply not offered; the one line above says why once, for
-               the whole card. -->
+          <!-- On a light desk this section is the candle pair and the
+               typeface. The surface colours - panel and ink - are not
+               disabled controls that can be hovered and wondered
+               about, they are simply not offered; the one line above
+               says why once, for the whole card.
+
+               The candle pair is NOT in that group, by request: "I
+               want to be able to change the candle colours in light
+               mode." It is data rather than surface, it is stored per
+               cut, and a pair chosen here is taken as chosen rather
+               than darkened like an inherited one. -->
           <div${lightNow ? " hidden" : ""}>
           <h4>${esc(I18N.t("themes.colours_title"))}</h4>
           <p class="sub">${esc(I18N.t("themes.colours_hint"))}</p>
@@ -1786,6 +1827,7 @@ function themeBuilderHtml() {
                  wallpaper and the theme are what set it now. -->
             ${colourRow("panel", I18N.t("themes.c_panel"), I18N.t("themes.c_panel_hint"))}
             ${colourRow("ink", I18N.t("themes.c_ink"), I18N.t("themes.c_ink_hint"))}
+          </div>
           </div>
 
           <h4 class="cndl-h">${esc(I18N.t("themes.candles_title"))}</h4>
@@ -1805,7 +1847,7 @@ function themeBuilderHtml() {
             ${colourRow("candle_down", I18N.t("themes.c_candle_down"), I18N.t("themes.c_candle_down_hint"))}
           </div>
           <p class="sub warn" id="col-warn" hidden>${esc(I18N.t("themes.contrast_warn"))}</p>
-          </div>
+          ${lightNow ? `<p class="sub">${esc(I18N.t("themes.candles_light_hint"))}</p>` : ""}
           ${lightNow ? `<h4>${esc(I18N.t("themes.font_title"))}</h4>` : ""}
           <label class="field" style="margin-top:14px">
             <span>${esc(I18N.t("themes.font_title"))}</span>

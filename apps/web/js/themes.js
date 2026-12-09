@@ -456,6 +456,38 @@
   var COLOR_KEYS = ["panel", "ink", "candle_up", "candle_down"];
   var RETIRED_COLOR_KEYS = ["page"];
 
+  /* ---- the two colours that are stored once per cut -------------------
+   *
+   * Asked for: "I want to be able to change the candle colours in light
+   * mode too." A single stored pair cannot answer that. The pair is
+   * chosen against the desk it is looked at on, and the light desk is a
+   * near-white card - so one slot means either the light choice
+   * overwrites the dark one or the dark one is forced onto a surface it
+   * was never picked for.
+   *
+   * So the light cut has its own slot, `candle_up_light` /
+   * `candle_down_light`, written only while the desk is light. Nothing
+   * else is duplicated: panel and ink stay locked on a light desk.
+   *
+   * When the light cut has no slot of its own it INHERITS the dark
+   * choice and that inherited colour is the one readableOnLight()
+   * darkens - which is the earlier request, "in light mode, if the
+   * candle is white, make it black", still working. A colour chosen in
+   * light is taken at face value: the trader is looking at the surface
+   * they picked it against. */
+  var CUT_COLOR_KEYS = ["candle_up", "candle_down"];
+
+  /** Where a colour is stored for the cut the desk is in right now. */
+  function cutKey(key) {
+    return isLightCut() && CUT_COLOR_KEYS.indexOf(key) !== -1 ? key + "_light" : key;
+  }
+
+  /** Has the trader chosen this colour for the light cut specifically? */
+  function ownInLight(edit, key) {
+    return Boolean(isLightCut() && CUT_COLOR_KEYS.indexOf(key) !== -1
+      && edit && hexToRgb(edit[key + "_light"]));
+  }
+
   /* Effects over the backdrop.
 
      These apply to every background, not just to a picture the trader
@@ -604,6 +636,11 @@
        Darkened when the desk is light: see readableOnLight. A white
        candle is invisible on a white card, and the trader who picked it
        picked it against a near-black panel. */
+    /* The light cut keeps its own stored pair, so a colour picked here is
+       the one that comes back here. readableOnLight() still runs over it:
+       it leaves anything already dark enough alone, and only a pair that
+       would be invisible on the white card is pulled down - which is a
+       floor on legibility, not a second-guess of the choice. */
     var cu = readableOnLight(hexToRgb(colours.candle_up));
     var cd = readableOnLight(hexToRgb(colours.candle_down));
     if (cu) out += "--candle-up:" + rgbToHex(cu) + ";";
@@ -728,7 +765,12 @@
     for (var i = 0; i < COLOR_KEYS.length; i++) {
       var k = COLOR_KEYS[i];
       if (!lightAllows(k)) continue;
-      if (hexToRgb(edit[k])) out[k] = edit[k];
+      /* The cut's own slot first, then the shared one. A light desk with
+         no light choice shows the dark choice, made legible. */
+      var val = edit[cutKey(k)];
+      if (!hexToRgb(val)) val = edit[k];
+      if (hexToRgb(val)) out[k] = val;
+      if (ownInLight(edit, k)) out[k + "_own"] = true;
     }
     if (edit.font && FONTS[edit.font]) out.font = edit.font;
     if (edit.fx && FX[edit.fx] && lightAllows("fx")) out.fx = edit.fx;
@@ -833,8 +875,11 @@
       if (typeof edit.accent === "string") out.accent = edit.accent;
       if (BACKDROPS.indexOf(edit.bg) !== -1) out.bg = edit.bg;
       for (var ci = 0; ci < COLOR_KEYS.length; ci++) {
-        if (!lightAllows(COLOR_KEYS[ci])) continue;
-        if (hexToRgb(edit[COLOR_KEYS[ci]])) out[COLOR_KEYS[ci]] = edit[COLOR_KEYS[ci]];
+        var ck2 = COLOR_KEYS[ci];
+        if (!lightAllows(ck2)) continue;
+        var kv = edit[cutKey(ck2)];
+        if (!hexToRgb(kv)) kv = edit[ck2];
+        if (hexToRgb(kv)) out[ck2] = kv;
       }
       if (edit.font && FONTS[edit.font]) out.font = edit.font;
       if (edit.fx && FX[edit.fx] && lightAllows("fx")) out.fx = edit.fx;
@@ -972,10 +1017,14 @@
       else if (key === "bg" && BACKDROPS.indexOf(patch[key]) !== -1) next.bg = patch[key];
       else if (key === "bg" && RETIRED_BACKDROPS.indexOf(patch[key]) !== -1) next.bg = "flat";
       else if (COLOR_KEYS.indexOf(key) !== -1) {
-        // An empty value means "back to the theme's own colour", which is
-        // how the clear button works without a second code path.
-        if (!patch[key]) delete next[key];
-        else if (hexToRgb(patch[key])) next[key] = rgbToHex(hexToRgb(patch[key]));
+        /* Into the slot for the cut being looked at - see cutKey. An
+           empty value means "back to the theme's own colour", which is
+           how the clear button works without a second code path, and on
+           a light desk it clears the light choice only: the dark one is
+           not something the trader can see to have asked about. */
+        var slot = cutKey(key);
+        if (!patch[key]) delete next[slot];
+        else if (hexToRgb(patch[key])) next[slot] = rgbToHex(hexToRgb(patch[key]));
       } else if (key === "fx") {
         if (!patch[key] || patch[key] === "none") delete next.fx;
         else if (FX[patch[key]]) next.fx = patch[key];
@@ -1333,6 +1382,29 @@
           }())
         : "")
     );
+
+    /* ---- say that the palette moved ---------------------------------
+     *
+     * Canvas art does not inherit CSS. charts.js reads --candle-up and
+     * --candle-down once and caches them against __aurionThemeRev, so
+     * anything that republishes those variables has to bump it or the
+     * chart goes on painting the pair it read last time.
+     *
+     * Reported, and this is the whole of it: "I switch back to dark and
+     * the candle stays black; I switch to light and it goes white -
+     * they are the wrong way round." They were. The desk bumped the
+     * revision and repainted the chart the moment data-theme changed,
+     * but THIS function - the one that actually writes the new pair -
+     * runs from a MutationObserver callback, which is a microtask and
+     * therefore AFTER that repaint. So every switch painted the candles
+     * with the cut just left, and nothing bumped the revision
+     * afterwards to correct it. Bumping here means the republish and
+     * the repaint cannot be in the wrong order, whichever of the two
+     * paths got here. */
+    try {
+      global.__aurionThemeRev = (global.__aurionThemeRev | 0) + 1;
+      global.dispatchEvent(new CustomEvent("aurion:palette"));
+    } catch (e) { /* the variables are published either way */ }
   }
 
   /**
