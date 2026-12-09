@@ -123,7 +123,7 @@ whose fetch did not execute the redirect. Root cause fixes: commit `ff8780e`
 |---|---|---|
 | 1 Architecture study | Done | this file + MIGRATION_REPORT.md |
 | 2 Structure preserved | Yes | backend/engine/installer/store/admin untouched; `git diff origin/main...HEAD` only `index.html`, `apps/web/index.html`, `apps/web/build-react/*`, `MIGRATION_REPORT.md`, `tests/` (additive) |
-| 3 Feature parity | NOT done | The Command Center is now a full port of the classic page (banners, gate card with per-symbol slides + swipe, connect wizard, account card, prop card + challenge ladder, positions book with resting orders + cancel, live robots grid with real `/api/strategies/toggle` writes). Charts, journal, backtest, licence gate, calendar, prop rule engine still execute on the classic desk behind the React chrome. No feature was removed; the classic desk remains the functional engine for everything not yet ported. |
+| 3 Feature parity | NOT done | The Command Center is a full port of the classic page (banners, gate card with per-symbol slides + swipe, connect wizard, account card, prop card + challenge ladder, positions book with resting orders + cancel, live robots grid with real `/api/strategies/toggle` writes), and a parity pass (2026-12-09) removed what the React port had invented or added beyond the classic desk (fabricated sample broker figures, SAMPLE account/profile chips, strategy names in book rows) and aligned figure formatting, entry-mark pins, error toasts (1:1 `errText` port) and swipe handling. Charts, journal, backtest, licence gate, calendar, prop rule engine still execute on the classic desk behind the React chrome. No feature was removed; the classic desk remains the functional engine for everything not yet ported. |
 | 4 React + Glisse | Partial | `Glass`, `Button`, `Switch`, `SegmentedControl`, `Progress`, `ScrollArea` in use; `--lg-*` mapped to AURION palette; `glisse/styles.css` bundled |
 | 5 Desktop entry replaced | Partial | Public Pages root is React-first (verified live); embedded overlay covers the classic desk (behind it, one "Classic desk" click away); classic `#stage` untouched per test contracts |
 | 6 Backend contract | Partial | `/api/health`, `/api/meta`, `/api/snapshot` probing (12 s poll, last-good retained, stale chip; top-level `support` ridden on the same poll); write paths `POST /api/profile/settings`, `POST /api/order {action:'close'|'cancel', ticket}` (single close/cancel ask no confirm, mirrors classic), `POST /api/flatten {reason}` (two-tap confirm), `POST /api/strategies/toggle {name, enabled}` (optimistic paint + revert, mirrors classic); demo labelling + disabled writes when the backend is absent |
@@ -138,15 +138,24 @@ whose fetch did not execute the redirect. Root cause fixes: commit `ff8780e`
 
 1. Licence gate + welcome (port to React; keep `showGate` semantics bit-for-bit).
 2. Settings sheet (8 sections; appearance + perf + language already ported in React core).
-3. ~~Command Center~~ DONE and deployed (this commit): full classic page -
+3. ~~Command Center~~ DONE and deployed: full classic page -
    tape/support/market banners, gate card (per-symbol slides from
-   snap.gates + liveGate() fallback, touch swipe, freemium reason text),
+   snap.gates + liveGate() fallback, touch swipe with the vertical-scroll
+   guard, freemium reason text),
    connect wizard (visible until an EA attaches; verify jumps to the
    classic desk), account card, prop card + aurion.prop.stages ladder,
    positions book with resting orders/cancel + flatten, robots grid with
    working enable/disable switches. i18n pack boot (en/fa/ar) shared with
    the classic desk; live language switch without reload. Row click and
    wizard-verify land on the classic desk until the chart workspace ports.
+   Parity pass (2026-12-09): Pages/sample snapshot is now the classic demo
+   fixture's own /api/snapshot state (terminal not connected, empty book,
+   prop off, built-ins disabled) instead of invented figures; anything the
+   React page had that the classic lacks was removed; figure formatting,
+   entry-mark pins, errText-based toasts and the gate swipe guard now
+   match the classic. Known kept differences are documented in
+   MIGRATION_REPORT.md ("Parity pass" section), including the absent
+   full-screen support lock and the ASCII-only typographic marks.
 4. Intelligence / terminal / execution views.
 5. Chart workspace (AurionChartUI) - largest chunk; port only after 1-4, with the
    jsdom contracts as the acceptance oracle.

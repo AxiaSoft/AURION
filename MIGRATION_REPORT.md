@@ -144,6 +144,68 @@ Feature parity status: NOT met. The public Pages URL renders the React
 desktop; feature parity (Phases 3, 5 fully, 6 fully, 8, 11) is pending and is
 tracked in docs/MIGRATION_COMPLETE_INVENTORY.md, Phase 11/12 section.
 
+## Parity pass against the classic `command()` (2026-12-09, honest)
+
+Asked for directly: compare the classic Command Center against the React
+one, and take out anything the new page has that the old one does not. What
+came out, and what was corrected to match:
+
+- **Invented sample figures removed.** The Pages/sample snapshot in the
+  React bundle was a fabricated broker (Sample Broker Ltd, equity 10,184.50,
+  +1.85 % day P/L, two positions and a resting limit order, win rate etc.).
+  The classic desk's Pages demo never shows these - its `/api/snapshot`
+  fixture is an engine that is on, a terminal that is NOT connected, an empty
+  book, prop guard off and the three built-ins disabled. The React sample
+  state is now that fixture, verbatim as far as this page reads it. The
+  account card, book and robots render zeros / empty where the fixture is
+  empty, and the prop card is hidden exactly like the classic `propOn` guard.
+- **Removed from Command Center (existed in React, absent in classic):** the
+  inline `SAMPLE ACCOUNT` tag under the account identity line; the SAMPLE
+  profile-label chip on the prop rules card header; the strategy name printed
+  under the symbol in a book row (the classic keeps the strategy as a row
+  `title` tooltip only). No other block was present in the React page that
+  the classic lacks: the order of sections, the banners (tape / support
+  countdown / market), the gate card, the wizard, the account band, the risk
+  bars, the resting-orders book and the robots grid all trace back to
+  `command()`.
+- **Figure formatting now matches the classic.** `fmtSigned` prints a plus
+  only above zero (zero is bare, matching the classic), `clsPnl`'s React
+  equivalent gives zero no tone class, and money cells use the same
+  thousands-separated two-decimal shape.
+- **Entry-mark pins.** A row whose entry price is missing or not a finite
+  positive number renders NO pin (the classic `entryMarkHtml` rule). The
+  remaining pin is always hollow with the `table.entry_elsewhere` label -
+  the correct state on the Command Center, where there is no chart in front
+  of you - exactly the classic's call with no `focus` argument.
+- **Toasts carry the engine's own words.** `errText()` is ported 1:1
+  (engerr.<code> lookup for a bare token, else the engine's message, else
+  `errors.generic`) and is used for close / cancel / flatten / strategy
+  -toggle failures - previously a blanket "errors.generic".
+- **Gate swipe.** A mostly-vertical swipe no longer flips the slide
+  (the classic `bindGateSlider` 1.2 aspect guard, `dy` captured on
+  touchmove).
+- **Prop/account separator.** The hairline rule between the account section
+  and the prop risk section is drawn only when prop is enabled (classic
+  `ccx-sep` around the prop block).
+- **Sample-mode guarantees unchanged.** "PAGES DEMO - SAMPLE DATA" chip;
+  MT5 pill is green only when live AND `mt5.connected`; nothing trades;
+  support-banner update action routes to the classic desk (the React
+  Settings has no update section).
+- **Documented differences kept (not hidden):** typographic marks - the
+  classic prints an em dash for an unmeasured figure and a mid dot as the
+  identity separator; the shipped bundle must stay pure ASCII, so this
+  build prints a hyphen in both roles. The React prop ladder on the command
+  centre stays silent unless `aurion.prop.stages` carries `enabled: true`;
+  the classic `commandPropLadder()` does not look at that flag (its own
+  `propLadderHtml()` does). Kept because it respects the trader's tracking
+  switch; flagged here for the owner. The classic full-screen support lock
+  raised when the countdown reaches zero is NOT ported yet.
+- **Verified:** jsdom render of the shipped bundle against the real packs
+  (EN renders every contract-relevant section with the zeroed fixture -
+  correctly NO prop card; FA boots `lang=fa dir=rtl` with all Persian
+  strings found). `npm test` exit 0; `npm run test:react` 6/6; bundle
+  non-ASCII scan: NONE.
+
 ## Build / test procedure
 
 ```bash
