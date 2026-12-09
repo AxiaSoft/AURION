@@ -1865,7 +1865,9 @@ html:fullscreen body { background: var(--bg) }
   .tvr-strip .tvr-key.is-main { inline-size: 40px; block-size: 40px }
   /* A 16px thumb on the same 4px track: (4 - 16) / 2 = -6. */
   .tvr-scrub .tvr-seek::-webkit-slider-thumb {
-    inline-size: 16px; block-size: 16px; margin-block-start: -6px;
+    /* No margin: the track is the full height of the input and both
+       engines centre the thumb on it. */
+    inline-size: 16px; block-size: 16px;
   }
   .tvr-scrub .tvr-seek::-moz-range-thumb { inline-size: 16px; block-size: 16px }
   /* The trail is inset by half a thumb, so that number moves with it. */
@@ -3517,7 +3519,13 @@ html[data-glass="off"] .tv-rail { background: none }
 .tvr-strip .tvr-key {
   display: inline-grid; place-items: center;
   flex: none;
-  inline-size: 28px; block-size: 28px; padding: 0;
+  /* Pinned at both ends. A key that can only be told its size by one
+     property is a key one stray min-height away from being an oval
+     again, which is exactly how the exit button spent two rounds. */
+  inline-size: 28px; block-size: 28px;
+  min-inline-size: 28px; min-block-size: 28px;
+  max-inline-size: 28px; max-block-size: 28px;
+  aspect-ratio: 1; padding: 0;
   border: 0; border-radius: 50%;
   background: transparent; color: var(--muted);
   cursor: pointer;
@@ -3533,6 +3541,8 @@ html[data-glass="off"] .tv-rail { background: none }
    that is filled. */
 .tvr-strip .tvr-key.is-main {
   inline-size: 34px; block-size: 34px;
+  min-inline-size: 34px; min-block-size: 34px;
+  max-inline-size: 34px; max-block-size: 34px;
   background: var(--tvr-red); color: var(--on-bad, #06131a);
   box-shadow: 0 2px 10px rgb(var(--tvr-red-rgb) / .35);
 }
@@ -3603,30 +3613,33 @@ html[data-glass="off"] .tv-rail { background: none }
 }
 /* ---- and the thumb rides ON the bar, not above it -------------------
  *
- * Reported: "the circle is in the right place along the bar, but the
- * bar is below it - when I drag, the circle should be sitting on the
- * bar and move with it."
+ * Reported twice: "the circle at the end of the progress bar is not
+ * on the line, it is above it, and it is not in step with it - I drag
+ * it and the line arrives later."
  *
- * The runnable track was given the input's full 22px height and the
- * thumb was pushed down into it with a hand-computed margin. That
- * arithmetic only holds if the browser puts the thumb at the top of
- * the track, and it does not: it centres the thumb on the track box,
- * so the 5px margin was five pixels of extra offset on top of a
- * centring that was already done, and the circle floated above a
- * trail drawn at a fixed 9px from the top.
+ * Three separate mistakes, and this is the last of them. The other
+ * two were the panel stylesheet that was still in this file: it put
+ * `margin-block: 8px 2px` on `.tvr-track`, which pushed the painted
+ * trail eight pixels below the circle, and `transition: width .15s`
+ * on its fill, which is literally the line arriving later than the
+ * thumb. Both are deleted.
  *
- * The reliable construction is the other way round: give the track
- * the height of the BAR, let the browser centre it in the input, and
- * pull the thumb back by half the difference. 4px track, 12px thumb,
- * so -4px - and the thumb's centre and the track's centre are then
- * the same line by construction rather than by a number that has to
- * be re-derived whenever either size changes. The overlay trail is
- * drawn at the same centre (9px + half of 4 = 11px = half of 22). */
+ * This third one was the construction here. The track was given the
+ * height of the BAR (4px) and the thumb pulled back onto it with a
+ * hand-computed negative margin - which only holds in a browser that
+ * aligns the thumb to the top of the track, and is doubly applied in
+ * one that centres it.
+ *
+ * So: no arithmetic. The runnable track is the full height of the
+ * input, both engines centre a thumb on their track box, and the
+ * painted trail is drawn on that same centre line (9px + half of its
+ * 4px = 11px = half of 22px). Nothing here has to be re-derived when
+ * a size changes. */
 .tvr-scrub .tvr-seek::-webkit-slider-runnable-track {
-  background: transparent; block-size: 4px; border: 0;
+  background: transparent; block-size: 22px; border: 0;
 }
 .tvr-scrub .tvr-seek::-moz-range-track {
-  background: transparent; block-size: 4px; border: 0;
+  background: transparent; block-size: 22px; border: 0;
 }
 /* box-sizing because the border is part of the circle: without it a
    12px thumb with a 2px border paints as 16px and no longer matches
@@ -3634,7 +3647,7 @@ html[data-glass="off"] .tv-rail { background: none }
 .tvr-scrub .tvr-seek::-webkit-slider-thumb {
   appearance: none; -webkit-appearance: none;
   box-sizing: border-box;
-  inline-size: 12px; block-size: 12px; margin-block-start: -4px;
+  inline-size: 12px; block-size: 12px;
   border-radius: 50%; border: 2px solid var(--tvr-red);
   background: var(--surface-floating); box-shadow: 0 1px 4px rgb(0 0 0 / .4);
   transition: transform var(--dur-1, .12s) var(--ease-1);

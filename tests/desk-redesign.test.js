@@ -294,12 +294,9 @@ if (!jsdom) {
       }
     });
 
-    check("the markets view wires the close controls when it mounts", () => {
-      /* Rendering a button nobody binds is the failure that looks fine
-         in a screenshot. */
-      const binds = appJs.slice(appJs.indexOf('if (view === "markets") {'), appJs.indexOf('if (view === "markets") {') + 500);
-      if (!/bindCloseButtons\(/.test(binds)) throw new Error("the markets view never binds its close buttons");
-    });
+    /* The markets view is gone: removed on request, along with the
+       close buttons it used to wire. The chart's own positions dock
+       binds the same control and is checked with the chart. */
 
     check("the list re-binds after a snapshot repaints it", () => {
       /* innerHTML throws the old buttons away with their handlers; the
@@ -1685,7 +1682,7 @@ check("the positions list sheds detail rather than overflowing on a phone", () =
 
 check("the rebuilt sections dropped their inline styles", () => {
   const spans = [
-    ["command", "  command() {", "  markets() {"],
+    ["command", "  command() {", "  intelligence() {"],
     ["intelligence", "  intelligence() {", "  calendar() {"],
     ["about", "  about() {", "  profile() {"],
     ["settings", "  settings() {", "  about() {"],

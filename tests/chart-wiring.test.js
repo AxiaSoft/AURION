@@ -375,8 +375,11 @@ ok(scrimZ && fabZ && Number(fabZ[1]) > Number(scrimZ[1]),
     "handing over the price that line is currently at, to prefill the box");
   const app = fs.readFileSync(path.join(root, "apps/web/js/app.js"), "utf8");
   ok(/onLevelEdit: onChartLevelEdit/.test(app), "the desk chart is wired to it");
-  ok((app.match(/onLevelEdit: onChartLevelEdit/g) || []).length === 2,
-    "both chart instances are wired, not just the one that was easy to find");
+  /* One instance now: the Markets page had the second and the page was
+     removed on request. The companion panes an arrangement puts up go
+     through deskChartOpts, which is checked separately. */
+  ok((app.match(/onLevelEdit: onChartLevelEdit/g) || []).length === 1,
+    "the chart that has the level lines is wired to the editor");
   ok(/function askPrice\(/.test(app), "there is a numeric dialog to type into");
   ok(/if \(String\(raw\)\.trim\(\) === ""\) return finish\(0\);/.test(app),
     "an empty box clears the level, which is a real answer and not a cancel");

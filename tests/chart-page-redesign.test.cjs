@@ -61,140 +61,24 @@ const rule = (sel) => {
   return out;
 };
 
-/* ---- run the three pure helpers without a browser ---------------- */
-const stub = `
-  const I18N = { lang:'en', locale:()=> 'en-US', t:(k)=> k };
-  const esc = (x)=> String(x == null ? '' : x);
-  const clsPnl = (n)=> Number(n)>0 ? 'up' : Number(n)<0 ? 'down' : '';
-  const priceDp = (sym, sample)=> 5;
-  const price = (v)=> Number(v).toFixed(5);
-  let __el = null;
-  const $ = ()=> __el;
-  const S = {};
-  const setS = (next)=> { Object.keys(S).forEach((k)=> delete S[k]); Object.assign(S, next); };
-  const setEl = (e)=> { __el = e; };
-`;
-const F = new Function(stub
-  + grab("tickLabel") + "\n" + grab("spreadLabel") + "\n"
-  + grab("ohlcLegendHtml") + "\n" + grab("paintOhlcLegend") + "\n"
-  + "return { tickLabel, spreadLabel, ohlcLegendHtml, paintOhlcLegend, setS, setEl, S };")();
-
-const TICK = { snap: { ticks: { EURUSD: { bid: 1.08500, ask: 1.08520 } } }, symbol: "EURUSD" };
-const BARS = [
-  { time: "2026-01-01T10:00:00", open: 1.0800, high: 1.0820, low: 1.0795, close: 1.0810 },
-  { time: "2026-01-01T10:15:00", open: 1.0810, high: 1.0860, low: 1.0805, close: 1.0850 },
-];
-
-/* ============================================== 1. the quote block */
-F.setS(TICK);
-check("the quote no longer repeats the symbol the picker already names",
-  !/EURUSD/.test(F.tickLabel()) && /1\.08500 \/ 1\.08520/.test(F.tickLabel()),
-  "the same word twice in one toolbar, costing the quote its room");
-
-check("the spread is stated rather than implied",
-  /function spreadLabel/.test(APP) && F.spreadLabel() === "20p",
-  "got " + JSON.stringify(F.spreadLabel()));
-
-check("...in points, so two instruments can be compared",
-  /Math\.pow\(10, dp\)/.test(grab("spreadLabel")),
-  "in the price's own decimals every pair reads 0.0002 and gold reads 0.35");
-
-F.setS({ snap: { ticks: {} }, symbol: "EURUSD" });
-check("no tick yet says nothing rather than a made-up zero",
-  F.tickLabel() === "" && F.spreadLabel() === "");
-F.setS({ snap: { ticks: { EURUSD: { bid: 0, ask: 1.1 } } }, symbol: "EURUSD" });
-check("a half-arrived tick is not reported as a spread",
-  F.spreadLabel() === "",
-  "bid 0 would print the whole price as the cost of trading");
-
-check("the toolbar carries both halves, each labelled",
-  (() => {
-    const v = view("markets", "intelligence");
-    return /id="tick-lbl"/.test(v) && /id="tick-spread"/.test(v)
-      && /chart\.q_spread/.test(v);
-  })());
-
-check("the spread repaints on the tick, beside the price",
-  /const sp = \$\("tick-spread"\)/.test(grab("paintLivePrice")),
-  "a stale spread beside a live price is worse than no spread");
-
-/* ============================================= 2. the chart legend */
-F.setS({ ...TICK, candles: BARS });
-const legend = F.ohlcLegendHtml();
-check("the chart states the candle it is drawing",
-  /<i>O<\/i>/.test(legend) && /<i>H<\/i>/.test(legend)
-  && /<i>L<\/i>/.test(legend) && /<i>C<\/i>/.test(legend),
-  "the page knew the market price to four decimals and nothing about the bar");
-
-check("...with the change on the bar before it",
-  /mk-ohlc-d/.test(legend) && /\+0\.00400/.test(legend) && /\(\+0\.37%\)/.test(legend),
-  legend);
-
-check("the change is measured close to close, not against this bar's open",
-  /const base = Number\.isFinite\(prev\) \? prev : o;/.test(grab("ohlcLegendHtml")),
-  "the open is already on the line, and change has meant close-to-close for as long as there have been charts");
-
-F.setS({ ...TICK, candles: [BARS[1]] });
-check("...and a single bar falls back to its own open rather than showing nothing",
-  /\(\+/.test(F.ohlcLegendHtml()),
-  "the figure is still true, it is just measured from the only thing there is");
-
-F.setS({ ...TICK, candles: [{ time: "x", open: 1.09, high: 1.09, low: 1.08, close: 1.085 }] });
-check("a down bar reads down",
-  /mk-ohlc-in down/.test(F.ohlcLegendHtml()));
-
-F.setS({ ...TICK, candles: [] });
-check("no candles draws no legend at all",
-  F.ohlcLegendHtml() === "",
-  "an empty frame of labels over an empty chart");
-F.setS({ ...TICK, candles: [{ time: "x", open: null, close: "" }] });
-check("a malformed bar is skipped, not rendered as NaN",
-  F.ohlcLegendHtml() === "");
-
-check("the legend reads the same series the canvas draws",
-  /S\.candles/.test(grab("ohlcLegendHtml")),
-  "two sources would let the legend disagree with the chart under it");
-
-check("it is repainted whenever that series changes",
-  (() => {
-    const handler = APP.slice(APP.indexOf('if (msg.type === "candle")'),
-      APP.indexOf('if (msg.type === "live_signal")'));
-    return /paintOhlcLegend\(\);/.test(handler);
-  })(),
-  "otherwise it keeps the close of a candle that has moved on");
-
-check("...and when a whole new series lands",
-  (() => {
-    const i = APP.indexOf('const spl = $("tick-spread");\n    if (spl) spl.textContent = spreadLabel();\n    /* A whole new series');
-    return i > 0 && /paintOhlcLegend\(\);/.test(APP.slice(i, i + 400));
-  })());
-
-check("the repaint does no work when nothing changed",
-  /if \(el\.innerHTML !== html\)/.test(grab("paintOhlcLegend")),
-  "this runs on every tick");
-
-/* =================================================== 3. the styling */
-check("the legend sits over the canvas and costs the chart no height",
-  rule("\\.mk-ohlc").some((b) => /position:absolute/.test(b) && /pointer-events:none/.test(b)),
-  "flattening the toolbar to one row was done to give the chart that height");
-
-check("...on the logical side",
-  rule("\\.mk-ohlc").some((b) => /inset-inline-start/.test(b)),
-  "left would put it under the price axis on a Persian desk");
-
-check("...and is not in the way of a drag",
-  rule("\\.mk-ohlc").some((b) => /pointer-events:none/.test(b)));
-
-check("on a phone the legend keeps only what cannot be read off the chart",
-  /\.mk-ohlc-c:not\(\.mk-ohlc-d\)\{display:none\}/.test(CSS),
-  "four prices would cover the candles they describe");
-
-check("quote figures line up under each other",
-  rule("\\.mk-q-v").some((b) => /tabular-nums/.test(b)));
-
-check("the spread is never dressed as good news",
-  rule("\\.mk-q-sp \\.mk-q-v").some((b) => /var\(--muted\)/.test(b)),
-  "it is a cost, whichever way it moves");
+/* ---- 1-3. the quote strip and the OHLC legend: removed -------------
+   Those three sections drove tickLabel, spreadLabel, ohlcLegendHtml
+   and paintOhlcLegend, and checked the .mk-q* / .mk-ohlc* rules they
+   were drawn with. All of it was the Markets page's furniture, and
+   the page was removed on request. The chart workspace draws its own
+   legend and its own live price, which are checked with the chart.
+   What is left here is that none of it was left behind half-removed:
+   a builder with no caller, or a rule for markup nobody renders. */
+for (const dead of ["tickLabel", "spreadLabel", "ohlcLegendHtml", "paintOhlcLegend"]) {
+  check(dead + " is gone, not left dead in the file",
+    !new RegExp("\\b" + dead + "\\b").test(APP));
+}
+check("the quote strip's rules are gone with it", !/\.mk-q-/.test(CSS));
+check("the legend's rules are gone with it", !/\.mk-ohlc/.test(CSS));
+for (const key of ["q_bid", "q_ask", "q_spread", "ohlc_change"]) {
+  check("chart." + key + " is gone from all three packs",
+    PACKS.every(([, p]) => !(p.chart && p.chart[key])));
+}
 
 /* ================================================ 4. backtest form */
 const bt = view("backtest", "history");
@@ -220,11 +104,6 @@ check("the step heading is a heading, not a styled paragraph",
   "a screen reader has to be able to skip between them");
 
 /* =============================================== 5. the three packs */
-for (const key of ["q_bid", "q_ask", "q_spread"]) {
-  check("chart." + key + " in all three packs",
-    PACKS.every(([, p]) => p.chart && p.chart[key]),
-    PACKS.filter(([, p]) => !(p.chart && p.chart[key])).map(([c]) => c).join(","));
-}
 for (const key of ["step_what", "step_rules", "step_when"]) {
   check("bt." + key + " in all three packs",
     PACKS.every(([, p]) => p.bt && p.bt[key]),

@@ -17,15 +17,24 @@ const S = {
   chart: null,
   live: null,
   chartSignals: [],
+  /* The engine's forming read, kept per series ("EURUSD|M15"), so
+     every chart on the stage can be given the reading for the market
+     IT is showing. */
+  liveReads: {},
   showSignals: localStorage.getItem("aurion.showSignals") !== "0",
   signalsEnabled: localStorage.getItem("aurion.signalsEnabled") === "1",
   signalsLoading: false,
 };
+/* Sections that no longer exist. A desk that was last closed on one
+   of them opens on a page that does. Markets was removed on request -
+   its chart, its watchlist and its book are all in the chart
+   workspace, which is where it sent the trader for anything more than
+   a glance. */
 if (S.view === "risk" || S.view === "execution" || S.view === "profile") S.view = "command";
+if (S.view === "markets") S.view = "charts";
 
 const NAV = [
   ["command", "nav.command", icon("grid")],
-  ["markets", "nav.markets", icon("pulse")],
   ["intelligence", "nav.intelligence", icon("spark")],
   ["calendar", "nav.calendar", icon("cal")],
   ["strategies", "nav.strategies", icon("code")],
@@ -5251,7 +5260,6 @@ function bindInstrumentPicker(id, opts) {
        when the candles land reads as a control that ignored the
        click. */
     if (typeof onPick === "function") onPick(name);
-    if (typeof markWatchRow === "function") markWatchRow();
   };
 
   btn.onclick = (e) => { e.stopPropagation(); if (pop.hidden) open(); else close(); };
@@ -5479,7 +5487,7 @@ function setManualTradeEnabled(on) {
 function viewMode() {
   const eaKey = liveAgents().map((a) => (a.chart_id || "") + ":" + a.symbol + ":" + (a.timeframe || "")).sort().join(",") || "none";
   if (S.view === "command") return "command:" + (eaLive() ? "ea" : "wait") + ":" + eaKey;
-  if (S.view === "markets" || S.view === "execution") return S.view + ":" + eaKey;
+  if (S.view === "execution") return S.view + ":" + eaKey;
   if (S.view === "intelligence") return "intelligence:" + eaKey;
   if (S.view === "charts") {
     if (S.chartFocus) return "charts-focus:" + S.chartFocus.symbol + ":" + S.chartFocus.timeframe;
@@ -6250,27 +6258,6 @@ function patchLive() {
     paintPositions("live-pos", pos, true, allOrders());
     applyChartLevels();
   }
-  if (v === "markets") {
-    /* A combobox, not a <select>: the list is rebuilt when it opens, so
-       the refresh only keeps the closed label in step. */
-    const curLbl = document.querySelector("#sym .sympick-cur");
-    if (curLbl && S.symbol && curLbl.textContent !== S.symbol) curLbl.textContent = S.symbol;
-    const lbl = $("tick-lbl");
-    if (lbl) lbl.textContent = tickLabel();
-    const spl = $("tick-spread");
-    if (spl) spl.textContent = spreadLabel();
-    paintOhlcLegend();
-    /* One template for the first paint and the refresh. They used to be
-       two copies of the same markup and had already begun to disagree.
-       The list is only rebuilt when the symbols in it change; the
-       prices inside it are patched - see paintWatchlist. */
-    paintWatchlist();
-    const empty = document.querySelector(".chart-box .empty");
-    if (empty && eaLive() && S.candles.length) empty.remove();
-    /* Same patcher the Command Centre uses, so the table updates in place
-       instead of being rebuilt under the trader's cursor. */
-    paintPositions("mk-pos", allPositions(), true, allOrders());
-  }
   if (v === "intelligence") {
     // The card that is literally named "live analysis" has to move too.
     patchAnalysisCard();
@@ -6436,7 +6423,7 @@ function patchLive() {
     if (lk) lk.disabled = !propOn;
     if (uk) uk.disabled = !propOn;
   }
-  if (v === "charts" || v === "markets") { applyChartLevels(); paintTicketPrices(); }
+  if (v === "charts") { applyChartLevels(); paintTicketPrices(); }
   if ((v === "execution" || (v === "terminal" && S.termTab === "robot")) && $("robot-term")) {
     const box = $("robot-term");
     if (box && document.activeElement !== $("log-q")) box.innerHTML = renderRobotLogs($("log-q")?.value || "");
@@ -6548,7 +6535,7 @@ function syncLive() {
   headerState();
   if (typing()) return;
   const mode = viewMode();
-  if (S.mountedView === S.view && S.viewMode && S.viewMode !== mode && ["command", "charts", "markets", "execution"].includes(S.view)) {
+  if (S.mountedView === S.view && S.viewMode && S.viewMode !== mode && ["command", "charts", "execution"].includes(S.view)) {
     show(S.view, { animate: false, closeMenu: false, nav: false });
     return;
   }
@@ -11422,87 +11409,6 @@ const views = {
     </div>`;
   },
 
-  markets() {
-    const ticks = S.snap?.ticks || {};
-    const items = liveSymbols();
-    const symbols = items.map((x) => x.symbol);
-    const live = mt5Live();
-    return `<div class="grid g-chart mk">
-      <div class="card mk-chart">
-        <!-- One toolbar instead of two stacked rows. The instrument controls
-             and the signal switches used to sit on separate lines, which on
-             a phone meant four rows of chrome above a chart that had barely
-             any height left. -->
-        <div class="mk-bar">
-          <div class="mk-pick">
-            ${symbolPickerHtml("sym", S.symbol)}
-            <select class="ctrl" id="tf" aria-label="${esc(I18N.t("chart.timeframe"))}">${["M1","M5","M15","M30","H1","H4","D1"].map((t)=>`<option ${t===S.timeframe?"selected":""}>${t}</option>`).join("")}</select>
-          </div>
-          <!-- The quote, as a quote.
-               It was one monospace run of gold text reading
-               "EURUSD  1.0850 / 1.0852" - the symbol repeated from the
-               picker two centimetres to its left, the two sides of the
-               market given identical weight and no colour, and the
-               spread, which is what the trade actually costs, left for
-               the trader to subtract by eye. -->
-          <div class="mk-quote">
-            <span class="mk-q">
-              <i class="mk-q-k">${esc(I18N.t("chart.q_bid"))} / ${esc(I18N.t("chart.q_ask"))}</i>
-              <b class="mk-q-v mono" id="tick-lbl">${tickLabel()}</b>
-            </span>
-            <span class="mk-q mk-q-sp">
-              <i class="mk-q-k">${esc(I18N.t("chart.q_spread"))}</i>
-              <b class="mk-q-v mono" id="tick-spread">${spreadLabel()}</b>
-            </span>
-          </div>
-          <div class="mk-sig">
-            <button type="button" class="btn tiny ${S.signalsEnabled?"on":"ghost"}" id="sig-toggle-m">${S.signalsEnabled?icon("bell")+" "+esc(I18N.t("signal.toggle_on")):icon("bellOff")+" "+esc(I18N.t("signal.toggle_off"))}</button>
-            <button type="button" class="btn tiny ghost" id="sig-show-m" aria-pressed="${Boolean(S.showSignals)}"
-                    aria-label="${esc(I18N.t(S.showSignals ? "chart.signals_hide" : "chart.signals_show"))}"
-                    title="${esc(I18N.t(S.showSignals ? "chart.signals_hide" : "chart.signals_show"))}"${
-              S.signalsEnabled ? "" : " hidden"}>${S.showSignals?icon("eye"):icon("eyeOff")}</button>
-            ${!licFeat("chart_signals")?`<span class="pill no" style="font-size:10px">PREMIUM</span>`:""}
-          </div>
-        </div>
-        <!-- No positions strip here. This page already carries the whole
-             book in .mk-pos below, and a strip above the chart filtered
-             to the symbol on screen meant the same trade was printed
-             twice on one page, in two different shapes, with the upper
-             copy disagreeing with the lower one the moment you switched
-             instrument. One book, one place. -->
-        <div class="chart-box"><canvas id="cv"></canvas>
-          <!-- The bar under the cursor, named. Every professional chart
-               carries this and this one did not: the page could tell
-               you the price of the market to four decimals and nothing
-               at all about the candle you were looking at. Placed over
-               the canvas rather than above it so it costs the chart no
-               height. -->
-          <div class="mk-ohlc" id="mk-ohlc" aria-live="off">${ohlcLegendHtml()}</div>
-          ${!eaLive() || !S.candles.length ? emptyCard(I18N.t("markets.empty"), symbols.length ? I18N.t("markets.loading_tf") : I18N.t("exec.no_ea_symbol")) : ""}</div>
-        ${eaLive() ? chartTicketHtml() : ""}
-        <!-- Chart signals list removed per user request - signals only on chart canvas itself -->
-      </div>
-      <div class="card mk-watch">
-        <h3>${I18N.t("markets.title")}</h3>
-        <div id="live-ticks">${symbols.length ? watchlistHtml() : emptyMini(I18N.t("exec.no_ea_symbol"))}</div>
-      </div>
-
-      <!-- The whole book, not just this instrument.
-
-           The strip above the chart is filtered to the symbol on screen,
-           which is the right thing there and the wrong thing on its own:
-           switching to EURUSD made three open gold trades disappear from
-           the page. This is the Command Centre's table, in the view a
-           trader actually watches the market from, so the exposure is
-           visible without leaving for another page. -->
-      <div class="card pos-card mk-pos">
-        ${posCardHead(I18N.t("command.positions"))}
-        <div id="mk-pos">${(allPositions().length || allOrders().length)
-          ? `<div class="pos-pane">${positionsListHtml(allPositions(), allOrders())}</div>`
-          : emptyMini(I18N.t("status.no_positions"))}</div>
-      </div>
-    </div>`;
-  },
   intelligence() {
     /* The kill switch comes first, by request.
        See aiKillBlocked() for why the rest of the page is not drawn
@@ -12634,71 +12540,14 @@ function metric(key, value, suffix, signed) {
 }
 function emptyMini(text) { return `<div class="empty" style="min-height:120px"><p>${text}</p></div>`; }
 
-/**
- * The watchlist beside the chart.
- *
- * It used to be a three-column table of symbol, bid and ask, rendered from
- * two copies of the same template - one for the first paint and one for
- * the tick refresh - which had already drifted apart. It gave no sense of
- * which symbol the chart was showing, cost a round trip to the dropdown to
- * change it, and said nothing a trader actually watches for.
- *
- * Each symbol is now a row you can press to put it on the chart, the
- * current one is marked, and the spread is shown because that is the
- * number that decides whether a setup is worth taking. The arrow is the
- * direction of the last change in the bid, held in `tickMemo` between
- * refreshes - it is measured, not decorative, and a symbol that has not
- * moved since the previous tick gets no arrow at all.
- */
-const tickMemo = new Map();
+/* The watchlist, the quote readout and the candle legend went with
+   the Markets section they were built for: a list of instruments to
+   switch between, the bid/ask/spread strip above its chart, and the
+   OHLC line over it. Asked for: "remove the Markets section
+   completely." The chart workspace has its own instrument picker per
+   pane, its own price axis and its own legend, so none of it was
+   left without a home. */
 
-function watchRowsHtml() {
-  const ticks = (S.snap && S.snap.ticks) || {};
-  const items = liveSymbols().filter((x) => ticks[x.symbol]);
-  if (!items.length) return "";
-  return items.map((it) => {
-    const t = ticks[it.symbol] || {};
-    const bid = Number(t.bid), ask = Number(t.ask);
-    const prev = tickMemo.get(it.symbol);
-    let dir = "";
-    if (Number.isFinite(bid) && Number.isFinite(prev)) {
-      if (bid > prev) dir = "up";
-      else if (bid < prev) dir = "down";
-    }
-    if (Number.isFinite(bid)) tickMemo.set(it.symbol, bid);
-    const spread = (Number.isFinite(bid) && Number.isFinite(ask)) ? ask - bid : null;
-    const on = it.symbol === S.symbol;
-    return `<button type="button" class="wl-row${on ? " is-on" : ""}" data-wl="${esc(it.symbol)}"
-        aria-current="${on ? "true" : "false"}">
-      <span class="wl-id">
-        <b>${esc(it.symbol)}</b>
-        ${it.timeframe ? `<i class="wl-tf">${esc(it.timeframe)}</i>` : ""}
-      </span>
-      <span class="wl-quote">
-        <b class="mono wl-bid ${dir}">${price(bid, it.symbol)}</b>
-        <b class="mono wl-ask">${price(ask, it.symbol)}</b>
-      </span>
-      <!-- The spread keeps the broker's precision while prices get two
-           decimals. It is a distance, not a level: rounded to two it
-           reads 0.00 on every FX pair, which is not "two decimals", it
-           is no information at all. -->
-      <span class="mono wl-sp">${spread === null ? "-" : fmt(spread, 5)}</span>
-    </button>`;
-  }).join("");
-}
-
-function watchlistHtml() {
-  const rows = watchRowsHtml();
-  if (!rows) return emptyMini(I18N.t("status.waiting_ticks"));
-  return `<div class="wl">
-    <div class="wl-head">
-      <span>${I18N.t("markets.symbol")}</span>
-      <span class="wl-quote"><i>${I18N.t("markets.bid")}</i><i>${I18N.t("markets.ask")}</i></span>
-      <span>${I18N.t("markets.spread")}</span>
-    </div>
-    <div class="wl-list">${rows}</div>
-  </div>`;
-}
 function shownDir(ai) {
   ai = ai || {};
   if (ai.ready) return ai.direction || "neutral";
@@ -13251,223 +13100,18 @@ function paintPositions(boxId, rows, closable, ord) {
   box.innerHTML = `<div class="pos-pane">${positionsListHtml(rows, ord)}</div>`;
   if (closable) bindCloseButtons(box);
 }
-/* ------------------------------------------------- prices, as they move
+/** Everything on screen that shows this symbol's price, now.
  *
- * Reported: "the live price of each symbol has to be correct and in
- * the moment, the same as MetaTrader - it is shown much slower."
- *
- * The ticks were already arriving on the socket. What they did not do
- * was reach the screen: the watchlist was only ever redrawn by the
- * refresh pass, which runs when an `account` or `positions` message
- * happens to come in or when the twelve second poll lands. A price
- * that arrived five times a second was therefore shown once a second
- * at best, in steps, and behind the terminal.
- *
- * Two things change here. A tick repaints its own row the moment it
- * lands, and the repaint is a text update on the row that is already
- * there rather than a rebuild of the whole list - which is also why
- * it can be done on every tick without the list flickering, losing
- * the hover, or costing a layout of everything on the page.
- */
-function watchRowEl(symbol) {
-  if (!symbol) return null;
-  try {
-    return document.querySelector(`.wl-row[data-wl="${CSS.escape(String(symbol))}"]`);
-  } catch (e) {
-    return null;
-  }
-}
-
-/** One symbol's prices, written into the row it already has. */
-function patchWatchRow(symbol) {
-  const row = watchRowEl(symbol);
-  if (!row) return false;
-  const t = (S.snap && S.snap.ticks && S.snap.ticks[symbol]) || null;
-  if (!t) return false;
-  const bid = Number(t.bid);
-  const ask = Number(t.ask);
-  const bidEl = row.querySelector(".wl-bid");
-  const askEl = row.querySelector(".wl-ask");
-  const spEl = row.querySelector(".wl-sp");
-  if (bidEl) {
-    const prev = tickMemo.get(symbol);
-    bidEl.classList.remove("up", "down");
-    if (Number.isFinite(bid) && Number.isFinite(prev) && bid !== prev) {
-      bidEl.classList.add(bid > prev ? "up" : "down");
-    }
-    const text = price(bid, symbol);
-    if (bidEl.textContent !== text) bidEl.textContent = text;
-  }
-  if (Number.isFinite(bid)) tickMemo.set(symbol, bid);
-  if (askEl) {
-    const text = price(ask, symbol);
-    if (askEl.textContent !== text) askEl.textContent = text;
-  }
-  if (spEl) {
-    const spread = (Number.isFinite(bid) && Number.isFinite(ask)) ? ask - bid : null;
-    /* .wl-sp keeps the broker's precision: it is a distance, not a
-       level, and rounded to the desk's two decimals it reads 0.00 on
-       every FX pair. Same rule as the template it patches. */
-    const text = spread === null ? "\u2014" : fmt(spread, 5); // wl-sp
-    if (spEl.textContent !== text) spEl.textContent = text;
-  }
-  return true;
-}
-
-/**
- * The watchlist: rebuilt only when the SYMBOLS change.
- *
- * It used to be `box.innerHTML = watchlistHtml()` on every refresh,
- * which on a desk with an expert attached is once a second: the whole
- * list thrown away and parsed again to change two numbers in it.
- */
-function paintWatchlist() {
-  const box = $("live-ticks");
-  if (!box) return;
-  const ticks = (S.snap && S.snap.ticks) || {};
-  const symbols = liveSymbols().map((x) => x.symbol).filter((sym) => ticks[sym]);
-  const key = symbols.join(",") + "|" + I18N.lang;
-  if (key !== S._wlKey || !box.querySelector(".wl-list")) {
-    S._wlKey = key;
-    box.innerHTML = symbols.length ? watchlistHtml() : emptyMini(I18N.t("status.waiting_ticks"));
-    return;
-  }
-  for (const sym of symbols) patchWatchRow(sym);
-  markWatchRow(box);
-}
-
-/**
- * Say which row is the instrument on the chart.
- *
- * Reported: the live market list did not show the selection. It was
- * marked at build time only, and the list is rebuilt solely when the
- * set of instruments changes - so switching between two symbols that
- * were both already listed left the tick on whichever one happened
- * to be current when the list was drawn, sometimes for the rest of
- * the session.
- */
-function markWatchRow(box) {
-  const host = box || $("live-ticks");
-  if (!host) return;
-  for (const row of host.querySelectorAll("[data-wl]")) {
-    const on = row.getAttribute("data-wl") === S.symbol;
-    row.classList.toggle("is-on", on);
-    row.setAttribute("aria-current", on ? "true" : "false");
-  }
-}
-
-/** Everything on screen that shows this symbol's price, now. */
+ * What is left of it. The watchlist row and the toolbar quote it
+ * used to write were both on the Markets page; a chart draws its own
+ * live price on its axis and at its live edge, straight from
+ * setTick. Kept because the socket calls it by name on every tick,
+ * and because it is the one named place a future readout would be
+ * hung from. */
 function paintLivePrice(symbol) {
-  if (!symbol) return;
-  patchWatchRow(symbol);
-  if (symbol === S.symbol) {
-    const lbl = $("tick-lbl");
-    if (lbl) {
-      const text = tickLabel();
-      if (lbl.textContent !== text) lbl.textContent = text;
-    }
-    const sp = $("tick-spread");
-    if (sp) {
-      const text = spreadLabel();
-      if (sp.textContent !== text) sp.textContent = text;
-    }
-  }
+  void symbol;
 }
 
-function tickLabel() {
-  const t = S.snap?.ticks?.[S.symbol];
-  if (!t) return "";
-  /* No symbol. It was printed here and it is already on the picker
-     immediately to the left of this readout - the same word twice in
-     one toolbar, costing the quote the room it needed. */
-  return `${price(t.bid, S.symbol)} / ${price(t.ask, S.symbol)}`;
-}
-
-/**
- * What the trade costs, stated rather than implied.
- *
- * The toolbar gave bid and ask and left the difference to be worked
- * out by eye, from two numbers that differ in their last digit. The
- * spread is the single number that decides whether a scalp is worth
- * taking, and on a widening it is the first thing to look at.
- *
- * In points, because that is the unit a trader thinks in and the unit
- * the broker quotes its limits in - not in the price's own decimals,
- * where every pair reads 0.0002 and gold reads 0.35 and the two
- * cannot be compared.
- */
-function spreadLabel() {
-  const t = S.snap?.ticks?.[S.symbol];
-  if (!t) return "";
-  const bid = Number(t.bid);
-  const ask = Number(t.ask);
-  if (!Number.isFinite(bid) || !Number.isFinite(ask) || !(bid > 0) || !(ask > 0)) return "";
-  const dp = priceDp(S.symbol, bid);
-  const points = (ask - bid) * Math.pow(10, dp);
-  if (!Number.isFinite(points)) return "";
-  return `${points.toFixed(points < 10 ? 1 : 0)}p`;
-}
-
-/**
- * The candle at the head of the chart, written out.
- *
- * Asked for as a modern, professional chart page. This is the piece
- * that was missing rather than merely dated: the page could tell you
- * the market price to four decimals and nothing whatever about the
- * BAR - no open, no high, no low, no close, and no change against the
- * one before it. Every terminal a trader has used puts that line in
- * the top corner of the chart, and reading it off the candles by eye
- * is not a substitute.
- *
- * Built from S.candles, which is the same series the canvas draws, so
- * the legend cannot disagree with the chart under it.
- */
-function ohlcLegendHtml() {
-  const bars = Array.isArray(S.candles) ? S.candles : [];
-  if (!bars.length) return "";
-  const b = bars[bars.length - 1] || {};
-  const num = (...v) => {
-    for (const x of v) {
-      if (x === undefined || x === null || x === "") continue;
-      const n = Number(x);
-      if (Number.isFinite(n)) return n;
-    }
-    return NaN;
-  };
-  const o = num(b.open, b.o);
-  const h = num(b.high, b.h);
-  const l = num(b.low, b.l);
-  const c = num(b.close, b.c);
-  if (![o, h, l, c].every(Number.isFinite)) return "";
-  const prev = bars.length > 1 ? num(bars[bars.length - 2].close, bars[bars.length - 2].c) : NaN;
-  /* Against the previous CLOSE, not against this bar's own open: the
-     open is already on the line, and "change" on a chart has meant
-     close-to-close for as long as there have been charts. With no
-     previous bar to compare against, the bar's own open is the honest
-     fallback and the figure is still true. */
-  const base = Number.isFinite(prev) ? prev : o;
-  const diff = c - base;
-  const pct = base ? (diff / Math.abs(base)) * 100 : 0;
-  const dir = c > o ? "up" : c < o ? "down" : "";
-  const cell = (k, v) => `<span class="mk-ohlc-c"><i>${k}</i><b class="mono">${price(v, S.symbol)}</b></span>`;
-  const sign = diff > 0 ? "+" : diff < 0 ? "\u2212" : "";
-  const mag = Math.abs(diff);
-  return `<span class="mk-ohlc-in ${dir}">
-    ${cell("O", o)}${cell("H", h)}${cell("L", l)}${cell("C", c)}
-    <span class="mk-ohlc-c mk-ohlc-d ${clsPnl(diff)}">
-      <b class="mono">${sign}${price(mag, S.symbol)}</b>
-      <b class="mono">(${sign}${Math.abs(pct).toFixed(2)}%)</b>
-    </span>
-  </span>`;
-}
-
-/** Repaint the legend in place. Cheap: it is one innerHTML on one small node. */
-function paintOhlcLegend() {
-  const el = $("mk-ohlc");
-  if (!el) return;
-  const html = ohlcLegendHtml();
-  if (el.innerHTML !== html) el.innerHTML = html;
-}
 async function fillHostTerm() {
   const box = $("term");
   if (!box) return;
@@ -14754,84 +14398,6 @@ function bindView(view) {
         };
       });
     }
-  }
-  if (view === "markets") {
-    /* Open trades on this chart can be closed from the strip above it,
-       which is the whole point of showing them there. */
-    bindCloseButtons($("stage"));
-    /* Delegated, because the watchlist is replaced wholesale on every tick
-       refresh; a handler bound to the rows themselves would be thrown away
-       with them a second later. */
-    const wl = $("live-ticks");
-    if (wl) wl.onclick = (ev) => {
-      const row = ev.target.closest("[data-wl]");
-      if (!row) return;
-      const sym = row.getAttribute("data-wl");
-      if (!sym || sym === S.symbol) return;
-      const cur = document.querySelector("#sym .sympick-cur");
-      if (cur) cur.textContent = sym;
-      S.symbol = sym;
-      markWatchRow(wl);
-      pickMarket(sym, S.timeframe);
-    };
-    const cv = $("cv");
-    if (cv) {
-      S.chart = new CandleChart(cv, { onPrice: onChartPrice, onPending: onChartPending, onLevelEdit: onChartLevelEdit });
-      // Straight from what the desk already holds, so coming back to
-      // this page shows the chart at once instead of an empty box
-      // while the bars are fetched again.
-      const heldM = cachedCandlesFor(S.symbol, S.timeframe);
-      if (eaLive() && seriesReady(S.symbol, S.timeframe, heldM)) S.chart.setBars(heldM);
-      const t = S.snap?.ticks?.[S.symbol]; if (t) S.chart.setTick(t);
-      applyChartLevels(true);
-      bindChartTicket();
-      if (S.chart && S.chartSignals.length) S.chart.setSignals(S.chartSignals, S.showSignals);
-      const sigToggleM = $("sig-toggle-m");
-      if (sigToggleM) sigToggleM.onclick = async () => {
-        if (!licFeat("chart_signals")) { toast(I18N.t("lic.err_locked")); show("upgrade"); return; }
-        S.signalsEnabled = !S.signalsEnabled;
-        localStorage.setItem("aurion.signalsEnabled", S.signalsEnabled ? "1" : "0");
-        sigToggleM.innerHTML = S.signalsEnabled
-          /* Written in the reader's language. This button and its twin
-             in the markets header were the last two hard-coded English
-             sentences on the desk: a Persian trader was shown
-             "Signals ON" in a panel of Persian. */
-          ? icon("bell") + " " + esc(I18N.t("signal.toggle_on"))
-          : icon("bellOff") + " " + esc(I18N.t("signal.toggle_off"));
-        sigToggleM.classList.toggle("on", S.signalsEnabled);
-        sigToggleM.classList.toggle("ghost", !S.signalsEnabled);
-        /* The template hides this button with the `hidden` attribute,
-           so it has to be un-hidden the same way. It used to clear
-           style.display instead, which does nothing at all while
-           [hidden]{display:none} is still matching - the eye only
-           turned up later, when some unrelated snapshot re-rendered
-           the toolbar and the template re-evaluated the attribute.
-           That is the "appears late" bug: the state had changed
-           immediately, the button just had no way to show it. */
-        const showBtn = $("sig-show-m");
-        if (showBtn) showBtn.hidden = !S.signalsEnabled;
-        if (S.signalsEnabled) await fetchChartSignals(S.symbol, S.timeframe);
-        else { S.chartSignals = []; if (S.chart) S.chart.setSignals([], S.showSignals); }
-      };
-      const sigShowM = $("sig-show-m");
-      if (sigShowM) sigShowM.onclick = () => {
-        S.showSignals = !S.showSignals;
-        localStorage.setItem("aurion.showSignals", S.showSignals ? "1" : "0");
-        sigShowM.innerHTML = S.showSignals ? icon("eye") : icon("eyeOff");
-        /* The icon is the only thing that changed, and an icon is not a
-           name. Without these the button announces "show signals" for
-           as long as the page is open, whichever state it is in. */
-        const lbl = I18N.t(S.showSignals ? "chart.signals_hide" : "chart.signals_show");
-        sigShowM.setAttribute("aria-pressed", String(S.showSignals));
-        sigShowM.setAttribute("aria-label", lbl);
-        sigShowM.setAttribute("title", lbl);
-        if (S.chart) S.chart.setSignals(S.chartSignals, S.showSignals);
-      };
-    }
-    if (eaLive() && defaultSymbol() && !S.candles.length) primeEaChart();
-    bindInstrumentPicker("sym", (name) => pickMarket(name, S.timeframe));
-    const tf = $("tf");
-    if (tf) tf.onchange = () => pickMarket(S.symbol || defaultSymbol(), tf.value);
   }
   if (view === "calendar") {
     Calendar.mount($("cal-root"));
@@ -19848,7 +19414,6 @@ async function hardRefresh() {
   try {
     S.mountedView = null; S.mountedKey = null;
     await refresh(false);
-    if (S.view === "markets" && S.symbol) await pickMarket(S.symbol, S.timeframe);
     if (S.view === "charts") {
       const a = await API.get("/api/agents");
       if (a && a.ok && S.snap) {
@@ -20258,10 +19823,8 @@ function applyChartLevels(force) {
    instrument and an interval in the same strip. paintChartQuote was
    the only caller of AurionChartUI.quote, and both went together. */
 
-/* The side panel's watchlist is gone, so nothing is handed one. The
-   desk still builds watchRowsHtml() for the live-ticks list on the
-   execution page; only the chart panel's copy of it has been taken
-   out. */
+/* The side panel's watchlist is gone, and so is the Markets page's
+   one: there is no watchlist left on the desk. */
 
 
 /* Collapsed state of the on-chart panel, remembered across views. */
@@ -21071,6 +20634,11 @@ function mountChartPickers() {
  */
 function applyCellSignals(cv) {
   if (!cv) return;
+  /* The forming layer first, and whatever this pane is set to: it is
+     held per series and costs no request, so a pane that has just
+     been pointed at a market the engine is already analysing shows
+     the live read on its first frame rather than on the next tick. */
+  try { paintLiveSignals(); } catch (e) { /* not fatal */ }
   const want = cv._signalsOn === undefined ? Boolean(S.signalsEnabled) : cv._signalsOn;
   if (!want) return;
   const cell = cv.getAttribute("data-cell-cv");
@@ -21298,21 +20866,35 @@ function paintCellReplay(n) {
 /* One listener for every companion transport, delegated off the stage
    because the footers are written and rewritten under it. */
 function bindCellReplay() {
-  const stage = $("tv-stage");
-  if (!stage || stage._repBound) return;
-  stage._repBound = true;
-  stage.addEventListener("click", (e) => {
-    const b = e.target.closest("[data-cell-rep]");
+  /* ---- delegated off the document, once ----------------------------
+   *
+   * Reported: "the replay player still does not work - in one of the
+   * arrangements it does nothing while it works in the others."
+   *
+   * This used to bind to #tv-stage and remember it with a flag on
+   * that element. The stage is rebuilt whenever the workspace is
+   * re-mounted - changing the interval does it, and so does coming
+   * back to the chart page - and the re-bind only ever ran from
+   * onSplit. So an arrangement that was RESTORED rather than chosen
+   * came up with a transport nothing was listening to: the panes
+   * drew their strips, the strips did nothing, and choosing the same
+   * arrangement again by hand silently repaired it. Bound to the
+   * document and guarded by a flag of this file's own, there is no
+   * element left whose replacement can unhook it. */
+  if (bindCellReplay._on) return;
+  bindCellReplay._on = true;
+  document.addEventListener("click", (e) => {
+    const b = e.target.closest && e.target.closest("[data-cell-rep]");
     if (!b) return;
     cellReplay(Number(b.dataset.cellRep), b.dataset.cellCmd, b.dataset.speed);
   });
-  stage.addEventListener("input", (e) => {
-    const r = e.target.closest("[data-cell-seek]");
+  document.addEventListener("input", (e) => {
+    const r = e.target.closest && e.target.closest("[data-cell-seek]");
     if (r) { cellReplay(Number(r.dataset.cellSeek), "seek", r.value); return; }
     /* The desk's date picker, not the browser's: the value lives on
        a hidden input inside the .tvr-date wrapper and arrives as a
        bubbling "input" from it. */
-    const d = e.target.closest("[data-cell-date]");
+    const d = e.target.closest && e.target.closest("[data-cell-date]");
     if (d) cellReplay(Number(d.dataset.cellDate), "date", e.target.value);
   });
 }
@@ -21659,6 +21241,11 @@ function bindChartDesk() {
         paintHistoryEdge();
       },
     });
+
+    /* The companion transports, listened for from the first frame -
+       an arrangement that is restored with the workspace never goes
+       through onSplit. */
+    bindCellReplay();
 
     /* Opened from the grid: fill the screen immediately. Consumed here so
        that a later re-mount -- switching timeframe rebuilds this whole
@@ -22383,25 +21970,6 @@ function paintChartVeils() {
     clearVeil(deskBox);
   }
 
-  /* The markets chart, which had no loading state of its own.
-   *
-   * Asked for explicitly: everywhere a chart is shown - the expert
-   * list, the markets page, and the chart itself - it must show the
-   * download before it shows a chart. This page had only a static
-   * "no data" card, which says the wrong thing during a download and
-   * nothing at all about how far along it is; and because it is the
-   * page a symbol is switched FROM, it is where a chart of the
-   * previous symbol would otherwise sit while the new one loads. */
-  const mktCv = $("cv");
-  const mktBox = mktCv && mktCv.parentElement;
-  if (mktBox) {
-    /* Same gate as the chart desk, and for the same reason. This used
-       to lift at the first bar, so the markets page was the one place
-       a half-downloaded series was still drawn. */
-    const held = cachedCandlesFor(S.symbol, S.timeframe);
-    if (seriesReady(S.symbol, S.timeframe, held)) clearVeil(mktBox);
-    else paintVeil(mktBox, S.symbol, S.timeframe);
-  }
   for (const cv of document.querySelectorAll("canvas[data-mini]")) {
     const box = cv.parentElement;
     if (!box) continue;
@@ -22903,62 +22471,70 @@ function scheduleSignalFill(symbol, timeframe) {
  */
 function applyLiveSignals(d) {
   d = d || {};
-  if (!S.chart || typeof S.chart.setLiveSignals !== "function") return;
-  if (!S.signalsEnabled || !S.showSignals || !licFeat("chart_signals")) {
-    S.liveSignals = [];
-    S.chart.setLiveSignals([]);
-    /* The panes are cleared on the same terms. A forming mark left on a
-       companion after the switch went off is the switch not working. */
-    fanOutLiveSignals("", "", []);
-    return;
-  }
-  /* The wrong chart's reading is not a quieter version of this
-     chart's, it is a different instrument. Dropped, and the marks
-     already up are left alone — the engine will speak for this
-     symbol on its next pass. */
   const sym = String(d.symbol || "");
   const tf = String(d.timeframe || "");
-  if (sym && S.symbol && sym !== S.symbol) return;
-  if (tf && S.timeframe && tf !== S.timeframe) return;
   const rows = Array.isArray(d.signals) ? d.signals : [];
-  S.liveSignals = rows;
-  S.chart.setLiveSignals(rows);
-  /* And every companion pane showing the same market on the same
-     interval.
-     
-     The forming layer was published to S.chart alone, so a pane put up
-     by an arrangement drew the confirmed marks - those come through
-     setSignals, which does fan out - and never the live read. The chart
-     opened from the EA list showed where it was being analysed and the
-     three beside it did not, which is exactly "on the other charts
-     there is no sign of it". A pane on another instrument is left
-     alone: a forming setup is a statement about one market. */
-  fanOutLiveSignals(sym, tf, rows);
+  if (!S.signalsEnabled || !S.showSignals || !licFeat("chart_signals")) {
+    /* Off is off, everywhere. A forming mark left on a pane after the
+       switch went off is the switch not working. */
+    S.liveSignals = [];
+    S.liveReads = {};
+    paintLiveSignals();
+    return;
+  }
+  /* ---- one reading per series, not one reading for the desk -------
+   *
+   * Reported: "the live analysis shows on one of the arrangements and
+   * on none of the others."
+   *
+   * It did, and the reason was here. The engine publishes a forming
+   * read for every series its armed strategies are working on, and
+   * this function threw away every payload whose symbol or interval
+   * was not the DESK's - then handed the survivor to S.chart and to
+   * any pane that happened to match it. But a companion pane opens on
+   * an instrument no other pane is showing, one interval up (see
+   * freeSymbol/nextTimeframe), so in an arrangement the panes never
+   * matched the desk and their readings had already been dropped on
+   * the floor before fan-out could look for them.
+   *
+   * So the readings are KEPT, keyed by series, and each chart on the
+   * stage is then given the reading for the series IT is showing.
+   * Nothing is cross-posted: a pane on gold shows gold's forming
+   * setups or none. */
+  const key = seriesKey(sym, tf);
+  if (!key) return;
+  if (!S.liveReads) S.liveReads = {};
+  S.liveReads[key] = rows;
+  paintLiveSignals();
 }
 
 /**
- * Give the forming read to every companion pane on that market.
+ * Hand every chart on the stage the forming read for its own series.
  *
- * Matched on instrument and interval, because that is what the read is
- * about. A pane the trader switched off by hand (cv._signalsOn === false)
- * keeps its answer, on the same terms as the confirmed marks.
+ * The desk's chart and the companion panes go through one function
+ * because they are the same layer: a pane with no reading of its own
+ * is CLEARED rather than skipped, or the marks from the last series
+ * it showed stay on a chart they were never about.
  */
-function fanOutLiveSignals(symbol, timeframe, rows) {
-  const want = String(symbol || S.symbol || "");
-  const wantTf = String(timeframe || S.timeframe || "");
+function paintLiveSignals() {
+  const reads = S.liveReads || {};
+  const mine = (sym, tf) => {
+    const k = seriesKey(sym, tf);
+    return (k && reads[k]) || [];
+  };
+  if (S.chart && typeof S.chart.setLiveSignals === "function") {
+    const rows = mine(S.symbol, S.timeframe);
+    S.liveSignals = rows;
+    try { S.chart.setLiveSignals(rows); } catch (e) { /* not fatal */ }
+  }
   document.querySelectorAll("[data-cell-cv]").forEach((cv) => {
     const c = cv._splitChart;
     if (!c || typeof c.setLiveSignals !== "function") return;
-    if (cv._signalsOn === false) return;
+    /* A pane the trader switched off by hand keeps its answer, on the
+       same terms as the confirmed marks. */
+    if (cv._signalsOn === false) { try { c.setLiveSignals([]); } catch (e) { /* */ } return; }
     const parts = String(cv._splitKey || "").split(".");
-    const sym = parts[0] || "";
-    const tf = parts[1] || "";
-    /* A pane showing something else is CLEARED, not skipped. Skipping
-       it leaves the marks from the last reading sitting on a chart
-       the reading was never about, which reads as the wrong analysis
-       on the wrong market - worse than no analysis at all. */
-    const mine = (!want || !sym || sym === want) && (!wantTf || !tf || tf === wantTf);
-    try { c.setLiveSignals(mine ? (rows || []) : []); } catch (e) { /* not fatal */ }
+    try { c.setLiveSignals(mine(parts[0], parts[1])); } catch (e) { /* not fatal */ }
   });
 }
 
@@ -22966,10 +22542,8 @@ function fanOutLiveSignals(symbol, timeframe, rows) {
  *  chart they were found on. */
 function clearLiveSignals() {
   S.liveSignals = [];
-  if (S.chart && typeof S.chart.setLiveSignals === "function") S.chart.setLiveSignals([]);
-  /* Every pane too: they are fed the same layer, so they are cleared
-     by the same call. */
-  try { fanOutLiveSignals("", "", []); } catch (e) { /* not fatal */ }
+  S.liveReads = {};
+  try { paintLiveSignals(); } catch (e) { /* not fatal */ }
 }
 
 async function fetchChartSignals(symbol, timeframe) {
@@ -23059,7 +22633,16 @@ async function pickMarket(symbol, timeframe, opts) {
      are the one layer with no proof of identity drawn on it: a dashed
      BUY left over from the symbol just switched away from would read
      as a setup on this one. Cleared before anything else moves. */
-  if (symbol !== S.symbol || timeframe !== S.timeframe) clearLiveSignals();
+  /* Repainted, not wiped: the readings are held per series now, so
+     switching the desk to another market simply gives the desk's
+     chart that market's reading (or none) and leaves the panes
+     showing their own. */
+  if (symbol !== S.symbol || timeframe !== S.timeframe) {
+    S.liveSignals = [];
+    if (S.chart && typeof S.chart.setLiveSignals === "function") {
+      try { S.chart.setLiveSignals([]); } catch (e) { /* not fatal */ }
+    }
+  }
   /* Held already? Then this symbol is on screen before the request
      goes out - switching back to a market you were just watching is
      instant, which is what "several symbols without anything being
@@ -23068,15 +22651,6 @@ async function pickMarket(symbol, timeframe, opts) {
      the loading state comes up, because it must not keep drawing the
      symbol just switched away from while the download runs. */
   focusSeries(symbol, timeframe);
-  if (S.view === "markets") {
-    const box = document.querySelector(".chart-box");
-    if (box && !box.querySelector(".empty")) {
-      box.insertAdjacentHTML("beforeend", emptyCard(I18N.t("markets.empty"), I18N.t("markets.loading_tf")));
-    } else {
-      const empty = box && box.querySelector(".empty p");
-      if (empty) empty.textContent = I18N.t("markets.loading_tf");
-    }
-  }
   /* Tell the engine how much is actually being drawn.
      Without a count it fell back to the whole six-month promise -
      51 840 bars on M5 against a page budget of 10 000 - and did it on
@@ -23107,26 +22681,6 @@ async function pickMarket(symbol, timeframe, opts) {
     S.candles = r.data;
     S.candlesKey = symbol + "|" + timeframe;
     rememberSeries(symbol, timeframe, S.candles);
-  }
-  if (S.view === "markets") {
-    const lbl = $("tick-lbl");
-    if (lbl) lbl.textContent = tickLabel();
-    const spl = $("tick-spread");
-    if (spl) spl.textContent = spreadLabel();
-    /* A whole new series has just landed, so the legend is describing a
-       candle that is no longer on the chart. */
-    paintOhlcLegend();
-    if (S.chart && seriesReady(symbol, timeframe, S.candles)) S.chart.setBars(S.candles);
-    if (S.chart && S.signalsEnabled) fetchChartSignals(symbol, timeframe);
-    /* The markets canvas is gated too, so the box has to be told the
-       download moved on - otherwise the veil would only lift on the
-       next hist_progress event. */
-    paintChartVeils();
-    const empty = document.querySelector(".chart-box .empty");
-    if (empty && S.candles.length) empty.remove();
-    else if (!S.candles.length && $("cv") && !$("cv").parentElement.querySelector(".empty")) {
-      $("cv").parentElement.insertAdjacentHTML("beforeend", emptyCard(I18N.t("markets.empty"), I18N.t("status.waiting_ticks")));
-    }
   }
   if (S.view === "charts" && S.chartFocus && S.chartFocus.symbol === symbol) {
     paintChartVeils();
@@ -23329,10 +22883,6 @@ function onLive(msg) {
            timer, so a burst of bars costs one pass. */
         scheduleSignalFill(S.symbol, S.timeframe);
       }
-      /* The legend reads the same series the canvas does, so it has to
-         be repainted wherever that series changes - otherwise it keeps
-         the close of a candle that has moved on. */
-      paintOhlcLegend();
       if (S.chart) {
         /* The merged bar, not the message: the chart and the desk's own
            series must hold the same candle, down to the wick. */

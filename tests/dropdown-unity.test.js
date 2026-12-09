@@ -166,18 +166,18 @@ for (const lang of ["en", "fa", "ar"]) {
   ok(short && short.length <= 18, `${lang}: the short label is short (${short && short.length} chars)`);
 }
 
-/* Even with a short label, neither control may take its width from its
-   text: the next long string would reopen the same bug. */
-const symInPick = ruleFor(appCss, ".mk-pick > .sympick{");
-ok(symInPick && /flex:1 1 0/.test(symInPick.body),
-  "the symbol picker takes the row's slack, not its own content width");
-const ddInPick = ruleFor(appCss, ".mk-pick > .dd-wrap{");
-ok(ddInPick && /flex:0 0 auto/.test(ddInPick.body),
-  "the timeframe control keeps a fixed seat and cannot be squeezed out");
-ok(ddInPick && /inline-size:clamp\(/.test(ddInPick.body),
-  "the timeframe seat is a clamp, so it is bounded on both sides");
-ok(!/\.mk-pick \.ctrl\{flex:1 1 auto\}/.test(appCss),
-  "the content-sized flex basis that caused the squeeze is gone");
+/* Even with a short label, no control may take its width from its
+   text: the next long string would reopen the same bug.
+
+   The row this was pinned to - the Markets toolbar's .mk-pick - went
+   with the Markets section. The invariant is read off the picker
+   itself now, which is what every row that still exists mounts. */
+ok(!/\.mk-pick/.test(appCss), "the Markets toolbar's rules went with the page");
+const symBase = ruleFor(appCss, ".sympick{");
+ok(symBase && /flex:1 1 auto/.test(symBase.body),
+  "the symbol picker takes its row's slack, not its own content width");
+ok(symBase && /min-width:0/.test(symBase.body),
+  "and a long label is clipped rather than allowed to size the control");
 
 console.log("\n-- glass survives the opening ---------------------------");
 
@@ -438,10 +438,13 @@ console.log("\n-- a dropdown is as big as its dropdown -----------------");
   ok(/\.sympick\{[^}]*flex:1 1 auto/.test(appCss),
     "the sibling picker sizes itself the same way");
 
-  /* A control that genuinely wants a width asks for one where it lives,
-     rather than a global floor that overflows the next narrow row. */
-  ok(/\.mk-pick > \.dd-wrap\{[^}]*inline-size:clamp\(/.test(appCss),
-    "a dropdown that needs a particular width still asks for it locally");
+  /* A control that genuinely wants a width asks for one where it
+     lives, rather than a global floor that overflows the next narrow
+     row. The example used to be the Markets toolbar's timeframe seat;
+     the page is gone, so the rule is that no global floor came back. */
+  const ddBase = ruleFor(appCss, ".dd-wrap{");
+  ok(ddBase && !/min-(?:inline-size|width):\s*(?!0\b)\S/.test(ddBase.body),
+    "no global width floor on the dropdown wrapper");
 }
 
 console.log(failed ? `\n${failed} check(s) failed` : "\nall checks passed");

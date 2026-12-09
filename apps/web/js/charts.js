@@ -292,9 +292,6 @@ const SHAPE_POINTS = {
      off the bars themselves and dragging one up or down would be a
      lie about the histogram underneath. See VP_SPANS. */
   vprofile: 2,
-  /* One click each: the span is read from the chart (the window on
-     screen) or from the calendar (the day pointed at). */
-  vpdelta: 2,
   parallel: 3, channel: 3, flatchannel: 3, pitchfork: 3, schiff: 3, modschiff: 3,
   triangle: 3, rotrect: 3, arc: 3, curve: 3, fibext: 3, fibchannel: 3, fibwedge: 3,
   disjoint: 4, doublecurve: 4, abcd: 4, elliott3: 4,
@@ -364,16 +361,12 @@ const TIME_ONLY = { daterange: true, fibtime: true, vline: true, dateline: true 
    covers reach - which is the whole point of it, and why vpBlocks
    reads `gi` from the anchors and never `p`. */
 const VP_SPANS = {
-  /* The hand-drawn one: two anchors across the bars to be counted. */
+  /* The hand-drawn one: two anchors across the bars to be counted.
+     The only one there is. A delta profile was added beside it and
+     then asked for again in the other direction - "take the delta
+     profile out" - so the family is one drawing again; a chart that
+     still holds a vpdelta is hydrated into it (see VP_LEGACY). */
   vprofile: { anchors: 2 },
-  /* Buying minus selling at each price, as its own drawing.
-     Asked for: "add a delta profile too - it belongs to the volume
-     profile family; at each price it says buyer or seller, that is
-     buys minus sells." The span is the hand-drawn one, because the
-     question is about a stretch the trader chose; what differs is
-     what each row MEASURES, and that is why it is a kind rather
-     than a setting left to be found in a panel. */
-  vpdelta: { anchors: 2, reads: "delta" },
 };
 
 /* The five it replaced. Old charts still hold these on disk and they
@@ -386,6 +379,10 @@ const VP_SPANS = {
 const VP_LEGACY = {
   vpfixed: "vprofile", vpanchored: "vprofile", vpperiodic: "vprofile",
   vpvisible: "vprofile", vpsession: "vprofile",
+  /* Retired on request, after it had been drawn on real charts: a
+     saved delta profile opens as the plain profile over the same two
+     anchors rather than as a drawing nothing can paint. */
+  vpdelta: "vprofile",
 };
 
 const VP_KINDS = Object.keys(VP_SPANS);
@@ -4169,30 +4166,12 @@ class CandleChart {
     const full = room * pct;
     const baseX = right ? blockR : blockL;
     const dir = right ? -1 : 1;
-    /* Where the delta's line stands, and how far each side may reach
-       from it: the middle of the room the histogram is given, so the
-       two halves share a scale and neither can run off the span. */
-    const axisX = baseX + dir * (full / 2);
-    const half = full / 2;
-
     /* What each row shows. Up/Down is the default and the one most
-       profiles are read in; Total is one bar; Delta is the one that
-       answers "which side was in control at this price" - a single
-       bar either side of the base, signed. */
-    /* The delta profile reads in delta unless the trader has said
-       otherwise - that is what the drawing IS. */
-    const mode = d.vpVolume || spec.reads || (d.vpSplit === false ? "total" : "updown");
-    /* Delta is two bars facing away from one line, so each side is
-       measured against the busiest SIDE of any row - not the busiest
-       row, and not the largest imbalance. One scale for both halves,
-       or the mirror would lie about which was bigger. */
-    let sideScale = 1;
-    if (mode === "delta") {
-      for (let i = 0; i < prof.n; i++) {
-        if (prof.up[i] > sideScale) sideScale = prof.up[i];
-        if (prof.down[i] > sideScale) sideScale = prof.down[i];
-      }
-    }
+       profiles are read in; Total is one bar.
+       Delta is gone - the drawing and the reading both. It was asked
+       for, built, and then asked for again the other way: "remove
+       the delta profile". What is left is the profile itself. */
+    const mode = d.vpVolume === "total" || d.vpSplit === false ? "total" : "updown";
     const scale = prof.max || 1;
     const yTop = (price) => L.yOf(price);
     const boxTop = yTop(prof.hi);
@@ -4238,21 +4217,8 @@ class CandleChart {
         Math.round(pw) - 1, Math.round(ph) - 1);
       ctx.restore();
     }
-    if (mode === "delta") {
-      /* The line the two sides are read against. Without it a mirror
-         is two unrelated combs. */
-      ctx.save();
-      ctx.globalAlpha = 0.5 * (d.opacity === undefined ? 1 : Number(d.opacity));
-      ctx.strokeStyle = color;
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.moveTo(Math.round(axisX) + 0.5, Math.min(boxTop, boxBot));
-      ctx.lineTo(Math.round(axisX) + 0.5, Math.max(boxTop, boxBot));
-      ctx.stroke();
-      ctx.restore();
-    }
     for (let i = 0; i < prof.n; i++) {
-      const v = mode === "delta" ? prof.delta[i] : prof.total[i];
+      const v = prof.total[i];
       if (!v) continue;
       const y0 = yTop(prof.lo + (i + 1) * prof.step);
       const y1 = yTop(prof.lo + i * prof.step);
@@ -4273,22 +4239,6 @@ class CandleChart {
         ctx.fillStyle = T.down;
         const dw = w - upW;
         ctx.fillRect(dir > 0 ? baseX + upW : baseX - w, y, dw, h);
-      } else if (mode === "delta") {
-        /* Both sides of one line, facing away from each other.
-         *
-         * Asked for: "the delta profile must show the buyer and the
-         * seller bar mirrored on the same line - the buyer's to the
-         * right of the line, the seller's to the left." A single
-         * signed bar only said who won the row; this says by how
-         * much, against what, at a glance. Right is right and left
-         * is left whichever edge the histogram grows from, because
-         * that is the reading being asked for. */
-        const upW = (prof.up[i] / sideScale) * half;
-        const dnW = (prof.down[i] / sideScale) * half;
-        ctx.fillStyle = T.up;
-        ctx.fillRect(axisX, y, upW, h);
-        ctx.fillStyle = T.down;
-        ctx.fillRect(axisX - dnW, y, dnW, h);
       } else {
         ctx.fillStyle = color;
         ctx.fillRect(dir > 0 ? baseX : baseX - w, y, w, h);

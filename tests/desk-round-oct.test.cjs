@@ -48,18 +48,14 @@ check("robot-only mode, which is a different thing, is untouched",
   /function btRobot\(\)/.test(APP) && /bt\.robot_only/.test(APP));
 
 /* ─────────────── 2. the market list and the drawer ─────────────── */
-section("The live market list says which instrument is on the chart");
+section("The symbol drawer");
 
-check("the selection is marked after the list is built, not only while",
-  /function markWatchRow\(/.test(APP),
-  "the list is rebuilt only when the set of instruments changes, so a tick "
-  + "drawn at build time never moved again");
-check("...on every repaint of the list",
-  /for \(const sym of symbols\) patchWatchRow\(sym\);\s*\n\s*markWatchRow\(box\);/.test(APP));
-check("...and the moment a row is pressed, before the candles are fetched",
-  /S\.symbol = sym;\s*\n\s*markWatchRow\(wl\);/.test(APP));
-check("...and when the picker is used",
-  /onPick\(name\);\s*\n\s*if \(typeof markWatchRow === "function"\) markWatchRow\(\);/.test(APP));
+/* Four checks here were about the Markets page's watchlist - that the
+   selected row was re-marked after every repaint, on a press and on a
+   pick. That page was removed on request and its list with it; what
+   is left is the drawer, which every remaining page mounts. */
+check("the watchlist's marking went with the Markets page",
+  !/markWatchRow|patchWatchRow|watchlistHtml/.test(APP));
 
 check("the symbol drawer prints no prices",
   !/sympick-px|symbolTickText|paintSymbolTicks/.test(APP) && !/sympick-px/.test(CSS),
@@ -584,11 +580,12 @@ check("no header is left behind in the top bar",
 check("the replay button is red",
   /\.tv-cell-btn\[data-cell-replay\] \{ color: var\(--bad\) \}/.test(TVCSS));
 
-check("the delta profile is one of the family",
-  /vpdelta: \{ anchors: 2, reads: "delta" \}/.test(CHARTS)
-  && /id: "vpdelta"/.test(TOOLS)
-  && PACKS.every(([, p]) => p.chart.tool.vpdelta),
-  "buys minus sells at each price, with the hand-drawn span");
+check("the delta profile has been taken out again",
+  !/vpdelta: \{/.test(CHARTS)
+  && !/id: "vpdelta"/.test(TOOLS)
+  && PACKS.every(([, p]) => !p.chart.tool.vpdelta)
+  && /vpdelta: "vprofile"/.test(CHARTS),
+  "asked for, then asked to be removed - a saved one still has to migrate");
 
 check("the histogram is measured from the line that was drawn",
   /if \(spec\.anchors === 2\) \{/.test(CHARTS)
@@ -601,9 +598,8 @@ check("the automatic profile models are gone again",
   && PACKS.every(([, p]) => !p.chart.tool.vpvisible && !p.chart.tool.vpsession),
   "asked for, then asked to be taken out again - a saved one still has to migrate");
 
-check("the delta profile shows both sides of one line",
-  /ctx\.fillRect\(axisX, y, upW, h\);/.test(CHARTS)
-  && /ctx\.fillRect\(axisX - dnW, y, dnW, h\);/.test(CHARTS));
+check("and nothing is left drawing it",
+  !/axisX/.test(CHARTS) && !/maxAbsDelta[^\n]*fillRect/.test(CHARTS));
 
 check("one drawer open at a time, pickers included",
   /function closeAllPickers\(except\)/.test(APP)
@@ -701,7 +697,7 @@ check("the strip takes its red from one token, and that token is the replay red"
   && /--on-bad:#ffffff/.test(CSS));
 
 check("play and the progress bar are the red of replay",
-  /\.tvr-strip \.tvr-key\.is-main \{[\s\S]{0,120}background: var\(--tvr-red\)/.test(TVCSS)
+  /\.tvr-strip \.tvr-key\.is-main \{[^}]*background: var\(--tvr-red\)/.test(TVCSS)
   && /\.tvr-scrub \.tvr-track > i \{[\s\S]{0,120}background: var\(--tvr-red\)/.test(TVCSS));
 
 /* The hazard is stated while it is running, not only before it starts.

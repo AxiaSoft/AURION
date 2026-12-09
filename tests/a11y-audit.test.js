@@ -95,7 +95,7 @@ T.S.snap = {
   kill_switch: false, ticks: {}, strategies: [],
 };
 
-const VIEWS = ["command", "markets", "intelligence", "calendar", "strategies", "execution",
+const VIEWS = ["command", "intelligence", "calendar", "strategies", "execution",
   "charts", "terminal", "backtest", "history", "upgrade", "settings", "about", "profile"];
 
 /* Rendering each view once covers the branch the fixture happens to

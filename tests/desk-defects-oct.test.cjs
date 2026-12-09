@@ -156,8 +156,18 @@ check("the workspace keeps the fullscreen it was opened with",
   })(),
   "changing symbol inside the workspace must not drop out of fullscreen");
 
+/* The one-line gate this was written against was the Markets
+   toolbar's signals button; the toolbar went with the page. The
+   switches that are left - the chart workspace's and a pane's own -
+   gate the same way, and that is what has to keep going through
+   show(). */
 check("the gate that caused the report goes through show()",
-  /if \(!licFeat\("chart_signals"\)\) \{ toast\(I18N\.t\("lic\.err_locked"\)\); show\("upgrade"\); return; \}/.test(APP));
+  (() => {
+    const gates = [...APP.matchAll(/!licFeat\("chart_signals"\)\)\s*\{([\s\S]{0,220}?)\}/g)]
+      .map((m) => m[1])
+      .filter((b) => /lic\.err_locked/.test(b));
+    return gates.length >= 2 && gates.every((b) => /show\("upgrade"\)/.test(b));
+  })());
 
 check("leaveChartFullscreen still clears all three forms of it",
   (() => {

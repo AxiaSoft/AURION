@@ -314,13 +314,11 @@
        * bars, get their profile, move it and resize it afterwards. */
       id: "volume", label: "Volume profile", icon: "vprofile",
       tools: [
+        /* One tool in this family. The delta profile that used to
+           sit beside it was asked for and then asked to be removed
+           again; a saved one opens as this (see VP_LEGACY). */
         { id: "vprofile", label: "Volume profile", icon: "vprofile", key: "u",
           desc: "Drag across the bars to profile" },
-        /* Buys minus sells at each price. Same span as the volume
-           profile - drag across the bars - but each row answers
-           "who was in control here" instead of "how much traded". */
-        { id: "vpdelta", label: "Delta profile", icon: "vprofile",
-          desc: "Buying minus selling, price by price" },
       ],
     },
     {
@@ -2958,7 +2956,9 @@
      * that order for that reason.
      */
     profile: (d) => {
-      const mode = d.vpVolume || (d.vpSplit === false ? "total" : "updown");
+      /* Total or up/down. "Delta" was a third answer here and it is
+         gone with the delta profile itself. */
+      const mode = d.vpVolume === "total" || d.vpSplit === false ? "total" : "updown";
       const byTicks = d.vpLayout === "ticks";
       const pick = (prop, value, label) => `<button type="button"
         data-prop-set="${prop}" data-prop-value="${esc(value)}"
@@ -2968,7 +2968,6 @@
         <span class="tvo-choice">
           ${pick("vpVolume", "total", tt("chart.vp_v_total", "Total"))}
           ${pick("vpVolume", "updown", tt("chart.vp_v_updown", "Up/Down"))}
-          ${pick("vpVolume", "delta", tt("chart.vp_v_delta", "Delta"))}
         </span></div>
       <div class="tvo-row"><span>${esc(tt("chart.vp_layout", "Rows set by"))}</span>
         <span class="tvo-choice">

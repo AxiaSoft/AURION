@@ -148,12 +148,13 @@ ok(/dataset\.sig/.test(paint) && /ord/.test(paint.slice(0, paint.indexOf("box.da
   "a new or re-priced order changes the signature, so it forces a rebuild");
 
 /* ---------- every one of the three cards, not just the one ---------- */
-/* The Command Centre's, the Markets page's and the Execution one's.
+/* The Command Centre's and the Execution one's. (The Markets page
+   had a third; the page was removed on request and its copy with it.)
    Each was its own table with its own column list, which is how they
    drifted apart in the first place; a check that only looks at one of
    them would let the next one quietly go back. */
 const appFlat = app.replace(/\s+/g, " ");
-for (const id of ["live-pos", "mk-pos", "live-exec-pos"]) {
+for (const id of ["live-pos", "live-exec-pos"]) {
   const at = appFlat.indexOf(`id="${id}"`);
   const seg = at < 0 ? "" : appFlat.slice(at, at + 300);
   ok(at >= 0 && /pos-pane/.test(seg) && /positionsListHtml\(/.test(seg),
@@ -234,10 +235,8 @@ ok(/function posCardHead\(/.test(app), "there is one card-header builder");
     "armed before the empty-book early return, or an emptied book leaves it live");
 }
 
-/* ---------- the markets copy gets the same treatment ---------- */
-ok(/id="mk-pos">\$\{\(allPositions\(\)\.length \|\| allOrders\(\)\.length\)/.test(app.replace(/\s+/g, " ")) &&
-   /pos-pane/.test(app.slice(app.indexOf('id="mk-pos"'), app.indexOf('id="mk-pos"') + 260)),
-  "the markets view's copy is the same pane, not a leftover table");
+/* The Markets copy is gone with the Markets page. */
+ok(!/mk-pos/.test(app), "no third copy of the book is left behind");
 
 console.log(fails ? `\npositions phone: ${fails} FAILED` : "\npositions phone: all checks passed");
 process.exit(fails ? 1 : 0);

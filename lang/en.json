@@ -79,7 +79,6 @@
   },
   "nav": {
     "command": "Command",
-    "markets": "Markets",
     "intelligence": "Intelligence",
     "strategies": "Strategies",
     "risk": "Risk",
@@ -196,14 +195,8 @@
     "prop_rules_sub": "How close this account is to the two limits the firm can fail it on, and how far through the challenge it has got."
   },
   "markets": {
-    "title": "Live markets",
     "symbol": "Symbol",
     "timeframe": "Timeframe",
-    "bid": "Bid",
-    "ask": "Ask",
-    "spread": "Spread",
-    "empty": "No AurionBridge chart is attached. Only those charts are loaded.",
-    "loading_tf": "Fetching real CopyRates history from the attached EA…",
     "search_sym": "Search instrument…",
     "no_sym_match": "No attached chart matches"
   },
@@ -1840,8 +1833,7 @@
       "brush": "Brush",
       "highlighter": "Highlighter",
       "freearrow": "Freehand arrow",
-      "vprofile": "Volume profile",
-      "vpdelta": "Delta profile"
+      "vprofile": "Volume profile"
     },
     "type": {
       "candles": "Candles",
@@ -1967,10 +1959,6 @@
     "sym_busy": "already on the stage",
     "no_match": "Nothing matches that.",
     "other": "Other",
-    "q_bid": "Bid",
-    "q_ask": "Ask",
-    "q_spread": "Spread",
-    "ohlc_change": "Change",
     "vp_rows": "Rows",
     "vp_va": "Value area",
     "vp_width": "Histogram width",
@@ -1983,7 +1971,6 @@
     "vp_volume": "Volume shown as",
     "vp_v_total": "Total",
     "vp_v_updown": "Up/Down",
-    "vp_v_delta": "Delta",
     "vp_layout": "Rows set by",
     "vp_l_rows": "Row count",
     "vp_l_ticks": "Price per row",
@@ -2067,8 +2054,6 @@
     "strategy": "Strategy",
     "open_ea_chart": "Open the EA chart",
     "from_strategy": "from",
-    "toggle_on": "Signals on",
-    "toggle_off": "Signals off",
     "forming": "FORMING",
     "forming_note": "On the candle that has not closed yet - it can still disappear."
   },

@@ -263,9 +263,10 @@ const lift = (name) => {
        holding whatever cells this case set up (none, by default). */
     const cells = (S.__cells || []).slice();
     const doc = { querySelectorAll: () => cells };
-    const fn = new Function("S", "licFeat", "document",
-      lift("fanOutLiveSignals") + "\n" +
-      lift("applyLiveSignals") + "\nreturn applyLiveSignals;")(S, () => feat, doc);
+    const fn = new Function("S", "licFeat", "document", "seriesKey",
+      lift("paintLiveSignals") + "\n" +
+      lift("applyLiveSignals") + "\nreturn applyLiveSignals;")(
+      S, () => feat, doc, (sym, tf) => (sym && tf ? sym + "|" + tf : ""));
     return { fn, sent, S, cells };
   };
   const mark = (sym, tf) => ({
@@ -282,12 +283,16 @@ const lift = (name) => {
   {
     const { fn, sent } = make({ symbol: "EURUSD", timeframe: "M15", signalsEnabled: true, showSignals: true });
     fn(mark("XAUUSD", "M15"));
-    check("another instrument's reading is dropped, not drawn here", sent.length === 0);
+    /* Kept, keyed by its own series - a pane may be showing gold - but
+       this chart is on EURUSD, so what it is given is nothing. */
+    check("another instrument's reading is not drawn on this chart",
+      sent.length === 1 && sent[0].length === 0);
   }
   {
     const { fn, sent } = make({ symbol: "EURUSD", timeframe: "M15", signalsEnabled: true, showSignals: true });
     fn(mark("EURUSD", "H1"));
-    check("another timeframe's reading is dropped too", sent.length === 0);
+    check("another timeframe's reading is not drawn on this chart either",
+      sent.length === 1 && sent[0].length === 0);
   }
   {
     const { fn, sent, S } = make({ symbol: "EURUSD", timeframe: "M15", signalsEnabled: true, showSignals: true });
@@ -311,11 +316,11 @@ const lift = (name) => {
   {
     // No chart on screen at all: the message must be harmless.
     let threw = "";
-    const fn = new Function("S", "licFeat", "document",
-      lift("fanOutLiveSignals") + "\n" +
+    const fn = new Function("S", "licFeat", "document", "seriesKey",
+      lift("paintLiveSignals") + "\n" +
       lift("applyLiveSignals") + "\nreturn applyLiveSignals;")(
       { symbol: "EURUSD", timeframe: "M15", signalsEnabled: true, showSignals: true }, () => true,
-      { querySelectorAll: () => [] });
+      { querySelectorAll: () => [] }, (sym, tf) => (sym && tf ? sym + "|" + tf : ""));
     try { fn(mark("EURUSD", "M15")); } catch (e) { threw = String(e && e.message); }
     check("a reading that arrives with no chart open is ignored quietly", threw === "" || threw);
   }
@@ -348,8 +353,8 @@ const lift = (name) => {
       same.got.length === 1 && same.got[0].length === 1);
     check("a pane showing a different market is cleared, not left stale",
       other.got.length === 1 && other.got[0].length === 0);
-    check("and a pane with its own signals switch off is left alone",
-      muted.got.length === 0);
+    check("and a pane with its own signals switch off is emptied, never filled",
+      muted.got.length === 1 && muted.got[0].length === 0);
   }
   {
     /* The off switch has to reach them as well, or the marks that are
@@ -375,8 +380,10 @@ const lift = (name) => {
   check("the stream handler routes live_signal to the desk",
     /msg\.type === "live_signal"[\s\S]{0,120}applyLiveSignals/.test(app));
   const pick = app.slice(app.indexOf("async function pickMarket("));
-  check("switching market drops the forming marks first",
-    pick.slice(0, 1200).includes("clearLiveSignals()"));
+  /* Not wiped any more - the readings are held per series - but the
+     chart being switched must not keep the mark it arrived with. */
+  check("switching market drops the forming marks off the chart first",
+    /S\.liveSignals = \[\][\s\S]{0,200}setLiveSignals\(\[\]\)/.test(pick.slice(0, 1400)));
   check("the forming layer never feeds the confirmed one",
     app.indexOf("S.chartSignals = rows") === -1);
 }

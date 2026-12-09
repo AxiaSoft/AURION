@@ -458,12 +458,14 @@ for (const dead of ["pos-strip", "pos-none"]) {
     `.${dead} is not a rule for markup nobody renders`);
 }
 
-/* Nothing was lost: the whole book is still on the page that carries
-   it, in one place rather than two contradicting shapes. */
-const markets = /markets\(\) \{[\s\S]*?\n  \},/.exec(appJsNC)[0];
-ok(/id="mk-pos"/.test(markets), "the Markets page still carries the whole book");
-ok((markets.match(/positionsListHtml\(/g) || []).length === 1,
-  "once, not twice in two shapes");
+/* Nothing was lost. The page that used to carry the whole book here
+   was Markets, and Markets was removed on request; the book it showed
+   is the Command Centre's table and the chart's own positions dock,
+   both of which draw it through the one builder below. */
+ok(!/mk-pos/.test(appJsNC), "the Markets copy of the book went with the page");
+const cmd = /command\(\) \{[\s\S]*?\n  \},/.exec(appJsNC)[0];
+ok((cmd.match(/positionsListHtml\(/g) || []).length === 1,
+  "the Command Centre draws it once, not twice in two shapes");
 
 /* The same "no class without a rule" sweep, moved onto the builder
    that survived. positionsListHtml() is now the only thing that draws

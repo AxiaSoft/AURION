@@ -361,12 +361,11 @@ check("the desk does not print English at a Persian reader", () => {
      removed, and a bare grep cannot tell the two apart. */
   const code = APP.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/[^\n]*/g, "$1");
   must(!/Signals ON|Signals OFF/.test(code), "the signals toggle is hard-coded English");
-  must(/signal\.toggle_on/.test(APP) && /signal\.toggle_off/.test(APP), "it does not go through the packs");
+  /* The toggle those two keys fed was the Markets toolbar's, removed
+     with the section; the keys went with it. What matters here is that
+     the English never came back as hard-coded markup, checked above. */
   must(/function agentState\(/.test(APP), "an EA's state is printed verbatim from the engine");
   for (const [name, pack] of Object.entries(PACKS)) {
-    for (const k of ["toggle_on", "toggle_off"]) {
-      must(typeof pack.signal[k] === "string" && pack.signal[k].trim(), name + " has no signal." + k);
-    }
     for (const k of ["st_online", "st_offline", "st_idle"]) {
       must(typeof pack.charts[k] === "string" && pack.charts[k].trim(), name + " has no charts." + k);
     }

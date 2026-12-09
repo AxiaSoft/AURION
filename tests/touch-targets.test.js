@@ -82,8 +82,9 @@ ok(has44(ruleIn(coarse, ".cmd .btn.tiny,.stage .row>.btn.tiny")),
   "export, reset, clear log and restart are 44px tall");
 ok(has44(ruleIn(coarse, ".cal-arrow,.cal-now")),
   "the calendar's arrows and Today are 44px tall");
-ok(has44(ruleIn(coarse, ".mk-sig .btn.tiny")),
-  "the signal toggles are 44px tall");
+/* The signal toggles that used to be checked here were the Markets
+   toolbar's; the page was removed on request. */
+ok(!/\.mk-sig/.test(coarse), "no Markets toolbar rule is left in the coarse block");
 
 /* ---------- and these had to out-specify their own base ---------- */
 const ic = ruleIn(coarse, ".ct-row .ct-ic,.ct-lv .ct-ic");
