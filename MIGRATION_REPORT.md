@@ -226,3 +226,84 @@ Artifacts are static; no dev environment is required to serve them.
 - Arena's sandbox cannot complete TLS handshakes to `axiasoft.github.io`
   (`SSL_ERROR_SYSCALL`), so curl-based checks fail from here; verification
   above used the platform's fetch tool and the GitHub Pages build API.
+
+## This round: Glisse throughout, the classic light theme, en/fa/ar
+
+Branch `arena/7304acf9-aurion`, from `758a122` (2026-12-09). Scope, as the
+owner set it: (a) every component uses Glisse, (b) the light theme is the
+classic one ported exactly, (c) language switching is fixed for en/fa/ar, (d)
+the header chevron is mobile-only like the classic one, and (e) nothing else
+changes.
+
+### What changed
+
+| Area | Before | Now |
+|---|---|---|
+| Header controls | styled `<div>`/`<button>`s | Glisse `Button` (chevron, bell, refresh, theme, language, flatten-all, kill switch, the hidden restart/logout) |
+| Nav rail | hand-built column of buttons | Glisse `Sidebar` + `SidebarMenu` (11 destinations, mark header, foot); the old `.r-rail`, `.r-rail-btn`, `.r-spacer` CSS is deleted |
+| Status drawer | absolutely positioned bar under the header | Glisse `Sheet` (bottom) carrying the same chips + equity/balance/profit, opened by the chevron at <=900px only |
+| Notifications | divs | Glisse `Button` (dismiss, clear-all); the transient card, scrim and panel keep their classic look |
+| Modal | hand-built overlay | Glisse `Modal` (Flatten, Shut down, price entry, and the update nag, which is no longer a second modal built out of divs) |
+| Update progress | gradient div | Glisse `Progress` + `Spinner` |
+| Gate dots | `<button class="r-gate-dot">` | Glisse `Button`, face kept 7px round so it still reads as dots |
+| Light theme | dark only | the classic palette value for value |
+| Fonts | system only | Outfit / IBM Plex Mono / Vazirmatn (`apps/web/fonts`), as the classic desk loads them |
+| Language | packs loaded, but screens stayed English in places | new keys + the React-only English literals through the packs; `lang`/`dir` at boot; `body.dir` follows the pack |
+
+### The light theme
+
+Port of `apps/web/css/app.css` `html[data-theme="light"]`:
+`#e9edf4` page, `#151b28` ink, `#5a6478` muted, `#98a2b6` faint, the ink wash
+`rgb(21 27 40 / .08)` for hairlines, the deepened accent as text `#08806a`,
+the market pair `#0f9d58` / `#d93025`, the gold `#8a6a1c` and the rose
+`#d63a5c`. It is spent on every dark-pinned colour in the React desk: the
+page and its three glows, the header, the chips in all five states, the tape
+banner, the risk bars, the drawer's KPI cells, the notification cards, the
+bell panel, the update and support overlays, the pay veil, the shutdown veil,
+the toast, the gate reasons and the placeholder card. Both shells also set
+`data-theme` before the first paint, so neither build flashes the other's
+appearance.
+
+### The languages
+
+- The packs already had 2286 keys each and no gaps. What was broken was
+  everything around them, and it was:
+  1. **No `@font-face` in the React build.** Persian and Arabic strings were
+     set in whatever the OS had, and the Latin copy in `system-ui`. The four
+     faces are carried over now, with Vazirmatn's Arabic ranges.
+  2. **English literals in the JSX**: Menu, Refresh, Theme, Local time, the
+     live/sample chips and their tooltips, the four settings rows and their
+     hints, the shared-keys note, the migration placeholder and the footer.
+     All through the packs now (11 new keys + the probing label).
+  3. **`dir` was set late and only on `<html>`.** The desk now restates
+     `lang`/`dir` at boot from `aurion.lang` and sets `body.dir`, as the
+     classic `i18n.install()` does.
+- The settings card reads the classic desk's own hint keys
+  (`settings.perf_hint`, `settings.liquid_glass_hint`, `settings.language_hint`)
+  so there is one wording per setting, not two. `settings.theme_hint` is new
+  because the classic card has no single sentence for the theme row.
+
+### Verification (run here, not asserted)
+
+- `cd /home/user/aurion-react-src && npm run build` -> `apps/web/build-react/`
+  (429 kB js / 120 kB css; the bundle stays pure ASCII).
+- `npm test` in the repo root: **exit 0**, 4540 checks (includes the lang
+  token, the no-em-dash rule and `tests/react-pages-entry.test.cjs`).
+- jsdom harness, 109 checks: the desk mounts, the panel is a Glisse sidebar
+  with the 11 destinations, the chevron opens/closes the sheet, the bell
+  panel, flatten and quit modals, the shutdown veil, the three packs, RTL.
+- jsdom harness, 65 checks: light/dark/en/fa/ar - `data-theme`, the
+  `theme-color` meta on boot and on toggle, `aurion.theme` persisted, the
+  language button cycling without a reload, `dir` and `body.dir` following
+  the pack, the settings card in the pack's language, no `.r-rail` left.
+- The classic desk's own suites are untouched and green (`desk-layout`,
+  `appearance`, `personalisation`, `desk-chrome`, `chart-props-rtl`, ...).
+
+### Known limits
+
+- The chevron's panel is a **bottom Sheet** (Glisse's only sheet) rather than
+  the classic bar hanging under the header. Same content, same <=900px rule,
+  same outside-click/Escape close; the anchor differs. Say the word and it
+  becomes a classic-anchored panel restyled with Glisse primitives.
+- The unpublished views (charts, backtest, journal, ...) are still honest
+  placeholders - that is the standing scope, not a regression.
