@@ -79,10 +79,19 @@ same contracts as the classic desk:
 - Routing: hash route (`#/command|charts|prop|journal|settings`), seeded from
   and persisted to `aurion.view` - the key the classic desk reads on boot.
 - Backend probe on mount: `GET /api/health` then `GET /api/meta`, then
-  `GET /api/snapshot`. On a backend-served install (the real product) the
-  hero card shows the LIVE account: equity, balance, P/L, margin free,
-  margin, leverage, login, broker, server. On GitHub Pages (no backend) it
-  keeps labelled SAMPLE data and the chip reads PAGES DEMO - SAMPLE DATA.
+  `GET /api/snapshot` - re-polled every 12 s with last-good retention
+  (stale chip), exactly like the classic desk's syncLive(). On a
+  backend-served install (the real product) the Command Center shows the
+  LIVE account: equity, balance, open P/L (+ balance share), margin,
+  margin free, leverage, login, broker, server, account type, margin mode -
+  plus prop daily-P/L and drawdown rows with firm-limit bars
+  (is-near at 75%, is-over at 100%), the open-positions book drawn from
+  `/api/snapshot` with per-row Close (POST /api/order, no confirm - mirrors
+  classic close behaviour) and a Flatten all button (confirm-first, POST
+  /api/flatten, mirrors classic flattenAll()), the robot roster drawn from
+  strategy.items, and the status strip (engine / MT5 / kill switch / safe
+  mode / market / tape). On GitHub Pages (no backend) every figure stays
+  labelled SAMPLE and Close/Flatten stay disabled - nothing trades.
 - Write-back: `POST /api/profile/settings {last_view, symbol, timeframe}`
   debounced 900 ms, only when a token exists - mirrors classic show().
 - Settings view (real, shared): Theme Auto/Light/Dark -> `aurion.theme` +
@@ -103,6 +112,9 @@ strategy/indicator editors, calendar/events, billing/upgrade screens, the
 eight-section Settings sheet (React ships appearance + display section only),
 i18n strings for every React string (until ported, the React chrome ships
 English labels; lang key is honoured, the strings are not yet translated).
+The Command Center's remaining classic blocks (chart slider, AI verdict
+analysis card, prop challenge ladder, live strategy subscription stream and
+the order-history strip) are still served by the classic desk.
 
 Feature parity status: NOT met. The public Pages URL renders the React
 desktop; feature parity (Phases 3, 5 fully, 6 fully, 8, 11) is pending and is

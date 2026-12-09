@@ -123,10 +123,10 @@ whose fetch did not execute the redirect. Root cause fixes: commit `ff8780e`
 |---|---|---|
 | 1 Architecture study | Done | this file + MIGRATION_REPORT.md |
 | 2 Structure preserved | Yes | backend/engine/installer/store/admin untouched; `git diff origin/main...HEAD` only `index.html`, `apps/web/index.html`, `apps/web/build-react/*`, `MIGRATION_REPORT.md`, `tests/` (additive) |
-| 3 Feature parity | NOT done | React app ports routing/view state, persistence keys and a live `/api` probe; charts, journal, backtest, licence gate, calendar, prop rules still execute on the classic desk behind the React chrome. No feature was removed; the classic desk remains the functional engine. |
+| 3 Feature parity | NOT done | React app ports routing/view state, persistence keys, a 12 s live `/api/snapshot` poll and a first-class Command Center port (account, prop risk rows with limit bars, open book with per-row close/flatten via the classic `/api/order` + `/api/flatten` contract, robots roster, status strip). Charts, journal, backtest, licence gate, calendar, prop rules still execute on the classic desk behind the React chrome. No feature was removed; the classic desk remains the functional engine for everything not yet ported. |
 | 4 React + Glisse | Partial | `Glass`, `Button`, `Switch`, `SegmentedControl`, `Progress`, `ScrollArea` in use; `--lg-*` mapped to AURION palette; `glisse/styles.css` bundled |
 | 5 Desktop entry replaced | Partial | Public Pages root is React-first (verified live); embedded overlay covers the classic desk (behind it, one "Classic desk" click away); classic `#stage` untouched per test contracts |
-| 6 Backend contract | Partial | `/api/health`, `/api/meta`, `/api/snapshot` probing implemented; write path `POST /api/profile/settings{last_view,symbol,timeframe}` mirrors classic; demo labelling when the backend is absent |
+| 6 Backend contract | Partial | `/api/health`, `/api/meta`, `/api/snapshot` probing implemented (12 s poll, last-good retained, stale chip); write paths `POST /api/profile/settings{last_view,symbol,timeframe}` (debounced, token-gated), `POST /api/order {action:'close', ticket}` (no confirm - mirrors classic) and `POST /api/flatten {reason}` (confirm-first - mirrors classic flattenAll); demo labelling + disabled writes when the backend is absent |
 | 7 Pages/deployment | Done (see report) | builds API + live fetch evidence |
 | 8 Adaptive tests | Partial | 180/180 green; additive `tests/react-pages-entry.test.cjs` added |
 | 9 Non-negotiables | Held | no main merge, PR #199 Draft, admin untouched, backup intact |
@@ -138,8 +138,14 @@ whose fetch did not execute the redirect. Root cause fixes: commit `ff8780e`
 
 1. Licence gate + welcome (port to React; keep `showGate` semantics bit-for-bit).
 2. Settings sheet (8 sections; appearance + perf + language already ported in React core).
-3. Command Center wired to live `/api/snapshot` fields when reachable (equity, balance,
-   margin, P/L, win rate, positions, prop) - mapping exists in classic `command()`.
+3. ~~Command Center~~ DONE (this commit): live account header (equity, balance,
+   open P/L + share, margin, free margin, leverage, login, broker, server,
+   account type/label/margin mode), prop risk rows with `is-near`/`is-over`
+   firm-limit bars, open-positions book with per-row Close (no confirm) and
+   Flatten all (confirm-first) against `/api/order` + `/api/flatten`, robots
+   roster from `strategy.items`, status strip (engine/MT5/kill/safe/market/
+   tape). Remaining classic blocks still pending: chart slider, AI analysis
+   card, prop challenge ladder, strategy subscription repaint, order history.
 4. Intelligence / terminal / execution views.
 5. Chart workspace (AurionChartUI) - largest chunk; port only after 1-4, with the
    jsdom contracts as the acceptance oracle.

@@ -13,6 +13,9 @@
  *      stable (hash-free) names, and adds no duplicate injections;
  *   4. the bundle is wired to the classic desk's persistence contract
  *      (aurion.* localStorage keys) so both builds agree on state.
+ *   5. the bundle carries the classic desk's live /api read + write
+ *      contract (snapshot poll, close order, flatten) so the Command
+ *      Center is a real desk, not a picture of one.
  */
 const fs = require("fs");
 const path = require("path");
@@ -61,6 +64,13 @@ check("the bundle shares the classic desk's aurion.* persistence keys", () => {
   const js = read("apps/web/build-react/js/main.js");
   for (const key of ["aurion.view", "aurion.theme", "aurion.glass", "aurion.perf", "aurion.lang"]) {
     if (!js.includes(key)) throw new Error("bundle does not reference " + key);
+  }
+});
+
+check("the bundle carries the classic /api Command Center contract", () => {
+  const js = read("apps/web/build-react/js/main.js");
+  for (const needle of ["/api/snapshot", "/api/health", "/api/meta", "/api/order", "/api/flatten", "/api/profile/settings"]) {
+    if (!js.includes(needle)) throw new Error("bundle does not reference " + needle);
   }
 });
 
