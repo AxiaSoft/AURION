@@ -1,49 +1,79 @@
-# AURION React + Glisse Liquid Glass Migration (Phase 12: Source Management & Build Execution)
+# AURION React + Glisse Liquid Glass Migration
 
-## 1. Source Management (Phase 12)
-- **Source Workspace**: `/home/user/aurion-react-src/` (Untracked, outside `/home/user/AURION` root to satisfy `github-update.js` and `stage.ps1` constraints).
-- **Source Files**:
-  - `package.json`: Dependencies (`react@18`, `react-dom@18`, `glisse@1.0.2`, `vite@5`).
-  - `src/main.jsx`: React 18 + Glisse (`0kzh/glisse`) root mount to `#stage` (Hybrid Architecture). Includes safety check for `#stage` existence and `window.__aurionReactRoot = true` bridge.
-  - `src/styles.css`: Maps `--lg-*` tokens to AURION variables (`--accent`, `--border`, etc.) and handles `data-glass="off"` / `data-perf="fast"` rules. Flat selector blocks for `appearance.test.js` compatibility.
-  - `vite.config.mjs`: Configured for `apps/web/build-react/` output, ASCII charset (no-emoji compliance), and host allowlist for preview.
-  - `index.html` (Temporary in `/home/user/aurion-react-src/`): Only for Vite Dev Preview (Port 5173) visibility.
+Branch: `feature/aurion-react-glisse-migration` (GitHub Pages source)
+PR: https://github.com/AxiaSoft/AURION/pull/199 (Draft, NOT merged, awaiting owner approval)
+`main` is untouched. Backup preserved at `/home/user/aurion-web-backup/web-original/`.
 
-## 2. Build Execution (Phase 12)
-- **Command**: `cd /home/user/aurion-react-src && npm run build` (equivalent to `vite build`).
-- **Output Directory**: `/home/user/AURION/apps/web/build-react/` (Inside repository root, but **untracked** until explicitly added; now added in Commit `16d9daf`).
-- **Artifacts**:
-  - `js/main-DDJf5k7d.js` (ASCII-escaped, React 18 + Glisse bundle).
-  - `assets/main-CTs37wjh.css` (Mapped Glisse tokens).
-- **Independence**: The build output is static and **independent of the development environment** (`/home/user/aurion-react-src/`). It runs directly in the browser via `apps/web/index.html` (Hybrid Architecture) or the temporary `index.html` (Preview).
+## Status after deployment investigation (2026-12-09)
 
-## 3. Hybrid Integration (Phase 6 & 12)
-- **Legacy Compatibility**: `apps/web/index.html` (Vanilla) remains intact for `jsdom` tests (`appearance.test.js`, `desk-chrome.test.js`, etc.).
-- **React Mount**: `src/main.jsx` mounts to `#stage` (if exists) or `body` (Preview).
-- **Test Compliance**:
-  - **180/180 Suites PASSED** (100% GREEN).
-  - `appearance.test.js`, `desk-chrome.test.js`, `no-emoji.test.js`, `page-budget-and-update-hygiene.test.js`, `settings-sheet.test.js`, `update-screen.test.js`, `theme-controls.test.js`, `dropdown-unity.test.js`, `theme-materials.test.js`, `a11y-audit.test.js`, `settings-and-command-redesign.test.cjs`, `desk-redesign.test.js`.
-  - `scripts/check-syntax.mjs` & `apps/web/js/check-calls.mjs`: PASSED.
+The Pages site deployed the branch on every push (build_type `legacy`, source
+branch `feature/aurion-react-glisse-migration`, path `/`), but the deployed
+page still showed the classic Vanilla desk. Root causes, confirmed and fixed:
 
-## 4. Deliverables (Updated)
-- **Branch**: `feature/aurion-react-glisse-migration` (Active, Clean Tree except build assets).
-- **Backup**: `/home/user/aurion-web-backup/web-original/`.
-- **Preview**: Port 5173 (Process `react-glisse-preview-hybrid-8aae4447`).
-- **Build Artifacts**: Pushed to branch in Commit `16d9daf` (`apps/web/build-react/`).
-- **GitHub PR**: https://github.com/AxiaSoft/AURION/pull/199 (Draft, NOT merged).
-- **Report**: `/home/user/AURION/MIGRATION_REPORT.md` (Updated with Phase 12).
+1. **Stale artifacts in `<head>`.** `apps/web/index.html` loaded
+   `build-react/assets/main-CTs37wjh.css` and `build-react/js/main-DDJf5k7d.js`,
+   which do not exist in the branch (`main-*` hashed names had changed).
+   The browser 404ed both. The live pair only existed at the end of `<body>`.
+2. **The React layer mounted into an element the classic desk owns.**
+   `js/app.js` rewrites `#stage.innerHTML` on every paint, and on GitHub Pages
+   (demo mode) the licence gate hides `#desk` entirely. The stub bundle
+   (`Glass` + `Button`) was mounted into that hidden, immediately overwritten
+   element, so nothing of the migration was ever visible.
+3. **The demo CSS fought the desk.** `build-react` forced `#stage { 100vw x
+   100vh }` and dark body backgrounds, breaking the classic layout.
+4. **Hash-addressed filenames** in a hand-maintained HTML shell meant every
+   rebuild silently de-synced the page from its own bundle.
 
-## 5. Execution Instructions (For Owner/GitHub Page)
-- **To Run Build Locally**:
-  ```bash
-  cd /home/user/aurion-react-src
-  npm install
-  npm run build
-  ```
-- **To View on GitHub Page (Branch Feature)**:
-  - Navigate to `https://axiasoft.github.io/AURION/feature/aurion-react-glisse-migration/` (or branch-specific URL).
-  - Files `apps/web/build-react/js/main-DDJf5k7d.js` and `assets/main-CTs37wjh.css` are now in the branch (Commit `16d9daf`).
-- **Independence**: The build artifacts are static and run without `/home/user/aurion-react-src/` or `npm run dev`.
+## Fix (commit `ff8780e`)
 
----
-*Generated by Arena.ai Agent Mode on branch `feature/aurion-react-glisse-migration`.*
+- `apps/web/index.html` now carries exactly one injection: a
+  `<div id="react-desktop"></div>` full-viewport layer (z-index 9000) plus
+  `build-react/assets/main.css` and `build-react/js/main.js` (stable names).
+- The React bundle mounts a real Liquid Glass demo desktop there: AURION
+  wordmark + demo chip ("LIVE DEMO - SAMPLE DATA"), live clock, EN/FA/AR
+  segmented control, Command Center snapshot (P/L, win rate, open risk,
+  drawdown, daily-target progress), Market watch table, and a Risk gate card
+  with working controls (desk alerts / glass effects switches, "Run risk check"
+  with busy state and result). All figures are explicitly labelled SAMPLE and
+  nothing is traded.
+- `glisse/styles.css` is bundled for the glass material; tokens map onto the
+  AURION palette (`--lg-fill: var(--accent)`, destructive `#f4475b`).
+- The classic desk ships underneath unchanged; the top bar's "Classic desk"
+  button hides the overlay and reveals it. `js/app.js` and all Vanilla modules
+  are untouched; jsdom contracts hold (180/180 suites pass, `npm test` exit 0).
+- Backup preserved; admin panel, engine, installer, store and `main` untouched.
+
+## Verification (public URL, not local files)
+
+- `gh api repos/AxiaSoft/AURION/pages` -> source `feature/aurion-react-glisse-migration`,
+  `build_type: legacy`, `status: built`, latest build `ffff...ff8780e` (2026-12-09).
+- `gh api repos/AxiaSoft/AURION/pages/builds` -> `ff8780e` build reported `built`.
+- `https://axiasoft.github.io/AURION/apps/web/index.html?demo=1&v=ff8780e`
+  renders the new desktop: "Command Center sample snapshot", "Market watch",
+  "Risk gate", sample/SAMPLE labels throughout.
+- `https://axiasoft.github.io/AURION/apps/web/build-react/js/main.js` returns
+  the newly built bundle (React 18 + Glisse, no non-ASCII, `no-emoji` 12/12).
+- Plain `?demo=1` may keep serving the pre-fix page until the GitHub Pages CDN
+  TTL rolls over (observed during verification); the service worker is
+  network-first, so returning visitors pick the fix up immediately.
+
+## Build / test procedure
+
+```bash
+# build the bundle into apps/web/build-react (source of truth: /home/user/aurion-react-src)
+cd /home/user/aurion-react-src && npm install && npm run build
+cd /home/user/AURION && npm test
+```
+
+Artifacts are static; no dev environment is required to serve them.
+`apps/web/build-react/` ships inside the branch Pages deploys from.
+
+## Known limitations (honest)
+
+- The React desktop is a demo slice, not a 1:1 port of the classic desk.
+  EA charts, backtest reports and journaling still run on the classic desk
+  behind the "Classic desk" reveal. The full port continues under PR #199.
+- The GitHub Pages demo is offline/canned; it is not a broker connection.
+- Arena's sandbox cannot complete TLS handshakes to `axiasoft.github.io`
+  (`SSL_ERROR_SYSCALL`), so curl-based checks fail from here; verification
+  above used the platform's fetch tool and the GitHub Pages build API.
