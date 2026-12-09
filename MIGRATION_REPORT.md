@@ -333,7 +333,23 @@ and not a limit). Classic measurements kept: the 3px verdict edge, the
 RTL: logical properties throughout; the slider row reverses so previous
 stays on the left in every language, as the classic rule does, and the
 slide animation mirrors; timestamps stay isolated LTR. The light theme has
-its own pass. The bundle stays pure ASCII (`·` `×` `‹` `›` as escapes).
+its own pass. The bundle stays pure ASCII (`·` `×` `‹` `›` are built
+through `String.fromCharCode`, because the minifier folds both typed
+characters and literal calls straight into the output).
+
+Buttons carry the classic measurements over Glisse's scale: `.btn.tiny` is
+32px tall with 12px sides, `.btn` is 42/16, the slider arrows are the
+classic 42x54 tile, the dots keep their 8px face growing to a 24px bar.
+The console is drawn open like classic and then left to the reader; both
+feeds keep the `.term` panel.
+
+### Routing fix found on the way
+
+`VIEWS` was built with `NAV.map((n) => n.id)` while `NAV` holds
+`['id', 'label', 'icon']` tuples, so the set contained one `undefined` and
+`viewFromHash()` never matched: every reload and every `#/<view>` link
+fell back to the Command Center. Built from `n[0]` now, and the harness
+opens the Intelligence page from the hash alone.
 
 ### Glisse everywhere in the desk
 
@@ -341,6 +357,6 @@ The four remaining hand-rolled containers on the Command Center - the gate
 card, the connect wizard, positions and the robot grid - are Glisse `Glass`
 now. Every `.r-card` on the desk is a `.lg-glass`.
 
-Verified: `node /tmp/ai-view.cjs` 47 checks (kill switch, slider, analysis,
+Verified: `node /tmp/ai-view.cjs` 52 checks (kill switch, slider, analysis,
 per-symbol follow, Persian, containers, stylesheet rules), `probe-final.cjs`
 109 checks, `lang-theme.cjs` 65 checks, `npm test` (react-pages-entry 6/6).
