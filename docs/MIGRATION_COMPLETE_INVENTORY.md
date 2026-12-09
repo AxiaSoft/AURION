@@ -123,10 +123,10 @@ whose fetch did not execute the redirect. Root cause fixes: commit `ff8780e`
 |---|---|---|
 | 1 Architecture study | Done | this file + MIGRATION_REPORT.md |
 | 2 Structure preserved | Yes | backend/engine/installer/store/admin untouched; `git diff origin/main...HEAD` only `index.html`, `apps/web/index.html`, `apps/web/build-react/*`, `MIGRATION_REPORT.md`, `tests/` (additive) |
-| 3 Feature parity | NOT done | React app ports routing/view state, persistence keys, a 12 s live `/api/snapshot` poll and a first-class Command Center port (account, prop risk rows with limit bars, open book with per-row close/flatten via the classic `/api/order` + `/api/flatten` contract, robots roster, status strip). Charts, journal, backtest, licence gate, calendar, prop rules still execute on the classic desk behind the React chrome. No feature was removed; the classic desk remains the functional engine for everything not yet ported. |
+| 3 Feature parity | NOT done | The Command Center is now a full port of the classic page (banners, gate card with per-symbol slides + swipe, connect wizard, account card, prop card + challenge ladder, positions book with resting orders + cancel, live robots grid with real `/api/strategies/toggle` writes). Charts, journal, backtest, licence gate, calendar, prop rule engine still execute on the classic desk behind the React chrome. No feature was removed; the classic desk remains the functional engine for everything not yet ported. |
 | 4 React + Glisse | Partial | `Glass`, `Button`, `Switch`, `SegmentedControl`, `Progress`, `ScrollArea` in use; `--lg-*` mapped to AURION palette; `glisse/styles.css` bundled |
 | 5 Desktop entry replaced | Partial | Public Pages root is React-first (verified live); embedded overlay covers the classic desk (behind it, one "Classic desk" click away); classic `#stage` untouched per test contracts |
-| 6 Backend contract | Partial | `/api/health`, `/api/meta`, `/api/snapshot` probing implemented (12 s poll, last-good retained, stale chip); write paths `POST /api/profile/settings{last_view,symbol,timeframe}` (debounced, token-gated), `POST /api/order {action:'close', ticket}` (no confirm - mirrors classic) and `POST /api/flatten {reason}` (confirm-first - mirrors classic flattenAll); demo labelling + disabled writes when the backend is absent |
+| 6 Backend contract | Partial | `/api/health`, `/api/meta`, `/api/snapshot` probing (12 s poll, last-good retained, stale chip; top-level `support` ridden on the same poll); write paths `POST /api/profile/settings`, `POST /api/order {action:'close'|'cancel', ticket}` (single close/cancel ask no confirm, mirrors classic), `POST /api/flatten {reason}` (two-tap confirm), `POST /api/strategies/toggle {name, enabled}` (optimistic paint + revert, mirrors classic); demo labelling + disabled writes when the backend is absent |
 | 7 Pages/deployment | Done (see report) | builds API + live fetch evidence |
 | 8 Adaptive tests | Partial | 180/180 green; additive `tests/react-pages-entry.test.cjs` added |
 | 9 Non-negotiables | Held | no main merge, PR #199 Draft, admin untouched, backup intact |
@@ -138,14 +138,15 @@ whose fetch did not execute the redirect. Root cause fixes: commit `ff8780e`
 
 1. Licence gate + welcome (port to React; keep `showGate` semantics bit-for-bit).
 2. Settings sheet (8 sections; appearance + perf + language already ported in React core).
-3. ~~Command Center~~ DONE (this commit): live account header (equity, balance,
-   open P/L + share, margin, free margin, leverage, login, broker, server,
-   account type/label/margin mode), prop risk rows with `is-near`/`is-over`
-   firm-limit bars, open-positions book with per-row Close (no confirm) and
-   Flatten all (confirm-first) against `/api/order` + `/api/flatten`, robots
-   roster from `strategy.items`, status strip (engine/MT5/kill/safe/market/
-   tape). Remaining classic blocks still pending: chart slider, AI analysis
-   card, prop challenge ladder, strategy subscription repaint, order history.
+3. ~~Command Center~~ DONE and deployed (this commit): full classic page -
+   tape/support/market banners, gate card (per-symbol slides from
+   snap.gates + liveGate() fallback, touch swipe, freemium reason text),
+   connect wizard (visible until an EA attaches; verify jumps to the
+   classic desk), account card, prop card + aurion.prop.stages ladder,
+   positions book with resting orders/cancel + flatten, robots grid with
+   working enable/disable switches. i18n pack boot (en/fa/ar) shared with
+   the classic desk; live language switch without reload. Row click and
+   wizard-verify land on the classic desk until the chart workspace ports.
 4. Intelligence / terminal / execution views.
 5. Chart workspace (AurionChartUI) - largest chunk; port only after 1-4, with the
    jsdom contracts as the acceptance oracle.

@@ -69,7 +69,7 @@ check("the bundle shares the classic desk's aurion.* persistence keys", () => {
 
 check("the bundle carries the classic /api Command Center contract", () => {
   const js = read("apps/web/build-react/js/main.js");
-  for (const needle of ["/api/snapshot", "/api/health", "/api/meta", "/api/order", "/api/flatten", "/api/profile/settings"]) {
+  for (const needle of ["/api/snapshot", "/api/health", "/api/meta", "/api/order", "/api/flatten", "/api/profile/settings", "/api/strategies/toggle"]) {
     if (!js.includes(needle)) throw new Error("bundle does not reference " + needle);
   }
 });

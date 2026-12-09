@@ -80,18 +80,40 @@ same contracts as the classic desk:
   and persisted to `aurion.view` - the key the classic desk reads on boot.
 - Backend probe on mount: `GET /api/health` then `GET /api/meta`, then
   `GET /api/snapshot` - re-polled every 12 s with last-good retention
-  (stale chip), exactly like the classic desk's syncLive(). On a
-  backend-served install (the real product) the Command Center shows the
-  LIVE account: equity, balance, open P/L (+ balance share), margin,
-  margin free, leverage, login, broker, server, account type, margin mode -
-  plus prop daily-P/L and drawdown rows with firm-limit bars
-  (is-near at 75%, is-over at 100%), the open-positions book drawn from
-  `/api/snapshot` with per-row Close (POST /api/order, no confirm - mirrors
-  classic close behaviour) and a Flatten all button (confirm-first, POST
-  /api/flatten, mirrors classic flattenAll()), the robot roster drawn from
-  strategy.items, and the status strip (engine / MT5 / kill switch / safe
-  mode / market / tape). On GitHub Pages (no backend) every figure stays
-  labelled SAMPLE and Close/Flatten stay disabled - nothing trades.
+  (stale chip), exactly like the classic desk's syncLive().
+- Command Center - full port of the classic `command()` page, in the
+  classic's own order: tape banner, support countdown banner (rides the
+  same snapshot poll, recomputed every minute from the absolute deadline,
+  Update button jumps to the classic desk's update section), market
+  banner (news blackout / weekend close), the gate card ("who is allowed
+  to trade", per-symbol slides from snap.gates with the liveGate()
+  fallback, armed/idle face, six filled gate chips with tick/cross, the
+  freemium_trade_limit reason answered with the licence's own numbers,
+  prev/next + dots + touch swipe), the connect-a-terminal wizard with
+  its four steps (shown only while no EA is attached), the account card
+  (equity, open P/L + balance share, balance, margin, free margin,
+  leverage, login, broker, server, account type/margin mode), the prop
+  card (daily P/L and drawdown rows with firm-limit bars, is-near >= 75%,
+  is-over >= 100%, drawn only when prop is enabled - plus the challenge
+  ladder evaluated from aurion.prop.stages, mirroring the arithmetic of
+  prop-stages.js), the open-positions book in the EA chart row shape
+  (resting orders drawn as WAITING rows with Cancel, positions with
+  per-row Close, no confirm - and a confirm-first Flatten all arming on
+  a non-empty book; entry-mark pins, per-cell labels, stacked-card
+  layout below 760px, row click jumps to the classic charts since the
+  chart workspace is not ported yet), and the live robots grid (every
+  strategy item, the classic card: switch wired to POST
+  /api/strategies/toggle with the classic optimistic paint + revert,
+  act/why line with the 60-second decision-outranks-watch rule,
+  win-rate/net/trades/won-lost/PF/avg stats). On GitHub Pages (no
+  backend) every figure stays labelled SAMPLE and every write is
+  disabled - nothing trades.
+- i18n: the desk boots the same pack files and the same
+  aurion.pack.<code> cache as the classic desk (en/fa/ar, served by the
+  engine at /api/i18n/<code> or as lang/<code>.json files). Command
+  Center strings are looked up through the packs; the Settings Language
+  switch applies live (no reload, RTL class flips) instead of the
+  previous full-reload behaviour.
 - Write-back: `POST /api/profile/settings {last_view, symbol, timeframe}`
   debounced 900 ms, only when a token exists - mirrors classic show().
 - Settings view (real, shared): Theme Auto/Light/Dark -> `aurion.theme` +
@@ -109,12 +131,14 @@ Not yet ported (each still served, intact, by the classic desk behind the
 React chrome - zero functionality removed): the licence gate + welcome, EA
 chart workspace, journal, backtest pipeline + PDF, prop rule engine UI,
 strategy/indicator editors, calendar/events, billing/upgrade screens, the
-eight-section Settings sheet (React ships appearance + display section only),
-i18n strings for every React string (until ported, the React chrome ships
-English labels; lang key is honoured, the strings are not yet translated).
-The Command Center's remaining classic blocks (chart slider, AI verdict
-analysis card, prop challenge ladder, live strategy subscription stream and
-the order-history strip) are still served by the classic desk.
+eight-section Settings sheet (React ships appearance + display section only).
+Command Center strings are pack-driven (en/fa/ar); the remaining React
+chrome strings (top bar, settings labels, footer) are still English
+literals pending the chrome-i18n pass.
+Notes on deliberate differences: a position row's click opens the classic
+desk (the chart workspace that would fullscreen is not ported yet); the
+flatten confirmation is an inline two-tap instead of the classic modal;
+the in-place per-tick figure repaint is React re-renders.
 
 Feature parity status: NOT met. The public Pages URL renders the React
 desktop; feature parity (Phases 3, 5 fully, 6 fully, 8, 11) is pending and is
