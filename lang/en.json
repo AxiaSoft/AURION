@@ -174,7 +174,8 @@
     "stale": "stale",
     "sample": "PAGES DEMO - SAMPLE DATA",
     "live_hint": "Backend reachable on this origin",
-    "sample_hint": "This page has no backend; every figure is sample data"
+    "sample_hint": "This page has no backend; every figure is sample data",
+    "reload_hint": "Reconnect to the engine, then reload."
   },
   "command": {
     "title": "Command centre",

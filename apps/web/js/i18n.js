@@ -200,6 +200,44 @@ const I18N = {
   _healAt: 0,
   _heals: 0,
 
+  /* A repair that came back with the same pack does not help the next miss.
+     The budget above is one a minute and three in all, which is right for a
+     server that might come back - but a desk on Pages, or one that has lost
+     the engine, has no server to come back, and three attempts over three
+     minutes is four minutes of a Persian gate that says "Who manual".
+     After two repairs that changed nothing, the pack on disk is the truth
+     and the answer is to make a reload painless rather than to heal a
+     source that is not there. */
+  _staleRepairs: 0,
+  _reloadHinted: false,
+
+  /** Has the desk run out of ways to fix its own labels? */
+  isStale() { return this._staleRepairs >= 2; },
+
+  /**
+   * One line saying what to do about a stale pack, shown once.
+   *
+   * The gate is the one screen a trader cannot dismiss, so a key that is
+   * missing there is the one that has to be explained rather than filed.
+   * Not a modal and not a toast that takes the desk away: a sentence under
+   * the card, and a reload that is already prepared to make the stale pack
+   * a fresh one.
+   */
+  hintStale() {
+    if (this._reloadHinted || !this.isStale()) return;
+    this._reloadHinted = true;
+    try {
+      if (window.AURION && typeof window.AURION.clearPackCache === "function") window.AURION.clearPackCache();
+      const host = document.querySelector("#auth .auth-shell") || document.getElementById("auth");
+      if (!host || host.querySelector(".i18n-stale-note")) return;
+      const note = document.createElement("p");
+      note.className = "sub i18n-stale-note";
+      note.setAttribute("dir", this.pack.meta && this.pack.meta.dir === "rtl" ? "rtl" : "auto");
+      note.textContent = this.t("status.reload_hint");
+      host.appendChild(note);
+    } catch (e) { /* the desk still works; this is a courtesy */ }
+  },
+
   noteMissing(key) {
     if (this.missed.indexOf(key) < 0) this.missed.push(key);
     /* Lookups that happen before any pack is in force are not evidence of
@@ -214,12 +252,24 @@ const I18N = {
     this._healAt = now;
     this._heals += 1;
     const code = this.lang;
-    this.refresh(code, this.pack, true);
+    /* refresh() installs whatever it gets; comparing the pack afterwards is
+       how we know whether the source is actually able to help. */
+    const before = this._packStamp();
+    Promise.resolve(this.refresh(code, this.pack, true)).then(() => {
+      if (this._packStamp() === before) this._staleRepairs += 1;
+      else this._staleRepairs = 0;
+      this.hintStale();
+    }).catch(() => { this._staleRepairs += 1; this.hintStale(); });
     if (code !== "en" && !this.fallback) {
       const cachedEn = this.readCache("en");
       if (cachedEn && cachedEn.pack) this.fallback = cachedEn.pack;
       else this.fetchPack("en", true).then((p) => { if (p) this.fallback = p; }).catch(() => {});
     }
+  },
+
+  _packStamp() {
+    try { return Object.keys(this.pack || {}).length + ":" + JSON.stringify(this.pack).length; }
+    catch (e) { return ""; }
   },
 
   /** The key's own last segment, as words. The last thing tried. */

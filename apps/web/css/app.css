@@ -2431,7 +2431,7 @@ input[type=range]{width:100%;accent-color:var(--cyan);height:28px;cursor:pointer
 .st-chip[data-state="live"]{color:var(--on-accent);background:var(--cyan);border-color:transparent}
 .st-chip.mt5[data-state="live"]{background:var(--gold);color:#1a1206}
 .st-chip.tape[data-state="live"]{background:var(--cyan);color:var(--on-accent);border-color:transparent}
-.st-chip.tape[data-state="tester"],.st-chip.tape[data-state="backtest"]{background:var(--violet);color:#fff;border-color:transparent}
+.st-chip.tape[data-state="tester"],.st-chip.tape[data-state="backtest"]{background:var(--violet);color:var(--on-accent);border-color:transparent}
 .st-chip.tape[data-state="idle"]{color:var(--muted)}
 .st-chip.ai[data-state="bull"]{background:rgb(var(--accent-rgb) / .2);color:var(--cyan);border-color:rgb(var(--accent-rgb) / .35)}
 .st-chip.ai[data-state="bear"]{background:rgba(255,107,138,.18);color:var(--rose);border-color:rgba(255,107,138,.35)}
@@ -3650,7 +3650,12 @@ html[data-theme="light"]{
   --chart-panel:rgba(255,255,255,.93);
 }
 html[data-theme="light"] .aurora::after{opacity:.14}
-html[data-theme="light"] .term .l-info{color:#3c4a63}
+/* The terminal keeps its dark screen in the light theme (skins.css:15), so
+   this line's ink has to stay light. It was set to the light theme's body ink
+   (#3c4a63, 1.5:1 on #0b0e15) and made the engine log unreadable in exactly
+   the mode it was meant to fix - a dark-on-dark line nobody reports because
+   it reads as "no log yet". skins.css already sets the per-severity inks. */
+html[data-theme="light"] .term .l-info{color:#a8b6cc}
 html[data-theme="light"] .tape-banner.is-backtest,
 html[data-theme="light"] .pill.is-backtest,
 html[data-theme="light"] .cal-ev.i-holiday .cal-ev-imp{color:#4a3fd1}
