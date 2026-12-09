@@ -105,12 +105,6 @@
   <link rel="stylesheet" href="css/chart.css?v=desk267" />
   <link rel="stylesheet" href="css/themes.css?v=desk205" />
   
-  <!-- HYBRID ARCHITECTURE INJECTION (Phase 6 & 12) -->
-  <!-- Load the React/Glisse bundle from the build directory (Phase 12 Build Artifacts) -->
-  <link rel="stylesheet" href="build-react/assets/main-CTs37wjh.css" />
-  <script type="module" src="build-react/js/main-DDJf5k7d.js"></script>
-  
-  <!-- Note: This injection preserves JSDOM/appearance/desk-chrome invariants (Phase 10 & 11) -->
 </head>
 <body class="mode-desk">
   <div class="aurora"></div>
@@ -284,11 +278,13 @@
          aria-labelledby="notif-title"></aside>
   <div class="pay-veil hidden" id="pay-veil"></div>
   
-  <!-- HYBRID ARCHITECTURE INJECTION (Phase 6 & 12) -->
-  <!-- Load the React/Glisse bundle from the build directory (Phase 12 Build Artifacts) -->
-  <!-- Note: This injection preserves JSDOM/appearance/desk-chrome invariants (Phase 10 & 11) -->
-  <link rel="stylesheet" href="build-react/assets/main-CW63H3xK.css" />
-  <script type="module" src="build-react/js/main-BHCKe_Kn.js"></script>
+  <!-- HYBRID ARCHITECTURE INJECTION (Phase 6 & 12)
+       The React + Glisse Liquid Glass desktop mounts into #react-desktop,
+       a full-viewport layer above the classic desk. The classic desk is
+       untouched underneath and can be revealed from the React top bar. -->
+  <div id="react-desktop"></div>
+  <link rel="stylesheet" href="build-react/assets/main.css" />
+  <script type="module" src="build-react/js/main.js"></script>
   
   <!--\n    Loaded before everything that talks to the network.  It is inert unless\n    the page is opened as a demo (?demo=1, a github.io host, or file://), so\n    the real desk pays one parse and nothing else.\n  -->
   <script src="js/demo.js?v=desk241"></script>
