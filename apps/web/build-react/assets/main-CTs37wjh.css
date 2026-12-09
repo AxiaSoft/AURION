@@ -1,0 +1,1 @@
+:root{--lg-fill: var(--accent);--lg-destructive: #f4475b;--lg-border: var(--border);--lg-text: var(--text)}html[data-glass=off],html[data-perf=fast]{--lg-fill: transparent;--lg-refraction: off;data-glisse-refraction:off}.glisse-glass{border-radius:var(--radius)}.card,.top,.nav,.set-block,.set-jump{background:inherit}
