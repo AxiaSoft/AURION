@@ -1,22 +1,23 @@
 /**
- * Additive guards for the React + Glisse migration entry points.
+ * One desk, not two.
  *
- * The classic suite keeps its contracts on apps/web/index.html and the
- * Vanilla modules. This file adds the invariants that the migration
- * introduces - it weakens nothing:
+ * This file used to guard the React + Glisse overlay's entry points: that
+ * the Pages root mounted #react-desktop and that apps/web/index.html loaded
+ * the committed bundle. That overlay is off the page now - on purpose. It
+ * sat full-viewport above the classic desk, so the desk a visitor saw was a
+ * second implementation of the product, and every appearance change meant
+ * changing the copy. The guards are inverted rather than deleted, because
+ * "nobody re-adds the layer by accident" is the invariant that matters now:
  *
- *   1. the repo-root Pages entry mounts the React desktop into
- *      #react-desktop and loads the committed bundle;
- *   2. the committed bundle exists, mounts React, and carries no
- *      non-ASCII bytes (the no-emoji contract extends to built assets);
- *   3. apps/web/index.html injects the same committed artifacts with
- *      stable (hash-free) names, and adds no duplicate injections;
- *   4. the bundle is wired to the classic desk's persistence contract
- *      (aurion.* localStorage keys) so both builds agree on state.
- *   5. the bundle carries the classic desk's live /api read + write
- *      contract (snapshot poll, close order, flatten) so the Command
- *      Center is a real desk, not a picture of one.
+ *   1. neither entry point mounts #react-desktop or loads the bundle;
+ *   2. the Pages root still lands on a real desk (the frame, or a link if
+ *      scripts are off) and not on a React preview;
+ *   3. if the migration build is still in the tree, it stays out of the
+ *      parsing path of the desk page;
+ *   4. the classic desk's own entry is intact - the desk must still be
+ *      reachable with one URL.
  */
+
 const fs = require("fs");
 const path = require("path");
 
@@ -29,53 +30,53 @@ const check = (name, fn) => {
   catch (err) { failed++; console.error("FAIL  " + name + "\n      " + String(err.message || err)); }
 };
 
-check("the repo-root Pages entry mounts #react-desktop", () => {
+check("the repo-root Pages entry does not mount the React overlay", () => {
   const html = read("index.html");
-  if (!/id="react-desktop"/.test(html)) throw new Error("index.html has no #react-desktop host");
-  if (!/build-react\/js\/main\.js/.test(html)) throw new Error("index.html does not load the committed bundle");
-  if (!/build-react\/assets\/main\.css/.test(html)) throw new Error("index.html does not load the committed stylesheet");
+  if (/id="react-desktop"/.test(html)) throw new Error("index.html still hosts #react-desktop");
+  if (/build-react\/js\/main\.js/.test(html)) throw new Error("index.html still loads the React bundle");
+  if (/build-react\/assets\/main\.css/.test(html)) throw new Error("index.html still loads the React stylesheet");
 });
 
-check("the committed bundle exists and mounts React", () => {
-  const js = read("apps/web/build-react/js/main.js");
-  if (!js.includes("__aurionReactRoot")) throw new Error("bundle does not set window.__aurionReactRoot");
-  if (!js.includes("react-desktop")) throw new Error("bundle does not target #react-desktop");
-  if (js.length < 100000) throw new Error("bundle is suspiciously small (" + js.length + " bytes)");
-});
-
-check("the committed bundle is pure ASCII", () => {
-  const js = read("apps/web/build-react/js/main.js");
-  for (const ch of js) {
-    const n = ch.codePointAt(0);
-    if (n > 127) throw new Error("non-ASCII byte U+" + n.toString(16) + " in the bundle");
-  }
-});
-
-check("apps/web/index.html injects the same artifacts exactly once", () => {
+check("nor does the desk page", () => {
   const html = read("apps/web/index.html");
-  const jsRefs = (html.match(/build-react\/js\/main\.js/g) || []).length;
-  const cssRefs = (html.match(/build-react\/assets\/main\.css/g) || []).length;
-  if (jsRefs !== 1) throw new Error("expected exactly 1 bundle reference, got " + jsRefs);
-  if (cssRefs !== 1) throw new Error("expected exactly 1 stylesheet reference, got " + cssRefs);
-  if (!/id="react-desktop"/.test(html)) throw new Error("apps/web/index.html does not host #react-desktop");
+  if (/id="react-desktop"/.test(html)) throw new Error("apps/web/index.html still hosts #react-desktop");
+  if (/build-react\/js\/main\.js/.test(html)) throw new Error("apps/web/index.html still loads the React bundle");
+  if (/build-react\/assets\/main\.css/.test(html)) throw new Error("apps/web/index.html still loads the React stylesheet");
 });
 
-check("the bundle shares the classic desk's aurion.* persistence keys", () => {
-  const js = read("apps/web/build-react/js/main.js");
-  for (const key of ["aurion.view", "aurion.theme", "aurion.glass", "aurion.perf", "aurion.lang"]) {
-    if (!js.includes(key)) throw new Error("bundle does not reference " + key);
+check("the Pages root still lands on a desk, with and without scripts", () => {
+  const html = read("index.html");
+  /* with scripts: the desk itself, in demo mode, in a frame that fills the
+     window - one url, so a reload re-parses it instead of re-mounting */
+  if (!/id="desk-frame"/.test(html)) throw new Error("index.html has no #desk-frame");
+  if (!/apps\/web\/index\.html\?demo=1/.test(html)) throw new Error("the frame does not point at the demo desk");
+  /* without scripts: a real link to the same desk */
+  const noScript = html.slice(html.indexOf("<noscript>"), html.indexOf("</noscript>"));
+  if (!/apps\/web\/index\.html\?demo=1/.test(noScript)) throw new Error("the noscript fallback does not link the desk");
+});
+
+check("the desk page never document.writes its way over a parsed document", () => {
+  const js = read("apps/web/js/demo.js");
+  /* demo.js document.writes its fixtures tag at parser time - legitimate,
+     because it is parser-inserted. The guard is that it stays parser-only:
+     the moment it runs after parsing, the write opens the document. */
+  const m = js.match(/document\.write\(\s*["']<script/);
+  if (!m) return; /* gone entirely: nothing to guard */
+  const before = js.slice(0, m.index);
+  if (!/parser-inserted/.test(before)) {
+    throw new Error("demo.js document.writes without saying it is parser-inserted");
   }
 });
 
-check("the bundle carries the classic /api Command Center contract", () => {
-  const js = read("apps/web/build-react/js/main.js");
-  for (const needle of ["/api/snapshot", "/api/health", "/api/meta", "/api/order", "/api/flatten", "/api/profile/settings", "/api/strategies/toggle"]) {
-    if (!js.includes(needle)) throw new Error("bundle does not reference " + needle);
+check("the classic desk entry is still one file away", () => {
+  const html = read("apps/web/index.html");
+  for (const needle of ["js/app.js", "css/app.css", 'id="desk"', 'id="auth"']) {
+    if (!html.includes(needle)) throw new Error("apps/web/index.html lost " + needle);
   }
 });
 
 if (failed) {
-  console.error("\nreact-pages-entry: " + failed + " FAILED of " + (passed + failed));
+  console.error("\nsingle-desk-entry: " + failed + " FAILED of " + (passed + failed));
   process.exit(1);
 }
-console.log("\nreact-pages-entry: " + passed + " checks passed");
+console.log("\nsingle-desk-entry: " + passed + " checks passed");
