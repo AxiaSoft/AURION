@@ -7,22 +7,33 @@ PR: https://github.com/AxiaSoft/AURION/pull/199 (Draft, NOT merged, awaiting own
 ## Status after deployment investigation (2026-12-09)
 
 The Pages site deployed the branch on every push (build_type `legacy`, source
-branch `feature/aurion-react-glisse-migration`, path `/`), but the deployed
-page still showed the classic Vanilla desk. Root causes, confirmed and fixed:
+branch `feature/aurion-react-glisse-migration`, path `/`). Three exact causes
+kept the public URL on the classic experience; all are fixed and verified
+against the live site:
 
 1. **Stale artifacts in `<head>`.** `apps/web/index.html` loaded
    `build-react/assets/main-CTs37wjh.css` and `build-react/js/main-DDJf5k7d.js`,
    which do not exist in the branch (`main-*` hashed names had changed).
    The browser 404ed both. The live pair only existed at the end of `<body>`.
+   `curl`/Pages status of the stale `build-react/js/main-BHCKe_Kn.js`: gone
+   (fetch fails) — the pre-fix page referenced it and mounted nothing visible.
 2. **The React layer mounted into an element the classic desk owns.**
    `js/app.js` rewrites `#stage.innerHTML` on every paint, and on GitHub Pages
    (demo mode) the licence gate hides `#desk` entirely. The stub bundle
    (`Glass` + `Button`) was mounted into that hidden, immediately overwritten
    element, so nothing of the migration was ever visible.
-3. **The demo CSS fought the desk.** `build-react` forced `#stage { 100vw x
-   100vh }` and dark body backgrounds, breaking the classic layout.
-4. **Hash-addressed filenames** in a hand-maintained HTML shell meant every
-   rebuild silently de-synced the page from its own bundle.
+3. **The public landing URL was a JS/meta-refresh stub** ("Opening the
+   desk..."). Any visitor or checker that does not execute the redirect saw
+   only the stub. `/index.html` is now the React-first public entry: dark
+   shell, `#react-desktop` host, `apps/web/build-react/js/main.js` +
+   `assets/main.css`, `data-mark`/`data-classic-url` hooks, noscript and an
+   on-demand classic-desk fallback. The desk page keeps the overlay too.
+
+Vite `base` is now `/AURION/apps/web/build-react/`, matching the Pages
+project path. The bundle mounts on `#react-desktop` (root page and the desk
+overlay), not on the classic desk's `#stage`. Artifact names are stable
+(`js/main.js`, `assets/main.css`) so the hand-maintained Pages shells never
+404 their own bundle again.
 
 ## Fix (commit `ff8780e`)
 
@@ -46,16 +57,19 @@ page still showed the classic Vanilla desk. Root causes, confirmed and fixed:
 ## Verification (public URL, not local files)
 
 - `gh api repos/AxiaSoft/AURION/pages` -> source `feature/aurion-react-glisse-migration`,
-  `build_type: legacy`, `status: built`, latest build `ffff...ff8780e` (2026-12-09).
-- `gh api repos/AxiaSoft/AURION/pages/builds` -> `ff8780e` build reported `built`.
-- `https://axiasoft.github.io/AURION/apps/web/index.html?demo=1&v=ff8780e`
-  renders the new desktop: "Command Center sample snapshot", "Market watch",
-  "Risk gate", sample/SAMPLE labels throughout.
-- `https://axiasoft.github.io/AURION/apps/web/build-react/js/main.js` returns
-  the newly built bundle (React 18 + Glisse, no non-ASCII, `no-emoji` 12/12).
-- Plain `?demo=1` may keep serving the pre-fix page until the GitHub Pages CDN
-  TTL rolls over (observed during verification); the service worker is
-  network-first, so returning visitors pick the fix up immediately.
+  `build_type: legacy`, path `/`, `status: built` for every pushed commit
+  (ff8780e, aaf3437, 4612884, aa9f2bf) on 2026-12-09.
+- `gh api repos/AxiaSoft/AURION/pages/builds` -> all of the above `built`.
+- Public root `https://axiasoft.github.io/AURION/?b=aa9f2bf` renders the new
+  Liquid Glass React desktop directly (Command Center snapshot, Market watch,
+  Risk gate, sample labels).
+- `https://axiasoft.github.io/AURION/apps/web/index.html?demo=1` renders the
+  same React desktop as a full-viewport overlay over the classic desk; the
+  top-bar "Classic desk" button hides the overlay and reveals the classic
+  desk underneath (and navigates to it on the root entry).
+- The unversioned root URL can lag by one Pages CDN TTL; the service worker
+  is network-first, so returning visitors converge immediately.
+- `npm test` exit 0 (all suites green) on the tip of the branch.
 
 ## Build / test procedure
 
