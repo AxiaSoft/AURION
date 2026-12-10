@@ -313,9 +313,13 @@ check("a prop backtest draws the stages with a bar each",
 
 check("the gain is spent down the ladder, not compared to every rung at once",
   (() => {
-    const at = APP.indexOf("function btPropStages(");
-    const body = APP.slice(at, at + 2600);
-    return /let left = gain;/.test(body) && /left -= got;/.test(body);
+    /* The walk moved into prop-stages.js when the backtest gained a
+       high-water mark, so it is now asked of the function rather than
+       of the markup that calls it. */
+    const lib = require("../apps/web/js/prop-stages.js");
+    const read = lib.replay(10, [{ name: "a", target: 8 }, { name: "b", target: 5 }], null);
+    return read.stages[0].state === "passed" && read.stages[1].state === "running"
+      && Math.abs(read.stages[1].got - 2) < 1e-9;
   })(),
   "phase two does not start until phase one is banked");
 
@@ -324,7 +328,11 @@ check("a run with no reported gain draws nothing at all",
   "a ladder measured against a number the engine never reported is decoration");
 
 check("a breach fails the running stage and leaves the banked ones alone",
-  /const state = passed \? "passed" : \(dead \? "failed" : \(pct > 0 \? "running" : "ahead"\)\);/.test(APP));
+  (() => {
+    const lib = require("../apps/web/js/prop-stages.js");
+    const read = lib.replay(10, [{ name: "a", target: 8 }, { name: "b", target: 5 }], { dead: true });
+    return read.stages[0].state === "passed" && read.stages[1].state === "failed";
+  })());
 
 check("a passed rung is green and a failed one is not",
   (() => {

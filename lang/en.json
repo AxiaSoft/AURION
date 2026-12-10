@@ -704,6 +704,8 @@
     "record": "Wins / losses"
   },
   "settings": {
+    "robot_focus_hint": "Every trade setting the robot uses. A backtest is replayed under these whether the robot is switched on or not.",
+    "robot_focus_title": "Robot settings",
     "title": "Settings",
     "language": "Interface language",
     "theme": "Theme",
@@ -1550,6 +1552,9 @@
     "ea_charts": "EA charts"
   },
   "bt": {
+    "robot_settings": "Robot settings",
+    "robot_set_hint": "The lot sizing, the slots, the stops and the filters this run will trade by. They are the robot's own settings, and the backtest uses them whether the robot is switched on or off.",
+    "robot_set": "Trade settings",
     "results": "Backtest results",
     "results_hint": "The latest backtest appears here.",
     "prov_source": "Source",

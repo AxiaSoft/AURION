@@ -218,8 +218,18 @@ check("the original sweep is untouched, because English was never wrong",
    switch, the focused settings page, the stored override and the
    engine's per-run override are all out; a replay runs under the
    live robot's settings, which is what a backtest is for. */
+/* Later: a button WAS asked for here - but one that opens the live
+   robot settings page, which is the opposite of a copy. What stays
+   forbidden is the backtest having settings of its OWN: the switch,
+   the stored override and the per-run body field. See
+   tests/backtest-robot-and-stage-lock.test.cjs. */
 check("the backtest page offers no robot settings of its own",
-  !/bt-robot-use|bt-robot-go|openBtRobotFocus|btRobotCfg|LS_BT_ROBOT/.test(APP));
+  !/bt-robot-use|openBtRobotFocus|btRobotCfg|LS_BT_ROBOT/.test(APP));
+
+check("...and the button it does have opens the live robot page",
+  /robotGo\.onclick = \(\) => openRobotFocus\(\);/.test(APP)
+  && /S\._setFocus = "robot"/.test(APP),
+  "one set of trade settings, reached from two places");
 
 check("...and no focused page to set them on",
   !/S\._setFocus === "btrobot"/.test(APP) && !/set-btrobot/.test(APP));

@@ -37,8 +37,12 @@ const section = (t) => console.log("\n" + t);
 /* ───────────────── 1. the backtest, as it was ─────────────────── */
 section("The backtest has no robot settings of its own");
 
+/* A later round added a BUTTON here, and it is the opposite of a
+   copy: it opens the live robot settings page itself. What this
+   section still guards is the backtest having settings of its own -
+   a switch, a stored override, a per-run body field. */
 check("no switch, no page, no stored override",
-  !/bt-robot-use|bt-robot-go|btRobotCfg|openBtRobotFocus|LS_BT_ROBOT/.test(APP));
+  !/bt-robot-use|btRobotCfg|openBtRobotFocus|LS_BT_ROBOT/.test(APP));
 check("the engine takes no per-run override either",
   !/_backtest_robot_cfg|robot_override/.test(TRADER));
 check("the replay still runs under the live robot's settings",
