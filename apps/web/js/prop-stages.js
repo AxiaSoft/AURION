@@ -160,7 +160,69 @@
     };
   }
 
-  const API = { DEFAULT_STAGES, normalise, evaluate, announce, advance, barPct };
+  /**
+   * The ladder as a REPLAY walks it.
+   *
+   * A backtest produces one cumulative profit figure and the ladder is
+   * walked with it: the first stage takes as much of the gain as its
+   * target needs, the next takes what is left, and so on.
+   *
+   * The thing this adds over doing that arithmetic inline is the
+   * `best` mark. Asked for in those words: once a stage is passed in a
+   * backtest it must be locked and never change again. A replay's gain
+   * goes up and down - a stage passed on bar four hundred would
+   * un-pass itself on bar four hundred and one when the open trade
+   * gave half of it back, and the trader would watch a green rung turn
+   * amber. So the walk is done against the HIGH-WATER gain, not
+   * today's: `best` is carried from the previous call, raised when the
+   * run beats it, and never lowered.
+   *
+   * `dead` is the prop guard's lock. It kills the stage that was
+   * running when the breach happened and leaves the ones already
+   * banked alone - which is what a firm does.
+   *
+   * Returns the rows, the mark to carry into the next call, how many
+   * rungs are behind the run, and `complete`: every stage passed, the
+   * moment the run should stop and the trader should be told.
+   */
+  function replay(gain, stages, prev) {
+    const list = normalise(stages);
+    const now = num(gain, NaN);
+    const was = num(prev && prev.best, -Infinity);
+    const dead = Boolean(prev && prev.dead);
+    const known = Number.isFinite(now);
+    /* A mark is only ever raised. An unknown gain cannot lower it
+       either - a snapshot that reported nothing is not a loss. */
+    const best = Math.max(known ? now : -Infinity, was);
+    const have = Number.isFinite(best) ? best : NaN;
+    let left = have;
+    const rows = list.map((sg, i) => {
+      const target = num(sg.target, 0);
+      const got = Number.isFinite(left) ? Math.max(0, Math.min(target, left)) : 0;
+      if (Number.isFinite(left)) left -= got;
+      const passed = target > 0 && got >= target - 1e-9;
+      const state = passed ? "passed" : (dead ? "failed" : (got > 0 ? "running" : "ahead"));
+      return {
+        name: sg.name,
+        target,
+        got,
+        i,
+        pct: barPct(got, target),
+        state,
+      };
+    });
+    const passed = rows.filter((r) => r.state === "passed").length;
+    return {
+      stages: rows,
+      best: Number.isFinite(best) ? best : null,
+      known,
+      gain: known ? now : null,
+      passed,
+      complete: rows.length > 0 && passed === rows.length,
+    };
+  }
+
+  const API = { DEFAULT_STAGES, normalise, evaluate, announce, advance, barPct, replay };
   global.AurionPropStages = API;
   if (typeof module !== "undefined" && module.exports) module.exports = API;
 })(typeof window !== "undefined" ? window : this);

@@ -6785,6 +6785,19 @@ html[dir="rtl"] .set-back-fab svg{transform:scaleX(-1)}
 .set-back-fab:active{transform:translateY(1px)}
 .set-back-fab:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
 
+/* The way to the robot's own settings, from the backtest form.
+ *
+ * Same shape as the prop row under it - a sentence on the start side,
+ * the way to the page on the end side - because they are the same
+ * kind of thing: the two rulebooks a run is replayed under. */
+.bt-robot-set{
+  display:flex;align-items:center;gap:12px;flex-wrap:wrap;
+  justify-content:space-between;
+}
+.bt-robot-set-say{min-width:min(100%,220px);flex:1 1 220px}
+.bt-robot-set-say b{display:block;font-size:13px}
+.bt-robot-set-say .sub{margin:2px 0 0}
+
 /* Prop mode in the backtest form. */
 .bt-prop{
   display:flex;align-items:center;gap:12px;flex-wrap:wrap;

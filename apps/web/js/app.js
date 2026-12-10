@@ -5870,6 +5870,21 @@ function openPropFocus() {
   show("settings");
 }
 
+/**
+ * The robot's settings, opened from wherever the trader is.
+ *
+ * The same mode as openPropFocus and for the same reason: the way in
+ * is "I am about to run a backtest and I want the trade settings it
+ * will use", and the ordinary settings page answers that with a rail
+ * of eight sections to scan past. The page shown is the real robot
+ * section - robotPanelHtml with its own bindings - not a copy.
+ */
+function openRobotFocus() {
+  S._setFocus = "robot";
+  S._setFocusFrom = S.view || "backtest";
+  show("settings");
+}
+
 function closePropFocus() { closeSetFocus(); }
 
 function show(view, opts) {
@@ -12098,6 +12113,30 @@ const views = {
         </section>
         <section class="bt-step">
         <h4 class="bt-step-h"><i>2</i>${esc(I18N.t("bt.step_rules"))}</h4>
+        <!-- The trade settings the run will be executed under.
+             Asked for: a button here that opens the robot's settings
+             page in full, so the lot sizing, the slots, the stops and
+             the filters can be set for the run before it starts -
+             they are the rules the replay trades by just as much as
+             the prop rulebook below is.
+
+             It opens the SAME page the settings section shows, as a
+             focused mode with a way back, rather than a second copy
+             of it: a trade setting that exists in two forms is a
+             trade setting that disagrees with itself.
+
+             And the run does not care whether the robot is switched
+             on. Stated here because the switch is the first thing on
+             the page it opens, and a trader who turns it off to stop
+             live trading must not be left believing their backtest
+             has been disarmed too. -->
+        <div class="bt-robot-set" id="bt-robot-set">
+          <div class="bt-robot-set-say">
+            <b>${esc(I18N.t("bt.robot_set"))}</b>
+            <p class="sub">${esc(I18N.t("bt.robot_set_hint"))}</p>
+          </div>
+          <button class="btn tiny ghost" id="bt-robot-go" type="button">${icon("bolt")} ${esc(I18N.t("bt.robot_settings"))}</button>
+        </div>
         <!-- Prop mode. Its own row under the form because it changes
              what the whole run MEANS - not "which strategy" but "by
              whose rules" - and because the way to the rules it will
@@ -12302,6 +12341,36 @@ const views = {
             ${licFeat("prop")
               ? `${propStatusHtml()}${propFormHtml()}`
               : lockedUpgradeCard("prop")}
+          </section>
+        </div>
+      </div>`;
+    }
+
+    /* The robot's own settings, focused, for the same reason.
+     *
+     * Asked for: a button in the backtest that opens the robot
+     * settings page so the trade settings can be set for the run.
+     * This is that page - robotPanelHtml, the one the settings
+     * section mounts - with the rail, the sheet and the other nine
+     * sections dropped and the way back put at the top.
+     *
+     * The note under the title is the whole point of the route: the
+     * first control on this page is the robot's on/off switch, and
+     * the backtest does not read it. A trader who left the robot off
+     * must not be left thinking the run will not use these settings. */
+    if (S._setFocus === "robot") {
+      return `<div class="set-desk stx is-focus">
+        ${focusBackFabHtml()}
+        <div class="set-main">
+          <section class="set-block" id="set-robot">
+            <header class="stx-head set-focus-head">
+              <button class="btn tiny ghost set-back" id="set-focus-back" type="button">
+                ${icon("back")} ${esc(I18N.t("risk.back_to_bt"))}
+              </button>
+              <h2 class="set-title">${I18N.t("settings.robot_focus_title")}</h2>
+              <p class="stx-why sub">${I18N.t("settings.robot_focus_hint")}</p>
+            </header>
+            ${robotPanelHtml()}
           </section>
         </div>
       </div>`;
@@ -15001,6 +15070,8 @@ function bindView(view) {
     };
     const propGo = $("bt-prop-go");
     if (propGo) propGo.onclick = () => openPropFocus();
+    const robotGo = $("bt-robot-go");
+    if (robotGo) robotGo.onclick = () => openRobotFocus();
     const stopBt = $("bt-stop");
     if (stopBt) stopBt.onclick = () => cancelBacktest();
     const goBt = $("h-bt");
@@ -15077,6 +15148,19 @@ function bindView(view) {
       // Without a licence this page is the upgrade card, and the
       // card's links are wired at the tail of this function that the
       // early return skips.
+      bindUpgradeLinks($("stage"));
+      return;
+    }
+    /* The focused robot page is the robot section and the way back,
+       and bindRobotPanel is the binder that section already uses - a
+       second one would be a second set of handlers to keep in step
+       with every control on it. */
+    if (S._setFocus === "robot") {
+      bindRobotPanel();
+      for (const id of ["set-focus-back", "set-focus-fab"]) {
+        const b = $(id);
+        if (b) b.onclick = () => closeSetFocus();
+      }
       bindUpgradeLinks($("stage"));
       return;
     }
@@ -16943,25 +17027,28 @@ function paintBacktestLive(box, bt, running) {
  */
 function paintPropLadder(host, gain, dead) {
   const ladder = host.querySelector(".pst-ladder");
-  if (!ladder) return;
-  if (!Number.isFinite(gain)) return;
+  if (!ladder) return null;
+  const lib = typeof AurionPropStages !== "undefined" ? AurionPropStages : null;
+  if (!lib) return null;
+  if (!Number.isFinite(gain)) return null;
   const st = propStagesState();
+  /* Recorded BEFORE anything is drawn, so a rung that was passed on
+     an earlier snapshot is still passed on this one even though the
+     run has since given the profit back. */
+  const read = lib.replay(gain, st.stages, btLadderMark(gain, dead));
   const rows = ladder.querySelectorAll(".pst-row");
   if (rows.length !== st.stages.length) {
     const next = propLadderHtml(gain, dead);
     if (next) ladder.outerHTML = next;
-    return;
+    return read;
   }
-  let left = gain;
-  st.stages.forEach((sg, i) => {
+  read.stages.forEach((r, i) => {
     const row = rows[i];
     if (!row) return;
-    const target = Number(sg.target) || 0;
-    const got = Math.max(0, Math.min(target, left));
-    left -= got;
-    const pct = target > 0 ? (got / target) * 100 : 0;
-    const passed = target > 0 && got >= target - 1e-9;
-    const state = passed ? "passed" : (dead ? "failed" : (pct > 0 ? "running" : "ahead"));
+    const target = r.target;
+    const got = r.got;
+    const pct = r.pct;
+    const state = r.state;
     ["passed", "running", "ahead", "failed"].forEach((s) => row.classList.toggle("is-" + s, s === state));
     const bar = row.querySelector(".pst-bar > i");
     if (bar) bar.style.setProperty("--w", pct + "%");
@@ -16988,7 +17075,11 @@ function paintPropGauges(box, pr) {
   const host = box.querySelector("#bt-prop-live");
   if (!host) return;
   if (!pr || !pr.applied) return;
-  paintPropLadder(host, Number(pr.total_move_pct), Boolean(pr.locked));
+  /* The ladder answers whether the challenge is OVER, and if it is
+     the run stops here rather than replaying bars past the finish
+     line. The gauges below are still painted first, so the numbers on
+     screen behind the celebration are the ones that won it. */
+  const ladder = paintPropLadder(host, Number(pr.total_move_pct), Boolean(pr.locked));
   const keys = ["daily_loss", "drawdown"];
   host.querySelectorAll(".bt-gauge").forEach((el, i) => {
     const key = keys[i];
@@ -17032,6 +17123,7 @@ function paintPropGauges(box, pr) {
     p.textContent = propReasonText(pr.lock_code, pr.lock_args, pr.lock_reason);
     host.appendChild(p);
   }
+  btLadderWatch(ladder);
 }
 
 /* ------------------------------------------------------------------ *
@@ -18420,19 +18512,84 @@ function propLadderHtml(gain, dead) {
      would be decoration, so a run that has not sent its first
      snapshot draws nothing rather than a row of empty bars. */
   if (!Number.isFinite(gain)) return "";
-  let left = gain;
-  const rows = st.stages.map((sg, i) => {
-    const target = Number(sg.target) || 0;
-    const got = Math.max(0, Math.min(target, left));
-    left -= got;
-    const passed = target > 0 && got >= target - 1e-9;
-    /* A breach kills the stage that was running when it happened and
-       leaves the ones already banked alone - which is exactly what a
-       firm does. */
-    const state = passed ? "passed" : (dead ? "failed" : (got > 0 ? "running" : "ahead"));
-    return propLadderRowHtml(i, sg.name, target, got, state);
-  }).join("");
+  const read = lib.replay(gain, st.stages, btLadderMark(gain, dead));
+  const rows = read.stages
+    .map((r) => propLadderRowHtml(r.i, r.name, r.target, r.got, r.state))
+    .join("");
   return propLadderShellHtml(rows);
+}
+
+/* ===========================================================================
+   A stage passed in a backtest stays passed
+   ===========================================================================
+   Asked for: in the backtest, once a stage of the prop challenge is
+   passed it must be locked and never change again, the ladder moving
+   on to the next stage; and when the last stage is passed the run
+   must STOP and celebrate exactly as a live pass does.
+
+   The lock is a high-water mark on the run's gain rather than a list
+   of "stages I have ticked", because the ladder is walked from one
+   cumulative figure: remember the best the run ever reached and every
+   rung below it is permanently green, with no second record to keep
+   in step with the first.
+
+   It is held per RUN - keyed by the run's start - so the next
+   backtest begins at the bottom of the ladder instead of inheriting
+   yesterday's result.
+   =========================================================================== */
+function btRunKey() {
+  const bt = S.backtest || S.snap?.backtest || {};
+  return String(bt.started || "") + "|" + String(bt.symbol || "") + "|" + String(bt.timeframe || "");
+}
+
+/**
+ * The mark for the run on screen, raised by `gain` when one is given.
+ *
+ * Called with no arguments it reads; called with a gain it also
+ * records. Both the renderer and the repaint path go through here so
+ * there is exactly one mark per run and not one each.
+ */
+function btLadderMark(gain, dead) {
+  const key = btRunKey();
+  let mark = S._btLadder;
+  if (!mark || mark.key !== key) mark = S._btLadder = { key, best: null, dead: false, told: false };
+  if (dead) mark.dead = true;
+  const n = Number(gain);
+  if (Number.isFinite(n) && (mark.best === null || n > mark.best)) mark.best = n;
+  return mark;
+}
+
+/**
+ * The last rung, and what happens on it.
+ *
+ * Stopping the run is the point: the challenge is over, every bar
+ * after it is answering a question nobody asked, and a replay that
+ * carries on can only take the result back down again. The modal is
+ * the live one - showPropStageModal - because "the same celebration
+ * as a live pass" is the requirement, not a similar one.
+ *
+ * Fired once per run: `told` is on the per-run mark, so a snapshot
+ * arriving while the cancel is in flight cannot throw a second lot of
+ * confetti.
+ */
+function btLadderCelebrate(read) {
+  const mark = btLadderMark();
+  if (mark.told) return false;
+  mark.told = true;
+  const bt = S.backtest || S.snap?.backtest || {};
+  if (bt.running) cancelBacktest();
+  showPropStageModal("funded", {
+    gain: read.best === null ? read.gain : read.best,
+    stages: read.stages,
+    index: read.passed,
+  });
+  return true;
+}
+
+/** Every rung behind the run? Then stop it and say so. */
+function btLadderWatch(read) {
+  if (!read || !read.complete) return false;
+  return btLadderCelebrate(read);
 }
 
 /**
