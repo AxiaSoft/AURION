@@ -7364,7 +7364,98 @@ class Trader:
                 log.exception("AI infer failed")
             if not self.ai.models.ready and len(bars) >= int(load()["ai"]["min_bars_to_train"]):
                 asyncio.create_task(self._bg_train(bars, symbol, timeframe), name=f"aurion-train-{symbol}")
+        # The OTHER timeframes of the same instrument, fetched behind
+        # this one.
+        #
+        # Asked for: "make all the timeframes download in the
+        # background - the one we are on finishes, and while that is
+        # happening I want the candles on the other timeframes
+        # downloading too." Switching from M15 to H1 used to be a cold
+        # start every time, even though the engine had been idle for
+        # the ten minutes before it.
+        self._warm_other_timeframes(symbol, timeframe)
         return {"ok": True, "symbol": symbol, "timeframe": timeframe, "bars": len(bars), "ai": self.ai.last}
+
+    #: Which timeframes are filled in behind the one on screen, in the
+    #: order a trader is likeliest to want them.
+    #:
+    #: Not every timeframe MetaTrader knows: W1 and MN1 off a 180-day
+    #: promise are a few hundred bars that cost a round trip each and
+    #: that almost nobody opens. M1 is last because it is by far the
+    #: dearest - six months of it is 259 200 bars - and a trader who
+    #: wants M1 has usually already clicked it.
+    WARM_TIMEFRAMES = ("M15", "M5", "H1", "M30", "H4", "D1", "M1")
+
+    #: Pause between background series, in seconds.
+    #:
+    #: The point of this work is that nobody is waiting for it. Each
+    #: pull is a request to MetaTrader and a write to the archive, and
+    #: running them back to back would make a chart switch compete
+    #: with seven downloads nobody asked for. A second apart, the
+    #: whole set lands inside a couple of minutes of quiet and the
+    #: foreground never notices.
+    WARM_GAP_S = 1.0
+
+    def _warm_other_timeframes(self, symbol: str, active: str) -> None:
+        """Start (or restart) the background fill for one instrument.
+
+        Restarting matters as much as starting: a trader clicking
+        through four symbols must not leave four fills running, each
+        asking MetaTrader for a different instrument's history while
+        the one in front of them waits its turn.
+        """
+        task = getattr(self, "_warm_task", None)
+        if task is not None and not task.done():
+            if getattr(self, "_warm_for", "") == symbol:
+                return                       # already filling this one in
+            task.cancel()
+        self._warm_for = symbol
+        coro = self._warm_loop(symbol, active)
+        try:
+            self._warm_task = asyncio.create_task(coro, name=f"aurion-warm-{symbol}")
+        except RuntimeError:
+            # Closed rather than dropped: an un-awaited coroutine is a
+            # warning on every call and a leak on some of them.
+            coro.close()
+            # No running loop (a unit test, or a synchronous caller).
+            # Warming is an optimisation and must never be the reason
+            # a chart fails to open.
+            self._warm_task = None
+
+    async def _warm_loop(self, symbol: str, active: str) -> None:
+        """Fill in the instrument's other timeframes, quietly.
+
+        Everything here is deliberately subordinate to the foreground:
+
+        * a timeframe already deep enough on disk is skipped without a
+          request, because the archive is the whole point - see
+          bridge.warm_candles_from_disk;
+        * one series at a time, WARM_GAP_S apart;
+        * ``tries=1``, so a timeframe MetaTrader has not built yet is
+          left for the next pass rather than retried in a loop nobody
+          is waiting on;
+        * every failure is swallowed. A background fill that could
+          break a chart would be worse than no background fill.
+        """
+        want_tf = [tf for tf in self.WARM_TIMEFRAMES if tf != str(active or "")]
+        for tf in want_tf:
+            try:
+                await asyncio.sleep(self.WARM_GAP_S)
+                if self.active_symbol != symbol:
+                    return                   # the trader has moved on
+                if not self._is_ea_symbol(symbol):
+                    return
+                want = page_window(tf)
+                held = self.bridge.candles_of(symbol, tf)
+                if len(held) >= want:
+                    continue                 # already here, from the archive
+                bars = await self.bridge.pull_candles(symbol, tf, want, exact=True)
+                if bars:
+                    log.debug("warmed %s %s (%d bars)", symbol, tf, len(bars))
+            except asyncio.CancelledError:
+                raise
+            except Exception:                # noqa: BLE001 - never fatal
+                log.debug("background warm failed for %s %s", symbol, tf, exc_info=True)
 
     async def _bg_train(self, bars: list[dict[str, Any]], symbol: str, timeframe: str) -> None:
         try:

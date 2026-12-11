@@ -128,6 +128,10 @@ class MT5Bridge:
         #: What was last written to the archive, per series: how many
         #: bars, and the first and last bar time. See archive_candles.
         self._archived_mark: dict[tuple[str, str], tuple[int, str, str]] = {}
+        #: First and last bar time already written, per series, so a
+        #: series that grew by one bar costs one row rather than a
+        #: quarter of a million. See archive_candles.
+        self._archived_span: dict[tuple[str, str], tuple[str, str]] = {}
         #: The last wire-format build of each series, by (symbol, tf).
         #: See _wire_bars: a backtest asks in rounds and most rounds
         #: bring nothing new.
@@ -280,7 +284,35 @@ class MT5Bridge:
         if self._archived_mark.get(key) == mark:
             return
         self._archived_mark[key] = mark
-        await asyncio.to_thread(self._archive, symbol, timeframe, list(rows))
+        # Only the part that is NEW.
+        #
+        # A series that grew by one closed bar was still handed over
+        # whole, so the minute candle of a six-month M1 series cost a
+        # quarter of a million row upserts. The rows written are the
+        # ones past the newest already on disk, plus a two-bar overlap
+        # so the bar that was still forming when it was last written
+        # is corrected rather than trusted.
+        #
+        # The whole series is written whenever the FRONT of it moved -
+        # which is what a deeper pull looks like - because those bars
+        # are older than any tail and slicing would drop them. That is
+        # the one case where the full write is the correct one, and it
+        # happens once per deepening rather than once per minute.
+        rows = list(rows)
+        span = (str(getattr(rows[0], "time", "")), str(getattr(rows[-1], "time", "")))
+        known = getattr(self, "_archived_span", None)
+        if known is None:
+            known = self._archived_span = {}
+        was = known.get(key)
+        write = rows
+        if was and was[0] <= span[0]:
+            tail = was[1]
+            fresh = [r for r in rows if str(getattr(r, "time", "")) >= tail]
+            # An overlap of two bars, and never an empty write: a
+            # series whose newest bar merely changed still has to go.
+            write = fresh[-max(2, len(fresh)):] if fresh else rows[-2:]
+        known[key] = span
+        await asyncio.to_thread(self._archive, symbol, timeframe, write)
 
     async def warm_candles_from_disk(
         self, symbol: str, timeframe: str, count: int

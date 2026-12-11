@@ -17164,10 +17164,21 @@ function paintPropLadder(host, gain, dead) {
     }
     const bbar = row.querySelector(".pst-bar");
     if (bbar) {
+      /* `r`, not `sg`. There is no `sg` in this function - that name
+         belongs to the editor's own loop further up the file, and it
+         got copied in with the line. It threw "sg is not defined" on
+         every repaint of a prop backtest, which took the WHOLE desk
+         down mid-run: this runs inside the snapshot paint, so the
+         rejection escaped and the loader's catch showed "AURION could
+         not finish loading" over a running backtest. */
       bbar.setAttribute("aria-label",
-        `${sg.name || I18N.t("prop.stage_n", { n: i + 1 })} ${fmt(pct, 0)}%`);
+        `${r.name || I18N.t("prop.stage_n", { n: i + 1 })} ${fmt(pct, 0)}%`);
     }
   });
+  /* The callers read this: paintPropGauges decides whether a stage has
+     just been passed from it. Returning nothing made a celebration
+     that cannot fire, which was invisible behind the crash above. */
+  return read;
 }
 
 function paintPropGauges(box, pr) {
