@@ -92,9 +92,50 @@ def compare(running: str, shipped: str) -> str:
     return "old" if a < b else "newer"
 
 
+#: The last answer shipped() gave, with what the files looked like at the
+#: time. See the comment in shipped().
+_SHIPPED_CACHE: tuple[tuple[tuple[int, int], ...], list[dict[str, Any]]] | None = None
+
+
+def _ea_signature(root: Path) -> tuple[tuple[int, int], ...]:
+    """Size and modification time of each shipped expert.
+
+    Enough to notice an update replacing a file, and far cheaper than
+    reading one: a stat, not ninety kilobytes.
+    """
+    out: list[tuple[int, int]] = []
+    for spec in EXPERTS:
+        try:
+            st = (root / str(spec["file"])).stat()
+            out.append((int(st.st_size), int(st.st_mtime_ns)))
+        except OSError:
+            out.append((0, 0))
+    return tuple(out)
+
+
 def shipped() -> list[dict[str, Any]]:
-    """The experts in this build, with the version compiled from them."""
+    """The experts in this build, with the version compiled from them.
+
+    This is read on every snapshot, and the desk takes a snapshot about
+    once a second: left alone it meant reading the whole of
+    AurionBridge.mq5 - ninety kilobytes - and running a regex over it,
+    once a second, forever, to learn a version number that only changes
+    when an update rewrites the file. On Windows, where a real-time
+    virus scanner sits in front of every read of a source file, that is
+    not a free thing to do on the engine's event loop.
+
+    So the files are stat()ed instead, and only re-read when their size
+    or modification time has moved. An update that replaces an expert
+    is exactly such a move, which is the one case this must not miss.
+    """
+    global _SHIPPED_CACHE
     root = ea_dir()
+    signature = _ea_signature(root)
+    cached = _SHIPPED_CACHE
+    if cached is not None and cached[0] == signature:
+        # Copied out: a caller that edits the reply must not edit the
+        # cache with it.
+        return [dict(item) for item in cached[1]]
     out: list[dict[str, Any]] = []
     for spec in EXPERTS:
         path = root / str(spec["file"])
@@ -109,6 +150,7 @@ def shipped() -> list[dict[str, Any]]:
                 "bytes": path.stat().st_size if path.is_file() else 0,
             }
         )
+    _SHIPPED_CACHE = (signature, [dict(item) for item in out])
     return out
 
 
