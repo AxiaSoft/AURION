@@ -378,8 +378,35 @@ check("the files touched here carry a fresh cache stamp",
   (() => {
     const app = /js\/app\.js\?v=desk(\d+)/.exec(HTML);
     const css = /css\/app\.css\?v=desk(\d+)/.exec(HTML);
-    return app && css && Number(app[1]) >= 349 && Number(css[1]) >= 300;
+    return app && css && Number(app[1]) >= 350 && Number(css[1]) >= 300;
   })());
+
+/* ───────── the crash a prop backtest threw ───────── */
+section("The prop ladder repaint no longer takes the desk down");
+
+check("the stage's name is read off the row being drawn",
+  (() => {
+    const body = fn("function paintPropLadder(host, gain, dead)");
+    return /\$\{r\.name \|\| I18N\.t\("prop\.stage_n"/.test(body) && !/\bsg\./.test(body);
+  })(),
+  "it said `sg`, which does not exist in that function - the name belongs to the "
+  + "editor's loop further up the file and was copied in with the line");
+
+check("...and the repaint still returns what its callers read",
+  /return read;\n\}/.test(fn("function paintPropLadder(host, gain, dead)")),
+  "paintPropGauges decides from it whether a stage has just been passed");
+
+check("every surviving `sg` belongs to a loop that declares it",
+  (() => {
+    const lines = APP.split("\n");
+    const hits = lines
+      .map((line, i) => [line, i])
+      .filter(([line]) => /(^|[^.\w$])sg\s*\./.test(line));
+    /* Walk back a few lines for the `(sg)` or `sg =>` that binds it. */
+    return hits.every(([, i]) =>
+      lines.slice(Math.max(0, i - 12), i + 1).some((l) => /\(\s*sg\s*[,)]|\bsg\s*=>/.test(l)));
+  })(),
+  "a stray `sg` copied out of the stage editor crashed every prop repaint");
 
 console.log(`\n${n} checks, ${n - bad} passed, ${bad} failed`);
 if (bad) { console.log("FAIL"); process.exit(1); }

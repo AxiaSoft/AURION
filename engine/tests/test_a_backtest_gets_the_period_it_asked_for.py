@@ -501,7 +501,12 @@ def test_an_unchanged_series_is_not_archived_again() -> None:
                    time_msc=99, open=1, high=2, low=0.5, close=1.5, volume=1, spread=1)
         ]
         await bridge.archive_candles("XAUUSD", "M5", grown)
-        assert writes == [50, 51], "a longer series must still reach the disk"
+        # The tail only: one new bar costs a couple of rows, not the
+        # whole series again. (The overlap rewrites the bar that was
+        # still forming when it was last archived.)
+        assert len(writes) == 2 and 0 < writes[1] <= 4, (
+            f"a new bar should cost a handful of rows, not {writes[1]}"
+        )
         # ...and so is one that reaches further back with the same count.
         deeper = [
             Candle(symbol="XAUUSD", timeframe="M5", time=f"2025-12-31T00:{i:02d}:00",
@@ -509,9 +514,9 @@ def test_an_unchanged_series_is_not_archived_again() -> None:
             for i in range(51)
         ]
         await bridge.archive_candles("XAUUSD", "M5", deeper)
-        assert writes == [50, 51, 51], (
+        assert len(writes) == 3 and writes[2] == 51, (
             "a series of the same length that starts earlier is different "
-            "history, and has to be written"
+            "history, and has to be written whole"
         )
 
     _run(go())
