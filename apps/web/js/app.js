@@ -18137,6 +18137,7 @@ function renderBacktestCard(bt) {
       ${btStatTile(I18N.t("history.rr"), fmt(m.avg_rr, 2))}
     </div>
     ${btPropVerdict(bt)}
+    ${btRobotVerdict(bt)}
     ${btProvenance(bt)}
     <!-- The result, as a document.
 
@@ -18742,6 +18743,46 @@ function btGainPct(bt, pr) {
     || (S.snap?.mt5?.account || {}).balance);
   if (Number.isFinite(net) && Number.isFinite(base) && base > 0) return (net / base) * 100;
   return null;
+}
+
+/**
+ * Which of the robot's settings the run decided with, and what they refused.
+ *
+ * Reported: "all the robot's settings should affect the backtest, and
+ * they did not - I changed them and the equity curve showed the same
+ * thing". They do now; this is the part that makes that checkable
+ * rather than a claim. A run that took four trades instead of forty
+ * should be able to say that the conviction floor refused thirty-six
+ * of them.
+ *
+ * Absent entirely when the engine reported no robot block, rather
+ * than drawn empty: an older engine answering a newer desk should
+ * show nothing here, not a panel full of zeroes.
+ */
+function btRobotVerdict(bt) {
+  const rb = (bt && bt.robot && typeof bt.robot === "object") ? bt.robot : null;
+  if (!rb) return "";
+  const conv = rb.conviction || {};
+  const refusals = rb.refusals && typeof rb.refusals === "object" ? rb.refusals : {};
+  const total = Object.values(refusals).reduce((sum, n) => sum + (Number(n) || 0), 0);
+  const rows = Object.keys(refusals)
+    .sort((a, b) => (refusals[b] || 0) - (refusals[a] || 0))
+    .map((k) => `<span>${esc(I18N.t("btr.r_" + k))}</span><b>${fmt(refusals[k], 0)}</b>`)
+    .join("");
+  return `<div class="bt-robot-verdict" id="bt-robot-verdict">
+    <h4>${icon("bolt")} ${esc(I18N.t("btr.title"))}</h4>
+    <p class="sub">${esc(I18N.t("btr.why"))}</p>
+    <div class="kv bt-robot-kv">
+      <span>${esc(I18N.t("btr.floor"))}</span><b class="mono">${fmt(Number(conv.min_score ?? 0) * 100, 0)}%</b>
+      <span>${esc(I18N.t("btr.quality"))}</span><b class="mono">${fmt(Number(rb.min_quality || 0) * 100, 0)}%</b>
+      <span>${esc(I18N.t("btr.bars"))}</span><b class="mono">${fmt(Number(conv.confirm_bars ?? 1), 0)}</b>
+      <span>${esc(I18N.t("btr.filters"))}</span><b class="mono">${esc(I18N.t(rb.smart_filters ? "btr.on" : "btr.off"))}</b>
+    </div>
+    ${rows
+      ? `<p class="sub" style="margin-top:8px">${esc(I18N.t("btr.refused"))} \u00B7 ${fmt(total, 0)}</p>
+         <div class="kv bt-prop-ref">${rows}</div>`
+      : `<p class="sub">${esc(I18N.t("btr.refused_none"))}</p>`}
+  </div>`;
 }
 
 function btPropVerdict(bt) {

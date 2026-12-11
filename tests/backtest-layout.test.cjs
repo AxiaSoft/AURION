@@ -61,6 +61,7 @@ const stub = `
   const strategyLabel = (n)=> String(n || 'strategy');
   const btShortfallNote = ()=> '';
   const btPropVerdict = ()=> '';
+  const btRobotVerdict = ()=> '';
   const btProvenance = ()=> '';
   const $ = ()=> null;
 `;
