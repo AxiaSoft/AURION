@@ -2432,26 +2432,17 @@
     "lost_body": "A rule was breached and the account is locked. Nothing here is a reason to trade bigger next time."
   },
   "dsc": {
-    "title": "Day brake",
-    "why": "Losses happen; a whole losing day should not. The robot stops opening new trades when the day has cost enough, or when enough trades have lost in a row.",
+    "title": "What is paying",
+    "why": "The robot's own record, read back into its decisions: a strategy that has been paying lately is backed harder, one that has been bleeding goes in smaller and has to be more convincing. Nothing here stops it trading.",
     "st_trading": "Trading",
-    "st_held": "Stood down",
-    "st_off": "Off",
-    "on": "Hold new entries on a bad day",
-    "on_hint": "Open trades are never touched - only new entries stop.",
     "today": "Today",
     "trades": "Closed today",
-    "in_row": "Losses in a row",
-    "daily_loss": "Stop at a daily loss of",
-    "daily_loss_hint": "As a percentage of the balance the day opened at. Zero turns this rule off and leaves the losing-run rule.",
-    "streak": "Stand down after losses in a row",
-    "streak_hint": "Counted across the whole account, not per symbol. Zero turns this rule off.",
+    "wins": "Won / lost",
     "form": "How each strategy is doing",
-    "form_hint": "The last few closed trades of each strategy. One on poor form trades smaller and has to clear a higher conviction bar; one that is losing badly over enough trades stands down until its record recovers.",
+    "form_hint": "The last few closed trades of each strategy. One on poor form trades smaller and has to clear a higher conviction bar - it is never stood down, and a strategy with too few trades counts for nothing either way.",
     "form_empty": "No closed trades yet - every strategy trades at full size.",
     "pf": "profit factor",
-    "state_good": "Working",
-    "state_watch": "Watched",
-    "state_paused": "Stood down"
+    "state_good": "Paying",
+    "state_watch": "Backed less"
   }
 }

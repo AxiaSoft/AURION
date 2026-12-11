@@ -9379,8 +9379,6 @@ function disciplineOf(snap) {
 
 function disciplineStateKind(d) {
   if (!d || d.enabled === false) return "off";
-  const v = d.verdict || {};
-  if (v.ok === false) return "bad";
   const day = d.day || {};
   return Number(day.net || 0) < 0 ? "warn" : "ok";
 }
@@ -9399,12 +9397,25 @@ function formRowHtml(row) {
   </div>`;
 }
 
+/**
+ * What has actually been paying.
+ *
+ * This card had a switch and two limits on it - a daily loss cap and a
+ * losing-streak stand-down. They are gone, at the trader's word: the
+ * losing day was their EXAMPLE of a bad outcome, not a rule they
+ * wanted the robot to obey. What they asked for instead is a stronger
+ * read, so the record stayed and became evidence the prediction is
+ * made of.
+ *
+ * So there is nothing to set here. It is a report: today's trades,
+ * and how each strategy has been doing over its recent window. A
+ * strategy on poor form is taken smaller and has to clear a higher
+ * bar - it is never stood down, and this card must not imply that it
+ * could be.
+ */
 function disciplineCardHtml() {
   const d = disciplineOf(S.snap);
   const day = d.day || {};
-  const v = d.verdict || {};
-  const on = d.enabled !== false;
-  const kind = disciplineStateKind(d);
   const rows = Object.values(d.strategies || {})
     .sort((a, b) => Number(a.net || 0) - Number(b.net || 0))
     .map(formRowHtml).join("");
@@ -9413,38 +9424,20 @@ function disciplineCardHtml() {
       icon: "shield",
       title: I18N.t("dsc.title"),
       sub: I18N.t("dsc.why"),
-      state: kind === "off" ? "off" : (kind === "bad" ? "warn" : "ok"),
-      stateText: kind === "off" ? I18N.t("dsc.st_off")
-        : kind === "bad" ? I18N.t("dsc.st_held") : I18N.t("dsc.st_trading"),
+      state: "ok",
+      stateText: I18N.t("dsc.st_trading"),
       chipId: "dsc-chip",
     })}
     <hr class="set-rule" />
-    ${switchRow({ id: "dsc-on", title: I18N.t("dsc.on"), sub: I18N.t("dsc.on_hint"), on })}
-    <div class="dsc-fields${on ? "" : " is-off"}" id="dsc-fields">
+    <div class="dsc-fields" id="dsc-fields">
       <div class="dsc-today">
         <div class="dsc-stat"><span>${esc(I18N.t("dsc.today"))}</span>
           <b class="mono ${Number(day.net || 0) < 0 ? "down" : "up"}" id="dsc-net">${fmtMoney(Number(day.net || 0))}</b></div>
         <div class="dsc-stat"><span>${esc(I18N.t("dsc.trades"))}</span>
           <b class="mono">${fmt(Number(day.trades || 0), 0)}</b></div>
-        <div class="dsc-stat"><span>${esc(I18N.t("dsc.in_row"))}</span>
-          <b class="mono">${fmt(Number(day.losses_in_row || 0), 0)} / ${fmt(Number(d.max_losses_in_row || 0), 0)}</b></div>
+        <div class="dsc-stat"><span>${esc(I18N.t("dsc.wins"))}</span>
+          <b class="mono">${fmt(Number(day.wins || 0), 0)} / ${fmt(Number(day.losses || 0), 0)}</b></div>
       </div>
-      <!-- The reason, in the engine's own words. A brake with no
-           sentence on it is indistinguishable from a quiet market. -->
-      ${v.ok === false ? `<p class="dsc-held">${icon("close")} ${esc(String(v.why || ""))}</p>` : ""}
-      <div class="field conf-field">
-        <span class="conf-head">${I18N.t("dsc.daily_loss")}<b class="mono conf-pct" id="dsc-loss-n">${fmt(Number(d.daily_loss_pct ?? 3), 1)}%</b></span>
-        <input id="dsc-loss" type="range" step="0.1" min="0" max="10" value="${Number(d.daily_loss_pct ?? 3)}"
-               aria-label="${esc(I18N.t("dsc.daily_loss"))}" />
-      </div>
-      <p class="sub">${I18N.t("dsc.daily_loss_hint")}</p>
-      <div class="field conf-field">
-        <span class="conf-head">${I18N.t("dsc.streak")}<b class="mono conf-pct" id="dsc-streak-n">${fmt(Number(d.max_losses_in_row ?? 4), 0)}</b></span>
-        <input id="dsc-streak" type="range" step="1" min="0" max="10" value="${Number(d.max_losses_in_row ?? 4)}"
-               aria-label="${esc(I18N.t("dsc.streak"))}" />
-      </div>
-      <p class="sub">${I18N.t("dsc.streak_hint")}</p>
-      <hr class="set-rule" />
       <h4 class="dsc-h">${esc(I18N.t("dsc.form"))}</h4>
       <p class="sub">${I18N.t("dsc.form_hint")}</p>
       <div class="dsc-rows" id="dsc-rows">${rows
@@ -15736,57 +15729,6 @@ function paintSwitch(el, on) {
  * answer is written back where the snapshot keeps it so the next
  * render cannot paint the old number over the new one.
  */
-function bindDisciplinePanel() {
-  const sw = $("dsc-on");
-  const fields = $("dsc-fields");
-  if (!sw && !fields) return;
-  let timer = 0;
-
-  const read = () => ({
-    enabled: sw ? sw.classList.contains("on") : true,
-    daily_loss_pct: Number($("dsc-loss")?.value ?? 3),
-    max_losses_in_row: Number($("dsc-streak")?.value ?? 4),
-  });
-
-  const push = async () => {
-    timer = 0;
-    const body = read();
-    const r = await API.post("/api/auto", { discipline: body });
-    if (!r || r.ok === false) { toast(errText(r)); return; }
-    S.snap = S.snap || {};
-    if (r.strategy) S.snap.strategy = r.strategy;
-    S.snap.strategy = S.snap.strategy || {};
-    /* The day and the form table are the ENGINE's, and the reply to a
-       settings push does not carry them. Merged rather than replaced,
-       or changing the limit would blank the card until the next
-       snapshot. */
-    S.snap.strategy.discipline = {
-      ...(S.snap.strategy.discipline || {}),
-      ...(r.discipline || body),
-    };
-  };
-  const later = () => { if (timer) clearTimeout(timer); timer = setTimeout(push, 400); };
-
-  if (sw) sw.onclick = () => {
-    const on = !sw.classList.contains("on");
-    paintSwitch(sw, on);
-    if (fields) fields.classList.toggle("is-off", !on);
-    push();
-  };
-  const loss = $("dsc-loss");
-  if (loss) loss.oninput = () => {
-    const el = $("dsc-loss-n");
-    if (el) el.textContent = fmt(Number(loss.value), 1) + "%";
-    later();
-  };
-  const streak = $("dsc-streak");
-  if (streak) streak.oninput = () => {
-    const el = $("dsc-streak-n");
-    if (el) el.textContent = fmt(Number(streak.value), 0);
-    later();
-  };
-}
-
 function bindApprovalPanel() {
   const sw = $("ap-on");
   const fields = $("ap-fields");
@@ -15913,7 +15855,6 @@ function bindApprovalPanel() {
 
 function bindRobotPanel() {
   bindApprovalPanel();
-  bindDisciplinePanel();
   const auto = $("st-auto");
   if (auto) auto.onclick = async () => {
     if (auto.dataset.busy) return;
