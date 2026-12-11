@@ -18,6 +18,8 @@ from ..runtime.stops import resolve_stop_r
 from ..strategy.base import StrategyContext
 from ..util.clock import utc_iso
 from .metrics import summarize
+from .robot import RobotRules
+from .robot import from_settings as robot_rules
 
 log = logging.getLogger(__name__)
 
@@ -278,6 +280,7 @@ class Backtester:
         pip_size: float = 0.0,
         should_stop: Any = None,
         prop: dict[str, Any] | None = None,
+        robot: Any = None,
     ) -> dict[str, Any]:
         """Replay real bars. `progress(done, total)` is optional and never fatal.
 
@@ -365,6 +368,14 @@ class Backtester:
                 mode, lot, equity, peak, curve, trades, positions, learns,
                 should_stop,
                 PropReplay(prop, initial_equity) if prop else None,
+                # The robot's own decision settings. Reported: "I
+                # changed the robot's settings and the equity curve
+                # showed the same thing" - it did, because only the lot
+                # rule and the prop profile ever reached the replay.
+                # See backtest/robot.py.
+                robot if isinstance(robot, RobotRules) else (
+                    robot_rules(robot) if robot is not None else None
+                ),
             )
         finally:
             if scratch is not None:
@@ -413,6 +424,7 @@ class Backtester:
         learns: bool = False,
         should_stop: Any = None,
         book: PropReplay | None = None,
+        rules: Any = None,
     ) -> dict[str, Any]:
         """The bar loop itself. Split out only so run() can clean up after it.
 
@@ -565,6 +577,15 @@ class Backtester:
                     equity += pnl
                     if book is not None:
                         book.note_close(pnl)
+                    if rules is not None:
+                        # The re-entry stand-down is measured in BARS,
+                        # and in a replay the bars are the clock - so
+                        # this is the one place the brake can be
+                        # modelled exactly rather than approximated.
+                        rules.note_close(
+                            pnl, bar_index=i,
+                            strategy=getattr(strategy, "name", "") or strategy.__class__.__name__,
+                        )
                     risk0 = pos.get("initial_sl") or pos.get("sl")
                     trades.append({
                         **pos,
@@ -598,6 +619,11 @@ class Backtester:
                     pnl = self._pnl(pos, price, point_value)
                     equity += pnl
                     book.note_close(pnl)
+                    if rules is not None:
+                        rules.note_close(
+                            pnl, bar_index=i,
+                            strategy=getattr(strategy, "name", "") or strategy.__class__.__name__,
+                        )
                     trades.append({**pos, "exit": price, "profit": pnl,
                                    "exit_time": bar.get("time"),
                                    "exit_reason": "prop", "prop_reason": forced,
@@ -673,6 +699,15 @@ class Backtester:
                     equity += pnl
                     if book is not None:
                         book.note_close(pnl)
+                    if rules is not None:
+                        # The re-entry stand-down is measured in BARS,
+                        # and in a replay the bars are the clock - so
+                        # this is the one place the brake can be
+                        # modelled exactly rather than approximated.
+                        rules.note_close(
+                            pnl, bar_index=i,
+                            strategy=getattr(strategy, "name", "") or strategy.__class__.__name__,
+                        )
                     trades.append({**pos, "exit": price, "profit": pnl, "exit_time": bar.get("time"),
                                    "exit_reason": payload.get("reason") or "strategy",
                                    "pips": self._pips(pos, price, pip_size),
@@ -698,6 +733,27 @@ class Backtester:
                         peak = max(peak, equity)
                         curve.append(equity)
                         continue
+                # Then the robot's own settings - the quality floor,
+                # the approval stage and the re-entry brakes - using
+                # the same pure modules the live engine decides with.
+                #
+                # Reported: "every robot setting should affect the
+                # backtest too; I changed them and the equity curve
+                # showed the same thing". It did: none of these ever
+                # reached the replay, so a trader could move the
+                # conviction floor from 0.55 to 0.90 and measure a
+                # robot nobody was running.
+                form_factor = 1.0
+                if rules is not None:
+                    ok_robot, _code, form_factor = rules.allow(
+                        payload, str(action), bar_index=i,
+                        strategy=getattr(strategy, "name", "") or strategy.__class__.__name__,
+                    )
+                    if not ok_robot:
+                        refused[_code] = refused.get(_code, 0) + 1
+                        peak = max(peak, equity)
+                        curve.append(equity)
+                        continue
                 # Checked against the direction of the trade before the
                 # position exists. A target on the wrong side of the
                 # entry is hit on the next bar and books a loss called
@@ -708,6 +764,11 @@ class Backtester:
                 for which in dropped:
                     refused[which] = refused.get(which, 0) + 1
                 size = self._entry_volume(payload, volume_mode, manual_volume, equity)
+                # A strategy on poor form inside this very run goes in
+                # smaller, exactly as it would live. Never to zero -
+                # nothing in the form table refuses a trade.
+                if form_factor and form_factor != 1.0:
+                    size = round(max(0.01, size * float(form_factor)), 2)
                 if book is not None:
                     # Capped, not refused. A firm with a two-lot
                     # ceiling does not reject a three-lot order - the
@@ -795,6 +856,15 @@ class Backtester:
             # as applied:false, so nothing downstream has to decide
             # what an empty prop block means.
             **({"prop": book.summary()} if book is not None else {}),
+            # Which of the robot's own settings this run decided with,
+            # and what each of them refused.
+            #
+            # Same reason the lot mode is reported: "it used your
+            # settings" is an assertion until the result says which
+            # ones. A run that took four trades instead of forty
+            # should be able to say that the conviction floor refused
+            # thirty-six of them.
+            **({"robot": rules.summary()} if rules is not None else {}),
             "trades": trades[-200:],
             # The WHOLE run, thinned - not the last 500 points.
             #

@@ -8477,6 +8477,23 @@ class Trader:
             return 0.0
         return point * 10.0 if digits in (3, 5) else point
 
+    def _backtest_robot_settings(self) -> dict[str, Any]:
+        """What the replay decides with: the desk's live robot settings.
+
+        Read at the moment the run starts, so a backtest answers for
+        the robot as it is configured right now. Everything that needs
+        a live account or a live market is left out - see
+        backtest/robot.py for what is deliberately not applied and
+        why.
+        """
+        return {
+            "enabled": True,
+            "min_signal_quality": float(getattr(self, "min_signal_quality", 0.55) or 0.0),
+            "conviction": dict(getattr(self, "conviction", None) or approval.normalise(None)),
+            "smart_filters": bool(getattr(self, "smart_filters", True)),
+            "discipline": dict(getattr(self, "discipline", None) or discipline.normalise(None)),
+        }
+
     def _backtest_point_value(self, symbol: str) -> float:
         """What one whole unit of price is worth, per 1.0 lot, in money.
 
@@ -8604,6 +8621,18 @@ class Trader:
                 # thread; see cancel_backtest.
                 self._backtest_cancel.is_set,
                 prop_profile,
+                # The robot's own decision settings.
+                #
+                # Reported: "all the robot's settings should affect the
+                # backtest; I changed them and the equity curve showed
+                # the same thing". It did - the replay was handed the
+                # lot rule, the open-trade ceiling and the prop profile
+                # and nothing else, so the conviction floor, the
+                # quality floor and the re-entry brakes were live-only.
+                # A backtest that ignores the settings it is being run
+                # to evaluate is worse than no backtest: it measures
+                # the wrong robot and presents it as the right one.
+                self._backtest_robot_settings(),
             )
         except Exception as exc:
             log.exception("backtest failed")

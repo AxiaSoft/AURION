@@ -23,6 +23,8 @@ const APP = read("apps/web/js/app.js");
 const CSS = read("apps/web/css/app.css");
 const HTML = read("apps/web/index.html");
 const TRADER = read("engine/aurion/runtime/trader.py");
+const BTE = read("engine/aurion/backtest/engine.py");
+const BTROBOT = read("engine/aurion/backtest/robot.py");
 const DISC = read("engine/aurion/runtime/discipline.py");
 const PACKS = ["en", "fa", "ar"].map((c) => [c, JSON.parse(read(`lang/${c}.json`))]);
 const Series = require("../apps/web/js/series-cache.js");
@@ -141,6 +143,68 @@ check("every string it uses is in all three packs, and translated",
 
 check("and the strings the brake used are gone from every pack",
   PACKS.every(([, p]) => !p.dsc.daily_loss && !p.dsc.streak && !p.dsc.state_paused));
+
+/* ───────── the backtest decides with the same settings ───────── */
+section("A backtest answers for the robot the trader has configured");
+
+check("the replay is handed the robot's settings, not just the lot rule",
+  /self\._backtest_robot_settings\(\)/.test(TRADER)
+  && /def _backtest_robot_settings/.test(TRADER),
+  "reported: \"I changed the settings and the equity curve showed the same thing\"");
+
+check("...and those settings are the live ones, read as the run starts",
+  (() => {
+    const body = pyfn("def _backtest_robot_settings");
+    return /min_signal_quality/.test(body) && /"conviction"/.test(body)
+      && /smart_filters/.test(body) && /"discipline"/.test(body);
+  })());
+
+check("the replay decides with the SAME modules the live engine decides with",
+  /from \.\.runtime import conviction as approval/.test(BTROBOT)
+  && /from \.\.runtime import discipline, reentry/.test(BTROBOT),
+  "a second implementation would drift, and drifting away from the robot it "
+  + "claims to test is the one thing a backtest must not do");
+
+check("the quality floor, the approval stage and the re-entry brakes all apply",
+  /self\.min_quality and score < self\.min_quality/.test(BTROBOT)
+  && /approval\.judge\(/.test(BTROBOT)
+  && /reentry\.setup_fingerprint/.test(BTROBOT));
+
+check("the entry path in the replay asks them before sizing anything",
+  (() => {
+    const at = BTE.indexOf("rules.allow(");
+    const size = BTE.indexOf("size = self._entry_volume(");
+    return at > 0 && size > at;
+  })());
+
+check("a strategy bleeding inside the run goes in smaller there too",
+  /size = round\(max\(0\.01, size \* float\(form_factor\)\), 2\)/.test(BTE));
+
+check("the stand-down after a loss is measured in bars, which a replay can do exactly",
+  /rules\.note_close\(/.test(BTE) && /def note_close/.test(BTROBOT));
+
+check("a signal with no confidence is not judged on an invented one",
+  /score = None if raw in \(None, ""\)/.test(BTROBOT),
+  "inventing a zero would silently refuse every strategy that publishes no confidence");
+
+check("the result says which settings it used and what they refused",
+  /"robot": rules\.summary\(\)/.test(BTE) && /def summary/.test(BTROBOT));
+
+check("an older engine's result draws no panel rather than a panel of zeroes",
+  /if \(!rb\) return "";/.test(fn("function btRobotVerdict(bt)")));
+
+check("the desk shows it under the result",
+  /\$\{btRobotVerdict\(bt\)\}/.test(APP) && /function btRobotVerdict/.test(APP));
+
+check("every refusal the engine can name has a sentence in all three packs",
+  (() => {
+    const codes = ["low_quality", "low_conviction", "not_confirmed", "cooldown",
+      "same_setup", "chased", "forming_bar", "not_approved"];
+    const en = PACKS.find(([c]) => c === "en")[1].btr;
+    return PACKS.every(([, p]) => p.btr && codes.every((c) => typeof p.btr["r_" + c] === "string"))
+      && PACKS.filter(([c]) => c !== "en").every(([, p]) =>
+        codes.every((c) => p.btr["r_" + c] !== en["r_" + c]));
+  })());
 
 /* ───────────── 3. formed, and approved ───────────── */
 section("Nothing unformed and nothing unapproved reaches the broker");
@@ -314,7 +378,7 @@ check("the files touched here carry a fresh cache stamp",
   (() => {
     const app = /js\/app\.js\?v=desk(\d+)/.exec(HTML);
     const css = /css\/app\.css\?v=desk(\d+)/.exec(HTML);
-    return app && css && Number(app[1]) >= 348 && Number(css[1]) >= 299;
+    return app && css && Number(app[1]) >= 349 && Number(css[1]) >= 300;
   })());
 
 console.log(`\n${n} checks, ${n - bad} passed, ${bad} failed`);

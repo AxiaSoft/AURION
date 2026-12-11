@@ -2444,5 +2444,25 @@
     "pf": "profit factor",
     "state_good": "Paying",
     "state_watch": "Backed less"
+  },
+  "btr": {
+    "title": "What the robot's settings did",
+    "why": "This run decided with the robot's live settings, so the curve above is the robot you have configured - not a default one. Change a setting and run it again to see the difference.",
+    "floor": "Conviction floor",
+    "quality": "Quality floor",
+    "bars": "Bars of agreement",
+    "filters": "Re-entry brakes",
+    "on": "On",
+    "off": "Off",
+    "refused": "Entries refused by these settings",
+    "refused_none": "These settings refused nothing in this run.",
+    "r_low_quality": "Below the quality floor",
+    "r_low_conviction": "Below the conviction floor",
+    "r_not_confirmed": "Not confirmed on enough bars",
+    "r_cooldown": "Too soon after the last trade",
+    "r_same_setup": "The same setup, already taken",
+    "r_chased": "Price had run too far",
+    "r_forming_bar": "The candle had not closed",
+    "r_not_approved": "Not approved"
   }
 }

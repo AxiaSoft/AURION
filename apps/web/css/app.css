@@ -6978,6 +6978,14 @@ html[dir="rtl"] .set-back-fab svg{transform:scaleX(-1)}
  * Same dimming contract as the approval card above: switched off, the
  * controls stay readable and stop responding, rather than vanishing
  * and making the card jump. */
+.bt-robot-verdict{
+  margin-block-start:14px;padding:12px 14px;border-radius:14px;
+  border:1px solid color-mix(in srgb,var(--line) 70%,transparent);
+  background:color-mix(in srgb,var(--card) 70%,transparent);
+}
+.bt-robot-verdict h4{margin:0 0 2px;display:flex;align-items:center;gap:8px}
+.bt-robot-kv{margin-block-start:8px}
+
 .dsc-fields{transition:opacity .18s ease}
 .dsc-fields.is-off{opacity:.45;pointer-events:none}
 .dsc-today{
