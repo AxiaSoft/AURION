@@ -52,114 +52,95 @@ const pyfn = (sig) => {
   return TRADER.slice(at, end);
 };
 
-/* ───────────── 1. the day brake ───────────── */
-section("A losing day stops the robot, not the trader");
+/* ───────────── 1 & 2. the record, as evidence ───────────── */
+section("The robot's own record is read back into its prediction");
 
 check("the rule lives in a module of its own, with no terminal behind it",
   fs.existsSync(path.join(ROOT, "engine/aurion/runtime/discipline.py"))
   && !/^import (MetaTrader5|numpy|pandas)/m.test(DISC)
   && !/from \.\.mt5/.test(DISC),
-  "a rule that decides whether money moves has to be testable without a terminal");
+  "arithmetic that steers money has to be testable without a terminal");
 
-check("the brake is asked before anything else on the entry path",
+check("there is no day brake and no cool-off anywhere on the entry path",
+  !/_discipline_verdict/.test(TRADER)
+  && !/_brake_since/.test(TRADER)
+  && !/def verdict\(/.test(DISC)
+  && !/cool_off_minutes/.test(DISC),
+  "taken out at the trader's word: the losing day was an example of a bad "
+  + "outcome, not a rule they wanted obeyed");
+
+check("...and no strategy can be stood down either",
+  !/"strategy_form",/.test(TRADER) && !/"paused"/.test(DISC),
+  "what was asked for is a stronger read, not more ways to refuse");
+
+check("the record is worked out BEFORE the read, because the read is made of it",
   (() => {
     const body = pyfn("async def _dispatch_signal");
-    const brake = body.indexOf("self._discipline_verdict()");
-    const approve = body.indexOf("approval.judge(");
-    return brake > 0 && approve > brake;
-  })(),
-  "a day that is already over should not spend a round of judging");
+    const form = body.indexOf("self._strategy_form(tag)");
+    const read = body.indexOf("self.signal_quality(");
+    return form > 0 && read > form;
+  })());
 
-check("it refuses the entry and never touches an open trade",
+check("a strategy's profit factor is one of the votes in the score",
   (() => {
-    const body = pyfn("async def _dispatch_signal");
-    const at = body.indexOf("self._discipline_verdict()");
-    const near = body.slice(at, at + 900);
-    return /_blocked\(/.test(near) && !/close|flatten/.test(near);
-  })(),
-  "liquidating the book on a bad morning is a worse rule than the one it replaces");
+    const body = pyfn("def signal_quality");
+    return /form_edge = form_row\.get\("edge"\)/.test(body) && /vote\(0\.8, float\(form_edge\)/.test(body);
+  })());
 
-check("the refusal is announced like every other one",
-  /\{"discipline": dict\(day\)\}/.test(TRADER),
-  "\"the robot is not trading\" needs an answer on the card, not a silence");
-
-check("the day is measured from CLOSED trades, never from floating P/L",
-  /def _closed_rows/.test(TRADER) && /closed_only=True/.test(TRADER)
-  && /balance_start=self\._day_balance\(\)/.test(TRADER),
-  "a brake driven by floating loss fires on a position that was about to come good");
-
-check("the day's base balance is captured once and then held",
+check("so is the instrument's own recent record",
   (() => {
-    const body = pyfn("def _day_balance");
-    return /self\._day_open = \{"day": today/.test(body) && /balance - spent/.test(body);
-  })(),
-  "a limit measured against a balance that falls with the day can never be reached");
+    const body = pyfn("def signal_quality");
+    return /self\._symbol_edge\(symbol\)/.test(body);
+  })()
+  && /def _symbol_edge/.test(TRADER),
+  "the spread, the session and the instrument's behaviour are shared by every "
+  + "strategy trading it, and none of them can see that alone");
 
-check("the history is not read on every signal",
-  /_DAY_CACHE_S/.test(TRADER) && /_day_seen_at/.test(TRADER),
-  "a SQLite query per signal is a brake that costs more than it saves");
+check("break-even is neither for nor against",
+  /0\.5 \+ 0\.5 \* span/.test(DISC));
 
-check("the stand-down clock starts when the brake does, not when the trade closed",
-  /self\._brake_since = time\.monotonic\(\)/.test(TRADER),
-  "otherwise a streak found after a restart arrives with its cool-off already served");
+check("too thin a record casts NO vote, rather than a guessed one",
+  /if not enough or pf is None:\s*\n\s*return None/.test(DISC),
+  "a guess dressed as a number would dilute every other read");
 
-check("changing the rules frees the robot at once",
-  (() => {
-    const at = TRADER.indexOf('if "discipline" in body:');
-    return at > 0 && /self\._brake_since = 0\.0/.test(TRADER.slice(at, at + 900));
-  })(),
-  "a trader who has just raised the limit is asking for the robot back now");
+check("a small sample being loud is capped",
+  /math\.log\(value, 4\.0\)/.test(DISC) && /max\(-1\.0, min\(1\.0/.test(DISC),
+  "a profit factor of six over twenty trades is one good run");
 
-check("the setting is persisted and reloaded with the rest of the runtime",
-  /"discipline": dict\(getattr\(self, "discipline", None\)/.test(TRADER)
-  && /self\.discipline = discipline\.normalise\(runtime\.get\("discipline"\)\)/.test(TRADER));
-
-/* ───────────── 2. the strategies ───────────── */
-section("Each strategy is judged on its own recent record");
-
-check("the form table is built from the same read as the day",
-  /self\._form_table = discipline\.form\(rows/.test(TRADER));
-
-check("a strategy on poor form has to clear a HIGHER bar",
-  /settings=discipline\.apply_form\(/.test(TRADER),
-  "the floor is the one lever that costs nothing when it is wrong");
-
-check("...and trades smaller, multiplied with the quality factor rather than fighting it",
-  /factor \*= max\(0\.0, min\(1\.0, float\(\(payload\.get\("form"\) or \{\}\)\.get\("size_factor"/.test(TRADER));
-
-check("a strategy that is bleeding over enough trades is stood down",
-  /"strategy_form",/.test(TRADER) && /stood down until its record recovers/.test(TRADER));
+check("poor form still means a smaller position and a higher bar",
+  /settings=discipline\.apply_form\(/.test(TRADER)
+  && /factor \*= max\(0\.0, min\(1\.0, float\(\(payload\.get\("form"\) or \{\}\)\.get\("size_factor"/.test(TRADER));
 
 check("the form only ever RAISES the conviction floor",
   /The floor is only ever RAISED here/.test(DISC),
   "a robot that relaxes its standards for whatever has been winning buys the top of every run");
 
 check("an unknown strategy is not treated as a suspect one",
-  /def form_for/.test(DISC) && /"size_factor": 1\.0/.test(DISC),
-  "every newly uploaded strategy would otherwise start life half-sized");
+  /def form_for/.test(DISC) && /"size_factor": 1\.0/.test(DISC));
 
-check("the desk can see all of it",
-  /function disciplineCardHtml/.test(APP) && /"discipline": panel\("discipline"/.test(TRADER),
-  "a robot that has stood down looks exactly like a robot with nothing to trade");
+check("the desk reports the record and offers nothing to set",
+  /function disciplineCardHtml/.test(APP)
+  && !/id="dsc-loss"/.test(APP) && !/id="dsc-streak"/.test(APP)
+  && !/id="dsc-on"/.test(APP) && !/function bindDisciplinePanel/.test(APP),
+  "a card with a brake's switch on it implies a brake that is no longer there");
 
-check("...and can change the two numbers that matter",
-  /API\.post\("\/api\/auto", \{ discipline: body \}\)/.test(APP)
-  && /id="dsc-loss"/.test(APP) && /id="dsc-streak"/.test(APP));
+check("...and no longer claims the robot can be held",
+  !/dsc-held/.test(APP) && !/dsc\.st_held/.test(APP));
 
-check("the card is bound where the robot panel is bound",
-  /bindApprovalPanel\(\);\s*\n\s*bindDisciplinePanel\(\);/.test(APP));
+check("the card still shows today and each strategy's form",
+  /id="dsc-net"/.test(APP) && /id="dsc-rows"/.test(APP) && /function formRowHtml/.test(APP));
 
-check("it has a shape of its own in the stylesheet",
-  /\.dsc-row\{/.test(CSS.replace(/\s*\n\s*/g, "")) && /\.dsc-held\{/.test(CSS.replace(/\s*\n\s*/g, "")));
-
-check("every new string is in all three packs, and translated",
+check("every string it uses is in all three packs, and translated",
   (() => {
-    const keys = ["title", "why", "on", "today", "in_row", "daily_loss", "streak",
-      "form", "form_hint", "state_good", "state_watch", "state_paused"];
+    const keys = ["title", "why", "today", "trades", "wins", "form", "form_hint",
+      "form_empty", "pf", "state_good", "state_watch", "st_trading"];
     const en = PACKS.find(([c]) => c === "en")[1].dsc;
     return PACKS.every(([, p]) => p.dsc && keys.every((k) => typeof p.dsc[k] === "string" && p.dsc[k]))
       && PACKS.filter(([c]) => c !== "en").every(([, p]) => keys.every((k) => p.dsc[k] !== en[k]));
   })());
+
+check("and the strings the brake used are gone from every pack",
+  PACKS.every(([, p]) => !p.dsc.daily_loss && !p.dsc.streak && !p.dsc.state_paused));
 
 /* ───────────── 3. formed, and approved ───────────── */
 section("Nothing unformed and nothing unapproved reaches the broker");
@@ -333,7 +314,7 @@ check("the files touched here carry a fresh cache stamp",
   (() => {
     const app = /js\/app\.js\?v=desk(\d+)/.exec(HTML);
     const css = /css\/app\.css\?v=desk(\d+)/.exec(HTML);
-    return app && css && Number(app[1]) >= 347 && Number(css[1]) >= 299;
+    return app && css && Number(app[1]) >= 348 && Number(css[1]) >= 299;
   })());
 
 console.log(`\n${n} checks, ${n - bad} passed, ${bad} failed`);

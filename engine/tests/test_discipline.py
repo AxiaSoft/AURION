@@ -1,4 +1,4 @@
-"""The day brake and the strategy form table.
+"""The strategy form table: a record read as evidence, never as a brake.
 
 Run from engine/:  python3 -m pytest tests/test_discipline.py -q
 """
@@ -19,31 +19,25 @@ def row(net, *, strategy="ema_rsi", day="2026-10-05", at="10:00:00"):
 # ───────────────────────── settings ─────────────────────────
 
 def test_normalise_clamps_a_hand_edited_config():
-    cfg = discipline.normalise({
-        "daily_loss_pct": -4, "max_losses_in_row": 900,
-        "cool_off_minutes": 0, "strategy_window": 1,
-        "strategy_min_trades": 1, "strategy_pause_pf": 9,
-    })
-    assert cfg["daily_loss_pct"] == 0.0
-    assert cfg["max_losses_in_row"] == 50
-    assert cfg["cool_off_minutes"] == 1
+    cfg = discipline.normalise({"strategy_window": 1, "strategy_min_trades": 1})
     assert cfg["strategy_window"] == 5
     assert cfg["strategy_min_trades"] == 3
-    assert cfg["strategy_pause_pf"] <= 2.0
 
 
-def test_a_watch_bar_under_the_pause_bar_is_lifted():
-    """Otherwise the table has no middle state and stands a strategy
-    down with no warning."""
-    cfg = discipline.normalise({"strategy_pause_pf": 1.2, "strategy_watch_pf": 0.5})
-    assert cfg["strategy_watch_pf"] >= cfg["strategy_pause_pf"]
+def test_there_is_no_brake_left_to_configure():
+    """Taken out at the trader's word: the losing day was their example
+    of a bad outcome, not a rule they wanted obeyed."""
+    cfg = discipline.normalise(None)
+    for gone in ("daily_loss_pct", "max_losses_in_row", "cool_off_minutes"):
+        assert gone not in cfg
+    assert not hasattr(discipline, "verdict")
 
 
-def test_nothing_is_on_by_surprise_but_the_defaults_are_sane():
+def test_the_defaults_are_sane():
     cfg = discipline.normalise(None)
     assert cfg["enabled"] is True
-    assert 0 < cfg["daily_loss_pct"] <= 10
-    assert cfg["max_losses_in_row"] >= 3
+    assert cfg["strategy_window"] >= 10
+    assert cfg["strategy_min_trades"] >= 5
 
 
 # ───────────────────────── the day ─────────────────────────
@@ -87,87 +81,65 @@ def test_the_loss_percentage_is_measured_against_the_days_opening_balance():
     assert out["loss_pct"] == 3.0
 
 
-# ───────────────────────── the brake ─────────────────────────
+# ───────────────────── the record as evidence ─────────────────────
 
-def test_a_clear_day_lets_the_robot_trade():
-    out = discipline.verdict(
-        discipline.summarise([row(5)], today="2026-10-05", balance_start=1000), None)
-    assert out["ok"] is True
-    assert out["code"] == "clear"
-
-
-def test_the_daily_loss_limit_stops_new_entries():
-    day = discipline.summarise([row(-40)], today="2026-10-05", balance_start=1000)
-    out = discipline.verdict(day, {"daily_loss_pct": 3})
-    assert out["ok"] is False
-    assert out["code"] == "day_loss"
-    assert "3" in out["why"]
+def test_a_record_with_too_few_trades_casts_no_vote():
+    """None is NO VOTE, and that is the important half: a guess dressed
+    as a number would dilute every other read."""
+    assert discipline.edge_of(2.0, enough=False) is None
+    assert discipline.edge_of(None, enough=True) is None
 
 
-def test_the_daily_limit_carries_no_countdown():
-    """It holds until the day turns over; a countdown would invite the
-    trader to wait it out."""
-    day = discipline.summarise([row(-40)], today="2026-10-05", balance_start=1000)
-    out = discipline.verdict(day, {"daily_loss_pct": 3})
-    assert out["until_minutes"] == 0.0
+def test_break_even_is_neither_for_nor_against():
+    assert discipline.edge_of(1.0) == 0.5
 
 
-def test_a_profitable_day_never_trips_the_loss_limit():
-    day = discipline.summarise([row(400)], today="2026-10-05", balance_start=1000)
-    assert discipline.verdict(day, {"daily_loss_pct": 1})["ok"] is True
+def test_a_paying_record_votes_for_the_trade_and_a_bleeding_one_against():
+    assert discipline.edge_of(2.0) > 0.5
+    assert discipline.edge_of(0.5) < 0.5
 
 
-def test_a_losing_run_stands_the_robot_down_across_symbols():
-    rows = [row(-1, strategy="a"), row(-1, strategy="b"), row(-1, strategy="c"), row(-1, strategy="d")]
-    day = discipline.summarise(rows, today="2026-10-05", balance_start=100000)
-    out = discipline.verdict(day, {"max_losses_in_row": 4})
-    assert out["ok"] is False
-    assert out["code"] == "loss_streak"
+def test_a_small_sample_being_loud_is_not_six_times_the_evidence():
+    """A profit factor of six over twenty trades is one good run."""
+    assert discipline.edge_of(6.0) <= 1.0
+    assert discipline.edge_of(50.0) == discipline.edge_of(4.0)
 
 
-def test_the_stand_down_lifts_when_the_cool_off_has_run():
-    rows = [row(-1) for _ in range(4)]
-    day = discipline.summarise(rows, today="2026-10-05", balance_start=100000)
-    cfg = {"max_losses_in_row": 4, "cool_off_minutes": 30}
-    held = discipline.verdict(day, cfg, now_minutes=1000.0, held_since_minutes=995.0)
-    assert held["ok"] is False
-    assert 24 <= held["until_minutes"] <= 25
-    freed = discipline.verdict(day, cfg, now_minutes=1031.0, held_since_minutes=1000.0)
-    assert freed["ok"] is True
-    assert freed["code"] == "cooled_off"
-
-
-def test_switching_the_brake_off_says_so_rather_than_refusing():
-    day = discipline.summarise([row(-400)], today="2026-10-05", balance_start=1000)
-    out = discipline.verdict(day, {"enabled": False})
-    assert out["ok"] is True
-    assert out["code"] == "discipline_off"
-
-
-def test_a_zero_limit_is_off_not_instant():
-    day = discipline.summarise([row(-1)], today="2026-10-05", balance_start=1000)
-    out = discipline.verdict(day, {"daily_loss_pct": 0, "max_losses_in_row": 0})
-    assert out["ok"] is True
+def test_the_vote_stays_inside_nought_and_one():
+    for pf in (0.0, 0.01, 0.5, 1.0, 3.0, 99.0):
+        value = discipline.edge_of(pf)
+        assert 0.0 <= value <= 1.0
 
 
 # ───────────────────────── the form table ─────────────────────────
 
-def test_a_strategy_is_never_stood_down_on_a_small_sample():
+def test_a_small_sample_changes_nothing_at_all():
     rows = [row(-10, strategy="fresh") for _ in range(4)]
     table = discipline.form(rows, None)
     assert table["fresh"]["state"] == "good"
     assert table["fresh"]["size_factor"] == 1.0
+    assert table["fresh"]["edge"] is None
 
 
-def test_a_bleeding_strategy_over_enough_trades_is_stood_down():
+def test_a_bleeding_strategy_is_taken_smaller_never_refused():
+    """The correction: no strategy is ever stood down."""
     rows = [row(-10, strategy="bad") for _ in range(9)] + [row(+10, strategy="bad")]
     table = discipline.form(rows, {"strategy_min_trades": 10})
-    assert table["bad"]["state"] == "paused"
-    assert table["bad"]["size_factor"] == 0.0
-    assert table["bad"]["pf"] is not None and table["bad"]["pf"] < 0.6
+    assert table["bad"]["state"] == "watch"
+    assert table["bad"]["size_factor"] > 0.0
+    assert table["bad"]["floor_bump"] > 0.0
+    assert table["bad"]["edge"] < 0.5
 
 
-def test_a_middling_strategy_is_watched_not_banned():
+def test_no_state_in_the_table_can_ever_refuse_a_trade():
+    rows = ([row(-100, strategy="awful") for _ in range(30)]
+            + [row(+1, strategy="awful")])
+    table = discipline.form(rows, {"strategy_min_trades": 5})
+    assert table["awful"]["size_factor"] > 0.0
+    assert table["awful"]["state"] != "paused"
+
+
+def test_a_middling_strategy_is_watched_never_banned():
     rows = ([row(-10, strategy="mid") for _ in range(5)]
             + [row(+9, strategy="mid") for _ in range(5)])
     table = discipline.form(rows, {"strategy_min_trades": 10})
@@ -198,14 +170,15 @@ def test_only_the_recent_window_counts():
             + [row(-100, strategy="was_good") for _ in range(10)])
     table = discipline.form(rows, {"strategy_window": 10, "strategy_min_trades": 10})
     assert table["was_good"]["trades"] == 10
-    assert table["was_good"]["state"] == "paused"
+    assert table["was_good"]["state"] == "watch"
+    assert table["was_good"]["edge"] < 0.5
 
 
 def test_each_strategy_is_judged_on_its_own_trades():
     rows = ([row(-10, strategy="bad") for _ in range(10)]
             + [row(+10, strategy="good") for _ in range(10)])
     table = discipline.form(rows, {"strategy_min_trades": 10})
-    assert table["bad"]["state"] == "paused"
+    assert table["bad"]["state"] == "watch"
     assert table["good"]["state"] == "good"
 
 

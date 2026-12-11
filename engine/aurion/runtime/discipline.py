@@ -1,65 +1,46 @@
-"""How the robot stops itself having a bad day.
+"""The robot's memory of what has actually been paying.
 
-Three complaints, reported together:
+Reported, and then corrected, which is why this module is shaped the
+way it is.
 
-  * "it should take the trades that make money, not the ones that lose —
-    losses happen, but not a whole day of them";
-  * "it should actually use the strategies we give it, in their own
-    style, and take the best of what they offer";
-  * "it must not trade a signal that has not formed and has not been
-    approved".
+The first reading of "it should take trades that profit rather than
+lose - losses happen, but not a whole day of them" produced a brake: a
+daily loss limit and a losing-streak stand-down with a cool-off. The
+trader's answer to that was plain - the losing day was an EXAMPLE of a
+bad outcome, not a rule they wanted. What they want is a stronger
+read: trades taken because the evidence says they pay.
 
-The third one already has a home — runtime/conviction.py decides whether
-a single signal has earned an order. What was missing is everything
-ABOVE one signal: the robot had no memory of how the day was going and
-no opinion about which of the loaded strategies was actually working.
+So nothing here stops the robot. There is no day limit, no streak
+rule, no cool-off and no clock. What is left is the part that was
+always the useful half:
 
-Every brake the engine had before this was about ONE thing at a time:
-re-entry is per symbol, the open-trade ceiling is per symbol and per
-account, the prop guard is the firm's rulebook and only exists when the
-trader is on a challenge. So a robot running six strategies over ten
-symbols could lose on all of them, all day, and nothing in the system
-was keeping score. That is the "whole losing day".
+  * **The day's record.** Closed trades since the day began and their
+    net, for the desk to show. Information, not a gate.
 
-What lives here:
-
-  * **The day's record.** Closed trades since the day began, their net
-    in account currency, and the current run of losses — counted across
-    the account, not per symbol.
-
-  * **The day brake.** When the day's realised loss passes the trader's
-    limit, or when enough trades have lost in a row, no new entry is
-    sent until the cool-off has run out or the day turns over. Open
-    trades are NOT touched: closing a position is the stop's job or the
-    danger guard's, and a brake that liquidated the book on a bad
-    morning would be a far worse rule than the one it replaces.
-
-  * **The form table.** Each strategy's recent record — the last N
-    closed trades it produced, their net, their profit factor — turned
-    into three things the entry path can use: a state (good / watch /
-    paused), a size factor, and a bump to the conviction floor. A
-    strategy that is working gets its full size and its normal floor; a
-    strategy that is bleeding gets less of the account and has to clear
-    a higher bar; a strategy that is bleeding badly, over enough trades
-    to mean something, stands down until the day turns.
+  * **The form table.** Each strategy's recent record - the last N
+    closed trades it produced, their net, their profit factor - turned
+    into three things the entry path can USE: an ``edge`` between 0 and
+    1 that the prediction weighs like any other read, a size factor,
+    and a bump to the conviction floor. A strategy that has been
+    paying is taken at full size; one that has been bleeding has to
+    clear a higher bar and goes in smaller. Neither is ever refused.
 
 Two deliberate limits:
 
-  * **Nothing here invents a loss.** Every figure comes from closed
-    trades the desk has already reconciled against MetaTrader. A brake
-    driven by floating P/L would fire on an open position that was
-    about to come good, which is the one mistake a drawdown rule must
-    not make.
+  * **Nothing here invents a figure.** Every number comes from closed
+    trades the desk has already reconciled against MetaTrader, never
+    from floating P/L - an open position that is down is not a loss,
+    it is a position.
 
-  * **Sample size is respected.** A strategy is never paused on three
-    trades. Below `strategy_min_trades` the form table reports the
-    record and changes nothing, because the alternative — switching off
-    whatever lost twice this morning — is how a robot ends up trading
-    only the strategy that has not had its turn to lose yet.
+  * **Sample size is respected, by saying nothing.** Below
+    ``strategy_min_trades``, or with no losing trade yet, the form
+    table reports the record and casts NO vote. A guess dressed as a
+    number is worse than silence here, because every other read would
+    then be diluted by it.
 
-Pure arithmetic: no MT5, no config, no clock beyond what is passed in,
-for the same reason runtime/conviction.py and runtime/gates.py are pure.
-See engine/tests/test_discipline.py.
+Pure arithmetic: no MT5, no config, no clock, for the same reason
+runtime/conviction.py and runtime/gates.py are pure. See
+engine/tests/test_discipline.py.
 """
 from __future__ import annotations
 
@@ -72,42 +53,12 @@ __all__ = [
     "closed_today",
     "net_of",
     "summarise",
-    "verdict",
+    "edge_of",
     "form",
     "form_for",
     "apply_form",
 ]
 
-
-#: The account's realised loss for the day, as a percentage of the
-#: balance the day started at, before new entries stop.
-#:
-#: 3% because it has to sit BELOW the point at which a trader starts
-#: taking manual action and above a normal losing morning. Two average
-#: losses at the desk's default risk is well inside it; six is not.
-#: 0 switches the rule off, for a trader who wants only the streak
-#: brake.
-DAILY_LOSS_PCT = 3.0
-
-#: Losing trades in a row, across the whole account, before the robot
-#: stands down.
-#:
-#: Four, and the number matters less than the fact that it is counted
-#: ACROSS symbols. The per-symbol streak brake in runtime/reentry.py
-#: already stops the robot grinding one instrument; what it cannot see
-#: is six strategies each losing twice on a day the market is doing
-#: something none of them were written for.
-MAX_LOSSES_IN_ROW = 4
-
-#: How long the brake holds once it fires, in minutes.
-#:
-#: Long enough to be a stand-down rather than a pause - the market that
-#: produced four losses in a row is usually still that market a quarter
-#: of an hour later - and short enough that a brake tripped in the first
-#: hour does not cost the whole session. The day brake proper (the loss
-#: limit) does not use this: it holds until the day turns over, which is
-#: what a daily limit means.
-COOL_OFF_MINUTES = 90
 
 #: How many of a strategy's most recent closed trades count as its form.
 STRATEGY_WINDOW = 25
@@ -115,14 +66,13 @@ STRATEGY_WINDOW = 25
 #: How many it needs before the form table is allowed to change anything.
 STRATEGY_MIN_TRADES = 10
 
-#: Profit factor under which a strategy is stood down, and the one under
-#: which it is merely watched.
+#: Profit factor under which a strategy is "watched" - a smaller
+#: position and a higher bar to clear, never a refusal.
 #:
-#: A profit factor of 1.0 is break-even. 0.6 means it is giving back
-#: nearly two currency units for every one it makes over a meaningful
-#: run of trades, which is not a rough patch, it is a strategy that does
-#: not work in this market right now.
-STRATEGY_PAUSE_PF = 0.6
+#: 1.0 is break-even, and break-even is the honest place to put it: a
+#: strategy that has been giving back as much as it makes has not
+#: earned full size, and nothing below that line needs a second
+#: threshold now that nothing is ever stood down.
 STRATEGY_WATCH_PF = 1.0
 
 #: The least of the account a watched strategy may still trade with, and
@@ -138,12 +88,8 @@ WATCH_FLOOR_BUMP = 0.08
 
 DEFAULTS: dict[str, Any] = {
     "enabled": True,
-    "daily_loss_pct": DAILY_LOSS_PCT,
-    "max_losses_in_row": MAX_LOSSES_IN_ROW,
-    "cool_off_minutes": COOL_OFF_MINUTES,
     "strategy_window": STRATEGY_WINDOW,
     "strategy_min_trades": STRATEGY_MIN_TRADES,
-    "strategy_pause_pf": STRATEGY_PAUSE_PF,
     "strategy_watch_pf": STRATEGY_WATCH_PF,
 }
 
@@ -164,28 +110,18 @@ def _int(value: Any, default: int = 0) -> int:
 
 
 def normalise(cfg: Any) -> dict[str, Any]:
-    """Settings from disk, clamped into something that cannot lock the desk.
+    """Settings from disk, clamped into something sane.
 
     Every bound exists because the value crosses an HTTP boundary: a
-    daily loss limit of 0.01% is a robot that stops on its first spread,
-    and a cool-off of a week is one that never trades again.
+    form window of two trades is noise given a vote, and one of fifty
+    thousand is an all-time ledger pretending to be recent form.
     """
     raw = cfg if isinstance(cfg, dict) else {}
     out = dict(DEFAULTS)
     out["enabled"] = bool(raw.get("enabled", DEFAULTS["enabled"]))
-    # 0 is meaningful: no daily loss limit, leave it to the streak rule.
-    out["daily_loss_pct"] = max(0.0, min(100.0, _num(raw.get("daily_loss_pct"), DAILY_LOSS_PCT)))
-    # 0 is meaningful here too: no streak rule.
-    out["max_losses_in_row"] = max(0, min(50, _int(raw.get("max_losses_in_row"), MAX_LOSSES_IN_ROW)))
-    out["cool_off_minutes"] = max(1, min(1440, _int(raw.get("cool_off_minutes"), COOL_OFF_MINUTES)))
     out["strategy_window"] = max(5, min(500, _int(raw.get("strategy_window"), STRATEGY_WINDOW)))
     out["strategy_min_trades"] = max(3, min(200, _int(raw.get("strategy_min_trades"), STRATEGY_MIN_TRADES)))
-    out["strategy_pause_pf"] = max(0.0, min(2.0, _num(raw.get("strategy_pause_pf"), STRATEGY_PAUSE_PF)))
     out["strategy_watch_pf"] = max(0.0, min(5.0, _num(raw.get("strategy_watch_pf"), STRATEGY_WATCH_PF)))
-    if out["strategy_watch_pf"] < out["strategy_pause_pf"]:
-        # A watch bar under the pause bar is a table with no middle
-        # state, which would stand a strategy down with no warning.
-        out["strategy_watch_pf"] = out["strategy_pause_pf"]
     return out
 
 
@@ -300,81 +236,38 @@ def summarise(rows: Iterable[Any], *, today: Any = "", balance_start: Any = 0.0)
     }
 
 
-def verdict(
-    summary: Any,
-    cfg: Any = None,
-    *,
-    now_minutes: float = 0.0,
-    held_since_minutes: float | None = None,
-) -> dict[str, Any]:
-    """May the robot open a new trade right now?
+def edge_of(pf: Any, enough: Any = True) -> float | None:
+    """A profit factor as a 0..1 vote the prediction can weigh.
 
-    ``now_minutes`` and ``held_since_minutes`` are minutes on any
-    monotonic clock the caller likes - the brake only ever measures the
-    difference. Passing neither means "no cool-off is running", which is
-    the state of a desk that has just started.
+    This is the point of keeping a record at all: "this strategy has
+    been paying two to one lately" is a real piece of evidence about
+    the next trade, and the robot had no way to say it.
 
-    The answer carries the reason and, for the streak brake, when it
-    lifts. The day-loss brake carries no lift time on purpose: it holds
-    until the day turns over, which is what a daily limit means, and a
-    countdown would invite a trader to wait it out.
+    ``None`` means NO VOTE, and that is the important half. A strategy
+    with too few trades, or one with no losing trade yet, has not told
+    us anything; a guess dressed as a number would be worse than
+    silence, because every other read would then be diluted by it.
+
+    1.0 maps to the middle - a strategy that breaks even is neither
+    evidence for nor against - so a losing record pulls the score down
+    and a paying one lifts it, both gently: this is one vote among
+    several and it is about the strategy, not about this setup.
     """
-    s = summary if isinstance(summary, dict) else {}
-    c = normalise(cfg)
-    out: dict[str, Any] = {
-        "ok": True,
-        "code": "",
-        "why": "",
-        "until_minutes": 0.0,
-        "trades": _int(s.get("trades"), 0),
-        "net": _num(s.get("net")),
-        "losses_in_row": _int(s.get("losses_in_row"), 0),
-        "loss_pct": _num(s.get("loss_pct")),
-        "limit_pct": c["daily_loss_pct"],
-        "limit_streak": c["max_losses_in_row"],
-        "enabled": c["enabled"],
-    }
-    if not c["enabled"]:
-        out["code"] = "discipline_off"
-        out["why"] = "the day brake is switched off"
-        return out
+    if not enough or pf is None:
+        return None
+    try:
+        value = float(pf)
+    except (TypeError, ValueError):
+        return None
+    if value <= 0:
+        return 0.0
+    # 0.5 -> 0.25, 1.0 -> 0.5, 2.0 -> 0.75, and it saturates after that:
+    # a profit factor of six over twenty trades is a small sample being
+    # loud, not six times the evidence of a profit factor of two.
+    import math
 
-    limit = c["daily_loss_pct"]
-    if limit > 0 and _num(s.get("net")) < 0 and _num(s.get("loss_pct")) >= limit:
-        out["ok"] = False
-        out["code"] = "day_loss"
-        out["why"] = (
-            f"the account is down {_num(s.get('loss_pct')):.2f}% on the day and you asked "
-            f"the robot to stop at {limit:.2f}% - no new entries until the day turns over"
-        )
-        return out
-
-    streak = c["max_losses_in_row"]
-    if streak > 0 and _int(s.get("losses_in_row"), 0) >= streak:
-        out["ok"] = False
-        out["code"] = "loss_streak"
-        waited = None if held_since_minutes is None else max(0.0, _num(now_minutes) - _num(held_since_minutes))
-        left = c["cool_off_minutes"] if waited is None else max(0.0, c["cool_off_minutes"] - waited)
-        if waited is not None and left <= 0:
-            # The cool-off has run out. The streak is still on the
-            # record - it is the day's history and cannot be rewritten -
-            # but the robot has stood down for as long as it was asked
-            # to, and holding it any longer would need a new reason.
-            out["ok"] = True
-            out["code"] = "cooled_off"
-            out["why"] = "the stand-down after the losing run has finished"
-            return out
-        out["until_minutes"] = round(left, 2)
-        out["why"] = (
-            f"{_int(s.get('losses_in_row'), 0)} trades in a row have lost and you asked the "
-            f"robot to stand down after {streak} - it will look again in "
-            f"{left:.0f} minute(s)"
-        )
-        return out
-
-    out["code"] = "clear"
-    out["why"] = "the day is within the limits you set"
-    return out
+    span = max(-1.0, min(1.0, math.log(value, 4.0)))
+    return round(0.5 + 0.5 * span, 4)
 
 
 def form(rows: Iterable[Any], cfg: Any = None) -> dict[str, dict[str, Any]]:
@@ -388,7 +281,7 @@ def form(rows: Iterable[Any], cfg: Any = None) -> dict[str, dict[str, Any]]:
     The returned table is keyed by strategy name, and every entry
     carries:
 
-      ``state``        good, watch or paused
+      ``state``        good or watch - never a refusal
       ``size_factor``  what to multiply the lot by (1.0 = untouched)
       ``floor_bump``   what to add to the conviction floor
       plus the record the verdict was formed from, so the desk can show
@@ -418,12 +311,13 @@ def form(rows: Iterable[Any], cfg: Any = None) -> dict[str, dict[str, Any]]:
         # perfect.
         pf = None if lost <= 0 else round(won / lost, 3)
         enough = len(recent) >= int(c["strategy_min_trades"])
+        # Asked for, explicitly: do NOT stand the robot down. The record
+        # is EVIDENCE, not a brake - a strategy that has been wrong all
+        # week has to clear a higher bar and goes in smaller, and that
+        # is the whole of it. There is no state that refuses a trade.
         state = "good"
-        if enough and pf is not None:
-            if pf < c["strategy_pause_pf"]:
-                state = "paused"
-            elif pf < c["strategy_watch_pf"]:
-                state = "watch"
+        if enough and pf is not None and pf < c["strategy_watch_pf"]:
+            state = "watch"
         table[name] = {
             "strategy": name,
             "trades": len(recent),
@@ -434,8 +328,9 @@ def form(rows: Iterable[Any], cfg: Any = None) -> dict[str, dict[str, Any]]:
             "win_rate": round(100.0 * wins / len(recent), 1) if recent else 0.0,
             "enough": enough,
             "state": state,
-            "size_factor": 1.0 if state == "good" else (WATCH_SIZE_FACTOR if state == "watch" else 0.0),
+            "size_factor": 1.0 if state == "good" else WATCH_SIZE_FACTOR,
             "floor_bump": 0.0 if state == "good" else WATCH_FLOOR_BUMP,
+            "edge": edge_of(pf, enough),
         }
     return table
 
@@ -464,6 +359,7 @@ def form_for(table: Any, name: Any) -> dict[str, Any]:
         "state": "good",
         "size_factor": 1.0,
         "floor_bump": 0.0,
+        "edge": None,
     }
 
 
