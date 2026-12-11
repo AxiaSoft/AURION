@@ -2352,6 +2352,7 @@
     "no_bars_in_period": "There are no bars in the period you picked.",
     "no_bars_in_period_have": "There are no {timeframe} bars for {symbol} in the period you picked. This terminal holds {oldest} to {newest}. Pick a period inside that, or let MetaTrader download more history.",
     "strategy_invalid": "The strategy could not be loaded: {detail}",
+    "forming_bar": "That entry was read from a candle that has not closed yet. It is left alone until the bar finishes.",
     "kill_switch": "The emergency switch is armed. Only closing is allowed.",
     "market_closed": "The market is closed.",
     "market_closed_weekend": "The market is closed for the weekend. It reopens {opens}.",
@@ -2429,5 +2430,28 @@
     "won_body": "Every stage is behind you. The account is through.",
     "lost_title": "Challenge lost",
     "lost_body": "A rule was breached and the account is locked. Nothing here is a reason to trade bigger next time."
+  },
+  "dsc": {
+    "title": "Day brake",
+    "why": "Losses happen; a whole losing day should not. The robot stops opening new trades when the day has cost enough, or when enough trades have lost in a row.",
+    "st_trading": "Trading",
+    "st_held": "Stood down",
+    "st_off": "Off",
+    "on": "Hold new entries on a bad day",
+    "on_hint": "Open trades are never touched - only new entries stop.",
+    "today": "Today",
+    "trades": "Closed today",
+    "in_row": "Losses in a row",
+    "daily_loss": "Stop at a daily loss of",
+    "daily_loss_hint": "As a percentage of the balance the day opened at. Zero turns this rule off and leaves the losing-run rule.",
+    "streak": "Stand down after losses in a row",
+    "streak_hint": "Counted across the whole account, not per symbol. Zero turns this rule off.",
+    "form": "How each strategy is doing",
+    "form_hint": "The last few closed trades of each strategy. One on poor form trades smaller and has to clear a higher conviction bar; one that is losing badly over enough trades stands down until its record recovers.",
+    "form_empty": "No closed trades yet - every strategy trades at full size.",
+    "pf": "profit factor",
+    "state_good": "Working",
+    "state_watch": "Watched",
+    "state_paused": "Stood down"
   }
 }

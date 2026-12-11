@@ -9357,6 +9357,102 @@ function lastApprovalOf(snap) {
   return st.last_approval || s.last_approval || null;
 }
 
+/* ===========================================================================
+   The day brake, and how each strategy is doing
+   ===========================================================================
+   Asked for, in the trader's own words: the robot should take the
+   trades that make money, not have a whole losing day; and it should
+   use the strategies it is given properly, taking the best of what
+   they offer.
+
+   Both are engine rules - see engine/aurion/runtime/discipline.py -
+   and this is the only place they are visible. That matters more than
+   it sounds: a robot that has stood down for the afternoon looks
+   exactly like a robot with nothing to trade, and without this card
+   the trader's next move is to restart the desk.
+   =========================================================================== */
+function disciplineOf(snap) {
+  const s = snap || {};
+  const st = s.strategy || {};
+  return st.discipline || s.discipline || {};
+}
+
+function disciplineStateKind(d) {
+  if (!d || d.enabled === false) return "off";
+  const v = d.verdict || {};
+  if (v.ok === false) return "bad";
+  const day = d.day || {};
+  return Number(day.net || 0) < 0 ? "warn" : "ok";
+}
+
+/** One strategy's recent form, as a row. */
+function formRowHtml(row) {
+  const r = row || {};
+  const state = String(r.state || "good");
+  const pf = r.pf === null || r.pf === undefined ? "\u2014" : fmt(Number(r.pf), 2);
+  return `<div class="dsc-row is-${esc(state)}">
+    <span class="dsc-dot" aria-hidden="true"></span>
+    <b class="dsc-name">${esc(strategyLabel(r.strategy))}</b>
+    <span class="sub dsc-rec">${fmt(Number(r.trades || 0), 0)} \u00B7 ${esc(I18N.t("dsc.pf"))} ${pf}</span>
+    <b class="mono ${Number(r.net || 0) < 0 ? "down" : "up"}">${fmtMoney(Number(r.net || 0))}</b>
+    <span class="pill dsc-state">${esc(I18N.t("dsc.state_" + state))}</span>
+  </div>`;
+}
+
+function disciplineCardHtml() {
+  const d = disciplineOf(S.snap);
+  const day = d.day || {};
+  const v = d.verdict || {};
+  const on = d.enabled !== false;
+  const kind = disciplineStateKind(d);
+  const rows = Object.values(d.strategies || {})
+    .sort((a, b) => Number(a.net || 0) - Number(b.net || 0))
+    .map(formRowHtml).join("");
+  return `<div class="card" id="set-discipline">
+    ${setHeadHtml({
+      icon: "shield",
+      title: I18N.t("dsc.title"),
+      sub: I18N.t("dsc.why"),
+      state: kind === "off" ? "off" : (kind === "bad" ? "warn" : "ok"),
+      stateText: kind === "off" ? I18N.t("dsc.st_off")
+        : kind === "bad" ? I18N.t("dsc.st_held") : I18N.t("dsc.st_trading"),
+      chipId: "dsc-chip",
+    })}
+    <hr class="set-rule" />
+    ${switchRow({ id: "dsc-on", title: I18N.t("dsc.on"), sub: I18N.t("dsc.on_hint"), on })}
+    <div class="dsc-fields${on ? "" : " is-off"}" id="dsc-fields">
+      <div class="dsc-today">
+        <div class="dsc-stat"><span>${esc(I18N.t("dsc.today"))}</span>
+          <b class="mono ${Number(day.net || 0) < 0 ? "down" : "up"}" id="dsc-net">${fmtMoney(Number(day.net || 0))}</b></div>
+        <div class="dsc-stat"><span>${esc(I18N.t("dsc.trades"))}</span>
+          <b class="mono">${fmt(Number(day.trades || 0), 0)}</b></div>
+        <div class="dsc-stat"><span>${esc(I18N.t("dsc.in_row"))}</span>
+          <b class="mono">${fmt(Number(day.losses_in_row || 0), 0)} / ${fmt(Number(d.max_losses_in_row || 0), 0)}</b></div>
+      </div>
+      <!-- The reason, in the engine's own words. A brake with no
+           sentence on it is indistinguishable from a quiet market. -->
+      ${v.ok === false ? `<p class="dsc-held">${icon("close")} ${esc(String(v.why || ""))}</p>` : ""}
+      <div class="field conf-field">
+        <span class="conf-head">${I18N.t("dsc.daily_loss")}<b class="mono conf-pct" id="dsc-loss-n">${fmt(Number(d.daily_loss_pct ?? 3), 1)}%</b></span>
+        <input id="dsc-loss" type="range" step="0.1" min="0" max="10" value="${Number(d.daily_loss_pct ?? 3)}"
+               aria-label="${esc(I18N.t("dsc.daily_loss"))}" />
+      </div>
+      <p class="sub">${I18N.t("dsc.daily_loss_hint")}</p>
+      <div class="field conf-field">
+        <span class="conf-head">${I18N.t("dsc.streak")}<b class="mono conf-pct" id="dsc-streak-n">${fmt(Number(d.max_losses_in_row ?? 4), 0)}</b></span>
+        <input id="dsc-streak" type="range" step="1" min="0" max="10" value="${Number(d.max_losses_in_row ?? 4)}"
+               aria-label="${esc(I18N.t("dsc.streak"))}" />
+      </div>
+      <p class="sub">${I18N.t("dsc.streak_hint")}</p>
+      <hr class="set-rule" />
+      <h4 class="dsc-h">${esc(I18N.t("dsc.form"))}</h4>
+      <p class="sub">${I18N.t("dsc.form_hint")}</p>
+      <div class="dsc-rows" id="dsc-rows">${rows
+        || `<p class="sub">${esc(I18N.t("dsc.form_empty"))}</p>`}</div>
+    </div>
+  </div>`;
+}
+
 function approvalCardHtml() {
   const c = convictionOf(S.snap);
   const on = c.enabled !== false;
@@ -9598,6 +9694,8 @@ function robotPanelHtml() {
       </div>
 
       ${approvalCardHtml()}
+
+      ${disciplineCardHtml()}
 
       <div class="card">
         ${switchRow({
@@ -15630,6 +15728,65 @@ function paintSwitch(el, on) {
  * robot keeps taking the trades it was told to is the failure mode,
  * not the safeguard. Debounced for the sliders, which fire
  * continuously while being dragged. */
+/**
+ * The day brake's three controls.
+ *
+ * Same contract as the approval panel beside it: moving a control IS
+ * the decision, it is pushed debounced, and the engine's clamped
+ * answer is written back where the snapshot keeps it so the next
+ * render cannot paint the old number over the new one.
+ */
+function bindDisciplinePanel() {
+  const sw = $("dsc-on");
+  const fields = $("dsc-fields");
+  if (!sw && !fields) return;
+  let timer = 0;
+
+  const read = () => ({
+    enabled: sw ? sw.classList.contains("on") : true,
+    daily_loss_pct: Number($("dsc-loss")?.value ?? 3),
+    max_losses_in_row: Number($("dsc-streak")?.value ?? 4),
+  });
+
+  const push = async () => {
+    timer = 0;
+    const body = read();
+    const r = await API.post("/api/auto", { discipline: body });
+    if (!r || r.ok === false) { toast(errText(r)); return; }
+    S.snap = S.snap || {};
+    if (r.strategy) S.snap.strategy = r.strategy;
+    S.snap.strategy = S.snap.strategy || {};
+    /* The day and the form table are the ENGINE's, and the reply to a
+       settings push does not carry them. Merged rather than replaced,
+       or changing the limit would blank the card until the next
+       snapshot. */
+    S.snap.strategy.discipline = {
+      ...(S.snap.strategy.discipline || {}),
+      ...(r.discipline || body),
+    };
+  };
+  const later = () => { if (timer) clearTimeout(timer); timer = setTimeout(push, 400); };
+
+  if (sw) sw.onclick = () => {
+    const on = !sw.classList.contains("on");
+    paintSwitch(sw, on);
+    if (fields) fields.classList.toggle("is-off", !on);
+    push();
+  };
+  const loss = $("dsc-loss");
+  if (loss) loss.oninput = () => {
+    const el = $("dsc-loss-n");
+    if (el) el.textContent = fmt(Number(loss.value), 1) + "%";
+    later();
+  };
+  const streak = $("dsc-streak");
+  if (streak) streak.oninput = () => {
+    const el = $("dsc-streak-n");
+    if (el) el.textContent = fmt(Number(streak.value), 0);
+    later();
+  };
+}
+
 function bindApprovalPanel() {
   const sw = $("ap-on");
   const fields = $("ap-fields");
@@ -15756,6 +15913,7 @@ function bindApprovalPanel() {
 
 function bindRobotPanel() {
   bindApprovalPanel();
+  bindDisciplinePanel();
   const auto = $("st-auto");
   if (auto) auto.onclick = async () => {
     if (auto.dataset.busy) return;
@@ -20647,7 +20805,18 @@ async function onChartLevelMove(d) {
  * recently touched is dropped, and the one on screen is never
  * dropped whatever its age.
  */
-const SERIES_CACHE_MAX = 8;
+/* Eight was written for a trader flicking through a watchlist. Asked
+   for since: a hundred live charts, with the desk and the engine not
+   slowing down. A hundred series of a few thousand bars is a few
+   megabytes - nothing next to the canvases drawing them - and the
+   alternative is that every chart past the eighth re-downloads its
+   history each time it is looked at, which is the slowness itself.
+
+   Two budgets rather than one: a count AND a bar total, because ten
+   series of fifty thousand bars is the other way to run out of
+   memory. See AurionSeriesCache.evict. */
+const SERIES_CACHE_MAX = 120;
+const SERIES_CACHE_BARS = 400000;
 
 function seriesKey(symbol, timeframe) {
   const s = String(symbol || "").trim();
@@ -20661,14 +20830,44 @@ function rememberSeries(symbol, timeframe, bars) {
   if (!key || !Array.isArray(bars)) return;
   S.series = S.series || {};
   S.series[key] = { bars, at: Date.now() };
-  const keys = Object.keys(S.series);
-  if (keys.length <= SERIES_CACHE_MAX) return;
-  // Oldest first, but never the one being drawn right now.
-  keys
-    .filter((k) => k !== S.candlesKey && k !== key)
-    .sort((a, b) => (S.series[a].at || 0) - (S.series[b].at || 0))
-    .slice(0, keys.length - SERIES_CACHE_MAX)
-    .forEach((k) => { delete S.series[k]; });
+  const lib = typeof AurionSeriesCache !== "undefined" ? AurionSeriesCache : null;
+  if (!lib) return;
+  /* Never the one being drawn, never the one just stored, and never
+     one an open arrangement cell is showing - dropping those is how a
+     chart on screen comes to ask for its own history again. */
+  const keep = [S.candlesKey, key].concat(openCellSeriesKeys());
+  for (const dead of lib.evict(S.series, {
+    maxSeries: SERIES_CACHE_MAX, maxBars: SERIES_CACHE_BARS, keep,
+  })) delete S.series[dead];
+}
+
+/**
+ * The series every open chart cell is showing.
+ *
+ * They are on screen, so they are not "least recently used" however
+ * long ago the cache last heard from them: an arrangement of six
+ * charts left alone for an hour is six charts that would otherwise be
+ * evicted and then re-downloaded the next time a bar arrived.
+ */
+function openCellSeriesKeys() {
+  const out = [];
+  /* Read off the canvases themselves. A companion cell IS its canvas
+     - it carries the series it is showing on _splitKey - and there is
+     no separate list of cells to consult; inventing one here would be
+     a second record of the arrangement to keep in step with the one
+     the chart code already maintains. */
+  try {
+    for (const cv of document.querySelectorAll(".tv-cell canvas")) {
+      const parts = String(cv._splitKey || "").split(".");
+      const key = seriesKey(parts[0], parts[1]);
+      if (key) out.push(key);
+    }
+  } catch { /* no document, or no arrangement open */ }
+  if (S.chartFocus) {
+    const key = seriesKey(S.chartFocus.symbol, S.chartFocus.timeframe);
+    if (key) out.push(key);
+  }
+  return out;
 }
 
 /** Forget every cached series. For a reconnect, where all of it is suspect. */
@@ -23211,6 +23410,69 @@ async function pickMarket(symbol, timeframe, opts) {
      every symbol and timeframe change, which is what kept knocking
      the engine offline. */
   const marketCount = prime ? CHART_PRIME_BARS : barsForDays(timeframe, chartDays(timeframe));
+  /* What this series actually NEEDS - the whole history, the few bars
+     since the last one it holds, or nothing at all.
+   *
+   * Reported: "when the EA drops the desk downloads the chart again
+   * even though it already had it", and with it "chart downloads
+   * should be faster and the desk must cope with a hundred charts".
+   * Both are this one decision. Every reminder of a symbol - an agent
+   * list arriving, a reconnect, opening the chart page - came through
+   * here and asked for the entire period again, however much of it
+   * was already in memory. On a hundred charts that is a hundred
+   * full downloads for data the desk is holding.
+   *
+   * The rule itself is in js/series-cache.js so it can be tested as a
+   * function: held and current means no request at all; held and a
+   * few bars behind means a tail; anything else - a gap too wide to
+   * patch, a series that is too short, bars that turn out to belong
+   * to another symbol - is still the full download, because a chart
+   * with a hole in the middle is worse than the wait. */
+  const lib = typeof AurionSeriesCache !== "undefined" ? AurionSeriesCache : null;
+  const held = cachedCandlesFor(symbol, timeframe);
+  const job = lib
+    ? lib.plan(held, { symbol, timeframe, want: marketCount, nowMs: Date.now() })
+    : { mode: "full", count: marketCount };
+  if (job.mode === "none") {
+    /* Already on screen, already current. The live bar keeps it that
+       way - see the "candle" branch of onLive. */
+    S.candles = held;
+    S.candlesKey = seriesKey(symbol, timeframe);
+    if (S.view === "charts" && S.chartFocus && S.chartFocus.symbol === symbol) {
+      paintChartVeils();
+      if (S.chart && S.signalsEnabled) fetchChartSignals(symbol, timeframe);
+      if (S.pendingMoment) goPendingMoment();
+    }
+    return;
+  }
+  if (job.mode === "topup") {
+    const tail = await API.get(`/api/candles?symbol=${encodeURIComponent(symbol)}`
+      + `&timeframe=${encodeURIComponent(timeframe)}&count=${job.count}`);
+    const rows = (tail && tail.data) || [];
+    /* The tail has to agree it is this symbol's before it is merged.
+       A patch applied to the wrong series is exactly the "charts get
+       mixed up" report, and it would be invisible - a handful of bars
+       at the live edge, at another market's price. */
+    if (rows.length && barsSaySeries(rows, symbol)) {
+      const merged = lib.mergeTail(held, rows);
+      S.candles = merged;
+      S.candlesKey = seriesKey(symbol, timeframe);
+      rememberSeries(symbol, timeframe, merged);
+      noteHistoryDepth(symbol, timeframe, tail && tail.depth);
+      if (S.view === "charts" && S.chartFocus && S.chartFocus.symbol === symbol) {
+        /* No setBars here on purpose: putting bars into the chart from
+           this path is how a series that is still growing comes to be
+           painted and then jump when the rest lands. The gated refresh
+           is the only thing that paints - see seriesReady(). */
+        paintChartVeils();
+        if (S.chart && S.signalsEnabled) fetchChartSignals(symbol, timeframe);
+        if (S.pendingMoment) goPendingMoment();
+      }
+      return;
+    }
+    /* The patch could not be trusted. Fall through to the full
+       download rather than leaving the trader with a stale chart. */
+  }
   const r = await API.post("/api/market", { symbol, timeframe, count: marketCount });
   if (r && r.ok && typeof r.bars === "number") {
     /* Not the whole promise. What this chart is set to show - or, when

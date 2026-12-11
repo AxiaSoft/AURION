@@ -65,6 +65,7 @@ from ..build_id import BUILD_ID
 from ..util.market import block_reason as market_block_reason, session as market_session
 from ..util.log import RING, get
 from . import conviction as approval
+from . import discipline
 from .bus import Bus
 from .danger import (
     COOLDOWN_SECONDS,
@@ -355,6 +356,27 @@ class Trader:
         # looking at the same clamped numbers.
         self.conviction = approval.normalise(None)
         self.last_approval: dict[str, Any] = {}
+        # The day brake and the form table. See runtime/discipline.py:
+        # everything above one signal - how the day is going, and which
+        # of the loaded strategies is actually working. Reported as "it
+        # should take the trades that make money, not have a whole
+        # losing day", which no per-symbol rule could answer.
+        self.discipline = discipline.normalise(None)
+        #: The day's realised record, recomputed from closed trades at
+        #: most once every _DAY_CACHE_S. Reading the history table on
+        #: every signal would put a SQLite query on the entry path.
+        self._day_seen: dict[str, Any] = {}
+        self._day_seen_at = 0.0
+        #: The strategy form table, cached on the same clock.
+        self._form_table: dict[str, Any] = {}
+        #: Where the balance stood when today began, and which day that
+        #: was. Taken from the account the first time the day is asked
+        #: about, then left alone: a day's loss measured against a
+        #: balance that moves with the day is not a day's loss.
+        self._day_open: dict[str, Any] = {}
+        #: When the streak brake last came on, on time.monotonic().
+        self._brake_since = 0.0
+        self.last_discipline: dict[str, Any] = {}
         # How many consecutive closed bars each setup has been seen on,
         # keyed by symbol|side. Only read when confirm_bars > 1; kept
         # always, because a tally that starts counting the moment the
@@ -3280,6 +3302,10 @@ class Trader:
         # so a hand-edited config cannot set confirm_bars to 500 and
         # retire the robot.
         self.conviction = approval.normalise(runtime.get("conviction"))
+        # The day brake, from disk, clamped the same way and for the
+        # same reason: a hand-edited daily limit of 0.01% is a robot
+        # that stops on its first spread.
+        self.discipline = discipline.normalise(runtime.get("discipline"))
         # Auto entry point: rest the robot's trade at a price instead of
         # taking the market. See runtime/auto_entry.py for why.
         auto_cfg = runtime.get("auto_entry") if isinstance(runtime.get("auto_entry"), dict) else {}
@@ -3925,6 +3951,130 @@ class Trader:
         score = max(0.0, min(1.0, score))
         return {"score": score, "reasons": reasons, "bias": bias, "ai": direction, "confidence": conf}
 
+    # ---- the day brake and the form table --------------------------------
+    #
+    # Two questions the robot could not previously ask: how is the day
+    # going, and which of the strategies I am running is actually
+    # working. Both are answered from closed trades the desk has
+    # already reconciled against MetaTrader - never from floating P/L,
+    # which would brake on a position that was about to come good.
+    #
+    # Cached, because both sit on the entry path and the entry path
+    # must not carry a SQLite query per signal. Four seconds is short
+    # enough that a trade closing cannot be missed by more than the
+    # next signal and long enough that a burst of candles across ten
+    # symbols costs one read.
+
+    _DAY_CACHE_S = 4.0
+
+    def _day_now(self) -> str:
+        return utc_iso()[:10]
+
+    def _day_balance(self) -> float:
+        """The balance the current day opened at.
+
+        Captured once per day from the account and then held: a daily
+        loss measured against a balance that falls with the day's
+        losses is not a daily loss, it is a number that can never be
+        reached. Falls back to the live balance on the first read of a
+        fresh desk, which is the only honest answer available then.
+        """
+        today = self._day_now()
+        held = getattr(self, "_day_open", None) or {}
+        if str(held.get("day") or "") == today and float(held.get("balance") or 0) > 0:
+            return float(held["balance"])
+        balance = 0.0
+        try:
+            balance = float(self.bridge.account.balance or 0)
+        except Exception:
+            balance = 0.0
+        if balance <= 0:
+            # Nothing to measure against yet. Not stored, so the first
+            # real account snapshot still gets to set the day's base.
+            return 0.0
+        # The day began before the loss did: closed trades already on
+        # the record today are added back, or a desk started at noon
+        # would measure the afternoon only.
+        rows = self._closed_rows()
+        today_rows = discipline.closed_today(rows, today)  # today's, so the base is the day's open
+        spent = sum(discipline.net_of(r) for r in today_rows)
+        self._day_open = {"day": today, "balance": round(balance - spent, 2)}
+        return float(self._day_open["balance"])
+
+    def _closed_rows(self) -> list[dict[str, Any]]:
+        """Recent closed trades, newest last, in the shape discipline reads."""
+        try:
+            rows = self.store.history(limit=400, closed_only=True)
+        except Exception:
+            return []
+        if not isinstance(rows, list):
+            return []
+        out = list(reversed(rows or []))
+        for row in out:
+            if isinstance(row, dict) and not row.get("strategy"):
+                row["strategy"] = parse_strategy_tag(str(row.get("comment") or ""))
+        return out
+
+    def _day_state(self, fresh: bool = False) -> dict[str, Any]:
+        """The day's record and the form table, both from one read."""
+        now = time.monotonic()
+        # getattr throughout: a Trader built by a test double has no
+        # __init__ behind it, and a brake that raised AttributeError on
+        # the entry path would be a far worse failure than a brake that
+        # starts from an empty day.
+        seen = getattr(self, "_day_seen", None) or {}
+        if not fresh and seen and (now - float(getattr(self, "_day_seen_at", 0.0) or 0.0)) < self._DAY_CACHE_S:
+            return seen
+        rows = self._closed_rows()
+        today = self._day_now()
+        self._day_seen = discipline.summarise(
+            rows, today=today, balance_start=self._day_balance()
+        )
+        self._form_table = discipline.form(rows, getattr(self, "discipline", None))
+        self._day_seen_at = now
+        return self._day_seen
+
+    def _discipline_verdict(self) -> dict[str, Any]:
+        """May the robot open anything at all right now?"""
+        state = self._day_state()
+        now_m = time.monotonic() / 60.0
+        brake_since = float(getattr(self, "_brake_since", 0.0) or 0.0)
+        since = (brake_since / 60.0) if brake_since else None
+        out = discipline.verdict(
+            state, getattr(self, "discipline", None), now_minutes=now_m, held_since_minutes=since
+        )
+        if not out.get("ok") and out.get("code") == "loss_streak" and not brake_since:
+            # The stand-down starts the moment the brake first says so,
+            # not when the losing trade closed: the clock is "how long
+            # has the robot been standing down", and anchoring it to
+            # the trade would let a streak found after a restart come
+            # with its cool-off already served.
+            self._brake_since = time.monotonic()
+            out["until_minutes"] = float(
+                (getattr(self, "discipline", None) or discipline.DEFAULTS).get("cool_off_minutes") or 0
+            )
+        if out.get("ok"):
+            self._brake_since = 0.0
+        self.last_discipline = {**out, "at": utc_iso()}
+        return out
+
+    def _strategy_form(self, name: Any) -> dict[str, Any]:
+        """One strategy's recent record, with the table kept warm."""
+        self._day_state()
+        return discipline.form_for(getattr(self, "_form_table", None) or {}, name)
+
+    def _discipline_state(self) -> dict[str, Any]:
+        """What the desk draws: the day, the verdict and the form table."""
+        state = dict(self._day_state())
+        verdict = dict(getattr(self, "last_discipline", None) or {})
+        return {
+            **dict(getattr(self, "discipline", None) or discipline.normalise(None)),
+            "day": state,
+            "verdict": verdict,
+            "blocked": bool(verdict) and verdict.get("ok") is False,
+            "strategies": {k: dict(v) for k, v in (getattr(self, "_form_table", None) or {}).items()},
+        }
+
     # ---- what the approval stage needs to know ---------------------------
 
     def _symbol_atr(self, symbol: str) -> float:
@@ -4271,6 +4421,10 @@ class Trader:
             "conviction": {**dict(getattr(self, "conviction", None) or approval.normalise(None)),
                            "preset": approval.preset_of(getattr(self, "conviction", None))},
             "last_approval": dict(getattr(self, "last_approval", {}) or {}),
+            # The day brake and the form table. Both are invisible
+            # otherwise: a trader whose robot has stood down for the
+            # afternoon must be able to see that it has, and why.
+            "discipline": panel("discipline", self._discipline_state, {}),
             "last_block": dict(getattr(self, "last_block", {}) or {}),
             "news_trade": panel("news", self.news_trading_on, False),
             "news_trade_locked": bool(self.prop.enabled),
@@ -4355,6 +4509,8 @@ class Trader:
                     "conviction": {**dict(getattr(self, "conviction", None)
                                           or approval.normalise(None)),
                                    "preset": approval.preset_of(getattr(self, "conviction", None))},
+                    "discipline": dict(getattr(self, "discipline", None)
+                                       or discipline.normalise(None)),
                     "auto_entry": {
                         "enabled": bool(getattr(self, "auto_entry", False)),
                         "zone_depth": float(getattr(self, "auto_entry_depth", 0.5)),
@@ -4828,6 +4984,21 @@ class Trader:
             if preset:
                 merged = approval.apply_preset(merged, preset)
             self.conviction = approval.normalise(merged)
+        if "discipline" in body:
+            # The day brake. Same contract as the approval stage above:
+            # a bare switch for the toggle, or the whole object when a
+            # number moves, merged onto what is already set so turning
+            # the limit up does not reset the streak rule.
+            raw = body.get("discipline")
+            cfg = raw if isinstance(raw, dict) else {"enabled": bool(raw)}
+            self.discipline = discipline.normalise(
+                {**dict(getattr(self, "discipline", {}) or {}), **cfg}
+            )
+            # The brake's own clock is cleared when the rules change:
+            # a trader who has just raised the limit is asking for the
+            # robot back now, not in another hour.
+            self._brake_since = 0.0
+            self._day_seen_at = 0.0
         if "prop_enabled" in body:
             if body.get("prop_enabled") and not self.license.feature("prop"):
                 return {"ok": False, "error": "premium_required", "feature": "prop", "upgrade": True}
@@ -4846,7 +5017,8 @@ class Trader:
                 # Echoed back normalised, so the desk shows the clamped
                 # value rather than whatever was typed at it.
                 "conviction": {**dict(self.conviction),
-                               "preset": approval.preset_of(self.conviction)}}
+                               "preset": approval.preset_of(self.conviction)},
+                "discipline": dict(getattr(self, "discipline", None) or discipline.normalise(None))}
 
     async def toggle_strategy(self, name: str, enabled: bool, params: dict[str, Any] | None = None) -> dict[str, Any]:
         name = str(name or "").strip()
@@ -5161,6 +5333,29 @@ class Trader:
             if tag:
                 payload["strategy"] = tag
         payload["source"] = source
+        # The day brake, before anything else is decided.
+        #
+        # Asked for in the trader's own words: losses happen, but a
+        # whole losing day should not. Every other brake in the engine
+        # is about one symbol or one setup; this one is about the
+        # account, and it is the only rule that can see six strategies
+        # each losing twice on a morning none of them were written for.
+        #
+        # It refuses the ENTRY and nothing else: open positions stay
+        # with their stops, because liquidating the book on a bad
+        # morning would be a far worse rule than the one it replaces.
+        # It is announced through _blocked like every other refusal, so
+        # "the robot is not trading" has an answer on the card instead
+        # of a silence.
+        if action in {"buy", "sell", "market"}:
+            day = self._discipline_verdict()
+            if not day.get("ok"):
+                await self._blocked(
+                    source, payload, str(day.get("code") or "day_brake"),
+                    str(day.get("why") or "the day brake is holding new entries"),
+                    {"discipline": dict(day)},
+                )
+                return
         # The re-entry brakes run BEFORE the announcement, and they are
         # the only gates that do.
         #
@@ -5249,8 +5444,36 @@ class Trader:
                 "bias": verdict.get("bias") or "neutral",
                 "at": utc_iso(),
             }
+            # How this strategy has been doing lately, and what that is
+            # worth.
+            #
+            # Asked for: "it should be able to use the strategies we
+            # give it properly and take the best trades out of them."
+            # The desk already kept an all-time ledger per strategy and
+            # nothing ever read it back into a decision. This does: a
+            # strategy on poor recent form has to clear a HIGHER
+            # conviction bar and trades smaller, and one that is losing
+            # badly over enough trades to mean something stands down
+            # until the day turns. A strategy nobody has a record for
+            # is untouched - see discipline.form_for.
+            tag = str(payload.get("strategy") or "") or self._strategy_tag_for_request(
+                {**payload, "source": source}
+            )
+            form_row = self._strategy_form(tag)
+            payload["form"] = dict(form_row)
+            if str(form_row.get("state") or "") == "paused":
+                await self._blocked(
+                    source, payload, "strategy_form",
+                    f"{tag or 'this strategy'} has returned {form_row.get('net')} over its last "
+                    f"{form_row.get('trades')} trades (profit factor {form_row.get('pf')}) - it is "
+                    f"stood down until its record recovers",
+                    {"form": dict(form_row)},
+                )
+                return
             verdict_a = dict(approval.judge(
-                settings=getattr(self, "conviction", None),
+                settings=discipline.apply_form(
+                    getattr(self, "conviction", None) or approval.normalise(None), form_row
+                ),
                 forming=bool(payload.get("forming")),
                 score=quality,
                 agreed_bars=self._setup_bars(symbol, side, payload),
@@ -5382,6 +5605,12 @@ class Trader:
         if base_volume > 0 and getattr(self, "smart_filters", True) and str(getattr(self, "volume_mode", "auto")) != "manual":
             # Weak-but-valid setups trade smaller; never larger than the preset.
             factor = 0.6 + 0.4 * max(0.0, min(1.0, (quality - 0.5) / 0.4))
+            # ...and so does a strategy on poor recent form. Both are
+            # fractions of the preset and both only ever shrink it, so
+            # the two multiply rather than fight: a weak setup from a
+            # strategy that is also struggling gets the smallest size
+            # the desk will send, not the larger of two opinions.
+            factor *= max(0.0, min(1.0, float((payload.get("form") or {}).get("size_factor", 1.0) or 1.0)))
             payload["volume"] = round(max(0.01, base_volume * factor), 2)
         await self.journal(
             "info",
@@ -5904,6 +6133,43 @@ class Trader:
             await self.journal("warning", "kill", "Order blocked - kill switch is armed")
             return {"ok": False, "code": "kill_switch", "error": "kill switch armed"}
         action = str(request.get("action") or "market").lower()
+        # The last door before the broker: nothing that is still
+        # forming, and nothing that was refused, gets through it.
+        #
+        # Reported: "it must not trade on signals that have not formed
+        # and have not been approved." The approval stage already
+        # answers that for every signal the dispatcher sees - see
+        # runtime/conviction.py - and this is deliberately a SECOND
+        # check in the one function every order passes through. The
+        # dispatcher is a long path with several ways in (a tick
+        # strategy, a parked auto-entry, a re-announced setup), and a
+        # new one added later must not be able to reach the broker
+        # with half a candle behind it just because its author forgot
+        # which gate to call.
+        #
+        # A trade the TRADER asked for is untouched: the desk's own
+        # buttons carry source "desk" and a human pressing buy on a
+        # live chart is not acting on an unfinished bar, they are
+        # acting on a price.
+        if action in {"buy", "sell", "market", "pending"} and str(source or "") not in {"desk", "manual", "api"}:
+            verdict = request.get("approval") if isinstance(request.get("approval"), dict) else None
+            allow_forming = bool((getattr(self, "conviction", None) or {}).get("allow_forming"))
+            if bool(request.get("forming")) and not allow_forming:
+                await self.journal(
+                    "warning", "forming_bar",
+                    "Order blocked - the candle this setup was read from has not closed yet",
+                    {"request": {k: request.get(k) for k in ("symbol", "side", "source")}},
+                )
+                return {"ok": False, "code": "forming_bar",
+                        "error": "the signal's candle has not closed yet"}
+            if verdict is not None and verdict.get("ok") is False:
+                await self.journal(
+                    "warning", "not_approved",
+                    f"Order blocked - {verdict.get('why') or 'the entry was not approved'}",
+                    {"approval": dict(verdict)},
+                )
+                return {"ok": False, "code": str(verdict.get("code") or "not_approved"),
+                        "error": str(verdict.get("why") or "the entry was not approved")}
         if action not in {"close", "flatten", "close_all", "modify"}:
             sess = self.market_state()
             if not sess.get("trading_allowed"):

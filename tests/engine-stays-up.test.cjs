@@ -271,8 +271,18 @@ const CHARTCSS = read("apps", "web", "css", "chart.css");
   const max = Number(/const SERIES_CACHE_MAX\s*=\s*(\d+)/.exec(APP)[1]);
   ok(max >= 2, "more than one: " + max);
   /* Bounded, or a trader working through a watchlist accumulates every
-     series they have ever opened. */
-  ok(max <= 32, "and bounded, so a long watchlist cannot grow without end");
+     series they have ever opened.
+     The ceiling was 32 here when the desk drew a handful of charts.
+     A hundred live charts was then asked for, and a cap below that
+     number means every chart past it re-downloads its history each
+     time it is looked at - which is the slowness the request was
+     about. So the count is allowed to reach a hundred, and a SECOND
+     budget, in bars, is what actually keeps memory bounded: ten
+     series of fifty thousand bars is the other way to run out. */
+  ok(max >= 100, "a hundred live charts fit: " + max);
+  ok(max <= 400, "and still bounded by count");
+  ok(/const SERIES_CACHE_BARS\s*=\s*\d+/.test(APP),
+    "and bounded by total bars too, so a long watchlist cannot grow without end");
 
   ok(/function rememberSeries\(/.test(APP), "there is one way in");
   ok(/function cachedCandlesFor\(/.test(APP), "and one way out");
@@ -291,8 +301,15 @@ const CHARTCSS = read("apps", "web", "css", "chart.css");
                              APP.indexOf("function forgetSeries"));
   ok(/if \(!key \|\| !Array\.isArray\(bars\)\) return/.test(remember),
     "nothing unidentified or unshaped gets into the cache");
-  ok(/k !== S\.candlesKey/.test(remember),
+  /* Eviction keeps the series on screen - and now every series an
+     open arrangement cell is showing, which are equally "on screen"
+     however long ago the cache last heard from them. Dropping one of
+     those is precisely how a visible chart comes to re-download its
+     own history. */
+  ok(/keep = \[S\.candlesKey, key\]/.test(remember),
     "and eviction never throws away the series being drawn");
+  ok(/openCellSeriesKeys\(\)/.test(remember),
+    "nor the ones the open arrangement is drawing");
 
   /* Held bars that nothing is updating used to be emptied the moment
      the last expert went away, on the reasoning that they draw

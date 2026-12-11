@@ -114,7 +114,12 @@ section("1. a chart costs one page, not the whole promise");
 }
 
 {
-  const pick = APP.slice(APP.indexOf("const r = await API.post(\"/api/market\"") - 700,
+  /* The whole of pickMarket, rather than a window either side of the
+     POST: the download decision now sits between the count and the
+     request - it can skip the request entirely when the desk already
+     holds the series - and a fixed-width slice would miss the line
+     the count is declared on. */
+  const pick = APP.slice(APP.indexOf("async function pickMarket("),
                          APP.indexOf("const r = await API.post(\"/api/market\"") + 400);
   ok(/count: marketCount/.test(pick), "the desk tells the engine how much it is drawing");
   ok(/const marketCount = prime \? CHART_PRIME_BARS : barsForDays\(timeframe, chartDays\(timeframe\)\)/.test(pick),

@@ -6973,6 +6973,42 @@ html[dir="rtl"] .set-back-fab svg{transform:scaleX(-1)}
 /* The approval card. Its numbers go flat when the stage is switched
    off - still legible, so the trader can see what they would be, but
    plainly not in force. */
+/* The day brake and the form table.
+ *
+ * Same dimming contract as the approval card above: switched off, the
+ * controls stay readable and stop responding, rather than vanishing
+ * and making the card jump. */
+.dsc-fields{transition:opacity .18s ease}
+.dsc-fields.is-off{opacity:.45;pointer-events:none}
+.dsc-today{
+  display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));
+  gap:8px;margin:10px 0;
+}
+.dsc-stat{
+  display:flex;flex-direction:column;gap:2px;
+  padding:8px 10px;border:1px solid var(--line);border-radius:10px;
+  background:rgb(var(--card-rgb,255 255 255)/.35);
+}
+.dsc-stat > span{font-size:11px;opacity:.75}
+.dsc-held{
+  display:flex;align-items:center;gap:6px;margin:8px 0;
+  padding:8px 10px;border-radius:10px;font-size:12px;
+  color:var(--bad);border:1px solid color-mix(in srgb,var(--bad) 40%,transparent);
+  background:color-mix(in srgb,var(--bad) 10%,transparent);
+}
+.dsc-h{margin:10px 0 2px;font-size:13px}
+.dsc-rows{display:flex;flex-direction:column;gap:6px;margin-block-start:8px}
+.dsc-row{
+  display:grid;gap:8px;align-items:center;
+  grid-template-columns:10px minmax(0,1fr) auto auto auto;
+  padding:7px 10px;border:1px solid var(--line);border-radius:10px;
+}
+.dsc-dot{width:8px;height:8px;border-radius:50%;background:var(--ok)}
+.dsc-row.is-watch .dsc-dot{background:var(--warn,#e0a000)}
+.dsc-row.is-paused .dsc-dot{background:var(--bad)}
+.dsc-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dsc-rec{font-size:11px;white-space:nowrap}
+.dsc-state{font-size:11px}
 .ap-fields{transition:opacity .18s ease}
 .ap-fields.is-off{opacity:.45;pointer-events:none}
 .ap-last{margin-block-start:10px;color:var(--warning)}
