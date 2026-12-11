@@ -616,13 +616,31 @@ class MT5Bridge:
         await self.emit("positions", [p.to_dict() for p in self.positions])
         await self.emit("orders", [o.to_dict() for o in self.orders])
         await self.emit("deals", [d.to_dict() for d in self.deals[-400:]])
-        for (symbol, tf), rows in self.candles.items():
+        # Every series held, at once. On a desk with four charts open
+        # this is the single largest thing the engine ever emits; the
+        # trader now asks for a hundred, and a hundred full histories
+        # built back to back is a stall long enough for the health
+        # check to call the engine dead.
+        #
+        # Every one of them still goes - a tape flip means the series
+        # the desk is holding belong to the OTHER account, and a chart
+        # left showing them is the worst outcome available here, worse
+        # than any delay. What changed is that the loop is given back
+        # between each: the ticks, the fills and the health check keep
+        # being answered while the board is republished, which is the
+        # difference between a slow refresh and a frozen engine.
+        #
+        # Newest series first, so the chart the trader is most likely
+        # to be looking at is corrected first rather than last.
+        def _freshness(item: tuple[tuple[str, str], Any]) -> str:
+            rows = item[1]
+            return str(getattr(rows[-1], "time", "")) if rows else ""
+
+        for (symbol, tf), rows in sorted(self.candles.items(), key=_freshness, reverse=True):
             if rows:
-                # Every series held, at once. On a desk with four
-                # charts open this is the single largest thing the
-                # engine ever emits, and it used to be built inline.
                 wire = await self._wire_bars(rows)
                 await self.emit("candles", {"symbol": symbol, "timeframe": tf, "bars": wire, "depth": self.hist_depth(symbol, tf)})
+                await asyncio.sleep(0)
         await self.emit("agents", {"items": [a.to_dict() for a in self.online_agents()]})
         await self.emit("status", self.snapshot_status)
 

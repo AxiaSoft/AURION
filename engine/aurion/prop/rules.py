@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import csv
 import json
+import time
+from bisect import bisect_left, bisect_right
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -13,6 +15,11 @@ from .hours import window_open
 from .profiles import LOCKED_IDS, get_profile
 
 log = get("prop")
+
+
+def _now_s() -> float:
+    """A clock that only ever moves forward, for cache ages."""
+    return time.monotonic()
 
 # Where the day baseline lives between restarts. Without it the engine would
 # re-baseline on every boot (a restart in the middle of a losing day would wipe
@@ -61,6 +68,11 @@ class PropEngine:
         self.lock_reason = ""
         self.violations: list[dict[str, Any]] = []
         self.news_events: list[dict[str, Any]] = []
+        # The parsed form of that calendar, and what it was parsed
+        # from. See _news_index().
+        self._news_rows: list[tuple[float, str, str]] = []
+        self._news_stamp: tuple[int, int, int] | None = None
+        self._news_epoch = 0
         self.consecutive_losses = 0
         self.last_entry_ts: float = 0.0
         self.entries_today = 0
@@ -252,6 +264,12 @@ class PropEngine:
         cfg = load()
         path = str(cfg["prop"].get("news_calendar_path") or "")
         self.news_events = []
+        # A fresh calendar, so the parsed index belongs to nothing. The
+        # counter is what makes that certain: a new empty list can be
+        # handed the same id() as the one just freed, and an identity
+        # check alone would then answer tomorrow's question with
+        # yesterday's events.
+        self._news_epoch = getattr(self, "_news_epoch", 0) + 1
         if not path:
             # Last resort: read the feed cache directly rather than trusting a
             # config value this process may have loaded before it was written.
@@ -376,35 +394,115 @@ class PropEngine:
             broker_minutes=self.broker_minutes,
         )
 
+    # ------------------------------------------------------------------
+    # The calendar, read once instead of once per question.
+    #
+    # This is asked far more often than it looks. The desk's snapshot
+    # calls it for the active market AND again for every chart in the
+    # gate slider, and the desk polls about once a second - so a
+    # calendar of a few thousand rows was being walked, and every row's
+    # timestamp re-parsed from text, a dozen times a second, for an
+    # answer that changes once every fifteen minutes. On the engine's
+    # event loop that is time taken from the ticks and the fills the
+    # trader is actually waiting on.
+    #
+    # The rows are parsed once into a list sorted by time, and the
+    # question is then answered by walking only the handful of events
+    # near now. The index is thrown away whenever the calendar is
+    # replaced, which reload_news() and anything assigning
+    # ``news_events`` both count as.
+    # ------------------------------------------------------------------
+
+    _HIGH_IMPACT = {"high", "red", "3", "holiday"}
+
+    def _news_index(self) -> list[tuple[float, str, str]]:
+        """(epoch seconds, currency, title) for every high-impact event.
+
+        Sorted by time, so the window around "now" can be found by
+        bisection rather than by reading the whole calendar.
+        """
+        rows = self.news_events or []
+        # Identity AND length: a new list is a new calendar, and a list
+        # appended to in place (which reload_news does) is too.
+        stamp = (self._news_epoch, id(rows), len(rows))
+        if getattr(self, "_news_stamp", None) == stamp:
+            return self._news_rows
+        index: list[tuple[float, str, str]] = []
+        for event in rows:
+            raw = event.get("time") or event.get("datetime") or ""
+            if not raw:
+                continue
+            try:
+                when = datetime.fromisoformat(str(raw).replace("Z", "+00:00"))
+                if when.tzinfo is None:
+                    when = when.replace(tzinfo=timezone.utc)
+            except Exception:
+                continue
+            impact = str(event.get("impact") or event.get("importance") or "high").lower()
+            # An event with no impact column at all is treated as high,
+            # exactly as before: a calendar that does not grade its rows
+            # is not a reason to trade through them.
+            if event.get("impact") and impact not in self._HIGH_IMPACT:
+                continue
+            currency = str(event.get("currency") or event.get("ccy") or "")
+            title = str(event.get("title") or event.get("event") or currency)
+            index.append((when.timestamp(), currency, title))
+        index.sort(key=lambda row: row[0])
+        self._news_stamp = stamp
+        self._news_rows = index
+        return index
+
+    def _news_window(self) -> tuple[int, int]:
+        """Minutes before and after a release that count as blackout.
+
+        The profile answers this on its own almost always; the config
+        file is only consulted when it does not, and that answer is
+        held briefly - load() deep-copies the whole configuration, and
+        doing that a dozen times a second to read two integers is the
+        kind of cost that does not show up in any one place.
+        """
+        before = self.profile.get("news_blackout_before")
+        after = self.profile.get("news_blackout_after")
+        if before and after:
+            return int(before), int(after)
+        now = _now_s()
+        cached = getattr(self, "_news_window_cache", None)
+        if cached and now - cached[0] < 30.0:
+            fallback = cached[1]
+        else:
+            try:
+                prop = load()["prop"]
+                fallback = (
+                    int(prop.get("news_blackout_minutes_before") or 15),
+                    int(prop.get("news_blackout_minutes_after") or 15),
+                )
+            except Exception:
+                fallback = (15, 15)
+            self._news_window_cache = (now, fallback)
+        return int(before or fallback[0]), int(after or fallback[1])
+
     def _news_blackout(self, symbol: str, force: bool = False) -> tuple[bool, str]:
         if not force and not self.profile.get("news_filter"):
             return False, ""
         if not self.news_events:
             return False, ""
-        cfg = load()
-        before = int(self.profile.get("news_blackout_before") or cfg["prop"].get("news_blackout_minutes_before") or 15)
-        after = int(self.profile.get("news_blackout_after") or cfg["prop"].get("news_blackout_minutes_after") or 15)
-        now = datetime.now(timezone.utc)
+        index = self._news_index()
+        if not index:
+            return False, ""
+        before, after = self._news_window()
+        now = datetime.now(timezone.utc).timestamp()
         root = symbol[:3] + symbol[3:6] if len(symbol) >= 6 else symbol
-        for event in self.news_events:
-            raw = event.get("time") or event.get("datetime") or ""
-            if not raw:
-                continue
-            try:
-                when = datetime.fromisoformat(raw.replace("Z", "+00:00"))
-                if when.tzinfo is None:
-                    when = when.replace(tzinfo=timezone.utc)
-            except Exception:
-                continue
-            currency = str(event.get("currency") or event.get("ccy") or "")
+        # Only the events whose window can still contain "now": the
+        # earliest is `after` minutes back, the latest `before` minutes
+        # ahead. On a year of calendar that is a handful of rows.
+        lo = bisect_left(index, (now - after * 60.0,))
+        hi = bisect_right(index, (now + before * 60.0 + 1e-6,))
+        for when, currency, title in index[lo:hi]:
             if currency and currency not in root:
                 continue
-            impact = str(event.get("impact") or event.get("importance") or "high").lower()
-            if impact not in {"high", "red", "3", "holiday"} and event.get("impact"):
-                continue
-            delta = (now - when).total_seconds() / 60.0
+            delta = (now - when) / 60.0
             if -before <= delta <= after:
-                return True, f"news blackout {event.get('title') or event.get('event') or currency}"
+                return True, f"news blackout {title}"
         return False, ""
 
     def _record(self, code: str, message: str) -> None:
