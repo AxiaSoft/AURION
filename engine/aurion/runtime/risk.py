@@ -46,6 +46,10 @@ __all__ = [
     "CONVICTION_STRONG",
     "signal_conviction",
     "signal_risk_pct",
+    "protective_distance",
+    "protective_price",
+    "STOP_ATR_MULT",
+    "STOP_SPREAD_MULT",
     "risk_budget",
     "SymbolSpec",
     "StopCap",
@@ -606,6 +610,73 @@ def protective_stop(
     if distance < spec.min_stop_distance:
         return 0.0
     return spec.round_price(entry - distance if side == "buy" else entry + distance)
+
+
+#: How many ATRs away an invented stop is planted. A stop inside one
+#: ATR is inside the market's ordinary breathing for that timeframe
+#: and is taken out by noise rather than by being wrong.
+STOP_ATR_MULT = 1.5
+
+#: And how many spreads, for the same reason one level down: a stop
+#: that the spread alone can reach is an instant exit wearing a stop.
+STOP_SPREAD_MULT = 4.0
+
+
+def protective_distance(
+    atr: Any = 0.0,
+    spread: Any = 0.0,
+    min_stop_distance: Any = 0.0,
+    *,
+    atr_mult: float = STOP_ATR_MULT,
+    spread_mult: float = STOP_SPREAD_MULT,
+) -> float:
+    """How far from the entry a stop has to sit to survive the noise.
+
+    Reported: *"in automatic money management the stops must be placed
+    so they are not touched straight away and turned into a loss."*
+
+    They were. When a signal carried no stop of its own, the robot
+    planted one at exactly the distance the money cap bought at the
+    lot it was already sending - a number decided by the size of the
+    account and nothing whatever to do with how far this market moves
+    in an hour. On any decent lot that is a handful of ticks, which
+    the next quote takes out.
+
+    The market decides the distance and the budget decides the LOT,
+    which is the right way round and is what the sizing path below
+    already does for a stop the strategy drew itself. Three floors,
+    the widest wins:
+
+      * the market's own movement (ATR over the recent bars),
+      * the cost of getting out again (several spreads),
+      * the broker's declared minimum stop distance.
+
+    0.0 when nothing can be measured - no bars, no quote, no spec - so
+    the caller keeps its existing behaviour instead of inventing a
+    distance out of defaults.
+    """
+    atr_v = max(0.0, _f(atr))
+    spread_v = max(0.0, _f(spread))
+    floor = max(0.0, _f(min_stop_distance))
+    reads = [
+        atr_v * max(0.0, _f(atr_mult)),
+        spread_v * max(0.0, _f(spread_mult)),
+        floor,
+    ]
+    return max(reads) if any(r > 0 for r in reads) else 0.0
+
+
+def protective_price(side: str, entry: Any, distance: Any, spec: "SymbolSpec | None" = None) -> float:
+    """``distance`` below a buy, above a sell. 0.0 when it cannot be said."""
+    side = str(side or "").strip().lower()
+    entry_v = _f(entry)
+    dist = abs(_f(distance))
+    if entry_v <= 0 or dist <= 0 or side not in {"buy", "sell"}:
+        return 0.0
+    raw = entry_v - dist if side == "buy" else entry_v + dist
+    if raw <= 0:
+        return 0.0
+    return spec.round_price(raw) if spec is not None else raw
 
 
 def cap_stop(
