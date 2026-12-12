@@ -41,6 +41,7 @@ from .risk import (
     signal_risk_pct,
     volume_for_risk,
 )
+from . import profit as profit_rule
 from .sizing import auto_lot
 from .stops import ladder_target, resolve_stop, resolve_stop_r
 from ..ai.engine import AIEngine
@@ -449,6 +450,16 @@ class Trader:
         # clock rather than asked for.
         self.desk_timezone = "broker"
         self.risk_free_enabled = False
+        # Automatic profit taking. Off until asked for: it closes
+        # positions, and nothing that closes positions may arrive
+        # switched on because of an update. See runtime/profit.py.
+        self.profit_close = dict(profit_rule.DEFAULTS)
+        #: The best profit each open ticket has ever shown, in price.
+        #: That memory IS the "as much as it could" half of the rule.
+        self._profit_peak: dict[int, float] = {}
+        #: Tickets a close has already been sent for, so a second tick
+        #: arriving before the broker answers does not send it twice.
+        self._profit_sent: set[int] = set()
         # The last time a real signal was refused on its way to the broker,
         # and by what. Published, because this is the question the desk
         # could never answer.
@@ -729,6 +740,7 @@ class Trader:
                 self.active_symbol = sym
             await self._enforce_stop_cap(payload)
             await self._maybe_trail(payload)
+            await self._maybe_take_profit(payload)
             await self._maybe_danger_guard(payload)
             if self._is_ea_symbol(sym):
                 await self._watch_strategies(payload)
@@ -2684,6 +2696,128 @@ class Trader:
             })
 
     # ------------------------------------------------------------------
+    # Automatic profit taking
+    # ------------------------------------------------------------------
+    def _profit_state(self) -> dict[str, Any]:
+        """The rule as the desk draws it, read defensively like the rest."""
+        state = profit_rule.normalise(getattr(self, "profit_close", None))
+        state["modes"] = list(profit_rule.MODES)
+        return state
+
+    async def set_profit_close(self, body: dict[str, Any]) -> dict[str, Any]:
+        """Save the automatic-close rule and say what it now means.
+
+        Merged rather than replaced: the desk sends one field when a
+        switch moves, and a payload of one key must not reset the other
+        three to their defaults.
+        """
+        current = profit_rule.normalise(getattr(self, "profit_close", None))
+        merged = {**current, **{k: v for k, v in dict(body or {}).items()
+                                if k in ("enabled", "mode", "target", "giveback", "arm_r")}}
+        self.profit_close = profit_rule.normalise(merged)
+        self._sync_book_meta()
+        self._persist_runtime()
+        await self.bus.publish("strategy", self.strategy_meta)
+        state = self._profit_state()
+        if state["enabled"]:
+            where = (f"{state['target'] * 100:.0f}% of the way to the target"
+                     if state["mode"] == "tp" else f"{state['target']:.2f}R")
+            give = (f", or when it hands back {state['giveback']:.0f}% of its best profit"
+                    if state["giveback"] > 0 else "")
+            message = f"Automatic profit taking ON - a trade closes at {where}{give}"
+        else:
+            message = "Automatic profit taking OFF - trades run to their own stop or target"
+        await self.journal("info", "profit_close_cfg", message, extra=state)
+        return {"ok": True, "profit_close": state}
+
+    async def _maybe_take_profit(self, tick: dict[str, Any]) -> None:
+        """Close a winner that has taken what it was going to take.
+
+        Asked for: *"make the robot take as much profit as it can and
+        close the trade automatically"*. The two halves of that live in
+        runtime/profit.py - a target the trader names, and the
+        give-back, which is the only honest way to express "as much as
+        it could": remember the best this position ever showed and get
+        out when it hands too much of it back.
+
+        Runs on the tick, beside the trailing stop, and never touches a
+        losing position - that is the stop's job and the danger
+        guard's.
+        """
+        rule = profit_rule.normalise(getattr(self, "profit_close", None))
+        if not rule["enabled"]:
+            return
+        bridge = getattr(self, "bridge", None)
+        if bridge is None:
+            return
+        symbol = str((tick or {}).get("symbol") or "")
+        try:
+            bid = float((tick or {}).get("bid") or 0)
+            ask = float((tick or {}).get("ask") or 0)
+        except (TypeError, ValueError):
+            return
+        if not symbol or not (bid or ask):
+            return
+
+        # Drop the memory of tickets that have gone, or a broker that
+        # reuses ticket numbers inherits another trade's best price.
+        alive = {int(getattr(p, "ticket", 0) or 0) for p in bridge.positions}
+        for gone in [t for t in self._profit_peak if t not in alive]:
+            self._profit_peak.pop(gone, None)
+        self._profit_sent &= alive
+
+        for pos in list(bridge.positions):
+            if pos.symbol != symbol:
+                continue
+            ticket = int(getattr(pos, "ticket", 0) or 0)
+            if not ticket or ticket in self._profit_sent:
+                continue
+            side = str(pos.type or "").lower()
+            if side not in {"buy", "sell"}:
+                continue
+            # The price this position would actually close at: a long
+            # leaves at the bid and a short at the ask. Measuring the
+            # profit at the other one claims a spread that is not
+            # there - the same reasoning as _maybe_trail.
+            close_px = bid if side == "buy" else ask
+            if not close_px:
+                continue
+            entry = float(getattr(pos, "price_open", 0) or 0)
+            initial = self._remember_risk(pos)
+            said = profit_rule.verdict(
+                side, entry, initial, float(getattr(pos, "tp", 0) or 0),
+                close_px, self._profit_peak.get(ticket, 0.0), rule,
+            )
+            self._profit_peak[ticket] = said.best
+            if not said.close:
+                continue
+            self._profit_sent.add(ticket)
+            known = self._known_pos.get(ticket) or {}
+            tag = known.get("strategy") or parse_strategy_tag(
+                str(getattr(pos, "comment", "") or known.get("comment") or "")
+            )
+            await self.journal(
+                "info",
+                "profit_close",
+                f"{symbol} #{ticket} closed by automatic profit taking - {said.why}",
+                extra={"ticket": ticket, "code": said.code,
+                       "progress": round(said.progress, 3), "rule": rule},
+            )
+            result = await bridge.send_order({
+                "action": "close",
+                "ticket": ticket,
+                "symbol": symbol,
+                "volume": pos.volume,
+                "side": "sell" if side == "buy" else "buy",
+                "comment": (f"AURION {tag}" if tag else "AURION take profit")[:31],
+                "strategy": tag,
+            })
+            if not (result or {}).get("ok"):
+                # It did not close. Forget that it was asked for, or a
+                # broker that refused once is never asked again.
+                self._profit_sent.discard(ticket)
+
+    # ------------------------------------------------------------------
     # Danger guard — automatic protective exit
     # ------------------------------------------------------------------
     def _danger_armed(self) -> bool:
@@ -3508,6 +3642,7 @@ class Trader:
         self.risk_free_lock_pct = self._clamp_pct(rf_cfg.get("lock_pct"), 0.0)
         self.risk_free_ladder = bool(rf_cfg.get("ladder", True))
         self.risk_free_steps = self._clamp_int(rf_cfg.get("steps"), 3, 1, 5)
+        self.profit_close = profit_rule.normalise(runtime.get("profit_close"))
         # License gates: freemium accounts lose prop + scalping + news trading.
         # Persisted premium-era settings are silently downgraded on boot.
         if self.news_trade and not self.license.feature("news"):
@@ -4634,6 +4769,7 @@ class Trader:
             "pending_orders": panel("pending orders", lambda: len(self._own_pending_orders()), 0),
             "danger_guard": panel("danger guard", self._danger_state, {}),
             "risk_free": panel("risk free", self._risk_free_state, {}),
+            "profit_close": panel("profit taking", self._profit_state, {}),
             "money": panel("money rule", self._money_state, {}),
             "system": panel("clock", self._timezone_state, {}),
             "auto_limit": panel("auto limit", self._auto_limit_meta, {}),
@@ -4735,6 +4871,7 @@ class Trader:
                         "ladder": bool(getattr(self, "risk_free_ladder", True)),
                         "steps": int(getattr(self, "risk_free_steps", 3) or 3),
                     },
+                    "profit_close": profit_rule.normalise(getattr(self, "profit_close", None)),
                     "danger_guard": {
                         "enabled": bool(self.danger_enabled),
                         "sensitivity": int(self.danger_sensitivity),
@@ -8983,6 +9120,9 @@ class Trader:
                 # to evaluate is worse than no backtest: it measures
                 # the wrong robot and presents it as the right one.
                 self._backtest_robot_settings(),
+                # ...including automatic profit taking, which decides
+                # the EXIT of every trade in the report.
+                profit_rule.normalise(getattr(self, "profit_close", None)),
             )
         except Exception as exc:
             log.exception("backtest failed")

@@ -19,6 +19,7 @@ from ..strategy.base import StrategyContext
 from ..util.clock import utc_iso
 from .metrics import summarize
 from .robot import RobotRules
+from ..runtime import profit as profit_rule
 from .robot import from_settings as robot_rules
 
 log = logging.getLogger(__name__)
@@ -303,6 +304,7 @@ class Backtester:
         should_stop: Any = None,
         prop: dict[str, Any] | None = None,
         robot: Any = None,
+        profit: Any = None,
     ) -> dict[str, Any]:
         """Replay real bars. `progress(done, total)` is optional and never fatal.
 
@@ -398,6 +400,12 @@ class Backtester:
                 robot if isinstance(robot, RobotRules) else (
                     robot_rules(robot) if robot is not None else None
                 ),
+                # Automatic profit taking, applied here too. Every
+                # robot setting has to reach the replay or the curve
+                # describes a robot nobody is running - and this one
+                # closes trades, so leaving it out would change every
+                # exit in the report.
+                profit_rule.normalise(profit),
             )
         finally:
             if scratch is not None:
@@ -447,6 +455,7 @@ class Backtester:
         should_stop: Any = None,
         book: PropReplay | None = None,
         rules: Any = None,
+        taking: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """The bar loop itself. Split out only so run() can clean up after it.
 
@@ -632,6 +641,47 @@ class Backtester:
                     })
                     positions.remove(pos)
                 else:
+                    # Automatic profit taking, exactly as live.
+                    #
+                    # Measured on the CLOSE of the bar, never on its
+                    # high: a rule that reacts to the best price
+                    # inside a bar is reading the future, which is the
+                    # classic way a replay flatters itself. The live
+                    # rule sees every tick and will usually do a
+                    # little better than this; a backtest that claimed
+                    # the high would be promising something the robot
+                    # cannot deliver. Same reasoning as _manage.
+                    said = None
+                    if taking and taking.get("enabled"):
+                        said = profit_rule.verdict(
+                            pos.get("type"), pos.get("entry"),
+                            pos.get("initial_sl") or pos.get("sl"), pos.get("tp"),
+                            price, float(pos.get("best_gain") or 0.0), taking,
+                        )
+                        pos["best_gain"] = said.best
+                    if said is not None and said.close:
+                        pnl = self._pnl(pos, price, point_value)
+                        equity += pnl
+                        if book is not None:
+                            book.note_close(pnl)
+                        if rules is not None:
+                            rules.note_close(
+                                pnl, bar_index=i,
+                                strategy=getattr(strategy, "name", "") or strategy.__class__.__name__,
+                            )
+                        risk0 = pos.get("initial_sl") or pos.get("sl")
+                        trades.append({
+                            **pos,
+                            "exit": price,
+                            "profit": pnl,
+                            "exit_time": bar.get("time"),
+                            "exit_reason": f"take_profit_{said.code}",
+                            "pips": self._pips(pos, price, pip_size),
+                            "risk": (abs(pos["entry"] - float(risk0)) * pos["volume"] * point_value
+                                     if risk0 else 0),
+                        })
+                        positions.remove(pos)
+                        continue
                     # Manage the stop the way the live robot manages it.
                     self._manage(pos, bar, manage)
             # The prop account sees this bar before anything else does.
@@ -902,6 +952,10 @@ class Backtester:
             # should be able to say that the conviction floor refused
             # thirty-six of them.
             **({"robot": rules.summary()} if rules is not None else {}),
+            # Automatic profit taking, as this run applied it. Absent
+            # when it is off, so an older engine and a run with the
+            # rule disabled look the same to the desk.
+            **({"take_profit": dict(taking)} if taking and taking.get("enabled") else {}),
             "trades": trades[-200:],
             # The WHOLE run, thinned - not the last 500 points.
             #
