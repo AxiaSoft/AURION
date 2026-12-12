@@ -604,11 +604,16 @@ def test_single_active_strategy_toggle() -> None:
     trader._persist_runtime = lambda: persisted.append(True)
 
     async def run() -> None:
+        # Two strategies armed at once stay armed at once. This was a
+        # radio - arming one disarmed the rest, silently, while the
+        # desk went on drawing an independent switch for each.
         await trader.toggle_strategy("ema_rsi", True)
         await trader.toggle_strategy("price_action", True)
-        on = [k for k, v in trader.book.items() if v.get("enabled")]
-        assert on == ["price_action"], on
+        on = sorted(k for k, v in trader.book.items() if v.get("enabled"))
+        assert on == ["ema_rsi", "price_action"], on
         await trader.toggle_strategy("price_action", False)
+        assert sorted(k for k, v in trader.book.items() if v.get("enabled")) == ["ema_rsi"]
+        await trader.toggle_strategy("ema_rsi", False)
         assert not [k for k, v in trader.book.items() if v.get("enabled")]
 
     asyncio.run(run())

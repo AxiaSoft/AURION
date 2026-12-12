@@ -18225,6 +18225,7 @@ function renderBacktestCard(bt) {
     </div>
     ${btPropVerdict(bt)}
     ${btRobotVerdict(bt)}
+    ${btStrategyVerdict(bt)}
     ${btProvenance(bt)}
     <!-- The result, as a document.
 
@@ -18869,6 +18870,51 @@ function btRobotVerdict(bt) {
       ? `<p class="sub" style="margin-top:8px">${esc(I18N.t("btr.refused"))} \u00B7 ${fmt(total, 0)}</p>
          <div class="kv bt-prop-ref">${rows}</div>`
       : `<p class="sub">${esc(I18N.t("btr.refused_none"))}</p>`}
+  </div>`;
+}
+
+/**
+ * What the STRATEGY did, beside what the robot's settings did.
+ *
+ * Reported in these words: "with my custom strategy I get no signal,
+ * no trade, and even the backtest shows nothing". A result that says
+ * "0 trades" cannot tell apart three completely different faults - a
+ * strategy that never fired, one that fired and was refused by the
+ * robot panel above, and one that fired into a full book - and the
+ * trader was left guessing which of the three they had. The engine
+ * now counts all three (Backtester.run -> result.signals), and this
+ * prints the count beside the strategy's own words for why it stayed
+ * out (BaseStrategy.decline).
+ *
+ * Absent entirely when the engine did not report the block, so an
+ * older engine answering a newer desk shows nothing rather than a
+ * panel of zeroes.
+ */
+function btStrategyVerdict(bt) {
+  const sigs = (bt && bt.signals && typeof bt.signals === "object") ? bt.signals : null;
+  if (!sigs) return "";
+  const seen = Number(sigs.seen) || 0;
+  const opened = Number(sigs.opened) || 0;
+  const declines = Array.isArray(sigs.declines) ? sigs.declines : [];
+  const rows = declines
+    .map((d) => `<span>${esc(String(d && d.reason || ""))}</span><b>${fmt(Number(d && d.count) || 0, 0)}</b>`)
+    .join("");
+  const verdict = seen
+    ? I18N.t("bts.quiet", { seen: fmt(seen, 0), opened: fmt(opened, 0) })
+    : I18N.t("bts.none");
+  return `<div class="bt-robot-verdict" id="bt-strategy-verdict">
+    <h4>${icon("bolt")} ${esc(I18N.t("bts.title"))}</h4>
+    <p class="sub">${esc(I18N.t("bts.why"))}</p>
+    <div class="kv bt-robot-kv">
+      <span>${esc(I18N.t("bts.bars"))}</span><b class="mono">${fmt(Number(sigs.bars) || 0, 0)}</b>
+      <span>${esc(I18N.t("bts.seen"))}</span><b class="mono">${fmt(seen, 0)}</b>
+      <span>${esc(I18N.t("bts.opened"))}</span><b class="mono">${fmt(opened, 0)}</b>
+    </div>
+    <p class="sub" style="margin-top:8px">${esc(verdict)}</p>
+    ${rows
+      ? `<p class="sub" style="margin-top:8px">${esc(I18N.t("bts.declines"))}</p>
+         <div class="kv bt-prop-ref">${rows}</div>`
+      : `<p class="sub">${esc(I18N.t("bts.declines_none"))}</p>`}
   </div>`;
 }
 

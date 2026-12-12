@@ -62,6 +62,7 @@ const stub = `
   const btShortfallNote = ()=> '';
   const btPropVerdict = ()=> '';
   const btRobotVerdict = ()=> '';
+  const btStrategyVerdict = ()=> '';
   const btProvenance = ()=> '';
   const $ = ()=> null;
 `;
