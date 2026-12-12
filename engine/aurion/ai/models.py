@@ -26,8 +26,12 @@ class LiveModels:
     refuse to predict rather than emit a decorative signal.
     """
 
-    def __init__(self, directory: Path) -> None:
+    def __init__(self, directory: Path, name: str = "live", warm_from: Path | None = None) -> None:
         self.directory = directory
+        self.name = str(name or "live")
+        # Where a brand-new per-market model may warm-start from, when
+        # it has nothing of its own yet. See load().
+        self.warm_from = warm_from
         self.directory.mkdir(parents=True, exist_ok=True)
         self.direction = Pipeline(
             [
@@ -62,13 +66,21 @@ class LiveModels:
 
     @property
     def path(self) -> Path:
-        return self.directory / "live.joblib"
+        return self.directory / f"{self.name}.joblib"
 
     def load(self) -> None:
-        if not self.path.exists():
-            return
+        source = self.path
+        if not source.exists():
+            # A market this desk has never traded before starts from the
+            # general model rather than from nothing: a warm start is
+            # worth real bars of waiting, and the first fit on this
+            # market's own data replaces it anyway.
+            warm = self.warm_from
+            if warm is None or not Path(warm).exists():
+                return
+            source = Path(warm)
         try:
-            blob = joblib.load(self.path)
+            blob = joblib.load(source)
             self.direction = blob["direction"]
             self.regime = blob["regime"]
             self.ready = bool(blob.get("ready"))
@@ -99,7 +111,7 @@ class LiveModels:
             self.path,
         )
         self.updated = utc_iso()
-        meta = self.directory / "live.metrics.json"
+        meta = self.directory / f"{self.name}.metrics.json"
         meta.write_text(json.dumps({"samples": self.samples, "metrics": self.metrics, "updated": self.updated}, indent=2), encoding="utf-8")
 
     def fit(

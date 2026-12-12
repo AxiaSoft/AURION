@@ -48,7 +48,16 @@ from typing import Any
 
 from ..ai.features import candles_to_frame
 from .base import BaseStrategy, StrategyContext, StrategySignal
-from .builtin._confluence import atr_value, risk_levels, swing_levels
+from .builtin._confluence import (
+    atr_value,
+    efficiency,
+    htf_bias,
+    not_exhausted,
+    risk_levels,
+    rsi_value,
+    swing_levels,
+    volatility_ok,
+)
 
 
 class RobotSolo(BaseStrategy):
@@ -95,6 +104,37 @@ class RobotSolo(BaseStrategy):
         # the only thing in the trade; when it changes its mind there is
         # nothing else holding the position open.
         "flip_on_reverse": True,
+        # --- the confirmations ------------------------------------
+        #
+        # The robot used to trade on two numbers - the model's
+        # direction and its confidence - and ignore everything else the
+        # same read already contains: the vote agreement behind that
+        # direction, the market regime, the trend one timeframe up, and
+        # whether the market is moving at all. Every built-in strategy
+        # in this product has to pass those checks before it may enter;
+        # the robot, which is the one deciding when no strategy is on,
+        # was held to a lower standard than the strategies it replaces.
+        #
+        # Each of these can be switched off, and each refusal is
+        # counted, so a backtest says which filter cost which trade
+        # instead of reporting a smaller number of trades with no
+        # explanation.
+        "require_htf": True,          # the slower chart may not be against us
+        "htf_factor": 4,
+        # How decided the slower chart has to be before it may veto.
+        # A nearly flat EMA spread is not a trend to be "against": at
+        # 0.1 strength the higher timeframe has no opinion worth
+        # overruling the entry chart with, and treating it as one
+        # silences the robot in exactly the quiet conditions where its
+        # own read is all there is.
+        "htf_min_strength": 0.25,
+        "min_agreement": 0.5,         # of the reads behind the direction
+        "avoid_chop": True,           # a ranging regime needs more confidence
+        "chop_extra": 0.1,
+        "min_atr_pct": 0.0003,        # a market that is not moving
+        "max_atr_pct": 0.05,          # ...and one that has come apart
+        "rsi_exhaustion": 82.0,       # do not buy the top of a vertical move
+        "trend_tp_boost": 1.25,       # let a target run when the trend agrees
         "stop_buffer_atr": 0.15,
         "stop_floor": 0.6,
         "stop_ceiling": 1.8,
@@ -122,10 +162,6 @@ class RobotSolo(BaseStrategy):
 
         if not side:
             return self.decline("the robot sees no direction")
-        floor = float(self.params.get("min_confidence") or 0.0)
-        if confidence < floor:
-            return self.decline("below the robot's confidence floor",
-                                f"{confidence:.2f} < {floor:.2f}")
 
         frame = candles_to_frame(ctx.candles)
         if len(frame) < 60:
@@ -135,14 +171,89 @@ class RobotSolo(BaseStrategy):
         if price <= 0 or atr_now <= 0:
             return self.decline("no usable price or volatility on this bar")
 
+        # --- how much of the read is actually behind this direction ----
+        #
+        # ai["confidence_why"]["agreement"] is the share of the reads
+        # the engine already collected - the candle pattern, the EMA
+        # spread, MACD, DI, RSI and any strategy votes - that point the
+        # same way as the model. The model being 60% sure while four of
+        # six reads disagree is not a 60% setup, and the number was
+        # sitting there unused.
+        why = ai.get("confidence_why") if isinstance(ai.get("confidence_why"), dict) else {}
+        agreement = float(why.get("agreement") or 0.0)
+        min_agree = float(self.params.get("min_agreement") or 0.0)
+        if why and agreement and agreement < min_agree:
+            return self.decline("the reads behind the direction disagree",
+                                f"{agreement:.0%} agree, needs {min_agree:.0%}")
+
+        # The floor, raised when the market is ranging. A model trained
+        # on a trending stretch is at its least reliable in chop, and
+        # chop is where its small edge is eaten by the spread.
+        floor = float(self.params.get("min_confidence") or 0.0)
+        regime = ai.get("regime_obj") if isinstance(ai.get("regime_obj"), dict) else ai.get("regime")
+        regime_name = str((regime or {}).get("name") if isinstance(regime, dict) else (regime or "")).lower()
+        choppy = bool(self.params.get("avoid_chop", True)) and (
+            "chop" in regime_name or "range" in regime_name
+        )
+        if choppy:
+            floor += float(self.params.get("chop_extra") or 0.0)
+        if confidence < floor:
+            return self.decline(
+                "below the robot's confidence floor" + (" for a ranging market" if choppy else ""),
+                f"{confidence:.2f} < {floor:.2f}")
+
+        # --- is this market worth trading right now --------------------
+        if not volatility_ok(
+            frame,
+            float(self.params.get("min_atr_pct") or 0.0),
+            float(self.params.get("max_atr_pct") or 1.0),
+        ):
+            return self.decline("the market is too quiet or too wild to trade")
+
+        # --- the slower chart ------------------------------------------
+        bias, strength = htf_bias(frame, int(self.params.get("htf_factor") or 4))
+        want = "bull" if side == "buy" else "bear"
+        if (bool(self.params.get("require_htf", True))
+                and bias not in {"neutral", want}
+                and strength >= float(self.params.get("htf_min_strength") or 0.0)):
+            return self.decline("the slower chart is against this direction",
+                                f"higher timeframe {bias} at {strength:.2f}")
+
+        # --- not at the end of a vertical move -------------------------
+        #
+        # With one exception, and it matters: in a trend that the slower
+        # chart confirms, a high RSI is strength, not exhaustion.
+        # Refusing every reading above the limit would make the robot
+        # sit out precisely the runs it is supposed to be in, and sell
+        # them short on the way up. The check is for the move that has
+        # gone vertical with nothing behind it.
+        limit = float(self.params.get("rsi_exhaustion") or 0.0)
+        trend_backed = bias == want and strength >= 0.4
+        if limit > 0 and not trend_backed and not not_exhausted(
+            side, rsi_value(frame), limit, 100.0 - limit,
+        ):
+            return self.decline("the move is exhausted here")
+
         self.accepted()
+        # Let the target run when the trend is behind it, and keep it
+        # short when nothing is. Efficiency is how much of the last ten
+        # bars' travel went one way: a market grinding sideways gives
+        # back a stretched target, a market in a run does not.
+        boost = 1.0
+        if bias == want and strength >= 0.4 and efficiency(frame) >= 0.35:
+            boost = float(self.params.get("trend_tp_boost") or 1.0)
         sl, tp = risk_levels(
             side,
             price,
             atr_now,
             float(self.params["sl_atr"]),
-            float(self.params["tp_atr"]),
-            float(self.params.get("min_rr") or 1.3),
+            float(self.params["tp_atr"]) * boost,
+            # The reward-to-risk floor is stretched by the same factor.
+            # Stretching only the ATR target would often change
+            # nothing: risk_levels takes whichever of the two is
+            # larger, and on a structure-placed stop that is usually
+            # the RR floor.
+            float(self.params.get("min_rr") or 1.3) * boost,
             swing_levels(frame, 20),
             buffer_atr=float(self.params.get("stop_buffer_atr", 0.15) or 0.0),
             floor=float(self.params.get("stop_floor", 0.6) or 0.6),
@@ -156,7 +267,18 @@ class RobotSolo(BaseStrategy):
             tp=tp,
             price=price,
             confidence=confidence,
-            reason=f"the robot's own read: {direction} at {confidence:.2f}",
+            reason=(f"the robot's own read: {direction} at {confidence:.2f}"
+                    + (f", {agreement:.0%} of its reads agree" if agreement else "")
+                    + (f", {bias} on the slower chart" if bias == want else "")),
             comment="AURION robot",
-            extra={"atr": atr_now, "entry": price, "setup": "robot"},
+            extra={
+                "atr": atr_now,
+                "entry": price,
+                "setup": "robot",
+                "agreement": round(agreement, 3),
+                "htf": bias,
+                "htf_strength": round(strength, 3),
+                "regime": regime_name,
+                "tp_boost": boost,
+            },
         )

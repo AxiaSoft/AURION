@@ -4197,7 +4197,9 @@ class Trader:
         conf = float(ai.get("confidence") or 0)
         direction = str(ai.get("direction") or ai.get("display_direction") or "neutral")
         try:
-            edge = float((self.ai.models.metrics or {}).get("edge") or 0)
+            edge = float((self.ai.model_for(
+                symbol, getattr(self, "active_timeframe", "") or "",
+            ).metrics or {}).get("edge") or 0)
         except Exception:
             edge = 0.0
         if ai.get("ready"):
@@ -5185,20 +5187,67 @@ class Trader:
             self._sync_book_meta()
             await self.bus.publish("strategy", self.strategy_meta)
             return
-        sides = set()
-        for _, signal in entries:
+        # Who wants which side, and how much each opinion is worth.
+        #
+        # This used to be a set: two enabled strategies pointing
+        # opposite ways meant NOBODY traded, however lopsided the
+        # disagreement was. A desk running four strategies lost every
+        # entry from the three that agreed because the fourth - often
+        # the one with the worst record - had an opinion. That is not
+        # caution, it is the newest or weakest strategy holding a veto
+        # over the rest of the book.
+        #
+        # Each side is now weighted by what the opinion is actually
+        # worth: the strategy's own confidence, and its recent record
+        # through discipline.form_for (size_factor, which is already
+        # the number this desk uses to trust a strategy with money). A
+        # side wins only when it is clearly ahead; a close call is
+        # still no entry, because that genuinely is an unclear market.
+        weights: dict[str, float] = {}
+        by_side: dict[str, list[tuple[str, Any]]] = {}
+        for name, signal in entries:
             action, _ = self._signal_bits(signal)
             side = action if action in {"buy", "sell"} else "buy"
             if hasattr(signal, "side") and getattr(signal, "side", None):
                 side = str(signal.side)
             elif isinstance(signal, dict) and signal.get("side"):
                 side = str(signal.get("side"))
-            sides.add(side)
-        if len(sides) > 1:
-            await self.journal("warning", "disagree", "Enabled strategies disagreed on side - no entry")
-            self._sync_book_meta()
-            await self.bus.publish("strategy", self.strategy_meta)
-            return
+            conf = 0.0
+            try:
+                conf = float(getattr(signal, "confidence", None)
+                             or (signal.get("confidence") if isinstance(signal, dict) else 0) or 0)
+            except (TypeError, ValueError):
+                conf = 0.0
+            form = self._strategy_form(name)
+            trust = float(form.get("size_factor") or 1.0)
+            # A strategy that gives no confidence is not silenced: it
+            # votes at the floor rather than at zero.
+            weights[side] = weights.get(side, 0.0) + max(0.25, min(1.0, conf or 0.5)) * max(0.1, trust)
+            by_side.setdefault(side, []).append((name, signal))
+        if len(by_side) > 1:
+            ranked = sorted(weights.items(), key=lambda kv: -kv[1])
+            (top_side, top_w), (_, next_w) = ranked[0], ranked[1]
+            # Clearly ahead means half as much again. Anything closer
+            # is a market the book does not agree about.
+            if top_w < next_w * 1.5:
+                await self.journal(
+                    "warning", "disagree",
+                    "Enabled strategies disagreed on side and neither case is clearly "
+                    f"stronger ({', '.join(f'{k} {v:.2f}' for k, v in ranked)}) - no entry",
+                    extra={"weights": {k: round(v, 3) for k, v in weights.items()}},
+                )
+                self._sync_book_meta()
+                await self.bus.publish("strategy", self.strategy_meta)
+                return
+            losers = [n for side, rows in by_side.items() if side != top_side for n, _ in rows]
+            entries = by_side[top_side]
+            await self.journal(
+                "info", "disagree",
+                f"Book split - trading the {top_side} case "
+                f"({', '.join(n for n, _ in entries)}) over {', '.join(losers)}: "
+                f"{top_w:.2f} against {next_w:.2f} on confidence and recent form",
+                extra={"side": top_side, "weights": {k: round(v, 3) for k, v in weights.items()}},
+            )
         # Every agreeing strategy gets a chance, up to the configured ceiling.
         for name, signal in entries:
             if self.free_slots(ctx.symbol) <= 0:
@@ -7789,7 +7838,12 @@ class Trader:
                 await asyncio.to_thread(self.ai.infer, bars, symbol, timeframe)
             except Exception:
                 log.exception("AI infer failed")
-            if not self.ai.models.ready and len(bars) >= int(load()["ai"]["min_bars_to_train"]):
+            # This market's own model, not whichever one was trained
+            # last: with one model per symbol and timeframe, asking the
+            # wrong one here means a chart that is ready never trains,
+            # or one that is not never stops.
+            if (not self.ai.model_for(symbol, timeframe).ready
+                    and len(bars) >= int(load()["ai"]["min_bars_to_train"])):
                 asyncio.create_task(self._bg_train(bars, symbol, timeframe), name=f"aurion-train-{symbol}")
         # The OTHER timeframes of the same instrument, fetched behind
         # this one.

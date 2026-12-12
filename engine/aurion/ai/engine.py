@@ -65,12 +65,36 @@ def _labels_from_frame(frame, horizon: int = HORIZON) -> tuple[np.ndarray, slice
 
 
 class AIEngine:
+    #: How many per-market models are kept in memory at once. A desk
+    #: with more charts than this still works - the least recently used
+    #: model is dropped and re-read from disk when that chart speaks
+    #: again - it just pays a file read for it.
+    MAX_MODELS = 12
+
     def __init__(self) -> None:
         cfg = load()
         directory = abspath(cfg["ai"]["model_dir"])
         if not directory.is_absolute():
             directory = ROOT / directory
-        self.models = LiveModels(directory)
+        self.directory = directory
+        # One model per market, not one model for all of them.
+        #
+        # This was the quietest fault in the product. There was a single
+        # live.joblib: every closed bar on every attached chart trained
+        # it, and every read of it was answered by whatever had trained
+        # last. Two charts open - gold on M15 and EURUSD on M5 - and the
+        # robot was asking a model trained on EURUSD what gold was about
+        # to do, with a confidence measured on EURUSD's holdout. Nothing
+        # reported it, because each individual train and each individual
+        # read was perfectly well formed; only the pairing was wrong.
+        #
+        # Markets do not share a scale, a volatility or a session, and
+        # the features are not normalised across them, so this was not
+        # "one model generalising" - it was one model being overwritten
+        # several times a minute.
+        self._pool: dict[str, LiveModels] = {}
+        self._pinned = False
+        self._models = LiveModels(directory)
         self.last: dict[str, Any] = self._idle()
         # Latest AI state per chart (symbol) so multi-chart desks can show each
         # symbol's direction independently, not just whoever inferred last.
@@ -78,6 +102,57 @@ class AIEngine:
         self.bars_since_train = 0
         self.enabled = bool(cfg["ai"].get("enabled", True))
         self.activity: deque[dict[str, Any]] = deque(maxlen=80)
+
+    # ``models`` stays a plain attribute from the outside: the backtest
+    # assigns a throwaway LiveModels to it (Backtester._scratch_brain)
+    # and that assignment has to keep working and has to stick - a
+    # replay must never be routed back to the desk's real models.
+    @property
+    def models(self) -> LiveModels:
+        return self._models
+
+    @models.setter
+    def models(self, value: LiveModels) -> None:
+        self._models = value
+        self._pinned = True
+        self._pool.clear()
+
+    @staticmethod
+    def _market_key(symbol: str, timeframe: str) -> str:
+        """One model per symbol and timeframe, as a safe file name.
+
+        The timeframe is part of it on purpose: the label looks six bars
+        ahead, and six bars of M1 and six bars of H1 are different
+        questions about a different horizon.
+        """
+        raw = f"{str(symbol or '').strip().upper()}-{str(timeframe or '').strip().upper()}"
+        safe = "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in raw).strip("_-")
+        return safe or "live"
+
+    def model_for(self, symbol: str, timeframe: str) -> LiveModels:
+        """The model that speaks for this market, loaded on first use."""
+        if self._pinned:
+            return self._models
+        key = self._market_key(symbol, timeframe)
+        found = self._pool.get(key)
+        if found is None:
+            found = LiveModels(
+                self.directory / "markets",
+                name=key,
+                # Until this market has been trained once it answers with
+                # the general model rather than refusing - see
+                # LiveModels.load.
+                warm_from=self.directory / "live.joblib",
+            )
+            self._pool[key] = found
+        else:
+            # Touch it, so MAX_MODELS drops the coldest chart and not
+            # the one being traded.
+            self._pool[key] = self._pool.pop(key)
+        while len(self._pool) > self.MAX_MODELS:
+            self._pool.pop(next(iter(self._pool)))
+        self._models = found
+        return found
 
     def _idle(self) -> dict[str, Any]:
         return {
@@ -173,6 +248,7 @@ class AIEngine:
 
     def train(self, rows: list[dict[str, Any]], symbol: str, timeframe: str) -> dict[str, Any]:
         cfg = load()
+        self.model_for(symbol, timeframe)
         minimum = int(cfg["ai"].get("min_bars_to_train") or 160)
         frame = build_feature_frame(rows)
         feature_min = max(80, minimum - 50)
@@ -234,6 +310,7 @@ class AIEngine:
         instead of making us rebuild the frame from scratch, which is
         what made a replay quadratic in the number of bars.
         """
+        self.model_for(symbol, timeframe)
         if not rows:
             idle = self._idle()
             idle["symbol"] = symbol
@@ -372,6 +449,10 @@ class AIEngine:
             "reason": "; ".join(reason_parts),
             "samples": self.models.samples,
             "updated": self.models.updated,
+            # Which model answered. With one model per market this is
+            # the difference between "the robot has learned gold" and
+            # "something has been trained lately".
+            "model": str(getattr(self.models, "name", "live")),
             "edge": round(float(getattr(self.models, "edge", 0.0) or 0.0), 4),
             "metrics": dict(self.models.metrics or {}),
             "symbol": symbol,
@@ -410,6 +491,7 @@ class AIEngine:
 
     def on_closed_bar(self, rows: list[dict[str, Any]], symbol: str, timeframe: str) -> dict[str, Any]:
         cfg = load()
+        self.model_for(symbol, timeframe)
         state = self.infer(rows, symbol, timeframe)
         self.bars_since_train += 1
         need = int(cfg["ai"].get("min_bars_to_train") or 160)
