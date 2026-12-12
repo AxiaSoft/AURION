@@ -5383,8 +5383,24 @@ class Trader:
         Auto used to mean "whatever volume the strategy named", and
         every built-in names 0.10, so auto was a constant: a setup the
         robot barely liked was staked exactly as heavily as one it was
-        certain of. A signal that reports no confidence at all is not
-        sized on a guess - it keeps the volume it asked for.
+        certain of.
+
+        A signal that reports no confidence keeps the volume it asked
+        for - unless it asked for none either, in which case the robot
+        sizes it. Reported, and it stopped custom strategies trading
+        for real: every built-in fills in both fields, so a signal
+        carrying neither had never been tried. A hand-written strategy
+        usually returns just an action and a reason, the entry path
+        reached the broker with volume 0, and the order came back
+        "Order has no volume". Nothing was wrong with the strategy; it
+        simply had no opinion about size, which is the robot's job
+        anyway - automatic money management exists to answer exactly
+        that question.
+
+        The size then comes from the robot's own conviction in this
+        setup (risk.signal_conviction, the same read automatic money
+        management prices the risk with), and the money rule still
+        cuts it to fit the cap afterwards.
         """
         if str(getattr(self, "volume_mode", "auto")) == "manual":
             try:
@@ -5399,7 +5415,17 @@ class Trader:
             conf = 0.0
         if conf > 0:
             return auto_lot(conf, self._equity_now())
-        return payload.get("volume")
+        asked = payload.get("volume")
+        try:
+            named = float(asked or 0)
+        except (TypeError, ValueError):
+            named = 0.0
+        if named > 0:
+            return asked
+        # Neither a confidence nor a size: the robot decides, rather
+        # than sending an order the broker will refuse.
+        return auto_lot(self._conviction_for(str(payload.get("symbol") or "")),
+                        self._equity_now())
 
     async def _blocked(
         self,
