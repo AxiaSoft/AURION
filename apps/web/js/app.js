@@ -6466,6 +6466,7 @@ function patchLive() {
     if (psub) psub.textContent = I18N.t(propOn ? "risk.prop_on" : "risk.prop_off");
     const rfLive = S.snap?.strategy?.risk_free || {};
     paintSwitch($("st-rf"), rfLive.enabled);
+    paintSwitch($("st-rf-halves"), rfLive.halves !== false);
     const rfSteps = $("st-rf-steps");
     if (rfSteps && document.activeElement !== rfSteps) {
       rfSteps.value = rfLive.steps ?? 3;
@@ -6473,6 +6474,22 @@ function patchLive() {
       if (n) n.textContent = String(rfSteps.value);
       const ladder = $("st-rf-ladder");
       if (ladder) ladder.innerHTML = rfLadderHtml(rfLive);
+    }
+
+    const tpLive = S.snap?.strategy?.profit_close || {};
+    paintSwitch($("st-tp"), tpLive.enabled);
+    const tpMode = $("st-tp-mode");
+    if (tpMode && document.activeElement !== tpMode) tpMode.value = tpLive.mode || "tp";
+    paintSwitch($("st-tp-halves"), tpLive.halves !== false);
+    const tpTarget = $("st-tp-target");
+    if (tpTarget && document.activeElement !== tpTarget) {
+      tpApplyMode(tpLive.mode || "tp", tpLive.target, tpLive);
+    }
+    const tpGive = $("st-tp-give");
+    if (tpGive && document.activeElement !== tpGive) {
+      tpGive.value = tpLive.giveback ?? 35;
+      const gn = $("st-tp-give-n");
+      if (gn) gn.textContent = `${Math.round(+tpGive.value)}%`;
     }
 
     const dgLive = S.snap?.strategy?.danger_guard || {};
@@ -7224,6 +7241,92 @@ function paintLotEverywhere(v) {
  * named: reaching TP1 locks the entry, TP2 locks TP1, and so on. Same
  * arithmetic as runtime/stops.py, just said out loud.
  */
+/** The ladder the profit target sits on, nearest rung first. */
+function tpRungs(tp) {
+  const rungs = (tp && tp.rungs) || [];
+  if (rungs.length) return rungs;
+  // The engine always sends them; this is only for the first paint,
+  // before any snapshot has arrived.
+  const steps = Math.max(1, Math.min(5, +(tp && tp.steps) || 3));
+  const halves = !tp || tp.halves !== false;
+  const out = [];
+  const last = halves ? steps * 2 : steps;
+  for (let k = 1; k <= last; k += 1) {
+    const n = halves ? k / 2 : k;
+    out.push({ step: n, label: `TP${n}`, fraction: n / steps });
+  }
+  return out;
+}
+
+/** Which rung a share of the way to the target lands on, by index. */
+function tpRungIndex(tp) {
+  const rungs = tpRungs(tp);
+  const want = Number((tp && tp.target) ?? 0.8);
+  let best = rungs.length - 1;
+  let gap = Infinity;
+  rungs.forEach((r, i) => {
+    const d = Math.abs(Number(r.fraction) - want);
+    if (d < gap) { gap = d; best = i; }
+  });
+  return Math.max(0, best);
+}
+
+/** The target, written the way the chosen mode means it.
+ *
+ * In take-profit mode that is the rung's own name - TP1, TP1.5 - with
+ * the share in brackets, because "close at TP1.5" is the instruction
+ * the trader actually gives and "50%" is only its measurement. */
+function tpTargetLabel(tp) {
+  const value = Number((tp && tp.target) ?? 0.8);
+  if (tp && tp.mode === "r") return `${value.toFixed(2)}R`;
+  const rung = tpRungs(tp)[tpRungIndex(tp)];
+  const pct = `${Math.round(value * 100)}%`;
+  return rung ? `${String(rung.label).toUpperCase()} · ${pct}` : pct;
+}
+
+/** Re-range the target control for the chosen mode and relabel it.
+ *
+ * Two different questions on one slider. A multiple of risk is a
+ * number on a scale, 0.25R to 10R. A share of the take-profit is not:
+ * it is a choice between named rungs - TP0.5, TP1, TP1.5 - so there
+ * the slider walks the ladder and the value it posts is that rung's
+ * share. Letting it pick 0.47 would produce an exit nobody could name
+ * in the journal or in the backtest report. */
+function tpApplyMode(mode, target, tpState) {
+  const slider = $("st-tp-target");
+  if (!slider) return;
+  const isR = mode === "r";
+  const tp = { ...(tpState || S.snap?.strategy?.profit_close || {}), mode };
+  if (target !== undefined && target !== null) tp.target = target;
+  if (isR) {
+    slider.min = "0.25";
+    slider.max = "10";
+    slider.step = "0.25";
+    slider.dataset.rungs = "";
+    slider.value = String(tp.target ?? 1.5);
+  } else {
+    const rungs = tpRungs(tp);
+    slider.min = "0";
+    slider.max = String(Math.max(0, rungs.length - 1));
+    slider.step = "1";
+    slider.dataset.rungs = JSON.stringify(rungs.map((r) => Number(r.fraction)));
+    slider.value = String(tpRungIndex(tp));
+  }
+  const n = $("st-tp-target-n");
+  if (n) n.textContent = tpTargetLabel({ ...tp, target: tpSliderShare(mode) });
+}
+
+/** What the slider currently means, as a value the engine accepts. */
+function tpSliderShare(mode) {
+  const slider = $("st-tp-target");
+  if (!slider) return 0.8;
+  if (mode === "r") return +slider.value;
+  let grid = [];
+  try { grid = JSON.parse(slider.dataset.rungs || "[]"); } catch { grid = []; }
+  const i = Math.max(0, Math.min(grid.length - 1, Math.round(+slider.value)));
+  return grid.length ? grid[i] : +slider.value;
+}
+
 function rfLadderHtml(rf) {
   const rungs = (rf && rf.rungs) || [];
   if (!rungs.length) return "";
@@ -9566,6 +9669,7 @@ function robotPanelHtml() {
   const propOn = (S.snap?.prop || {}).enabled !== false;
   const dg = st.danger_guard || {};
   const rf = st.risk_free || {};
+  const tp = st.profit_close || {};
   const money = st.money || {};
   const auto = Boolean(st.auto_trade);
 
@@ -9703,8 +9807,61 @@ function robotPanelHtml() {
           <input id="st-rf-steps" type="range" step="1" min="1" max="5" value="${rf.steps ?? 3}"
                  aria-label="${esc(I18N.t("strategies.rf_steps"))}" />
         </div>
+        ${switchRow({
+          id: "st-rf-halves",
+          title: I18N.t("strategies.rf_halves"),
+          sub: I18N.t("strategies.rf_halves_help"),
+          on: rf.halves !== false,
+        })}
         <div id="st-rf-ladder" class="rf-ladder">${rfLadderHtml(rf)}</div>
         <p class="sub">${I18N.t("strategies.rf_ladder_help")}</p>
+      </div>
+
+      <!-- Automatic profit taking.
+           Asked for in these words: "make the robot take as much
+           profit as it can and close the trade automatically, and let
+           me say how much of the take-profit to take, and let the
+           whole thing be switched off". Three controls, because that
+           sentence has three parts: the switch, where to get out, and
+           how much of the best profit may be handed back before the
+           robot stops waiting. -->
+      <div class="card" id="st-tp-card">
+        ${switchRow({
+          id: "st-tp",
+          title: I18N.t("strategies.tp_title"),
+          sub: I18N.t("strategies.tp_help"),
+          subId: "st-tp-sub",
+          on: tp.enabled,
+        })}
+        <label class="field">
+          <span>${I18N.t("strategies.tp_mode")}</span>
+          <select class="ctrl" id="st-tp-mode">
+            <option value="tp"${(tp.mode || "tp") === "tp" ? " selected" : ""}>${esc(I18N.t("strategies.tp_mode_tp"))}</option>
+            <option value="r"${tp.mode === "r" ? " selected" : ""}>${esc(I18N.t("strategies.tp_mode_r"))}</option>
+          </select>
+        </label>
+        <div class="field conf-field">
+          <span class="conf-head">${I18N.t("strategies.tp_target")}<b class="mono conf-pct" id="st-tp-target-n">${tpTargetLabel(tp)}</b></span>
+          <input id="st-tp-target" type="range"
+                 step="${(tp.mode || "tp") === "tp" ? "1" : "0.25"}"
+                 min="${(tp.mode || "tp") === "tp" ? "0" : "0.25"}"
+                 max="${(tp.mode || "tp") === "tp" ? Math.max(0, tpRungs(tp).length - 1) : "10"}"
+                 data-rungs="${(tp.mode || "tp") === "tp" ? esc(JSON.stringify(tpRungs(tp).map((r) => Number(r.fraction)))) : ""}"
+                 value="${(tp.mode || "tp") === "tp" ? tpRungIndex(tp) : (tp.target ?? 1.5)}"
+                 aria-label="${esc(I18N.t("strategies.tp_target"))}" />
+        </div>
+        ${switchRow({
+          id: "st-tp-halves",
+          title: I18N.t("strategies.tp_halves"),
+          sub: I18N.t("strategies.tp_halves_help"),
+          on: tp.halves !== false,
+        })}
+        <div class="field conf-field">
+          <span class="conf-head">${I18N.t("strategies.tp_giveback")}<b class="mono conf-pct" id="st-tp-give-n">${Math.round(tp.giveback ?? 35)}%</b></span>
+          <input id="st-tp-give" type="range" step="5" min="0" max="90" value="${tp.giveback ?? 35}"
+                 aria-label="${esc(I18N.t("strategies.tp_giveback"))}" />
+        </div>
+        <p class="sub">${I18N.t("strategies.tp_giveback_help")}</p>
       </div>
 
       <div class="card">
@@ -16228,6 +16385,106 @@ function bindRobotPanel() {
       delete rfSw.dataset.busy;
     }
   };
+  // Automatic profit taking. The switch posts on click; the two
+  // sliders and the mode posts on change, so dragging does not fire a
+  // request per pixel.
+  const tpSw = $("st-tp");
+  if (tpSw) tpSw.onclick = async () => {
+    if (tpSw.disabled || tpSw.dataset.busy) return;
+    tpSw.dataset.busy = "1";
+    const on = !tpSw.classList.contains("on");
+    paintSwitch(tpSw, on);
+    try {
+      const r = await API.post("/api/profit_close", { enabled: on });
+      if (!r.ok) {
+        paintSwitch(tpSw, !on);
+        toast(errText(r));
+        return;
+      }
+      toast(I18N.t(on ? "strategies.tp_on" : "strategies.tp_off"));
+      await reloadSettings();
+    } finally {
+      delete tpSw.dataset.busy;
+    }
+  };
+  const tpMode = $("st-tp-mode");
+  if (tpMode) tpMode.addEventListener("change", async () => {
+    // Switching the scale has to carry a target that is legal on the
+    // new scale, or the engine would clamp a 0.8 share into 0.8R.
+    const mode = tpMode.value === "r" ? "r" : "tp";
+    const target = mode === "r" ? 1.5 : 0.8;
+    tpApplyMode(mode, target);
+    const r = await API.post("/api/profit_close", { mode, target });
+    if (!r.ok) toast(errText(r));
+    await reloadSettings();
+  });
+  const tpTarget = $("st-tp-target");
+  if (tpTarget) {
+    tpTarget.addEventListener("input", () => {
+      const mode = $("st-tp-mode")?.value || "tp";
+      const n = $("st-tp-target-n");
+      if (n) n.textContent = tpTargetLabel({ ...(S.snap?.strategy?.profit_close || {}), mode, target: tpSliderShare(mode) });
+    });
+    tpTarget.addEventListener("change", async () => {
+      const mode = $("st-tp-mode")?.value || "tp";
+      const r = await API.post("/api/profit_close", { target: tpSliderShare(mode) });
+      if (!r.ok) toast(errText(r));
+      await reloadSettings();
+    });
+  }
+  // The half-rungs, on both rules. Same question in both cards -
+  // "does TP1.5 count as a place to act" - and the trader may want it
+  // for the stop without wanting it for the exit, so they are two
+  // settings rather than one shared flag.
+  const tpHalves = $("st-tp-halves");
+  if (tpHalves) tpHalves.onclick = async () => {
+    if (tpHalves.dataset.busy) return;
+    tpHalves.dataset.busy = "1";
+    const on = !tpHalves.classList.contains("on");
+    paintSwitch(tpHalves, on);
+    try {
+      const r = await API.post("/api/profit_close", { halves: on });
+      if (!r.ok) {
+        paintSwitch(tpHalves, !on);
+        toast(errText(r));
+        return;
+      }
+      await reloadSettings();
+    } finally {
+      delete tpHalves.dataset.busy;
+    }
+  };
+  const rfHalves = $("st-rf-halves");
+  if (rfHalves) rfHalves.onclick = async () => {
+    if (rfHalves.dataset.busy) return;
+    rfHalves.dataset.busy = "1";
+    const on = !rfHalves.classList.contains("on");
+    paintSwitch(rfHalves, on);
+    try {
+      const r = await API.post("/api/risk_free", { halves: on });
+      if (!r.ok) {
+        paintSwitch(rfHalves, !on);
+        toast(errText(r));
+        return;
+      }
+      await reloadSettings();
+    } finally {
+      delete rfHalves.dataset.busy;
+    }
+  };
+  const tpGive = $("st-tp-give");
+  if (tpGive) {
+    tpGive.addEventListener("input", () => {
+      const n = $("st-tp-give-n");
+      if (n) n.textContent = `${Math.round(+tpGive.value)}%`;
+    });
+    tpGive.addEventListener("change", async () => {
+      const r = await API.post("/api/profit_close", { giveback: +tpGive.value });
+      if (!r.ok) toast(errText(r));
+      await reloadSettings();
+    });
+  }
+
   const rfSteps = $("st-rf-steps");
   if (rfSteps) {
     const n = $("st-rf-steps-n");
@@ -16238,14 +16495,23 @@ function bindRobotPanel() {
       const ladder = $("st-rf-ladder");
       const steps = Math.max(1, Math.min(5, +rfSteps.value || 3));
       if (ladder) {
+        // Drawn with the halves when the halves are on, or the
+        // preview under the slider would promise three moves where
+        // the engine will make six.
+        const halves = $("st-rf-halves")?.classList.contains("on") !== false;
+        const gap = halves ? 0.5 : 1;
+        const count = halves ? steps * 2 : steps;
         ladder.innerHTML = rfLadderHtml({
           steps,
-          rungs: Array.from({ length: steps }, (_, i) => ({
-            step: i + 1,
-            label: `TP${i + 1}`,
-            moves_to: i === 0 ? "entry" : `TP${i}`,
-            fraction: (i + 1) / steps,
-          })),
+          rungs: Array.from({ length: count }, (_, i) => {
+            const n = (i + 1) * gap;
+            return {
+              step: n,
+              label: `TP${n}`,
+              moves_to: n <= gap ? "entry" : `TP${n - gap}`,
+              fraction: n / steps,
+            };
+          }),
         });
       }
     });

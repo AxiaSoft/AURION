@@ -111,12 +111,40 @@ def breakeven_target(
     return None
 
 
-def ladder_milestones(entry: float, take_profit: float, steps: int = 3) -> list[float]:
+def ladder_steps(steps: int = 3, halves: bool = False) -> list[float]:
+    """The rung numbers, nearest first: 1, 2, 3 - or 0.5, 1, 1.5, ...
+
+    Asked for as "count the half-TPs too". A three-rung ladder moves the
+    stop three times on the whole way to the target, and on a trade that
+    runs a long way between rungs that is a lot of open profit sitting
+    unprotected. The halves put a rung between every pair of rungs - six
+    moves instead of three - without changing what any of the named
+    levels mean: TP1 is still a third of the way, TP0.5 is simply the
+    point halfway to it.
+    """
+    steps = int(steps or 0)
+    if steps < 1:
+        return []
+    if not halves:
+        return [float(i) for i in range(1, steps + 1)]
+    return [i / 2 for i in range(1, steps * 2 + 1)]
+
+
+def rung_label(step: float) -> str:
+    """A rung as the desk and the journal name it: TP1, TP1.5."""
+    step = _f(step)
+    return f"TP{step:g}" if step % 1 else f"TP{int(step)}"
+
+
+def ladder_milestones(
+    entry: float, take_profit: float, steps: int = 3, halves: bool = False,
+) -> list[float]:
     """The prices on the way to the target, nearest first.
 
     With a target and three steps these are a third, two thirds and the
     target itself. They are the rungs the stop climbs: reaching one locks
-    in the one below it.
+    in the one below it. With ``halves`` the points between them count
+    as rungs as well.
     """
     entry, take_profit = _f(entry), _f(take_profit)
     steps = int(steps or 0)
@@ -125,7 +153,7 @@ def ladder_milestones(entry: float, take_profit: float, steps: int = 3) -> list[
     span = take_profit - entry
     if span == 0:
         return []
-    return [entry + span * (i / steps) for i in range(1, steps + 1)]
+    return [entry + span * (n / steps) for n in ladder_steps(steps, halves)]
 
 
 def ladder_target(
@@ -135,9 +163,10 @@ def ladder_target(
     price: float,
     *,
     steps: int = 3,
+    halves: bool = False,
     lock_points: float = 0.0,
     spread: float = 0.0,
-) -> tuple[float, int] | None:
+) -> tuple[float, float] | None:
     """Stop that ratchets up a rung each time profit reaches the next one.
 
     A single break-even rule protects the trade but not the profit: once
@@ -148,7 +177,7 @@ def ladder_target(
         reaching rung 2  ->  stop to rung 1
         reaching rung 3  ->  stop to rung 2
 
-    Returns (stop, rung reached) or None when no rung has been reached
+    Returns (stop, rung number reached) or None when no rung has been reached
     yet. The stop is never returned on the wrong side of the market: a
     rung that has only just been touched can sit at the current price,
     and asking the broker for that is a rejection, not a protection.
@@ -160,7 +189,8 @@ def ladder_target(
     if entry <= 0 or price <= 0:
         return None
 
-    rungs = ladder_milestones(entry, take_profit, steps)
+    rungs = ladder_milestones(entry, take_profit, steps, halves)
+    numbers = ladder_steps(steps, halves)
     if not rungs:
         return None
 
@@ -186,12 +216,17 @@ def ladder_target(
 
     # One rung below the one just reached; the first rung locks the entry.
     target = entry + (lock if side == "buy" else -lock) if reached == 1 else rungs[reached - 2]
+    # Reported as the rung's NUMBER, not its position in the list, so
+    # that "reached TP1.5" says the same thing whether or not the halves
+    # are counted. The second element used to be an index and happened
+    # to equal the number; with halves it no longer does.
+    number = numbers[reached - 1]
 
     if side == "buy" and target >= price:
         return None
     if side == "sell" and target <= price:
         return None
-    return target, reached
+    return target, number
 
 
 def trailing_target(side: str, price: float, distance_points: float) -> float | None:

@@ -306,9 +306,10 @@ check(
      silently renders blank, which is exactly the failure being fixed. */
   const trader = read("engine/aurion/runtime/trader.py");
   check(
-    "the engine labels each rung TP1, TP2 … and says where the stop goes",
-    /"label":\s*f"TP\{i\}"/.test(trader) && /"moves_to":\s*"entry" if i == 1 else f"TP\{i - 1\}"/.test(trader),
-    "snapshot contract intact"
+    "the engine labels each rung TP1, TP1.5 … and says where the stop goes",
+    /"label":\s*rung_label\(n\)/.test(trader)
+      && /"moves_to":\s*"entry" if n <= gap else rung_label\(n - gap\)/.test(trader),
+    "snapshot contract intact, halves included"
   );
   check(
     "the desk posts the ladder step count to the route the proxy forwards",

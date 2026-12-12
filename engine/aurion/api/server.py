@@ -473,6 +473,11 @@ async def timezone_save(body: dict[str, Any] | None = None) -> dict[str, Any]:
     return await trader.set_timezone(body or {})
 
 
+@app.post("/v1/profit_close")
+async def profit_close_save(body: dict[str, Any] | None = None) -> dict[str, Any]:
+    return await trader.set_profit_close(body or {})
+
+
 @app.post("/v1/risk_free")
 async def risk_free_save(body: dict[str, Any] | None = None) -> dict[str, Any]:
     return await trader.set_risk_free(body or {})
