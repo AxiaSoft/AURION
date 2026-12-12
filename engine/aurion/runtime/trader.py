@@ -43,7 +43,7 @@ from .risk import (
 )
 from . import profit as profit_rule
 from .sizing import auto_lot
-from .stops import ladder_target, resolve_stop, resolve_stop_r
+from .stops import ladder_steps, ladder_target, resolve_stop, resolve_stop_r, rung_label
 from ..ai.engine import AIEngine
 from ..backtest.engine import Backtester
 from ..config import ROOT, load, merge, save
@@ -496,6 +496,10 @@ class Trader:
         # back; these walk the stop up a rung at a time behind price.
         self.risk_free_ladder = True
         self.risk_free_steps = 3
+        # Count the points between the rungs as rungs too - TP0.5,
+        # TP1.5 - so the stop climbs twice as often on a trade that
+        # runs. Asked for in those words: "the half-TPs should count".
+        self.risk_free_halves = True
         # Which rule last moved each position's stop, so "this trade is
         # now risk free" is journalled once rather than on every tick.
         self._stop_note: dict[int, str] = {}
@@ -2604,6 +2608,7 @@ class Trader:
                     float(pos.tp or 0),
                     close_px,
                     steps=int(getattr(self, "risk_free_steps", 3) or 3),
+                    halves=bool(getattr(self, "risk_free_halves", True)),
                     lock_points=lock,
                     spread=spread,
                 )
@@ -2620,14 +2625,20 @@ class Trader:
                 )
                 if not better:
                     continue
-                note = f"ladder{rung}"
+                note = f"ladder{rung:g}"
                 if self._stop_note.get(pos.ticket) != note:
                     self._stop_note[pos.ticket] = note
+                    # The rung below is wherever the stop actually went:
+                    # with the halves counted that is half a rung back,
+                    # not a whole one, and the line must say the level
+                    # the trader can see on the chart.
+                    step = 0.5 if getattr(self, "risk_free_halves", True) else 1.0
+                    behind = "break-even" if rung <= step else rung_label(rung - step)
                     await self.journal(
                         "info",
                         "risk_free",
-                        f"{symbol} #{pos.ticket} reached TP{rung} - stop moved up to "
-                        f"{'break-even' if rung == 1 else f'TP{rung - 1}'} to protect the profit",
+                        f"{symbol} #{pos.ticket} reached {rung_label(rung)} - stop moved up to "
+                        f"{behind} to protect the profit",
                     )
                 # Recorded BEFORE the request goes out. If the modify is
                 # in flight when the next tick arrives, or the broker
@@ -2702,6 +2713,11 @@ class Trader:
         """The rule as the desk draws it, read defensively like the rest."""
         state = profit_rule.normalise(getattr(self, "profit_close", None))
         state["modes"] = list(profit_rule.MODES)
+        # The ladder the target sits on, so the desk can offer the
+        # rungs by name - TP0.5, TP1, TP1.5 - instead of a bare
+        # percentage nobody chose in those terms.
+        state["rungs"] = profit_rule.rungs(state["steps"], state["halves"])
+        state["rung"] = profit_rule.rung_of(state["target"], state["steps"], state["halves"])
         return state
 
     async def set_profit_close(self, body: dict[str, Any]) -> dict[str, Any]:
@@ -2713,15 +2729,20 @@ class Trader:
         """
         current = profit_rule.normalise(getattr(self, "profit_close", None))
         merged = {**current, **{k: v for k, v in dict(body or {}).items()
-                                if k in ("enabled", "mode", "target", "giveback", "arm_r")}}
+                                if k in ("enabled", "mode", "target", "giveback",
+                                         "arm_r", "steps", "halves")}}
         self.profit_close = profit_rule.normalise(merged)
         self._sync_book_meta()
         self._persist_runtime()
         await self.bus.publish("strategy", self.strategy_meta)
         state = self._profit_state()
         if state["enabled"]:
-            where = (f"{state['target'] * 100:.0f}% of the way to the target"
-                     if state["mode"] == "tp" else f"{state['target']:.2f}R")
+            if state["mode"] == "tp":
+                where = (f"{state['rung']} ({state['target'] * 100:.0f}% of the way to the target)"
+                         if state["rung"] else
+                         f"{state['target'] * 100:.0f}% of the way to the target")
+            else:
+                where = f"{state['target']:.2f}R"
             give = (f", or when it hands back {state['giveback']:.0f}% of its best profit"
                     if state["giveback"] > 0 else "")
             message = f"Automatic profit taking ON - a trade closes at {where}{give}"
@@ -2863,22 +2884,26 @@ class Trader:
                 return fallback
 
         steps = int(num("risk_free_steps", 3)) or 3
+        # How far apart the rungs are, in rung numbers: a whole one
+        # normally, half of one when the half-TPs are counted.
+        gap = 0.5 if bool(getattr(self, "risk_free_halves", True)) else 1.0
         return {
             "enabled": bool(getattr(self, "risk_free_enabled", False)),
             "trigger_pct": round(num("risk_free_trigger_pct", 0.30), 4),
             "lock_pct": round(num("risk_free_lock_pct", 0.0), 4),
             "ladder": bool(getattr(self, "risk_free_ladder", True)),
             "steps": steps,
+            "halves": bool(getattr(self, "risk_free_halves", True)),
             # Spelled out for the desk so the panel can say "at TP1, the
             # stop moves to break-even" instead of printing a bare 0.20.
             "rungs": [
                 {
-                    "step": i,
-                    "label": f"TP{i}",
-                    "moves_to": "entry" if i == 1 else f"TP{i - 1}",
-                    "fraction": round(i / steps, 4),
+                    "step": n,
+                    "label": rung_label(n),
+                    "moves_to": "entry" if n <= gap else rung_label(n - gap),
+                    "fraction": round(n / steps, 4),
                 }
-                for i in range(1, steps + 1)
+                for n in ladder_steps(steps, bool(getattr(self, "risk_free_halves", True)))
             ],
         }
 
@@ -2949,6 +2974,8 @@ class Trader:
                 body.get("lock_pct"), self.risk_free_lock_pct)
         if "ladder" in body:
             self.risk_free_ladder = bool(body.get("ladder"))
+        if "halves" in body:
+            self.risk_free_halves = bool(body.get("halves"))
         if "steps" in body:
             self.risk_free_steps = self._clamp_int(
                 body.get("steps"), int(getattr(self, "risk_free_steps", 3) or 3), 1, 5)
@@ -2971,7 +2998,9 @@ class Trader:
             "risk_free_cfg",
             (
                 f"Risk free ladder ON - stop climbs a rung at each of "
-                f"{state['steps']} targets (TP1 locks the entry)"
+                f"{len(state['rungs'])} levels "
+                f"({', '.join(r['label'] for r in state['rungs'])}); "
+                f"{state['rungs'][0]['label']} locks the entry"
                 if state["ladder"] else
                 (f"Risk free ON - stops move past entry at +{state['trigger_pct']}%"
                  if state["enabled"] else "Risk free OFF")
@@ -3642,6 +3671,7 @@ class Trader:
         self.risk_free_lock_pct = self._clamp_pct(rf_cfg.get("lock_pct"), 0.0)
         self.risk_free_ladder = bool(rf_cfg.get("ladder", True))
         self.risk_free_steps = self._clamp_int(rf_cfg.get("steps"), 3, 1, 5)
+        self.risk_free_halves = bool(rf_cfg.get("halves", True))
         self.profit_close = profit_rule.normalise(runtime.get("profit_close"))
         # License gates: freemium accounts lose prop + scalping + news trading.
         # Persisted premium-era settings are silently downgraded on boot.
@@ -4870,6 +4900,7 @@ class Trader:
                         "lock_pct": float(self.risk_free_lock_pct),
                         "ladder": bool(getattr(self, "risk_free_ladder", True)),
                         "steps": int(getattr(self, "risk_free_steps", 3) or 3),
+                        "halves": bool(getattr(self, "risk_free_halves", True)),
                     },
                     "profit_close": profit_rule.normalise(getattr(self, "profit_close", None)),
                     "danger_guard": {

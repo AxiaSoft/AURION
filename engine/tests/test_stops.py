@@ -205,3 +205,50 @@ if __name__ == "__main__":
         passed += 1
         print(f"ok   {name}")
     print(f"\n{passed}/{passed} stop checks passed")
+
+
+# --------------------------------------------------------- the half rungs --
+#
+# "Count the half-TPs too": with the halves on, the stop also climbs at
+# the points between the named targets, so a trade that runs protects
+# twice as much of its profit on the way.
+
+def test_the_halves_put_a_rung_between_every_pair():
+    from aurion.runtime.stops import ladder_milestones, ladder_steps, rung_label
+
+    assert ladder_steps(3, halves=False) == [1, 2, 3]
+    assert ladder_steps(3, halves=True) == [0.5, 1, 1.5, 2, 2.5, 3]
+    assert rung_label(1) == "TP1"
+    assert rung_label(1.5) == "TP1.5"
+    # 100 in, target 130: the thirds are 110, 120, 130 and the halves
+    # of them are 105, 115, 125.
+    assert ladder_milestones(100.0, 130.0, 3, halves=True) == [
+        105.0, 110.0, 115.0, 120.0, 125.0, 130.0]
+
+
+def test_the_stop_climbs_at_a_half_rung_too():
+    from aurion.runtime.stops import ladder_target
+
+    # Price at 106: past TP0.5 (105), short of TP1 (110).
+    whole = ladder_target("buy", 100.0, 130.0, 106.0, steps=3, halves=False)
+    assert whole is None  # nothing reached yet
+    half = ladder_target("buy", 100.0, 130.0, 106.0, steps=3, halves=True)
+    assert half is not None
+    stop, rung = half
+    assert rung == 0.5
+    assert stop == 100.0  # the first rung locks the entry
+
+    # Price at 116: TP1.5 (115) reached, so the stop goes to TP1 (110).
+    stop, rung = ladder_target("buy", 100.0, 130.0, 116.0, steps=3, halves=True)
+    assert rung == 1.5
+    assert stop == 110.0
+
+
+def test_a_half_rung_stop_is_still_never_on_the_wrong_side():
+    from aurion.runtime.stops import ladder_target
+
+    # Exactly on the first rung: locking the entry would be behind the
+    # market for a sell only if it were above it - check both ways.
+    assert ladder_target("sell", 100.0, 70.0, 95.0, steps=3, halves=True)[1] == 0.5
+    stop, _ = ladder_target("sell", 100.0, 70.0, 84.0, steps=3, halves=True)
+    assert stop > 84.0

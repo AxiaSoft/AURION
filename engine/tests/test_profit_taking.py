@@ -19,7 +19,10 @@ sys.path.insert(0, str(ROOT))
 from aurion.runtime import profit
 
 
-ON_TP = {"enabled": True, "mode": "tp", "target": 0.8, "giveback": 0}
+# Five rungs with the halves counted, so 0.8 is exactly TP4 and the
+# tests below are about the rule rather than about the snapping.
+ON_TP = {"enabled": True, "mode": "tp", "target": 0.8, "steps": 5,
+         "halves": True, "giveback": 0}
 ON_R = {"enabled": True, "mode": "r", "target": 2.0, "giveback": 0}
 
 
@@ -107,7 +110,9 @@ def test_out_of_range_numbers_are_brought_into_range():
     assert wild["target"] == 1.0
     assert wild["giveback"] == 90.0
     assert wild["arm_r"] == 0.0
-    assert profit.normalise({"mode": "tp", "target": 0.01})["target"] == 0.1
+    # Brought into range, then onto the nearest rung: a tenth of the
+    # way is below TP0.5, which on three rungs is a sixth.
+    assert profit.normalise({"mode": "tp", "target": 0.01})["target"] == 0.167
     assert profit.normalise({"mode": "r", "target": 999})["target"] == 20.0
     assert profit.normalise({"mode": "r", "target": 0.01})["target"] == 0.2
 
@@ -117,3 +122,54 @@ def test_junk_falls_back_to_the_defaults():
         out = profit.normalise(junk)
         assert out["mode"] in profit.MODES
         assert isinstance(out["target"], float)
+
+
+# ------------------------------------------------------------ the half-TPs --
+#
+# Asked for as "count the half-TPs too": TP0.5 and TP1.5 are places to
+# act, not just TP1 and TP2. The ladder is shared with the risk-free
+# stop (stops.ladder_steps) so that "closed at TP1.5" and "the stop
+# reached TP1.5" name the same price.
+
+def test_the_ladder_has_a_rung_between_every_pair():
+    assert [r["label"] for r in profit.rungs(3, halves=True)] == [
+        "TP0.5", "TP1", "TP1.5", "TP2", "TP2.5", "TP3"]
+    assert [r["label"] for r in profit.rungs(3, halves=False)] == ["TP1", "TP2", "TP3"]
+
+
+def test_a_half_rung_is_halfway_to_the_whole_one():
+    rung = {r["label"]: r["fraction"] for r in profit.rungs(2, halves=True)}
+    assert rung["TP0.5"] == 0.25
+    assert rung["TP1"] == 0.5
+    assert rung["TP1.5"] == 0.75
+
+
+def test_the_target_lands_on_a_rung_that_has_a_name():
+    # 0.8 of the way, on a three-rung ladder with halves, is TP2.5.
+    out = profit.normalise({"mode": "tp", "target": 0.8, "steps": 3, "halves": True})
+    assert out["target"] == 0.833
+    assert profit.rung_of(out["target"], 3, True) == "TP2.5"
+    # Without the halves the same request lands on TP2.
+    out = profit.normalise({"mode": "tp", "target": 0.8, "steps": 3, "halves": False})
+    assert out["target"] == 0.667
+    assert profit.rung_of(out["target"], 3, False) == "TP2"
+
+
+def test_closing_at_a_half_rung_fires_where_the_half_rung_is():
+    # Two rungs with halves: TP1.5 is three quarters of the way.
+    cfg = {"enabled": True, "mode": "tp", "target": 0.75, "steps": 2,
+           "halves": True, "giveback": 0}
+    assert profit.normalise(cfg)["target"] == 0.75
+    # 100 in, target 120: three quarters of the way is 115.
+    assert not profit.verdict("buy", 100.0, 98.0, 120.0, 114.9, 0, cfg).close
+    said = profit.verdict("buy", 100.0, 98.0, 120.0, 115.0, 0, cfg)
+    assert said.close and "TP1.5" in said.why
+
+
+def test_the_rungs_are_the_same_ones_the_stop_climbs():
+    from aurion.runtime import stops
+
+    for steps in (1, 2, 3, 5):
+        for halves in (False, True):
+            assert [r["step"] for r in profit.rungs(steps, halves)] == \
+                stops.ladder_steps(steps, halves)
