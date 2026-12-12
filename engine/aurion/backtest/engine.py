@@ -208,6 +208,28 @@ def _slim(bar: Any) -> dict[str, Any]:
     }
 
 
+def _strategy_declines(strategy: Any, top: int = 8) -> list[tuple[str, int]]:
+    """What the strategy said when it declined, worst first.
+
+    Every built-in and the shipped template call ``self.decline(...)``
+    rather than returning a bare None, so this is the difference
+    between "no trades" and "no trades because the last leg was never
+    a higher low, 727 times". A strategy that does not use it reports
+    nothing, which is honest: it has not said.
+    """
+    try:
+        rows = strategy.refusal_report(top) if hasattr(strategy, "refusal_report") else []
+    except Exception:
+        return []
+    out: list[tuple[str, int]] = []
+    for row in rows or []:
+        try:
+            out.append((str(row[0]), int(row[1])))
+        except (TypeError, ValueError, IndexError):
+            continue
+    return out
+
+
 def _thin(values: list[float], most: int) -> list[float]:
     """Shorten a long series without losing what happened in it.
 
@@ -469,6 +491,18 @@ class Backtester:
         # one that placed them, and the trader has to be able to see
         # which one they are reading.
         refused: dict[str, int] = {}
+        # How often the STRATEGY itself had something to say, and how
+        # often that became a position.
+        #
+        # Reported: "with my custom strategy I get no signal, no trade,
+        # and even the backtest shows nothing." A result that says "0
+        # trades" and nothing else cannot tell the three cases apart:
+        # a strategy that never fired, a strategy that fired and was
+        # refused by the robot's settings, and a strategy that fired
+        # into a cap. Those have completely different answers, so the
+        # run counts them.
+        seen_entries = 0
+        opened_entries = 0
         total = max(1, len(bars) - warmup)
         # Time, not bar count: see _REPLAY_EVERY_S. Zero means the
         # first bar of the run reports immediately, so the desk has a
@@ -713,7 +747,9 @@ class Backtester:
                                    "pips": self._pips(pos, price, pip_size),
                                    "risk": self._risk(pos, point_value)})
                 positions = kept
-            elif action in {"buy", "sell"} and len(positions) < cap:
+            elif action in {"buy", "sell"}:
+                seen_entries += 1
+            if action in {"buy", "sell"} and len(positions) < cap:
                 # The prop rulebook gets the first word on an entry.
                 #
                 # Before the levels are worked out, because a refused
@@ -806,6 +842,7 @@ class Backtester:
                     # question instead of an argument.
                     "confidence": float(payload.get("confidence") or 0),
                 })
+                opened_entries += 1
             peak = max(peak, equity)
             curve.append(equity)
             stopped_at = i
@@ -915,6 +952,24 @@ class Backtester:
             # the desk can show a line only when there is something to
             # say about it.
             **({"refused_bounds": dict(refused)} if refused else {}),
+            # Why the run looks the way it does, from the strategy's
+            # side. "0 trades" on its own cannot tell apart a strategy
+            # that never fired, one whose signals the robot refused,
+            # and one that fired into a full book - and those have
+            # three different answers. Reported as "with my custom
+            # strategy I get no signal, no trade, and even the
+            # backtest shows nothing".
+            "signals": {
+                "seen": int(seen_entries),
+                "opened": int(opened_entries),
+                "bars": int(max(0, len(bars) - warmup)),
+                # The strategy's own words for why it stayed out, as
+                # it counted them: BaseStrategy.decline().
+                "declines": [
+                    {"reason": str(reason), "count": int(count)}
+                    for reason, count in _strategy_declines(strategy)
+                ],
+            },
             # The lot rule this run actually used, for the same reason as
             # `data` above. The replay has honoured the desk's auto/fixed
             # lot setting and its open-trade cap for a while, but the

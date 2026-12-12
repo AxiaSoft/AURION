@@ -2464,5 +2464,16 @@
     "r_chased": "Price had run too far",
     "r_forming_bar": "The candle had not closed",
     "r_not_approved": "Not approved"
+  },
+  "bts": {
+    "title": "What the strategy did",
+    "why": "A run with no trades has three different causes, and this says which one. If the strategy never fired, the answer is in the strategy; if it fired and was refused, the answer is in the robot's settings above.",
+    "bars": "Bars replayed",
+    "seen": "Entry signals the strategy gave",
+    "opened": "Of those, actually opened",
+    "none": "This strategy gave no entry signal on any bar of this run. Nothing refused it - it never asked.",
+    "quiet": "It gave {seen} entry signals and {opened} became trades. The rest were refused above or arrived with the book already full.",
+    "declines": "Why the strategy stayed out",
+    "declines_none": "This strategy does not report why it stays out, so there is nothing to show here. Call self.decline(\"reason\") in on_candle and this run will list the reasons."
   }
 }

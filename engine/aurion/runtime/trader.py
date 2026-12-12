@@ -5172,12 +5172,25 @@ class Trader:
         if params:
             inst = self.book[name]["inst"]
             inst.params = {**getattr(inst, "params", {}), **params}
-        if enabled:
-            # Radio behaviour: exactly one strategy armed at a time. Turning
-            # this one on switches every other strategy off.
-            for other, slot in self.book.items():
-                if other != name and slot.get("enabled"):
-                    slot["enabled"] = False
+        # Arming one strategy no longer disarms the others.
+        #
+        # This used to be a radio: turning a strategy on silently
+        # switched every other one off. Nothing on the desk said so -
+        # the strategies page draws an independent switch per strategy
+        # - so a trader arming three of them watched three switches go
+        # on, and then watched two of them go off again at the next
+        # refresh, with no message. Reported as "I am testing several
+        # strategies and I get no signal and no trade": the one left
+        # armed was whichever happened to be clicked last, which was
+        # routinely not the one being watched.
+        #
+        # The engine never needed the restriction. _run_enabled_
+        # strategies already iterates every enabled slot, journals each
+        # one by name, and isolates a crash to the slot that caused it;
+        # the entry gates (same_setup, the position cap, the robot
+        # rules) are what keep two strategies from doubling a trade,
+        # and they run per signal regardless of how many strategies
+        # produced one.
         self.book[name]["enabled"] = bool(enabled)
         self._sync_book_meta()
         self._persist_runtime()
