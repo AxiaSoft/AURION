@@ -165,6 +165,36 @@ def setup_fingerprint(payload: dict[str, Any], *, digits: int = 5) -> str:
     return f"{symbol}|{side}|{tag}|{kind}|{anchor:.{digits}f}"
 
 
+def setup_shape(payload: dict[str, Any]) -> str:
+    """The same setup WITHOUT its price: symbol, side, strategy, kind.
+
+    Reported: "I added custom strategies and the robot takes no
+    trades." It took none because the confirmation rule - "wait for N
+    closed bars that carry this same setup" - was counting bars on
+    which setup_fingerprint() matched, and the fingerprint contains
+    the entry price to five decimals. A live strategy prices its entry
+    off the bar it is looking at, so the price moves every bar, so the
+    fingerprint changed every bar, so the streak restarted at one on
+    every bar and could never reach two. Any confirm_bars above 1 -
+    which is what the "careful" preset is - was a robot that never
+    traded, and the journal said "this setup has held for 1 closed
+    bar(s) and you asked for 2" for ever.
+
+    Confirmation is a question about the setup's SHAPE: is the robot
+    still being told to buy this symbol, by this strategy, on this
+    kind of entry? The price belongs to the re-entry guard - "have I
+    already taken this exact level" - which is a different question
+    and keeps the fingerprint.
+    """
+    if not isinstance(payload, dict):
+        return ""
+    symbol = str(payload.get("symbol") or "").strip().upper()
+    side = str(payload.get("side") or payload.get("action") or "").strip().lower()
+    kind = str(payload.get("entry_kind") or payload.get("kind") or "").strip().lower()
+    tag = str(payload.get("strategy") or payload.get("source") or "").strip().lower()
+    return f"{symbol}|{side}|{tag}|{kind}"
+
+
 def same_setup(previous: str, current: str) -> bool:
     """True when nothing that identifies the setup has changed."""
     return bool(previous) and bool(current) and previous == current

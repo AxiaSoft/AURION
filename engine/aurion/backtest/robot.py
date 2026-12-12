@@ -108,10 +108,15 @@ class RobotRules:
         Called on every bar that produced an entry signal, so that
         ``confirm_bars`` can mean what it means live: how many
         consecutive closed bars have carried this same setup.
+
+        The setup's SHAPE, not its price - see reentry.setup_shape.
+        Counting the price here meant the streak restarted on every
+        bar (a strategy prices its entry off the bar it is reading),
+        so confirm_bars above 1 refused every entry in a replay too.
         """
         if not isinstance(payload, dict):
             payload = {}
-        mark = reentry.setup_fingerprint(payload)
+        mark = reentry.setup_shape(payload)
         if side == self._side and reentry.same_setup(self._fingerprint, mark):
             self._agreed += 1
         else:

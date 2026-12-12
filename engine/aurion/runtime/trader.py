@@ -4246,11 +4246,21 @@ class Trader:
     def _setup_bars(self, symbol: str, side: str, payload: dict[str, Any]) -> int:
         """How many closed bars in a row this same setup has been seen on.
 
-        "The same setup" is the re-entry module's own fingerprint, so
-        there is one definition of sameness in the engine rather than
-        two that can drift apart. A different fingerprint restarts the
-        count at one, which is the normal case and the reason the
-        default confirm_bars of 1 costs nothing.
+        "The same setup" here is the setup's SHAPE - symbol, side,
+        strategy, kind of entry - and deliberately not its price.
+
+        It used to be the full re-entry fingerprint, which carries the
+        entry price to five decimals. A strategy prices its entry off
+        the bar it is reading, so that price moves every bar, so the
+        streak restarted on every bar and never reached two: any
+        confirm_bars above 1 - the whole of the "careful" preset - was
+        a robot that never traded, repeating "this setup has held for
+        1 closed bar(s) and you asked for 2" for ever. Reported as "I
+        added custom strategies and it takes no trades".
+
+        The price still identifies a setup for the re-entry guard,
+        which asks the different question of whether this exact level
+        has already been acted on.
 
         Counted per closed bar, not per call: the dispatcher can be
         reached twice on one bar - two strategies agreeing, a retry -
@@ -4259,11 +4269,10 @@ class Trader:
         """
         key = f"{self._reentry_key(symbol)}|{str(side or '').lower()}"
         try:
-            mark = reentry_rules.setup_fingerprint({
+            mark = reentry_rules.setup_shape({
                 **payload,
                 "side": side,
                 "symbol": symbol,
-                "price": payload.get("price") or payload.get("entry") or 0,
             })
         except Exception:
             mark = ""
@@ -5348,13 +5357,35 @@ class Trader:
         except Exception:
             return 0.0
 
+    def _ai_floor_now(self) -> float:
+        """The AI floor the veto actually applies.
+
+        The asked-for number, held down to what the model is able to
+        report. The AI's confidence is shrunk towards "no information"
+        in proportion to the edge it has measured out of sample, so it
+        has a ceiling - about 0.53 before any edge exists. A floor
+        above that ceiling is not a strict filter, it is an off switch
+        with a market-sounding excuse: every entry refused, for ever,
+        with "AI confidence 0.31 is under the 0.55 you asked for" -
+        which reads as the market's fault rather than the slider's.
+
+        So an impossible floor is held at the ceiling and said out
+        loud (see _warn_unreachable_ai) rather than silently stopping
+        the robot. The filter still filters - it refuses the readings
+        the model is least sure of - it just cannot refuse all of
+        them. Lowering it is still the trader's to do.
+        """
+        want = float(getattr(self, "min_ai_confidence", 0.35) or 0.0)
+        ceiling = self._ai_ceiling()
+        return min(want, ceiling) if ceiling > 0 and ceiling < want else want
+
     def _ai_ceiling_note(self) -> str:
         ceiling = self._ai_ceiling()
         if ceiling <= 0 or ceiling >= float(getattr(self, "min_ai_confidence", 0.35) or 0):
             return ""
         return (
-            f" - and with the edge measured so far the AI cannot go above {ceiling:.2f}, "
-            f"so this setting refuses every entry"
+            f" - with the edge measured so far the AI cannot go above {ceiling:.2f}, so the "
+            f"filter is being held there rather than refusing every entry"
         )
 
     async def _warn_unreachable_ai(self) -> None:
@@ -5380,9 +5411,10 @@ class Trader:
             "ai_unreachable",
             f"The AI filter is set to {float(self.min_ai_confidence):.2f}, but the AI cannot "
             f"report more than {ceiling:.2f} until it measures an edge out of sample. "
-            f"Every robot entry will be refused while both are true. Lower the minimum in "
-            f"Robot, or switch the AI agreement filter off - the strategy's own rules and "
-            f"the quality score still apply.",
+            f"The filter is being held at {ceiling:.2f} so it does not refuse every entry "
+            f"on its own; lower the minimum in Robot, or switch the AI agreement filter "
+            f"off, to decide this yourself. The strategy's own rules and the quality "
+            f"score still apply either way.",
             {"min_ai_confidence": float(self.min_ai_confidence), "ceiling": ceiling},
         )
 
@@ -5606,15 +5638,20 @@ class Trader:
             # trader doubt the chart instead of the robot.
             ai = self._ai_for(self._resolve_symbol(payload))
             if ai.get("ready"):
-                if float(ai.get("confidence") or 0) < self.min_ai_confidence:
+                # The floor the model can actually be measured against,
+                # not necessarily the one on the slider: see
+                # _ai_floor_now(). A floor nothing can clear refuses
+                # every entry and looks like a quiet robot.
+                floor = self._ai_floor_now()
+                await self._warn_unreachable_ai()
+                if float(ai.get("confidence") or 0) < floor:
                     await self._blocked(
                         source,
                         payload,
                         "ai_low",
                         f"AI confidence {float(ai.get('confidence') or 0):.2f} is under the "
-                        f"{self.min_ai_confidence:.2f} you asked for" + self._ai_ceiling_note(),
+                        f"{floor:.2f} it is being held to" + self._ai_ceiling_note(),
                     )
-                    await self._warn_unreachable_ai()
                     return
                 want = "bull" if action == "buy" else "bear"
                 if action == "market":

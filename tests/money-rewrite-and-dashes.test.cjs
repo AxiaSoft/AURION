@@ -36,7 +36,7 @@ const check = (name, cond, why) => {
 console.log("\nThe money card asks one question");
 
 const CARD = APP.slice(APP.indexOf('<div class="card" id="set-money">'),
-                       APP.indexOf('id="st-money-save"'));
+                       APP.indexOf("function moneyLegacyHtml"));
 
 check("the card is still there", CARD.length > 100);
 
@@ -46,21 +46,23 @@ check("the ambiguous reading is deleted, not hidden",
 
 check("...and so is every helper that existed to explain it",
   !/function moneyScopeNote/.test(APP) && !/function moneyAtLot/.test(APP)
-  && !/function moneyAutoNote/.test(APP) && !/function moneyReach/.test(APP));
+  && !/function moneyReach/.test(APP));
 
 check("the one choice left is a share of the account or a flat amount",
   /data-mmode="auto"/.test(CARD) && /data-mmode="fixed"/.test(CARD));
 
-check("the share is asked for as a percentage of equity",
-  /id="st-money-pct"/.test(CARD) && /money\.pct_of_equity/.test(CARD));
+/* The share is no longer ASKED for at all: the robot decides what each
+   setup is worth, so the automatic half of the card is a sentence
+   rather than a field. */
+check("the share is decided by the robot, not typed",
+  !/id="st-money-pct"/.test(CARD) && /moneyAutoNote/.test(CARD));
 
 check("the amount is labelled with what it counts",
   /id="st-money-unit"/.test(CARD) && /money\.per_trade/.test(APP));
 
 check("four stacked notes became one sentence",
   (() => {
-    const dead = ["st-money-ref", "st-money-at-lot", "st-money-reach", "st-money-off-note",
-      "st-money-auto-note"];
+    const dead = ["st-money-ref", "st-money-at-lot", "st-money-reach", "st-money-off-note"];
     return /id="st-money-line"/.test(CARD) && dead.every((id) => !APP.includes(id));
   })(),
   "four sentences about one number is how a card stops being read at all");
