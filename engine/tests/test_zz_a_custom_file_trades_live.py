@@ -228,6 +228,71 @@ def test_the_stop_on_that_order_is_not_inside_the_spread(engine):
     assert entry - sl > 0.00050, (entry, sl)
 
 
+STATEFUL = '''
+from aurion.strategy.base import BaseStrategy, StrategySignal
+
+
+class MyStrategy(BaseStrategy):
+    name = "mine_stateful"
+    params = {"fast": 5}
+
+    def on_start(self, ctx):
+        self.seen = 0
+
+    def on_candle(self, ctx):
+        self.seen += 1
+        return StrategySignal(action="buy", symbol=ctx.symbol,
+                              confidence=0.7, reason="set up in on_start")
+'''
+
+SELLS = '''
+from aurion.strategy.base import BaseStrategy, StrategySignal
+
+
+class MyStrategy(BaseStrategy):
+    name = "mine_sells"
+
+    def on_candle(self, ctx):
+        return StrategySignal(action="sell", symbol=ctx.symbol, reason="short")
+'''
+
+PLAIN_DICT = '''
+from aurion.strategy.base import BaseStrategy
+
+
+class MyStrategy(BaseStrategy):
+    name = "mine_dict"
+
+    def on_candle(self, ctx):
+        return {"action": "buy", "symbol": ctx.symbol, "reason": "a plain dict"}
+'''
+
+
+def test_on_start_runs_before_the_first_live_bar(engine):
+    """State set up in on_start must exist by the time on_candle runs.
+
+    The replay has always called on_start; the live book never did, so
+    a strategy written the way the template and every tutorial write
+    one crashed on its first live bar with AttributeError and was
+    switched off as a broken file. It was not broken - the engine had
+    skipped its first callback.
+    """
+    sent, journal, _ = asyncio.run(_drive(engine, STATEFUL, "mine_stateful.py"))
+    faults = [r for r in journal if r.get("code") == "strategy_fault"]
+    assert not faults, faults
+    assert sent, "a strategy that initialises in on_start sent nothing - " + _why(journal)
+
+
+def test_a_sell_and_a_plain_dict_are_both_traded(engine):
+    """Two more shapes a hand-written strategy comes in."""
+    sent, journal, _ = asyncio.run(_drive(engine, SELLS, "mine_sells.py"))
+    assert sent, _why(journal)
+    assert str(sent[0].get("side") or sent[0].get("action")) in {"sell", "market"}
+
+    sent, journal, _ = asyncio.run(_drive(engine, PLAIN_DICT, "mine_dict.py"))
+    assert sent, "a strategy returning a plain dict sent nothing - " + _why(journal)
+
+
 def test_no_fault_was_logged_on_the_way(engine):
     _, journal, _ = asyncio.run(_drive(engine, BARE, "mine_bare.py"))
     faults = [r for r in journal

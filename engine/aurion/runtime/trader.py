@@ -4873,6 +4873,37 @@ class Trader:
             inst = slot.get("inst")
             if not inst:
                 continue
+            # on_start runs ONCE, live, before this strategy is first
+            # asked anything.
+            #
+            # The replay has always called it (Backtester._replay does
+            # it before the first bar) and the live book never did, so
+            # a strategy that sets its state up there - which is what
+            # the shipped template and every tutorial do - worked
+            # perfectly in a backtest and crashed on its first live
+            # bar with AttributeError, was switched off as a broken
+            # file, and the trader was told their strategy had a bug.
+            # It did not: the engine had skipped its first callback.
+            starter = getattr(inst, "on_start", None)
+            if not slot.get("started") and callable(starter):
+                # A strategy that does not define on_start is not
+                # starting anything, and not having one is not a
+                # fault - BaseStrategy's own is a no-op.
+                slot["started"] = True
+                try:
+                    starter(ctx)
+                except Exception as exc:
+                    detail = self._strategy_fault_detail(exc, slot)
+                    log.exception("strategy %s on_start crashed", name)
+                    slot["enabled"] = False
+                    slot["last_action"] = "fault"
+                    slot["last_reason"] = detail
+                    slot["last_ts"] = utc_iso()
+                    await self.journal(
+                        "error", "strategy_fault",
+                        f"{name} was switched off - its on_start crashed: {detail}",
+                    )
+                    continue
             try:
                 signal = inst.on_candle(ctx)
             except Exception as exc:
@@ -5264,6 +5295,12 @@ class Trader:
         # rules) are what keep two strategies from doubling a trade,
         # and they run per signal regardless of how many strategies
         # produced one.
+        if enabled and not self.book[name].get("enabled"):
+            # Armed again after being switched off: it gets its
+            # on_start back. A strategy that was stood down mid-session
+            # and is now being asked to trade again is starting, and
+            # anything it set up the first time may be stale.
+            self.book[name]["started"] = False
         self.book[name]["enabled"] = bool(enabled)
         self._sync_book_meta()
         self._persist_runtime()
