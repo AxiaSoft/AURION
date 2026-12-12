@@ -125,9 +125,14 @@ section("4a. the robot page is grouped instead of flowed");
   check("...and every id the card is bound by still exists",
     (() => {
       const m = member("function robotMoneyCardHtml(st, money)");
-      return ["set-money", "money-mode-tabs", "st-money-pct", "st-money-cap",
-        "st-money-unit", "st-money-line", "st-money-save"].every((id) => m.includes(id))
-        && !m.includes("money-scope-tabs");
+      /* The typed percentage and the Save button were both deleted on
+         the trader's instruction - automatic mode decides the risk
+         itself, and the card saves itself - so what is left is what
+         a handler still binds to. */
+      return ["set-money", "money-mode-tabs", "st-money-cap",
+        "st-money-unit", "st-money-line", "st-money-auto-note"].every((id) => m.includes(id))
+        && !m.includes("money-scope-tabs")
+        && !m.includes("st-money-pct") && !m.includes("st-money-save");
     })(),
     "a redesign that drops an id silently unbinds a handler");
 

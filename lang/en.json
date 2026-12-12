@@ -376,7 +376,7 @@
     "ev_stats": "{n} trades · {win}% won · PF {pf} · {e}R per trade",
     "ev_warn": "Treat this one as a second opinion. In the test above it was consistently on the wrong side of the trade, so do not leave it running on its own.",
     "ev_basis_hint": "Measured on a seeded synthetic market. Spread and commission are not modelled, so a live result will be worse.",
-    "min_conf_unreachable": "The AI filter is set to {want}%, but with the edge it has measured so far it cannot report more than {can}%. While both are true every robot entry is refused. Lower this, or switch the AI agreement off - the strategy's own rules and the quality score still apply.",
+    "min_conf_unreachable": "The AI filter is set to {want}%, but with the edge it has measured so far it cannot report more than {can}%. The robot is holding the filter at {can}% so it does not refuse every entry on its own - lower this, or switch the AI agreement off, to decide it yourself.",
     "rf_steps": "Targets on the way",
     "rf_ladder_help": "Each target the trade reaches drags the stop up to the one below it, so profit already made cannot be given back. The first one makes the trade risk free.",
     "rf_to_entry": "break-even",

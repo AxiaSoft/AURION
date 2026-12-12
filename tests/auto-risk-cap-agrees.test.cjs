@@ -128,7 +128,9 @@ console.log("\n— the desk actually uses it --------------------------------");
 {
   const live = APP.slice(APP.indexOf("function liveMoney("));
   const body = live.slice(0, live.indexOf("\nfunction "));
-  ok(/autoRiskCap\(/.test(body),
+  /* The automatic mode no longer takes a typed percentage, so the
+     preview's shared rule is the one that DECIDES the percentage. */
+  ok(/signalRiskPct\(/.test(body),
     "liveMoney goes through the shared rule");
   ok(!/Math\.round\(equity/.test(body),
     "and no longer carries its own arithmetic");

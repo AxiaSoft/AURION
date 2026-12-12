@@ -127,7 +127,10 @@ def test_the_trader_delegates_rather_than_repeating_itself():
 def test_entries_still_pass_through_every_configured_gate():
     """The point of this work is that the robot trades *to the settings*."""
     body = _slice("_dispatch_signal")
-    for gate in ("require_ai_agree", "min_ai_confidence", "_robot_volume"):
+    # _ai_floor_now IS the min_ai_confidence gate: the slider's number,
+    # held down to what the model can actually report, so a floor above
+    # the model's ceiling cannot silently refuse every entry.
+    for gate in ("require_ai_agree", "_ai_floor_now", "_robot_volume"):
         assert gate in body, f"dispatch no longer honours {gate}"
 
     book = _slice("_run_enabled_strategies")
