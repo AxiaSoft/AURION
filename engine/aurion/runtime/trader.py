@@ -30,6 +30,8 @@ from .risk import (
     market_entry,
     money_at_risk,
     normalise_scope,
+    protective_distance,
+    protective_price,
     risk_budget,
     SIGNAL_RISK_CEIL_PCT,
     SIGNAL_RISK_FLOOR_PCT,
@@ -1911,6 +1913,56 @@ class Trader:
             "Attach AurionBridge to this symbol's chart, or connect the terminal.",
         )
 
+    def _market_stop(self, symbol: str, side: str, entry: float) -> float:
+        """Where a stop belongs on THIS market, when the signal named none.
+
+        Reported: *"in automatic money management the stops have to be
+        placed so they are not touched immediately and turned into a
+        loss."*
+
+        They were, and the reason is worth writing down. A ticket that
+        arrived with no stop used to be given one by cap_stop at
+        exactly the distance the money cap buys at the lot already
+        chosen - a distance decided by the size of the account and by
+        nothing at all about the market. On a decent lot that is a few
+        ticks, and the next quote takes it out: a rule meant to bound
+        a loss was manufacturing one.
+
+        The market decides the distance; the budget decides the lot.
+        That is the way round the sizing path below already works for
+        a stop the strategy drew itself, and this makes the invented
+        stop behave the same way. The arithmetic is
+        risk.protective_distance - ATR, the spread, and the broker's
+        own minimum, widest wins - and 0.0 means nothing could be
+        measured, in which case the old behaviour stands.
+        """
+        side = str(side or "").lower()
+        if side not in {"buy", "sell"} or float(entry or 0) <= 0:
+            return 0.0
+        spec = self.symbol_spec(symbol)
+        try:
+            bars = [c.to_dict() for c in self.bridge.candles_of(symbol, self.active_timeframe)]
+        except Exception:
+            bars = []
+        if not bars:
+            try:
+                bars = self.store.candles(symbol, self.active_timeframe, 120)
+            except Exception:
+                bars = []
+        try:
+            atr = atr_of(bars)
+        except Exception:
+            atr = 0.0
+        quote = self.tick_of(symbol) or {}
+        try:
+            spread = max(0.0, float(quote.get("ask") or 0) - float(quote.get("bid") or 0))
+        except (TypeError, ValueError):
+            spread = 0.0
+        distance = protective_distance(atr, spread, spec.min_stop_distance if spec else 0.0)
+        if distance <= 0:
+            return 0.0
+        return protective_price(side, entry, distance, spec if spec and spec.usable else None)
+
     async def _apply_money_rules(self, request: dict[str, Any], price: float = 0.0) -> dict[str, Any]:
         """Hold every outgoing ticket to the per-lot loss cap.
 
@@ -1957,6 +2009,27 @@ class Trader:
         scope = self._scope()
         requested_volume = float(request.get("volume") or 0)
         wanted_sl = float(request.get("sl") or 0)
+
+        # No stop on the ticket: the MARKET places it, not the cap.
+        #
+        # See _market_stop. Done here, before anything is sized, so
+        # that the rest of this function treats an invented stop
+        # exactly as it treats one the strategy drew - cut the lot
+        # until that stop fits the budget, rather than cut the stop
+        # until it fits the lot.
+        if wanted_sl <= 0:
+            placed = self._market_stop(symbol, side, entry)
+            if placed > 0:
+                request["sl"] = placed
+                wanted_sl = placed
+                await self.journal(
+                    "info",
+                    "stop_from_market",
+                    f"{symbol} {side}: the signal carried no stop, so one was placed at "
+                    f"{placed} - far enough out that ordinary movement and the spread "
+                    f"cannot reach it. The lot is what gets cut to fit {self._cap_words(symbol)}.",
+                    {"sl": placed, "entry": entry},
+                )
 
         # Size first, under a per-trade cap.
         #

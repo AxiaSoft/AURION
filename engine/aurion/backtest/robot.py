@@ -192,8 +192,25 @@ class RobotRules:
         # strategy's own gates stand. Inventing a zero here would
         # silently refuse every strategy that does not publish a
         # confidence.
+        # A missing confidence AND a zero one both mean "this strategy
+        # does not publish one". StrategySignal.confidence defaults to
+        # 0.0, so every strategy that never sets the field - which is
+        # most user-written ones, and the shipped template - arrived
+        # here scoring exactly 0 and was refused by any floor at all.
+        # That is what "my custom strategy used to backtest and now
+        # returns nothing" was: the moment the robot's settings
+        # reached the replay, the default quality floor of 0.55
+        # refused every entry of every strategy that is silent about
+        # confidence, and the curve went flat.
+        #
+        # The live engine already reads it this way: signal_quality()
+        # counts the strategy's confidence as a vote only `if
+        # signal_conf`, and with no votes at all the score becomes the
+        # floor rather than zero. The replay must agree with it.
         raw = payload.get("confidence")
         score = None if raw in (None, "") else max(0.0, min(1.0, _num(raw)))
+        if score is not None and score <= 0.0:
+            score = None
         if score is not None and self.min_quality and score < self.min_quality:
             self._refuse("low_quality")
             return False, "low_quality", 0.0
