@@ -504,7 +504,6 @@
     "help": "A stop is written in price but paid in money. This setting is the most a single trade may lose: too large a lot is cut back before the stop is touched, a stop further away than that is pulled in, and an order with no stop is given one. It never widens a stop.",
     "cap": "Maximum loss",
     "unit": "USD",
-    "save": "Save the cap",
     "off": "The rule is off.",
     "unpriced": "The broker has not reported a tick value for this symbol, so the cap cannot be applied here. Attach the EA to this symbol's chart.",
     "reach": "At this cap the widest stop on {s} is about {p} points (a distance of {d}).",
@@ -513,15 +512,16 @@
     "per_trade": "per trade",
     "mode_fixed": "Fixed amount",
     "mode_auto": "Automatic",
-    "risk_pct": "Risk per trade",
-    "pct_of_equity": "% of equity",
-    "auto_now": "{p}% of {e} is {m} - that is the most one trade may lose, recomputed from the account before every order.",
+    "auto_now": "{p}% of {e} is {m} - decided from the signal and recomputed from the account before every order.",
     "auto_prop": "Asked for {p}%, held lower by the prop profile's max risk per trade.",
     "auto_held": "The account has not reported equity yet, so the last computed cap of {m} is still being applied. The rule is not off.",
     "auto_no_equity": "Waiting for the account. Until equity is reported the fixed amount below is used, so the rule is never silently off.",
     "saved_auto": "Automatic money management saved.",
     "fixed_now": "Each trade may lose at most {m}.",
-    "legacy_lot": "This desk still has its cap stored against a {lot} lot, which scaled the risk with the size. Press Save to keep the number and read it per trade from now on."
+    "legacy_lot": "This desk had its cap stored against a {lot} lot, which scaled the risk with the size. It has been converted to a per-trade amount.",
+    "auto_signal": "Nothing to set here. The robot decides what each trade may lose from how sure it is of the setup, risking between {lo}% and {hi}% of equity.",
+    "auto_unread": "No setup has been judged yet, so it is pricing at the cautious end of that band.",
+    "auto_read": "Its last read was {c}% sure, which is {p}% of equity."
   },
   "exec": {
     "title": "Execution",

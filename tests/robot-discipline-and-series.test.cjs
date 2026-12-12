@@ -378,7 +378,7 @@ check("the files touched here carry a fresh cache stamp",
   (() => {
     const app = /js\/app\.js\?v=desk(\d+)/.exec(HTML);
     const css = /css\/app\.css\?v=desk(\d+)/.exec(HTML);
-    return app && css && Number(app[1]) >= 350 && Number(css[1]) >= 300;
+    return app && css && Number(app[1]) >= 351 && Number(css[1]) >= 300;
   })());
 
 /* ───────── the crash a prop backtest threw ───────── */

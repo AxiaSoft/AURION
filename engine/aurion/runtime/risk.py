@@ -40,6 +40,12 @@ __all__ = [
     "round_money",
     "auto_risk_pct",
     "auto_risk_cap",
+    "SIGNAL_RISK_FLOOR_PCT",
+    "SIGNAL_RISK_CEIL_PCT",
+    "CONVICTION_WEAK",
+    "CONVICTION_STRONG",
+    "signal_conviction",
+    "signal_risk_pct",
     "risk_budget",
     "SymbolSpec",
     "StopCap",
@@ -441,6 +447,74 @@ def auto_risk_pct(typed_pct: Any, min_pct: float, max_pct: float,
     if ceiling > 0:
         pct = min(pct, ceiling)
     return pct
+
+
+#: The band an automatically-decided risk per trade moves inside.
+#: The floor is what a signal the robot barely believes is worth; the
+#: ceiling is what it stakes on one it is as sure of as it ever gets.
+#: Both are deliberately modest - this number is spent on EVERY trade,
+#: not on the one the trader happens to be watching.
+SIGNAL_RISK_FLOOR_PCT = 0.25
+SIGNAL_RISK_CEIL_PCT = 1.50
+
+#: Conviction at or below WEAK buys the floor, at or above STRONG the
+#: ceiling. Same band as sizing.WEAK / sizing.STRONG on purpose: the
+#: lot and the risk budget are two readings of one judgement, and a
+#: robot that sizes up while risking down is arguing with itself.
+CONVICTION_WEAK = 0.50
+CONVICTION_STRONG = 0.90
+
+
+def signal_conviction(confidence: Any = None, quality: Any = None) -> float:
+    """How sure the robot is about one setup, as a single 0..1 number.
+
+    Two reads go in: the strategy's own confidence, and the quality
+    score the engine blends out of the model, the recent form and the
+    symbol's record. They are averaged when both are there, and the
+    one that exists is used when only one is - a missing read must not
+    halve the conviction of a setup nobody disagreed with.
+
+    Nothing readable at all returns the weak end rather than zero:
+    "we do not know" is a small trade, not no rule.
+    """
+    reads = [max(0.0, min(1.0, _f(x))) for x in (confidence, quality) if x is not None]
+    reads = [x for x in reads if x > 0]
+    if not reads:
+        return CONVICTION_WEAK
+    return sum(reads) / len(reads)
+
+
+def signal_risk_pct(confidence: Any = None, quality: Any = None, *,
+                    min_pct: float = 0.05, max_pct: float = 10.0,
+                    prop_pct: Any = 0.0,
+                    floor_pct: float = SIGNAL_RISK_FLOOR_PCT,
+                    ceil_pct: float = SIGNAL_RISK_CEIL_PCT) -> float:
+    """The share of the account THIS setup is worth, decided by the robot.
+
+    Reported: "make the automatic money mode really automatic - the
+    robot should work the stop out from its own signal, instead of me
+    telling it what percentage of equity to plant it at."
+
+    So the percentage is no longer typed. It is read off the setup:
+    conviction moves it between the floor and the ceiling of the band,
+    and the ceilings that exist for other reasons - the engine's own
+    bounds and the prop profile's limit - can only bring it down.
+
+    One rule in two languages: the desk mirrors it in
+    app.js::signalRiskPct so the card can say what the next trade will
+    risk, and tests/fixtures/auto-risk-cap.json pins the pair.
+    """
+    lo = max(0.0, _f(floor_pct, SIGNAL_RISK_FLOOR_PCT))
+    hi = max(lo, _f(ceil_pct, SIGNAL_RISK_CEIL_PCT))
+    conv = signal_conviction(confidence, quality)
+    span = CONVICTION_STRONG - CONVICTION_WEAK
+    share = 0.0 if span <= 0 else (conv - CONVICTION_WEAK) / span
+    share = max(0.0, min(1.0, share))
+    pct = lo + share * (hi - lo)
+    # The engine's own bounds, then the prop ceiling. auto_risk_pct is
+    # where both live, so the derived number goes through exactly the
+    # same gate a typed one used to.
+    return auto_risk_pct(pct, min_pct, max_pct, prop_pct)
 
 
 def auto_risk_cap(equity: Any, typed_pct: Any, min_pct: float, max_pct: float,

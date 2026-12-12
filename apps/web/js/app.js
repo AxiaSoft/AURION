@@ -9758,15 +9758,13 @@ function robotMoneyCardHtml(st, money) {
           <button type="button" data-mmode="auto" class="${auto ? "on" : ""}">${I18N.t("money.mode_auto")}</button>
           <button type="button" data-mmode="fixed" class="${auto ? "" : "on"}">${I18N.t("money.mode_fixed")}</button>
         </div>
+        <!-- Automatic means automatic. There is no field here on
+             purpose: the robot reads how sure it is of each setup and
+             decides the risk itself. Reported: "make the automatic
+             mode really automatic - the robot should work the stop
+             out from its own signal, not from a percentage I type." -->
         <div id="money-auto" ${auto ? "" : "hidden"}>
-          <label class="field num-field">
-            <span>${I18N.t("money.risk_pct")}</span>
-            <span class="num-wrap">
-              <input id="st-money-pct" type="number" step="0.05" min="0.05" max="10"
-                     value="${Number(money.risk_pct ?? 1)}" />
-              <b class="num-unit">${I18N.t("money.pct_of_equity")}</b>
-            </span>
-          </label>
+          <p class="sub" id="st-money-auto-note">${esc(moneyAutoNote(money))}</p>
         </div>
         <div id="money-fixed" ${auto ? "hidden" : ""}>
           <label class="field num-field">
@@ -9782,7 +9780,6 @@ function robotMoneyCardHtml(st, money) {
              order, in the trader's own terms. -->
         <p class="sub" id="st-money-line">${esc(moneyLine(money))}</p>
         ${moneyLegacyHtml(money)}
-        <button class="btn tiny" id="st-money-save" type="button">${I18N.t("money.save")}</button>
       </div>`;
 }
 
@@ -9792,9 +9789,10 @@ function robotMoneyCardHtml(st, money) {
  * Their saved cap may still be marked as quoted against a 0.01 lot,
  * which is the reading that has just been removed. Converting it
  * behind their back would change what the robot risks without anyone
- * being told, so the desk says what the stored setting means, what
- * saving will change it to, and leaves the decision to the press of a
- * button that is already on the card.
+ * being told, so the desk says what the stored setting means and
+ * what it is being converted to. There is no button to press any
+ * more - the card saves itself - so the notice reports the
+ * conversion rather than asking for it.
  */
 function moneyLegacyHtml(money) {
   if (moneyScope(money) !== "lot") return "";
@@ -9881,6 +9879,56 @@ function autoRiskPct(typedPct, bounds) {
   return ceiling > 0 ? Math.min(pct, ceiling) : pct;
 }
 
+/* The band an automatically-decided risk per trade moves inside, and
+   the conviction that moves it. Mirrors risk.SIGNAL_RISK_FLOOR_PCT /
+   SIGNAL_RISK_CEIL_PCT / CONVICTION_WEAK / CONVICTION_STRONG - the
+   engine publishes its own numbers in the money snapshot, and these
+   are only the fallback for a desk that has not heard from it yet. */
+const SIGNAL_RISK_FLOOR_PCT = 0.25;
+const SIGNAL_RISK_CEIL_PCT = 1.5;
+const CONVICTION_WEAK = 0.5;
+const CONVICTION_STRONG = 0.9;
+
+/**
+ * The share of the account the robot would stake on a setup it is
+ * this sure of. Mirrors risk.signal_risk_pct.
+ *
+ * It is drawn rather than typed now: the card has to be able to say
+ * what the robot WILL risk, and that answer comes from the signal.
+ */
+function signalRiskPct(conviction, bounds) {
+  const b = bounds || {};
+  const lo = Number.isFinite(Number(b.risk_pct_floor))
+    ? Number(b.risk_pct_floor) : SIGNAL_RISK_FLOOR_PCT;
+  const hi = Math.max(lo, Number.isFinite(Number(b.risk_pct_ceil))
+    ? Number(b.risk_pct_ceil) : SIGNAL_RISK_CEIL_PCT);
+  let conv = Number(conviction);
+  if (!Number.isFinite(conv)) conv = CONVICTION_WEAK;
+  const span = CONVICTION_STRONG - CONVICTION_WEAK;
+  let share = span <= 0 ? 0 : (conv - CONVICTION_WEAK) / span;
+  share = Math.max(0, Math.min(1, share));
+  return autoRiskPct(lo + share * (hi - lo), b);
+}
+
+/**
+ * What the automatic card says instead of a field.
+ *
+ * Three things, in the order they are asked about: that nothing needs
+ * setting, the band the robot works inside, and how sure it is of the
+ * setup in front of it right now.
+ */
+function moneyAutoNote(money) {
+  money = money || {};
+  const lo = Number(money.risk_pct_floor ?? SIGNAL_RISK_FLOOR_PCT);
+  const hi = Number(money.risk_pct_ceil ?? SIGNAL_RISK_CEIL_PCT);
+  const head = I18N.t("money.auto_signal", { lo: fmtNum(lo, 2), hi: fmtNum(hi, 2) });
+  if (!money.risk_conviction_known) return head + " " + I18N.t("money.auto_unread");
+  return head + " " + I18N.t("money.auto_read", {
+    c: Math.round(Number(money.risk_conviction || 0) * 100),
+    p: fmtNum(Number(money.risk_pct_effective || lo), 2),
+  });
+}
+
 /**
  * The automatic cap: what the engine WILL do with the percentage being
  * typed, not what it did with the one last saved.
@@ -9944,17 +9992,19 @@ function moneyLine(money) {
     if (money.auto_held) head = I18N.t("money.auto_held", { m: fmtMoney(cap, money.currency) });
     else if (!(Number(money.equity || 0) > 0)) head = I18N.t("money.auto_no_equity");
     else {
-      const asked = Number(money.risk_pct || 0);
-      const live = Number(money.risk_pct_effective || asked);
+      const asked = Number(money.risk_pct_ceil ?? SIGNAL_RISK_CEIL_PCT);
+      const live = Number(money.risk_pct_effective || 0);
       head = I18N.t("money.auto_now", {
         p: fmtNum(live, 2),
         e: fmtMoney(Number(money.equity), money.currency),
         m: fmtMoney(cap, money.currency),
       });
-      /* The prop profile can hold the percentage below the one that
-         was typed. Saying only the resolved number would read as the
-         field having ignored what was entered. */
-      if (live + 1e-9 < asked) head += " " + I18N.t("money.auto_prop", { p: fmtNum(asked, 2) });
+      /* The prop profile can hold the percentage below the band's own
+         ceiling. Saying only the resolved number would read as the
+         robot being timid when it is in fact being held. */
+      if (Number(money.risk_pct_cap) > 0 && live + 1e-9 < asked) {
+        head += " " + I18N.t("money.auto_prop", { p: fmtNum(Number(money.risk_pct_cap), 2) });
+      }
     }
   } else if (!(cap > 0)) {
     /* Zero is a real choice, not an empty field, so it is said as a
@@ -10070,17 +10120,17 @@ function liveMoney(saved) {
     ...(saved || {}),
   };
   if (mode && mode.dataset.mmode === "auto") {
-    // Preview the automatic cap from the field being typed in, through
-    // the shared rule, so the sentence under the box answers "what
-    // would this do" before anything is saved.
-    const pct = Number($("st-money-pct")?.value || 0);
+    // Nothing is typed in automatic mode any more, so the preview is
+    // of the rule the engine is actually running: the percentage it
+    // read off the last setup, against live equity.
+    const live = Number(base.risk_pct_effective)
+      || signalRiskPct(base.risk_conviction, base);
     const equity = Number(base.equity || 0);
-    const { pct: live, cap } = autoRiskCap(equity, pct, base);
+    const cap = equity > 0 ? Math.max(0, roundMoney(equity * live / 100)) : 0;
     return {
       ...base,
       mode: "auto",
       scope: "trade",
-      risk_pct: pct,
       risk_pct_effective: live,
       // With no equity reported the rule has nothing to size against,
       // and the engine holds the last cap it computed rather than
@@ -16080,47 +16130,73 @@ function bindRobotPanel() {
     const line = $("st-money-line");
     if (line) line.textContent = moneyLine(live);
   };
-  const modeTabs = $("money-mode-tabs");
-  if (modeTabs) modeTabs.onclick = (e) => {
-    const b = e.target.closest("button[data-mmode]");
-    if (!b) return;
-    [...modeTabs.querySelectorAll("button")].forEach((x) => x.classList.toggle("on", x === b));
-    repaintMoney();
-  };
-  const moneyPct = $("st-money-pct");
-  if (moneyPct) {
-    moneyPct.addEventListener("input", () => repaintMoney());
-    moneyPct.addEventListener("change", () => repaintMoney());
-  }
-  const moneyCap = $("st-money-cap");
-  if (moneyCap) {
-    moneyCap.addEventListener("input", () => repaintMoney());
-    moneyCap.addEventListener("change", () => repaintMoney());
-  }
-  const moneySave = $("st-money-save");
-  if (moneySave) moneySave.onclick = async () => {
-    const field = $("st-money-cap");
+  /* The cap saves itself.
+     Reported: "delete the save button and let it save on its own."
+     A settings card with one button on it teaches the trader that
+     everything else on the page saved itself and this one did not,
+     which is exactly the kind of thing that is discovered after a
+     week of trading with a cap that was typed and never stored. */
+  let moneySaveTimer = 0;
+  let moneySaving = false;
+  const saveMoney = async (quiet) => {
+    if (moneySaving) return;
     const mode = document.querySelector("#money-mode-tabs button.on");
     const auto = Boolean(mode && mode.dataset.mmode === "auto");
-    const r = await API.post("/api/money", {
-      max_loss_per_lot: +(field?.value || 0),
-      /* Always per trade. The other reading was deleted from the
-         card, so saving is also what converts a desk still carrying
-         the old one - which is why the notice about it says to press
-         this button. */
-      scope: "trade",
-      mode: auto ? "auto" : "fixed",
-      ...(auto ? { risk_pct: +($("st-money-pct")?.value || 0) } : {}),
-    });
+    moneySaving = true;
+    let r;
+    try {
+      r = await API.post("/api/money", {
+        max_loss_per_lot: +($("st-money-cap")?.value || 0),
+        /* Always per trade. The other reading was deleted from the
+           card, so saving is also what converts a desk still carrying
+           the old one - which now happens by itself. */
+        scope: "trade",
+        mode: auto ? "auto" : "fixed",
+      });
+    } finally {
+      moneySaving = false;
+    }
     if (!r.ok) { toast(errText(r)); return; }
     const legacy = $("st-money-legacy");
     if (legacy) legacy.remove();
     repaintMoney(r.money || {});
-    toast(I18N.t(auto
-      ? "money.saved_auto"
-      : (Number(r.money?.max_loss_per_lot) ? "money.saved" : "money.saved_off")));
+    if (!quiet) {
+      toast(I18N.t(auto
+        ? "money.saved_auto"
+        : (Number(r.money?.max_loss_per_lot) ? "money.saved" : "money.saved_off")));
+    }
     await reloadSettings();
   };
+  const saveMoneySoon = () => {
+    /* A number field is typed in runs - 1, 10, 100 are three states of
+       one intention - so the save waits for the typing to stop rather
+       than firing on every keystroke. */
+    clearTimeout(moneySaveTimer);
+    moneySaveTimer = setTimeout(() => { saveMoney(true); }, 700);
+  };
+  const modeTabs = $("money-mode-tabs");
+  if (modeTabs) modeTabs.onclick = (e) => {
+    const b = e.target.closest("button[data-mmode]");
+    if (!b || b.classList.contains("on")) return;
+    [...modeTabs.querySelectorAll("button")].forEach((x) => x.classList.toggle("on", x === b));
+    repaintMoney();
+    // Choosing a mode IS the decision; there is nothing else to fill in.
+    saveMoney(false);
+  };
+  const moneyCap = $("st-money-cap");
+  if (moneyCap) {
+    moneyCap.addEventListener("input", () => { repaintMoney(); saveMoneySoon(); });
+    moneyCap.addEventListener("change", () => { repaintMoney(); saveMoneySoon(); });
+    /* Leaving the field is a commitment, and a desk closed in the
+       middle of the delay must not lose the number. */
+    moneyCap.addEventListener("blur", () => {
+      clearTimeout(moneySaveTimer);
+      saveMoney(true);
+    });
+  }
+  /* A desk whose cap is still stored against a reference lot is
+     converted here rather than by a button nobody will press. */
+  if (moneyScope(liveMoney()) === "lot") saveMoney(true);
 
   bindPropGuide();
 
