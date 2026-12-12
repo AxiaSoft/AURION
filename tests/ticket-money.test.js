@@ -113,10 +113,20 @@ function moneyBox(snapMoney, fields) {
   const names = ["symbolSeriesKey", "sameSeriesSymbol",
     "specFor", "priceMoney", "fmtNum", "fmtMoney", "riskPhrase",
     "moneyRefLot", "moneyScope", "moneyUnit", "moneyMode", "autoRiskPct",
-    "roundMoney", "autoRiskCap",
+    "roundMoney", "autoRiskCap", "signalRiskPct", "moneyAutoNote",
     "lotDp", "lotBounds",
     "fmtLot", "liveMoney", "moneyLine"];
-  const src = names.map((n) => liftFn(APP, n)).join("\n") +
+  /* The band's constants are module-level `const`s beside the rule
+     that reads them, so they come across with it or signalRiskPct
+     lifts into a ReferenceError. */
+  const consts = ["SIGNAL_RISK_FLOOR_PCT", "SIGNAL_RISK_CEIL_PCT",
+    "CONVICTION_WEAK", "CONVICTION_STRONG"]
+    .map((n) => {
+      const m = new RegExp("\\nconst " + n + " = [^;]+;").exec(APP);
+      if (!m) throw new Error("no const " + n);
+      return m[0];
+    }).join("\n");
+  const src = consts + "\n" + names.map((n) => liftFn(APP, n)).join("\n") +
     "\nwindow.X = {" + names.join(",") + "};";
   vm.runInContext(src, ctx);
   return ctx.window.X;
@@ -248,10 +258,49 @@ check("zero is said as a state, not as an instruction", () => {
 });
 
 check("automatic mode states the equity it sized against", () => {
-  const X = moneyBox({ ...PRICED, mode: "auto", equity: 5000, risk_pct: 1,
-    risk_pct_min: 0.05, risk_pct_max: 10 }, { "st-money-pct": 1, mode: "auto" });
+  const X = moneyBox({ ...PRICED, mode: "auto", equity: 5000,
+    risk_pct_effective: 1, risk_pct_min: 0.05, risk_pct_max: 10 }, { mode: "auto" });
   const line = X.moneyLine(X.liveMoney());
   if (!/5,?000/.test(line)) throw new Error("the equity is not named: " + line);
+});
+
+check("automatic mode decides the percentage from the signal, not from a field", () => {
+  /* Reported: "make the automatic mode really automatic - the robot
+     should work the stop out from its own signal." A conviction the
+     robot is sure of must buy more than one it is not. */
+  const X = moneyBox({}, {});
+  const bounds = { risk_pct_min: 0.05, risk_pct_max: 10, risk_pct_cap: 0 };
+  const weak = X.signalRiskPct(0.5, bounds);
+  const mid = X.signalRiskPct(0.7, bounds);
+  const strong = X.signalRiskPct(0.9, bounds);
+  if (!(weak < mid && mid < strong)) {
+    throw new Error("conviction does not move the risk: " + [weak, mid, strong].join(" "));
+  }
+  if (weak !== 0.25 || strong !== 1.5) {
+    throw new Error("the band moved: " + weak + " to " + strong);
+  }
+  /* The prop profile still only ever lowers it. */
+  if (X.signalRiskPct(0.9, { ...bounds, risk_pct_cap: 0.5 }) !== 0.5) {
+    throw new Error("the prop ceiling is not applied to the decided percentage");
+  }
+});
+
+check("the automatic card has no percentage to type", () => {
+  const card = APP.slice(APP.indexOf('id="set-money"'), APP.indexOf('id="money-fixed"'));
+  if (/st-money-pct/.test(card)) throw new Error("the typed percentage is back");
+  if (!/moneyAutoNote/.test(card)) throw new Error("the card does not say what the robot is doing");
+});
+
+check("the cap saves itself and the save button is gone", () => {
+  if (/id="st-money-save"/.test(APP)) throw new Error("the button is back");
+  if (!/const saveMoney = async/.test(APP)) throw new Error("nothing saves the cap");
+  const bind = APP.slice(APP.indexOf("const saveMoney = async"));
+  const head = bind.slice(0, bind.indexOf("bindPropGuide"));
+  for (const hook of ['moneyCap.addEventListener("input"',
+                      'moneyCap.addEventListener("blur"',
+                      "saveMoney(false)"]) {
+    if (!head.includes(hook)) throw new Error("the card does not save on " + hook);
+  }
 });
 
 check("an unpriced symbol gets no invented distance", () => {
@@ -427,13 +476,12 @@ check("the lot placeholder survives translation", () => {
 });
 
 check("the card asks one question and answers it once", () => {
-  const card = APP.slice(APP.indexOf('id="set-money"'), APP.indexOf('id="st-money-save"'));
+  const card = APP.slice(APP.indexOf('id="set-money"'), APP.indexOf("function moneyLegacyHtml"));
   if (/money-scope-tabs/.test(card)) throw new Error("the ambiguous reading is still offered");
   if (!/money-mode-tabs/.test(card)) throw new Error("there is no way to choose share or amount");
   if (!/st-money-unit/.test(card)) throw new Error("the unit beside the field is not repainted");
   if (!/st-money-line/.test(card)) throw new Error("the card does not say what it will do");
-  for (const dead of ["st-money-ref", "st-money-at-lot", "st-money-reach", "st-money-off-note",
-                      "st-money-auto-note"]) {
+  for (const dead of ["st-money-ref", "st-money-at-lot", "st-money-reach", "st-money-off-note"]) {
     if (card.includes(dead)) throw new Error("the stacked notes are back: " + dead);
   }
 });

@@ -26,14 +26,17 @@ from .risk import (
     MONEY_SCOPES,
     REFERENCE_LOT,
     SymbolSpec,
-    auto_risk_cap,
-    auto_risk_pct,
     cap_stop,
     market_entry,
     money_at_risk,
     normalise_scope,
     risk_budget,
+    SIGNAL_RISK_CEIL_PCT,
+    SIGNAL_RISK_FLOOR_PCT,
+    round_money,
     round_volume,
+    signal_conviction,
+    signal_risk_pct,
     volume_for_risk,
 )
 from .sizing import auto_lot
@@ -460,6 +463,12 @@ class Trader:
         # every ticket. See _cap().
         self.money_mode = "fixed"
         self.money_risk_pct = 1.0
+        # What the robot last judged a setup on this symbol to be worth
+        # - (confidence, quality). Automatic mode reads the risk per
+        # trade off this instead of off a typed percentage, so it has
+        # to survive between the read and the ticket it sizes.
+        self._risk_read: dict[str, tuple[float, float]] = {}
+        self._risk_read_last: tuple[float, float] | None = None
         self._auto_cap_last = 0.0
         self._auto_cap_said = False
         # What that number counts: one trade, or one 0.01 lot. See
@@ -1747,19 +1756,61 @@ class Trader:
                 return value
         return 0.0
 
-    def _auto_risk_pct(self) -> float:
+    def note_signal_conviction(self, symbol: str, confidence: Any, quality: Any) -> None:
+        """Remember how sure the robot was about the setup it just read.
+
+        Automatic money management is decided from this. It is kept per
+        symbol - the stop cap is enforced on every tick, on whichever
+        instrument the tick belongs to, and the conviction that belongs
+        to another chart's setup must not price it.
+        """
+        conf = max(0.0, min(1.0, _as_float(confidence)))
+        qual = max(0.0, min(1.0, _as_float(quality)))
+        key = str(symbol or "")
+        if getattr(self, "_risk_read", None) is None:
+            self._risk_read = {}
+        if key:
+            self._risk_read[key] = (conf, qual)
+        self._risk_read_last = (conf, qual)
+
+    def _risk_reads(self) -> dict[str, tuple[float, float]]:
+        """Every conviction remembered, by symbol. Empty when none is."""
+        return getattr(self, "_risk_read", None) or {}
+
+    def _conviction_for(self, symbol: str = "") -> float:
+        """The 0..1 conviction automatic mode prices, for one symbol."""
+        read = self._risk_reads().get(str(symbol or "")) if symbol else None
+        if read is None:
+            read = getattr(self, "_risk_read_last", None)
+        if read is None:
+            return signal_conviction(None, None)
+        return signal_conviction(read[0], read[1])
+
+    def _auto_risk_pct(self, symbol: str = "") -> float:
         """The share of the account one trade may lose, after every ceiling.
 
-        The arithmetic itself is risk.auto_risk_pct, not a copy of it
-        here: the desk previews this same number while the trader is
-        typing, so there has to be exactly one implementation for the
-        shared cases in tests/fixtures/auto-risk-cap.json to pin.
+        Reported: "make the automatic mode really automatic - the robot
+        should work the stop out from its own signal, not from a
+        percentage of equity I type in."
+
+        So nothing is typed any more. The percentage is read off the
+        setup itself - the strategy's confidence blended with the
+        engine's quality score - and moves inside risk.signal_risk_pct's
+        band: a setup every read agrees on is worth several times what
+        one the robot barely believes is. The engine's bounds and the
+        prop profile's limit still apply, and can only bring it down.
+
+        The arithmetic is risk.signal_risk_pct, not a copy of it here:
+        the desk draws the same number on the money card, and the two
+        are pinned together by tests/fixtures/auto-risk-cap.json.
         """
-        return auto_risk_pct(
-            getattr(self, "money_risk_pct", 1.0),
-            self.AUTO_RISK_MIN_PCT,
-            self.AUTO_RISK_MAX_PCT,
-            self._prop_risk_ceiling(),
+        return signal_risk_pct(
+            *(self._risk_reads().get(str(symbol or ""))
+              or getattr(self, "_risk_read_last", None)
+              or (None, None)),
+            min_pct=self.AUTO_RISK_MIN_PCT,
+            max_pct=self.AUTO_RISK_MAX_PCT,
+            prop_pct=self._prop_risk_ceiling(),
         )
 
     def _prop_risk_ceiling(self) -> float:
@@ -1776,7 +1827,7 @@ class Trader:
         except (TypeError, ValueError):
             return 0.0
 
-    def _cap(self) -> float:
+    def _cap(self, symbol: str = "") -> float:
         """The most one trade may lose, in account currency.
 
         This is the single number the whole money rule is built on -
@@ -1797,13 +1848,10 @@ class Trader:
         if str(getattr(self, "money_mode", "fixed")) == "auto":
             equity = self._equity_now()
             if equity > 0:
-                _, cap = auto_risk_cap(
-                    equity,
-                    getattr(self, "money_risk_pct", 1.0),
-                    self.AUTO_RISK_MIN_PCT,
-                    self.AUTO_RISK_MAX_PCT,
-                    self._prop_risk_ceiling(),
-                )
+                # The percentage is the robot's own reading of the
+                # setup, not a stored number: see _auto_risk_pct().
+                pct = self._auto_risk_pct(symbol)
+                cap = max(0.0, round_money(equity * pct / 100.0))
                 if cap > 0:
                     self._auto_cap_last = cap
                     return cap
@@ -1833,13 +1881,14 @@ class Trader:
             return "trade"
         return normalise_scope(getattr(self, "money_scope", DEFAULT_SCOPE))
 
-    def _cap_words(self) -> str:
+    def _cap_words(self, symbol: str = "") -> str:
         """The cap and its unit, for anything a human reads."""
-        cap = self._cap()
+        cap = self._cap(symbol)
         if str(getattr(self, "money_mode", "fixed")) == "auto":
             equity = self._equity_now()
             where = f" of {equity:.2f} equity" if equity > 0 else " (equity not reported yet)"
-            return f"{cap:.2f} per trade - {self._auto_risk_pct():.2f}%{where}"
+            return (f"{cap:.2f} per trade - {self._auto_risk_pct(symbol):.2f}% "
+                    f"decided from the signal{where}")
         return (f"{cap:.2f} per trade" if self._scope() == "trade"
                 else f"{cap:.2f} per {REFERENCE_LOT:g} lot")
 
@@ -1878,7 +1927,7 @@ class Trader:
         spec the request goes out untouched and the journal says so.
         """
         self.last_money_block = {}
-        cap = self._cap()
+        cap = self._cap(str((request or {}).get("symbol") or ""))
         if cap <= 0:
             return request
         action = str(request.get("action") or "").lower()
@@ -2275,7 +2324,7 @@ class Trader:
         the moment of entry — and, as everywhere else, it only ever
         moves a stop closer to the entry.
         """
-        cap = self._cap()
+        cap = self._cap(str(tick.get("symbol") or ""))
         if cap <= 0:
             return
         symbol = str(tick.get("symbol") or "")
@@ -2726,7 +2775,7 @@ class Trader:
 
     def _money_state(self) -> dict[str, Any]:
         """What the desk needs to draw the money rule and its reach."""
-        cap = self._cap()
+        cap = self._cap(str(getattr(self, "active_symbol", "") or ""))
         symbol = str(getattr(self, "active_symbol", "") or "")
         spec = self.symbol_spec(symbol) if symbol else SymbolSpec()
         scope = self._scope()
@@ -2740,8 +2789,21 @@ class Trader:
             # the equity the cap was computed from - so a cap that
             # looks wrong can be checked rather than guessed at.
             "mode": mode,
+            # Kept for desks and API clients that still read it, but
+            # nothing types it any more: in automatic mode the engine
+            # decides the percentage from the signal.
             "risk_pct": float(getattr(self, "money_risk_pct", 1.0) or 0.0),
-            "risk_pct_effective": self._auto_risk_pct(),
+            "risk_pct_effective": self._auto_risk_pct(symbol),
+            # What the automatic rule is made of, so the card can say
+            # WHY it is risking this much rather than just how much:
+            # the band, and the conviction being read inside it.
+            "risk_auto": True,
+            "risk_pct_floor": SIGNAL_RISK_FLOOR_PCT,
+            "risk_pct_ceil": SIGNAL_RISK_CEIL_PCT,
+            "risk_conviction": round(self._conviction_for(symbol), 3),
+            "risk_conviction_known": bool(
+                self._risk_reads().get(symbol) or getattr(self, "_risk_read_last", None)
+            ),
             # The rule's INPUTS, not just its answer. risk_pct_effective
             # resolves the SAVED percentage; the desk also has to show
             # what a percentage being typed would do, and it cannot do
@@ -2852,6 +2914,12 @@ class Trader:
                 return {"ok": False, "error": "mode must be 'fixed' or 'auto'"}
             self.money_mode = asked_mode
         if "risk_pct" in body:
+            # Still accepted, still validated, still stored - API
+            # clients send it and refusing the field outright would
+            # break them - but automatic mode no longer spends it. The
+            # percentage is read off the signal now; see
+            # _auto_risk_pct(). It survives as the record of what the
+            # desk last asked for.
             try:
                 pct = float(body.get("risk_pct") or 0)
             except (TypeError, ValueError):
@@ -2899,7 +2967,7 @@ class Trader:
 
     def _chart_stop_cap(self, symbol: str):
         """A (side, entry, sl) -> sl rule for the chart replay, or None."""
-        cap = self._cap()
+        cap = self._cap(symbol)
         spec = self.symbol_spec(symbol)
         if cap <= 0 or not spec.usable:
             return None
@@ -5477,6 +5545,11 @@ class Trader:
             )
             quality = float(verdict.get("score") or 0)
             payload["quality"] = round(quality, 3)
+            # Automatic money management prices THIS setup: how much of
+            # the account one trade may lose is read off the same two
+            # numbers the filters just used, and not off a percentage
+            # anybody typed. See _auto_risk_pct().
+            self.note_signal_conviction(symbol, payload.get("confidence"), quality)
             self.last_quality = {
                 "score": round(quality, 3),
                 "passed": quality >= float(getattr(self, "min_signal_quality", 0.55) or 0),

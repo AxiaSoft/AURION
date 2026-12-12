@@ -1,0 +1,35 @@
+{
+  "_comment": [
+    "The risk per trade the ROBOT decides, pinned from both languages.",
+    "",
+    "Reported: \"make the automatic money mode really automatic - the robot",
+    "should work the stop out from its own signal, instead of me telling it",
+    "what percentage of equity to plant it at.\" So nothing is typed:",
+    "",
+    "    conviction = mean of the reads that exist (confidence, quality),",
+    "                 or CONVICTION_WEAK when neither does",
+    "    share      = clamp((conviction - 0.50) / (0.90 - 0.50), 0, 1)",
+    "    pct        = floor + share * (ceil - floor)",
+    "    pct        = clamp(pct, risk_pct_min, risk_pct_max)",
+    "    pct        = min(pct, risk_pct_cap)   # only when a prop ceiling is armed",
+    "",
+    "Python: aurion.runtime.risk.signal_risk_pct. JavaScript: signalRiskPct",
+    "in app.js - the card has to be able to say what the next trade will",
+    "risk without asking the engine on every repaint, so the rule exists",
+    "twice and this table is what stops the two drifting."
+  ],
+  "defaults": { "risk_pct_min": 0.05, "risk_pct_max": 10.0, "floor": 0.25, "ceil": 1.5 },
+  "cases": [
+    { "why": "nothing read yet - the cautious end, never zero",
+      "confidence": null, "quality": null, "prop": 0, "pct": 0.25 },
+    { "why": "a signal the robot barely believes", "confidence": 0.5, "quality": 0.5, "prop": 0, "pct": 0.25 },
+    { "why": "under the weak end cannot go below the floor", "confidence": 0.2, "quality": 0.2, "prop": 0, "pct": 0.25 },
+    { "why": "halfway up the band", "confidence": 0.7, "quality": 0.7, "prop": 0, "pct": 0.875 },
+    { "why": "every read agrees", "confidence": 0.9, "quality": 0.9, "prop": 0, "pct": 1.5 },
+    { "why": "beyond the strong end is still the ceiling", "confidence": 1.0, "quality": 1.0, "prop": 0, "pct": 1.5 },
+    { "why": "the two reads are averaged", "confidence": 0.9, "quality": 0.5, "prop": 0, "pct": 0.875 },
+    { "why": "one read missing does not halve the other", "confidence": 0.9, "quality": null, "prop": 0, "pct": 1.5 },
+    { "why": "an armed prop profile only ever lowers it", "confidence": 0.9, "quality": 0.9, "prop": 0.5, "pct": 0.5 },
+    { "why": "a looser prop profile does not raise it", "confidence": 0.5, "quality": 0.5, "prop": 5.0, "pct": 0.25 }
+  ]
+}

@@ -165,21 +165,28 @@ check("the money card offers both modes", () => {
   }
 });
 
-check("automatic mode asks for a percentage, bounded like the engine's", () => {
-  if (!appJs.includes('id="st-money-pct"')) throw new Error("no percentage field");
-  const at = appJs.indexOf('id="st-money-pct"');
-  const tag = appJs.slice(at, appJs.indexOf("/>", at));
-  if (!/min="0.05"/.test(tag) || !/max="10"/.test(tag)) {
-    throw new Error("the field's bounds do not match AUTO_RISK_MIN_PCT/MAX_PCT: " + tag);
+check("automatic mode asks for nothing at all", () => {
+  /* Reported: "make the automatic mode really automatic - the robot
+     should work the stop out from its own signal, not from a
+     percentage of equity I type in." A field here would mean it is
+     still the trader deciding. */
+  if (appJs.includes('id="st-money-pct"')) throw new Error("the percentage field is back");
+  if (!appJs.includes('id="st-money-auto-note"')) {
+    throw new Error("the card does not say what the robot decided");
+  }
+  const fn = body("signalRiskPct");
+  if (!/autoRiskPct\(/.test(fn)) {
+    throw new Error("the decided percentage skips the engine's bounds and the prop ceiling");
   }
 });
 
-check("saving sends the mode, and the percentage only in automatic mode", () => {
-  const at = appJs.indexOf('const moneySave = $("st-money-save")');
+check("saving sends the mode, and happens without a button", () => {
+  if (/id="st-money-save"/.test(appJs)) throw new Error("the save button is back");
+  const at = appJs.indexOf("const saveMoney = async");
   if (at === -1) throw new Error("the save handler is gone");
   const fn = appJs.slice(at, at + 1400);
   if (!/mode:\s*auto \? "auto" : "fixed"/.test(fn)) throw new Error("the mode is not sent");
-  if (!/risk_pct:/.test(fn)) throw new Error("the percentage is not sent");
+  if (/risk_pct:/.test(fn)) throw new Error("the desk still sends a percentage it no longer asks for");
 });
 
 /* This check used to look for the literal `equity * live` inside
@@ -195,14 +202,11 @@ check("saving sends the mode, and the percentage only in automatic mode", () => 
    rather than growing a second copy again. */
 check("the preview goes through the one shared rule, not a copy of it", () => {
   const fn = body("liveMoney");
-  if (!/autoRiskCap\(/.test(fn)) {
-    throw new Error("the preview does not use the shared auto-cap rule");
+  if (!/signalRiskPct\(/.test(fn)) {
+    throw new Error("the preview does not use the shared signal-risk rule");
   }
-  if (/Math\.round\(equity/.test(fn) || /equity \* live/.test(fn)) {
-    throw new Error("the preview has its own arithmetic again");
-  }
-  if (/risk_pct_effective\s*!=\s*null/.test(fn)) {
-    throw new Error("the preview reads the saved answer as if it were a ceiling");
+  if (/Math\.round\(equity/.test(fn)) {
+    throw new Error("the preview has its own rounding again");
   }
   if (!/scope: "trade"/.test(fn)) {
     throw new Error("the preview lets the automatic cap be read per lot");
@@ -234,7 +238,7 @@ check("the words say the automatic rule is never silently off", () => {
 
 check("every new string exists in all three packs", () => {
   const want = {
-    money: ["mode_fixed", "mode_auto", "risk_pct", "pct_of_equity", "auto_now",
+    money: ["mode_fixed", "mode_auto", "auto_signal", "auto_read", "auto_unread", "auto_now",
       "auto_prop", "auto_held", "auto_no_equity", "fixed_now", "legacy_lot", "saved_auto"],
     strategies: ["view_code", "hide_code", "code_lines"],
   };
@@ -258,7 +262,7 @@ check("the strategies view is balanced markup", () => {
 check("the money card is balanced markup", () => {
   const at = appJs.indexOf('<div class="card" id="set-money">');
   if (at === -1) throw new Error("the money card is gone");
-  const end = appJs.indexOf('id="st-money-save"', at);
+  const end = appJs.indexOf("function moneyLegacyHtml", at);
   const card = appJs.slice(at, appJs.indexOf("</div>", end) + 6);
   const opens = (card.match(/<div/g) || []).length;
   const closes = (card.match(/<\/div>/g) || []).length;
