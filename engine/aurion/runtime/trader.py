@@ -499,7 +499,14 @@ class Trader:
         # Count the points between the rungs as rungs too - TP0.5,
         # TP1.5 - so the stop climbs twice as often on a trade that
         # runs. Asked for in those words: "the half-TPs should count".
-        self.risk_free_halves = True
+        #
+        # Off by default. On, with three rungs, the first half rung is
+        # a sixth of the way to the target, and locking the entry there
+        # turns ordinary retracement into a break-even exit while a
+        # loser still runs the full stop - which is a reliable way to
+        # bleed an account one spread at a time. It is a refinement for
+        # a trader who wants it, not a default.
+        self.risk_free_halves = False
         # Which rule last moved each position's stop, so "this trade is
         # now risk free" is journalled once rather than on every tick.
         self._stop_note: dict[int, str] = {}
@@ -2608,7 +2615,7 @@ class Trader:
                     float(pos.tp or 0),
                     close_px,
                     steps=int(getattr(self, "risk_free_steps", 3) or 3),
-                    halves=bool(getattr(self, "risk_free_halves", True)),
+                    halves=bool(getattr(self, "risk_free_halves", False)),
                     lock_points=lock,
                     spread=spread,
                 )
@@ -2632,7 +2639,7 @@ class Trader:
                     # with the halves counted that is half a rung back,
                     # not a whole one, and the line must say the level
                     # the trader can see on the chart.
-                    step = 0.5 if getattr(self, "risk_free_halves", True) else 1.0
+                    step = 0.5 if getattr(self, "risk_free_halves", False) else 1.0
                     behind = "break-even" if rung <= step else rung_label(rung - step)
                     await self.journal(
                         "info",
@@ -2886,14 +2893,14 @@ class Trader:
         steps = int(num("risk_free_steps", 3)) or 3
         # How far apart the rungs are, in rung numbers: a whole one
         # normally, half of one when the half-TPs are counted.
-        gap = 0.5 if bool(getattr(self, "risk_free_halves", True)) else 1.0
+        gap = 0.5 if bool(getattr(self, "risk_free_halves", False)) else 1.0
         return {
             "enabled": bool(getattr(self, "risk_free_enabled", False)),
             "trigger_pct": round(num("risk_free_trigger_pct", 0.30), 4),
             "lock_pct": round(num("risk_free_lock_pct", 0.0), 4),
             "ladder": bool(getattr(self, "risk_free_ladder", True)),
             "steps": steps,
-            "halves": bool(getattr(self, "risk_free_halves", True)),
+            "halves": bool(getattr(self, "risk_free_halves", False)),
             # Spelled out for the desk so the panel can say "at TP1, the
             # stop moves to break-even" instead of printing a bare 0.20.
             "rungs": [
@@ -2903,7 +2910,7 @@ class Trader:
                     "moves_to": "entry" if n <= gap else rung_label(n - gap),
                     "fraction": round(n / steps, 4),
                 }
-                for n in ladder_steps(steps, bool(getattr(self, "risk_free_halves", True)))
+                for n in ladder_steps(steps, bool(getattr(self, "risk_free_halves", False)))
             ],
         }
 
@@ -3671,7 +3678,7 @@ class Trader:
         self.risk_free_lock_pct = self._clamp_pct(rf_cfg.get("lock_pct"), 0.0)
         self.risk_free_ladder = bool(rf_cfg.get("ladder", True))
         self.risk_free_steps = self._clamp_int(rf_cfg.get("steps"), 3, 1, 5)
-        self.risk_free_halves = bool(rf_cfg.get("halves", True))
+        self.risk_free_halves = bool(rf_cfg.get("halves", False))
         self.profit_close = profit_rule.normalise(runtime.get("profit_close"))
         # License gates: freemium accounts lose prop + scalping + news trading.
         # Persisted premium-era settings are silently downgraded on boot.
@@ -4197,7 +4204,9 @@ class Trader:
         conf = float(ai.get("confidence") or 0)
         direction = str(ai.get("direction") or ai.get("display_direction") or "neutral")
         try:
-            edge = float((self.ai.models.metrics or {}).get("edge") or 0)
+            edge = float((self.ai.model_for(
+                symbol, getattr(self, "active_timeframe", "") or "",
+            ).metrics or {}).get("edge") or 0)
         except Exception:
             edge = 0.0
         if ai.get("ready"):
@@ -4900,7 +4909,7 @@ class Trader:
                         "lock_pct": float(self.risk_free_lock_pct),
                         "ladder": bool(getattr(self, "risk_free_ladder", True)),
                         "steps": int(getattr(self, "risk_free_steps", 3) or 3),
-                        "halves": bool(getattr(self, "risk_free_halves", True)),
+                        "halves": bool(getattr(self, "risk_free_halves", False)),
                     },
                     "profit_close": profit_rule.normalise(getattr(self, "profit_close", None)),
                     "danger_guard": {
@@ -5185,20 +5194,67 @@ class Trader:
             self._sync_book_meta()
             await self.bus.publish("strategy", self.strategy_meta)
             return
-        sides = set()
-        for _, signal in entries:
+        # Who wants which side, and how much each opinion is worth.
+        #
+        # This used to be a set: two enabled strategies pointing
+        # opposite ways meant NOBODY traded, however lopsided the
+        # disagreement was. A desk running four strategies lost every
+        # entry from the three that agreed because the fourth - often
+        # the one with the worst record - had an opinion. That is not
+        # caution, it is the newest or weakest strategy holding a veto
+        # over the rest of the book.
+        #
+        # Each side is now weighted by what the opinion is actually
+        # worth: the strategy's own confidence, and its recent record
+        # through discipline.form_for (size_factor, which is already
+        # the number this desk uses to trust a strategy with money). A
+        # side wins only when it is clearly ahead; a close call is
+        # still no entry, because that genuinely is an unclear market.
+        weights: dict[str, float] = {}
+        by_side: dict[str, list[tuple[str, Any]]] = {}
+        for name, signal in entries:
             action, _ = self._signal_bits(signal)
             side = action if action in {"buy", "sell"} else "buy"
             if hasattr(signal, "side") and getattr(signal, "side", None):
                 side = str(signal.side)
             elif isinstance(signal, dict) and signal.get("side"):
                 side = str(signal.get("side"))
-            sides.add(side)
-        if len(sides) > 1:
-            await self.journal("warning", "disagree", "Enabled strategies disagreed on side - no entry")
-            self._sync_book_meta()
-            await self.bus.publish("strategy", self.strategy_meta)
-            return
+            conf = 0.0
+            try:
+                conf = float(getattr(signal, "confidence", None)
+                             or (signal.get("confidence") if isinstance(signal, dict) else 0) or 0)
+            except (TypeError, ValueError):
+                conf = 0.0
+            form = self._strategy_form(name)
+            trust = float(form.get("size_factor") or 1.0)
+            # A strategy that gives no confidence is not silenced: it
+            # votes at the floor rather than at zero.
+            weights[side] = weights.get(side, 0.0) + max(0.25, min(1.0, conf or 0.5)) * max(0.1, trust)
+            by_side.setdefault(side, []).append((name, signal))
+        if len(by_side) > 1:
+            ranked = sorted(weights.items(), key=lambda kv: -kv[1])
+            (top_side, top_w), (_, next_w) = ranked[0], ranked[1]
+            # Clearly ahead means half as much again. Anything closer
+            # is a market the book does not agree about.
+            if top_w < next_w * 1.5:
+                await self.journal(
+                    "warning", "disagree",
+                    "Enabled strategies disagreed on side and neither case is clearly "
+                    f"stronger ({', '.join(f'{k} {v:.2f}' for k, v in ranked)}) - no entry",
+                    extra={"weights": {k: round(v, 3) for k, v in weights.items()}},
+                )
+                self._sync_book_meta()
+                await self.bus.publish("strategy", self.strategy_meta)
+                return
+            losers = [n for side, rows in by_side.items() if side != top_side for n, _ in rows]
+            entries = by_side[top_side]
+            await self.journal(
+                "info", "disagree",
+                f"Book split - trading the {top_side} case "
+                f"({', '.join(n for n, _ in entries)}) over {', '.join(losers)}: "
+                f"{top_w:.2f} against {next_w:.2f} on confidence and recent form",
+                extra={"side": top_side, "weights": {k: round(v, 3) for k, v in weights.items()}},
+            )
         # Every agreeing strategy gets a chance, up to the configured ceiling.
         for name, signal in entries:
             if self.free_slots(ctx.symbol) <= 0:
@@ -7789,7 +7845,12 @@ class Trader:
                 await asyncio.to_thread(self.ai.infer, bars, symbol, timeframe)
             except Exception:
                 log.exception("AI infer failed")
-            if not self.ai.models.ready and len(bars) >= int(load()["ai"]["min_bars_to_train"]):
+            # This market's own model, not whichever one was trained
+            # last: with one model per symbol and timeframe, asking the
+            # wrong one here means a chart that is ready never trains,
+            # or one that is not never stops.
+            if (not self.ai.model_for(symbol, timeframe).ready
+                    and len(bars) >= int(load()["ai"]["min_bars_to_train"])):
                 asyncio.create_task(self._bg_train(bars, symbol, timeframe), name=f"aurion-train-{symbol}")
         # The OTHER timeframes of the same instrument, fetched behind
         # this one.

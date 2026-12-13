@@ -6466,7 +6466,7 @@ function patchLive() {
     if (psub) psub.textContent = I18N.t(propOn ? "risk.prop_on" : "risk.prop_off");
     const rfLive = S.snap?.strategy?.risk_free || {};
     paintSwitch($("st-rf"), rfLive.enabled);
-    paintSwitch($("st-rf-halves"), rfLive.halves !== false);
+    paintSwitch($("st-rf-halves"), rfLive.halves === true);
     const rfSteps = $("st-rf-steps");
     if (rfSteps && document.activeElement !== rfSteps) {
       rfSteps.value = rfLive.steps ?? 3;
@@ -9811,7 +9811,10 @@ function robotPanelHtml() {
           id: "st-rf-halves",
           title: I18N.t("strategies.rf_halves"),
           sub: I18N.t("strategies.rf_halves_help"),
-          on: rf.halves !== false,
+          // Off unless the engine says otherwise: the first half rung
+          // is a sixth of the way to the target, and locking the entry
+          // that early costs more than it protects.
+          on: rf.halves === true,
         })}
         <div id="st-rf-ladder" class="rf-ladder">${rfLadderHtml(rf)}</div>
         <p class="sub">${I18N.t("strategies.rf_ladder_help")}</p>
@@ -16498,7 +16501,7 @@ function bindRobotPanel() {
         // Drawn with the halves when the halves are on, or the
         // preview under the slider would promise three moves where
         // the engine will make six.
-        const halves = $("st-rf-halves")?.classList.contains("on") !== false;
+        const halves = $("st-rf-halves")?.classList.contains("on") === true;
         const gap = halves ? 0.5 : 1;
         const count = halves ? steps * 2 : steps;
         ladder.innerHTML = rfLadderHtml({
