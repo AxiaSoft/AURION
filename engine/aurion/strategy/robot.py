@@ -129,6 +129,14 @@ class RobotSolo(BaseStrategy):
         # own read is all there is.
         "htf_min_strength": 0.25,
         "min_agreement": 0.5,         # of the reads behind the direction
+        # The bet has to pay. The model's probability for this side is
+        # now the probability that the target is reached before the
+        # stop (ai/engine.py labels the bars with the trade's own
+        # barriers), so a trade can be refused for the only reason that
+        # ever really matters: at this win rate and this reward-to-risk
+        # it loses money. 0.0 means "break even is enough"; the default
+        # asks for a little more than nothing.
+        "min_expectancy_r": 0.05,
         "avoid_chop": True,           # a ranging regime needs more confidence
         "chop_extra": 0.1,
         "min_atr_pct": 0.0003,        # a market that is not moving
@@ -185,6 +193,20 @@ class RobotSolo(BaseStrategy):
         if why and agreement and agreement < min_agree:
             return self.decline("the reads behind the direction disagree",
                                 f"{agreement:.0%} agree, needs {min_agree:.0%}")
+
+        # --- is this bet worth taking at all --------------------------
+        want_ev = float(self.params.get("min_expectancy_r") or 0.0)
+        ev = ai.get("expectancy_r")
+        if ev is not None and want_ev > 0:
+            try:
+                ev = float(ev)
+            except (TypeError, ValueError):
+                ev = None
+            if ev is not None and ev < want_ev:
+                return self.decline(
+                    "the odds do not pay at this reward-to-risk",
+                    f"{ev:+.2f}R expected, needs {want_ev:+.2f}R "
+                    f"(win rate must beat {float(ai.get('breakeven_p') or 0):.0%})")
 
         # The floor, raised when the market is ranging. A model trained
         # on a trending stretch is at its least reliable in chop, and
@@ -280,5 +302,6 @@ class RobotSolo(BaseStrategy):
                 "htf_strength": round(strength, 3),
                 "regime": regime_name,
                 "tp_boost": boost,
+                "expectancy_r": ai.get("expectancy_r"),
             },
         )

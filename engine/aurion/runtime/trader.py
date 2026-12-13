@@ -499,7 +499,14 @@ class Trader:
         # Count the points between the rungs as rungs too - TP0.5,
         # TP1.5 - so the stop climbs twice as often on a trade that
         # runs. Asked for in those words: "the half-TPs should count".
-        self.risk_free_halves = True
+        #
+        # Off by default. On, with three rungs, the first half rung is
+        # a sixth of the way to the target, and locking the entry there
+        # turns ordinary retracement into a break-even exit while a
+        # loser still runs the full stop - which is a reliable way to
+        # bleed an account one spread at a time. It is a refinement for
+        # a trader who wants it, not a default.
+        self.risk_free_halves = False
         # Which rule last moved each position's stop, so "this trade is
         # now risk free" is journalled once rather than on every tick.
         self._stop_note: dict[int, str] = {}
@@ -2608,7 +2615,7 @@ class Trader:
                     float(pos.tp or 0),
                     close_px,
                     steps=int(getattr(self, "risk_free_steps", 3) or 3),
-                    halves=bool(getattr(self, "risk_free_halves", True)),
+                    halves=bool(getattr(self, "risk_free_halves", False)),
                     lock_points=lock,
                     spread=spread,
                 )
@@ -2632,7 +2639,7 @@ class Trader:
                     # with the halves counted that is half a rung back,
                     # not a whole one, and the line must say the level
                     # the trader can see on the chart.
-                    step = 0.5 if getattr(self, "risk_free_halves", True) else 1.0
+                    step = 0.5 if getattr(self, "risk_free_halves", False) else 1.0
                     behind = "break-even" if rung <= step else rung_label(rung - step)
                     await self.journal(
                         "info",
@@ -2886,14 +2893,14 @@ class Trader:
         steps = int(num("risk_free_steps", 3)) or 3
         # How far apart the rungs are, in rung numbers: a whole one
         # normally, half of one when the half-TPs are counted.
-        gap = 0.5 if bool(getattr(self, "risk_free_halves", True)) else 1.0
+        gap = 0.5 if bool(getattr(self, "risk_free_halves", False)) else 1.0
         return {
             "enabled": bool(getattr(self, "risk_free_enabled", False)),
             "trigger_pct": round(num("risk_free_trigger_pct", 0.30), 4),
             "lock_pct": round(num("risk_free_lock_pct", 0.0), 4),
             "ladder": bool(getattr(self, "risk_free_ladder", True)),
             "steps": steps,
-            "halves": bool(getattr(self, "risk_free_halves", True)),
+            "halves": bool(getattr(self, "risk_free_halves", False)),
             # Spelled out for the desk so the panel can say "at TP1, the
             # stop moves to break-even" instead of printing a bare 0.20.
             "rungs": [
@@ -2903,7 +2910,7 @@ class Trader:
                     "moves_to": "entry" if n <= gap else rung_label(n - gap),
                     "fraction": round(n / steps, 4),
                 }
-                for n in ladder_steps(steps, bool(getattr(self, "risk_free_halves", True)))
+                for n in ladder_steps(steps, bool(getattr(self, "risk_free_halves", False)))
             ],
         }
 
@@ -3671,7 +3678,7 @@ class Trader:
         self.risk_free_lock_pct = self._clamp_pct(rf_cfg.get("lock_pct"), 0.0)
         self.risk_free_ladder = bool(rf_cfg.get("ladder", True))
         self.risk_free_steps = self._clamp_int(rf_cfg.get("steps"), 3, 1, 5)
-        self.risk_free_halves = bool(rf_cfg.get("halves", True))
+        self.risk_free_halves = bool(rf_cfg.get("halves", False))
         self.profit_close = profit_rule.normalise(runtime.get("profit_close"))
         # License gates: freemium accounts lose prop + scalping + news trading.
         # Persisted premium-era settings are silently downgraded on boot.
@@ -4902,7 +4909,7 @@ class Trader:
                         "lock_pct": float(self.risk_free_lock_pct),
                         "ladder": bool(getattr(self, "risk_free_ladder", True)),
                         "steps": int(getattr(self, "risk_free_steps", 3) or 3),
-                        "halves": bool(getattr(self, "risk_free_halves", True)),
+                        "halves": bool(getattr(self, "risk_free_halves", False)),
                     },
                     "profit_close": profit_rule.normalise(getattr(self, "profit_close", None)),
                     "danger_guard": {

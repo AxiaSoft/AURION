@@ -156,3 +156,89 @@ def test_the_checks_can_each_be_switched_off():
     bot = RobotSolo()
     bot.params = {**bot.params, "require_htf": False}
     assert bot.on_candle(_ctx(READY, _bars(step=-1.0))) is not None
+
+
+# ------------------------------------------- what the model is trained on --
+#
+# Reported as "every trade loses, with every strategy". The largest
+# single reason was that the model was trained on a question nobody
+# traded: does price move +-0.9 ATR within six bars, free of cost. The
+# robot then risked 1.6 ATR for 2.4 ATR with no time limit. A model can
+# be perfectly accurate on the first and lose money on the second.
+
+from aurion.ai import engine as ai_engine  # noqa: E402
+
+
+def _frame(path):
+    """A frame with a known ATR and a path of closes after bar 0."""
+    rows = []
+    for i, px in enumerate(path):
+        rows.append({"time": f"2026-01-01T{i:02d}:00:00Z", "open": px,
+                     "high": px, "low": px, "close": px, "volume": 1})
+    frame = pd.DataFrame(rows)
+    # One per cent of price, so the barriers are easy to read: the
+    # target sits at +2.6% (2.4 plus 0.2 of cost) and the stop at -1.6%.
+    frame["atr_pct"] = 0.01
+    return frame
+
+
+def test_the_label_measures_the_trade_s_own_barriers():
+    flat = [100.0] * 40
+    # Up 3% with nothing against it: a long would have paid.
+    win = _frame([100.0] + [103.0] * 39)
+    y, _ = ai_engine._labels_from_frame(win)
+    assert y[0] == 1
+    # Down 3%: a short would have paid.
+    short = _frame([100.0] + [97.0] * 39)
+    y, _ = ai_engine._labels_from_frame(short)
+    assert y[0] == -1
+    # Nothing happens: not a setup, and not a direction either.
+    y, _ = ai_engine._labels_from_frame(_frame(flat))
+    assert y[0] == 0
+
+
+def test_the_cost_of_getting_in_is_charged_to_the_winner():
+    # +2.5% clears the old 2.4 ATR target but not the 2.6 ATR one that
+    # includes the spread. A move that only pays on paper is not a win.
+    nearly = _frame([100.0] + [102.5] * 39)
+    y, _ = ai_engine._labels_from_frame(nearly)
+    assert y[0] == 0
+
+
+def test_the_stop_is_what_loses_the_label_not_a_small_dip():
+    # Down 1.7% (past the stop) and then up 5%: the trade was already
+    # out. Labelling that as a win is how a backtest lies to itself.
+    trap = _frame([100.0, 98.3] + [105.0] * 38)
+    y, _ = ai_engine._labels_from_frame(trap)
+    assert y[0] == 0
+
+
+def test_the_horizon_is_long_enough_for_the_trade_to_finish():
+    # Six bars could not resolve a 2.4 ATR target on any timeframe.
+    assert ai_engine.HORIZON >= 20
+    # And the trainer purges exactly that overlap from the holdout.
+    assert ai_engine.PROFIT_ATR > ai_engine.LOSS_ATR > 0
+    assert ai_engine.COST_ATR > 0
+
+
+# ------------------------------------------------ the bet, not the opinion --
+
+def test_the_robot_refuses_a_bet_that_does_not_pay():
+    # 30% of reaching the target before the stop, at 1.5:1, is
+    # -0.25R a trade. Confident, bullish, and a loser.
+    ai = {**READY, "expectancy_r": -0.25, "breakeven_p": 0.4}
+    assert RobotSolo().on_candle(_ctx(ai)) is None
+
+
+def test_a_positive_expectancy_is_traded():
+    ai = {**READY, "expectancy_r": 0.4, "breakeven_p": 0.4}
+    out = RobotSolo().on_candle(_ctx(ai))
+    assert out is not None and out.action == "buy"
+    assert out.extra.get("expectancy_r") == 0.4
+
+
+def test_an_older_read_without_expectancy_is_not_blocked():
+    # The field arrives with this version; a state that predates it
+    # must not silence the robot.
+    ai = {k: v for k, v in READY.items()}
+    assert RobotSolo().on_candle(_ctx(ai)) is not None

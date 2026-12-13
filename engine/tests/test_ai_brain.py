@@ -27,15 +27,29 @@ def _frame(closes: list[float], atr_pct: float = 0.01) -> pd.DataFrame:
 
 
 def test_labels_follow_the_first_barrier_touched() -> None:
+    """The barriers are the trade's own: +2.4 ATR (plus cost) and -1.6 ATR.
+
+    A ramp of 1% a bar against an ATR of 1% needs three bars to clear
+    the target, so the horizon has to be at least that - the point of
+    the change being that six bars was never enough for a trade that
+    aims at 2.4 ATR.
+    """
     # A straight ramp up: every early bar must be labelled bullish.
-    closes = [100 * (1.01 ** i) for i in range(30)]
-    y, sl = _labels_from_frame(_frame(closes), horizon=4)
-    assert sl.stop == len(closes) - 4
+    closes = [100 * (1.01 ** i) for i in range(40)]
+    y, sl = _labels_from_frame(_frame(closes), horizon=6)
+    assert sl.stop == len(closes) - 6
     assert set(np.unique(y[:10])) == {1}
     # A straight ramp down labels bearish.
-    closes = [100 * (0.99 ** i) for i in range(30)]
-    y, _ = _labels_from_frame(_frame(closes), horizon=4)
+    closes = [100 * (0.99 ** i) for i in range(40)]
+    y, _ = _labels_from_frame(_frame(closes), horizon=6)
     assert set(np.unique(y[:10])) == {-1}
+
+
+def test_a_move_too_small_to_pay_is_not_a_signal() -> None:
+    """Half the target, reached and held, is not a trade worth taking."""
+    closes = [100.0] + [101.2] * 39
+    y, _ = _labels_from_frame(_frame(closes), horizon=12)
+    assert set(np.unique(y[:5])) == {0}
 
 
 def test_flat_market_is_labelled_neutral() -> None:
