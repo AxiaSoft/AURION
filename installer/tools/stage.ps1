@@ -241,8 +241,11 @@ try {
 } catch {
     # Not fatal: a build with no stamp falls back to what it can work out,
     # which is where this started. Said loudly so it is never a surprise.
-    Say ("  ! the build stamp could not be written - the installed copy will "
-         + "guess its build number (" + $_.Exception.Message + ")")
+    # One line on purpose: Windows PowerShell 5.1 would not parse the
+    # same expression split after the first string, and a parse error
+    # in a staging script stops the whole MSI build.
+    $why = $_.Exception.Message
+    Say "  ! the build stamp could not be written - the installed copy will guess its build number ($why)"
 }
 
 # ---------------------------------------------------------------------------
