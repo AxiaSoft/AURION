@@ -98,7 +98,7 @@ check("what is about to be overwritten is saved first", () => {
   const diff = at("git diff HEAD --binary");
   /* Matched loosely: the reset goes through the Git wrapper now, so
      pinning the exact spelling only tests the spelling. */
-  const m = /Git\s*@\("reset",\s*"--hard",\s*"FETCH_HEAD"\)/.exec(UPDATER);
+  const m = /Invoke-Git\s*@\("reset",\s*"--hard",\s*"FETCH_HEAD"\)/.exec(UPDATER);
   if (!m) throw new Error("the updater no longer resets hard to FETCH_HEAD");
   const reset = m.index;
   if (!(diff < reset)) throw new Error("the reset happens before the patch is written");
@@ -205,8 +205,16 @@ check("git's progress output cannot kill the script", () => {
   if (outside.length) {
     throw new Error("git's stderr is piped under Stop, which fails on success: " + outside[0].trim());
   }
-  const wrapper = /function Git\b[\s\S]*?\n}/.exec(UPDATER);
-  if (!wrapper) throw new Error("no Git wrapper; every call site is exposed again");
+  const wrapper = /function Invoke-Git\b[\s\S]*?\n}/.exec(UPDATER);
+  if (!wrapper) throw new Error("no Invoke-Git wrapper; every call site is exposed again");
+  /* And it must NOT be called Git. PowerShell prefers a function to a
+     program of the same name, so `function Git` ate every plain
+     `git rev-parse --short HEAD` in this file and the updater died on
+     its first statement with "a positional parameter cannot be found
+     that accepts argument '--short'". */
+  if (/^\s*function\s+Git\s*\{/mi.test(UPDATER)) {
+    throw new Error("the wrapper is named Git again, which shadows git itself");
+  }
   if (!/\$ErrorActionPreference\s*=\s*"Continue"/.test(wrapper[0])) {
     throw new Error("the wrapper does not relax the Stop preference, so it crashes like the old code");
   }
@@ -221,10 +229,10 @@ check("git's progress output cannot kill the script", () => {
 
 check("a failed fetch is still caught", () => {
   /* The fix must not turn "ignore stderr" into "ignore everything". */
-  if (!/\$code\s*=\s*Git\s*@\("fetch"[\s\S]{0,120}?if \(\$code -ne 0\)/.test(UPDATER)) {
+  if (!/\$code\s*=\s*Invoke-Git\s*@\("fetch"[\s\S]{0,120}?if \(\$code -ne 0\)/.test(UPDATER)) {
     throw new Error("the fetch's exit code is no longer checked");
   }
-  if (!/\$code\s*=\s*Git\s*@\("reset"[\s\S]{0,120}?if \(\$code -ne 0\)/.test(UPDATER)) {
+  if (!/\$code\s*=\s*Invoke-Git\s*@\("reset"[\s\S]{0,120}?if \(\$code -ne 0\)/.test(UPDATER)) {
     throw new Error("the reset's exit code is no longer checked");
   }
   return "fetch and reset are both still gated on their exit code";
