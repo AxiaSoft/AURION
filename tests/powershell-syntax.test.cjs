@@ -202,6 +202,31 @@ check("provision.ps1 gives $LASTEXITCODE a value before anything reads it",
 check("provision.ps1 does not return out of the Python branch",
   !/Install-PythonFromZip[\s\S]{0,120}?\n\s*return\b/.test(provision));
 
+// A function must not be named after the program the same file calls.
+//
+// PowerShell matches command names case-insensitively and looks at
+// functions before anything on the PATH, so `function Git { ... }`
+// captured every plain `git rev-parse --short HEAD` in
+// update-build-tree.ps1: "rev-parse" bound to the function's first
+// parameter and "--short" had nowhere to go. The build machine's
+// updater died on its first statement, before it had pulled anything.
+const SHADOWABLE = ["git", "node", "npm", "python", "pip", "dotnet", "msbuild", "curl", "tar"];
+for (const file of files) {
+  const name = path.relative(ROOT, file).replace(/\\/g, "/");
+  const src = fs.readFileSync(file, "utf8");
+  const defined = [...src.matchAll(/^\s*function\s+([A-Za-z0-9_-]+)/gm)].map((m) => m[1].toLowerCase());
+  const clash = SHADOWABLE.filter((prog) => {
+    if (!defined.includes(prog)) return false;
+    // Only a problem if the file also calls the program plainly.
+    const bare = new RegExp(`(^|[(\`\\s|&])${prog}\\s+-{0,2}[a-z]`, "mi");
+    return bare.test(src.replace(/^\s*#.*$/gm, ""));
+  });
+  if (defined.some((d) => SHADOWABLE.includes(d))) {
+    check(`${name} does not define a function that shadows a program it runs`,
+      clash.length === 0, clash.length ? `shadows ${clash.join(", ")}` : "");
+  }
+}
+
 const bad = results.filter((r) => !r.ok);
 console.log(`\n${results.length - bad.length}/${results.length} checks passed`);
 process.exit(bad.length ? 1 : 0);

@@ -81,7 +81,15 @@ function Warn { param([string] $T) Write-Host "  $T" -ForegroundColor Yellow }
 # NativeCommandError pointing at the line that printed the good news.
 # Here stderr comes back as plain text and nothing but the exit code is
 # allowed to decide that something went wrong.
-function Git {
+#
+# Named Invoke-Git, NOT Git. PowerShell resolves commands
+# case-insensitively and puts functions ahead of programs on the path,
+# so a function called Git swallowed every plain `git rev-parse --short
+# HEAD` in this file: "rev-parse" bound to -Arguments, "--short" had
+# nowhere to go, and the whole updater died on its first line with
+# "A positional parameter cannot be found that accepts argument
+# '--short'" - on the one machine whose job is to pull the code.
+function Invoke-Git {
     param(
         [Parameter(Mandatory = $true)] [string[]] $Arguments,
         [switch] $Quiet
@@ -183,7 +191,7 @@ if ($dirty.Count -gt 0) {
 # Fetch by name, never by tracking
 # ---------------------------------------------------------------------------
 Head "Fetching"
-$code = Git @("fetch", "origin", $Branch)
+$code = Invoke-Git @("fetch", "origin", $Branch)
 if ($code -ne 0) {
     Warn "Could not reach GitHub. Check the connection and try again."
     exit 3
@@ -208,14 +216,14 @@ if ($incoming.Count -gt 0) {
 }
 
 Head "Updating"
-$code = Git @("reset", "--hard", "FETCH_HEAD")
+$code = Invoke-Git @("reset", "--hard", "FETCH_HEAD")
 if ($code -ne 0) {
     Warn "The reset failed. Nothing was changed."
     exit 4
 }
 
 # Point the branch at origin, so a plain `git pull` works from now on.
-$null = Git @("branch", "--set-upstream-to=origin/$Branch") -Quiet
+$null = Invoke-Git @("branch", "--set-upstream-to=origin/$Branch") -Quiet
 
 $after = (git rev-parse --short HEAD).Trim()
 
