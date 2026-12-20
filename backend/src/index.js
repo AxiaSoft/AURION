@@ -28,9 +28,44 @@ const support = require("./support-window");
 const buildId = require("./build-id");
 const buildSeq_ = require("./build-seq");
 const buildStamp = require("./build-stamp");
+const pythonInfo = require("./python");
 
 ensureDirs();
-auth.boot();
+
+/* The desk starts even when the database cannot be opened.
+ *
+ * auth.boot() opens the users/sessions database, which spawns Python.
+ * It used to run bare, at module scope, ABOVE the desk.log wrapper
+ * installed a few lines below and long before the server listens - so
+ * when it threw, the process died having written nothing anywhere.
+ * What the trader saw was the launcher's "the desk did not answer in
+ * 45 seconds - read the real error in data\logs\desk.log" pointing at
+ * a file that was empty or left over from a previous run.
+ *
+ * A desk that cannot read its users cannot sign anybody in, and that
+ * is a real failure - but it is a failure this desk should REPORT.
+ * It is the only part of the product with a screen, a log viewer and
+ * a repair button; killing it to protest a missing interpreter
+ * removes the one thing that could have explained the problem. Sign-in
+ * still refuses (db.snapshot().error is set and every db call throws),
+ * /api/health says what is wrong, and the window shows it.
+ */
+let bootFault = "";
+try {
+  auth.boot();
+} catch (err) {
+  bootFault = String((err && err.message) || err);
+  try {
+    const logsDir = path.join(DATA, "logs");
+    fs.mkdirSync(logsDir, { recursive: true, mode: 0o700 });
+    fs.appendFileSync(
+      path.join(logsDir, "desk.log"),
+      `${new Date().toISOString()}  the desk started WITHOUT its database: ${bootFault}\n`,
+    );
+  } catch { /* logging must never be the reason a boot stops */ }
+  console.error("AURION desk: the user database could not be opened -", bootFault);
+}
+
 const cfg = load();
 try {
   const logsDir = path.join(DATA, "logs");
@@ -271,7 +306,10 @@ app.get("/api/health", async (_req, res) => {
   res.json({
     ok: true,
     product: "AURION",
-    backend: "online",
+    backend: bootFault ? "degraded" : "online",
+    /* Present only when something is actually wrong, so an older desk
+       and a healthy one look the same to anything reading this. */
+    ...(bootFault ? { fault: bootFault, python: pythonInfo.label(), python_from: pythonInfo.resolve().from } : {}),
     /* online / busy / offline.
        "busy" is an engine that answered seconds ago and is quiet
        right now - a backtest, a few thousand candles being saved, a

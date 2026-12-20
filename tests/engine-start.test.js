@@ -287,14 +287,20 @@ check("a bare python is checked for the alias as well as for its version", () =>
 });
 
 check("the supervisor verifies the launcher before it spawns through it", () => {
-  if (!/sys\.executable/.test(SUPERVISOR)) {
+  /* The probe itself now lives in backend/src/python.js, the one
+     resolver the desk and the supervisor share - having three of them
+     is what let a deleted PATH entry kill the desk while the engine
+     carried on. Wherever it lives, the guarantee is the same. */
+  const delegates = /pythonFinder\.resolve\(\)/.test(SUPERVISOR);
+  const RESOLVER_JS = delegates ? read("backend/src/python.js") : SUPERVISOR;
+  if (!/sys\.executable/.test(RESOLVER_JS)) {
     throw new Error("the supervisor still returns `py -3.12` unverified");
   }
-  if (!/STORE_ALIAS/.test(SUPERVISOR)) throw new Error("there is no single rule for the alias");
+  if (!/STORE_ALIAS/.test(RESOLVER_JS)) throw new Error("there is no single rule for the alias");
   /* It starts the engine DETACHED, which is the one way the alias
      fails with no output and no log - so guessing here is expensive. */
   if (!/detached: true/.test(SUPERVISOR)) throw new Error("the supervisor no longer starts detached (check this test)");
-  return "probed, then spawned";
+  return delegates ? "probed by the shared resolver, then spawned" : "probed, then spawned";
 });
 
 check("setup refuses to record the alias, whichever lookup produced it", () => {

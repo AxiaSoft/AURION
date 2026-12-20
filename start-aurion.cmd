@@ -57,8 +57,8 @@ echo [%DATE% %TIME%] launcher starting in "%CD%">>"%TRAIL%"
 
 call :FINDPY
 if not defined PYCMD echo [launcher] no usable Python found>>"%TRAIL%"
-if not defined PYCMD goto :NEEDINSTALL
-echo [launcher] python: %PYCMD%>>"%TRAIL%"
+if not defined PYCMD set "PYPROBLEM=1"
+if defined PYCMD echo [launcher] python: %PYCMD%>>"%TRAIL%"
 
 REM The engine's libraries are a separate question from "is there a Python",
 REM and the two used to be reported as one: a single line naming three
@@ -69,11 +69,12 @@ REM where importing numpy takes a minute - and records them where the failure
 REM window quotes them back.
 set "LIBSPROBLEM="
 set "MISSINGLIB="
+if not defined PYCMD goto :AFTERLIBS
 %PYCMD% -c "import fastapi,numpy,sklearn" >nul 2>nul
 if errorlevel 1 set "LIBSPROBLEM=1"
 if defined LIBSPROBLEM call :NAMEMISSINGLIBS
 if defined LIBSPROBLEM echo [launcher] the engine's libraries are not installed: %MISSINGLIB% >>"%TRAIL%"
-if defined LIBSPROBLEM goto :NEEDINSTALL
+:AFTERLIBS
 
 call :FINDNODE
 if not defined NODECMD echo [launcher] no usable Node found>>"%TRAIL%"
@@ -83,7 +84,50 @@ echo [launcher] node: %NODECMD%>>"%TRAIL%"
 if not exist "backend\node_modules\express" echo [launcher] backend\node_modules\express is missing>>"%TRAIL%"
 if not exist "backend\node_modules\express" goto :NEEDINSTALL
 
+REM Python is the ENGINE's prerequisite, not the desk's.
+REM
+REM These two checks used to jump straight to :NEEDINSTALL, which
+REM starts nothing at all. So a machine with a Python problem - a PATH
+REM entry removed, a half-reinstalled runtime, a missing numpy - got no
+REM desk either, although the desk is pure Node, needs no interpreter to
+REM boot, and is the only part of the product that can SHOW a trader
+REM what is wrong, read the logs back and offer to repair it. Reported
+REM exactly that way: "the engine runs but the desk will not come up",
+REM and then a reinstall of the runtime and of the whole application
+REM because nothing on screen said what was missing.
+REM
+REM Setup is still attempted, and the desk still starts afterwards
+REM whether it succeeded or not.
+if defined PYPROBLEM goto :PYFIRST
+if defined LIBSPROBLEM goto :PYFIRST
 echo [launcher] prerequisites satisfied, starting>>"%TRAIL%"
+goto :LAUNCH
+
+:PYFIRST
+if defined AURION_SETUP_DONE goto :DESKONLY
+echo [launcher] python is not ready - running setup, then starting the desk anyway>>"%TRAIL%"
+if not exist "scripts\provision.ps1" goto :DESKONLY
+echo The engine's Python is missing or incomplete - installing it now.
+echo The desk will open either way, and will say what is still missing.
+echo.
+"%PS%" -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\provision.ps1"
+set "SETUPCODE=%errorlevel%"
+if not "%SETUPCODE%"=="0" echo [launcher] setup stopped with code %SETUPCODE% - see data\logs\setup.log>>"%TRAIL%"
+REM Re-resolve: setup has just written runtime\python and runtime.env.
+call :LOADRUNTIME
+call :FINDPY
+if defined PYCMD set "PYPROBLEM="
+if defined PYCMD %PYCMD% -c "import fastapi,numpy,sklearn" >nul 2>nul
+if defined PYCMD if not errorlevel 1 set "LIBSPROBLEM="
+if not defined PYPROBLEM if not defined LIBSPROBLEM goto :LAUNCH
+
+:DESKONLY
+REM Still not ready. Start the desk on its own: it supervises the engine
+REM and will start it the moment an interpreter exists, and until then it
+REM is the thing that tells the trader why there is no engine.
+call :SAYWHATSMISSING
+echo [launcher] starting the desk without the engine>>"%TRAIL%"
+set "PYCMD="
 goto :LAUNCH
 
 :NEEDINSTALL
@@ -151,7 +195,8 @@ REM desk itself never started - so this may be the only account of a first
 REM run that failed before anything was listening. It therefore says which
 REM prerequisite, where setup wrote its reasons, and what to run.
 if not exist "data\logs" mkdir "data\logs" 2>nul
-> "data\logs\desk.log" echo AURION cannot start: a prerequisite is missing or could not be installed.
+> "data\logs\desk.log" echo AURION: a prerequisite is missing or could not be installed.
+>> "data\logs\desk.log" echo The desk is still being started so it can show you this.
 if defined LIBSPROBLEM >> "data\logs\desk.log" echo   - the engine's Python libraries are missing: %MISSINGLIB%
 if not defined PYCMD   >> "data\logs\desk.log" echo   - Python 3.10, 3.11 or 3.12 was not found.
 if defined PYCMD       >> "data\logs\desk.log" echo   - Python: %PYCMD%
@@ -186,6 +231,7 @@ REM that is no longer on disk.
 "%PS%" -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\stop-engine.ps1" -Root "%CD%" >>"%TRAIL%" 2>&1
 if errorlevel 1 call :PORTHELD
 
+if not defined PYCMD goto :NOENGINE
 "%CSCRIPT%" //nologo "%~dp0scripts\hidden.vbs" "%CD%" "%CD%\data\logs\engine.log" %PYCMD% engine\main.py --host 127.0.0.1 --port 18765
 
 REM Wait for the engine to answer, and start it once more if it did not.
@@ -206,6 +252,7 @@ REM Not waited on a second time: the desk below supervises the engine from
 REM here on and will keep trying, which is the part that does not depend on
 REM this window still existing.
 :ENGINEUP
+:NOENGINE
 
 "%CSCRIPT%" //nologo "%~dp0scripts\hidden.vbs" "%CD%\backend" "%CD%\data\logs\desk.log" %NODECMD% src\index.js
 
