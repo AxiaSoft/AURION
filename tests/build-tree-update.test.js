@@ -227,6 +227,37 @@ check("git's progress output cannot kill the script", () => {
   return "stderr is text; only the exit code fails the run";
 });
 
+check("every wrapper call site uses the wrapper's real name", () => {
+  /* Renaming the function is only half a rename. One call site was
+     left as `Git (@("clean","-fd") + $keep) -Quiet`, and the sweep
+     died on it: "Cannot convert value System.Object[] to type
+     SwitchParameter". A bare Git here means something other than what
+     the author wrote, whichever way it resolves. */
+  const bare = UPDATER.split("\n")
+    .map((l, i) => [i + 1, l])
+    .filter(([, l]) => !/^\s*#/.test(l))
+    .filter(([, l]) => /(^|[=|(\s])Git\s*[(@]/.test(l.replace(/Invoke-Git/g, "")));
+  if (bare.length) {
+    throw new Error("a call site still says Git, line " + bare[0][0] + ": " + bare[0][1].trim());
+  }
+  return "all four go through Invoke-Git";
+});
+
+check("a build tree's own data is not mistaken for local edits", () => {
+  /* data\runtime.env, data\logs\, update_backups\ - untracked, written
+     by the build tree about itself, and never at risk from a reset.
+     Counting them reported "13 local change(s)" on a clean machine,
+     saved an empty patch, and then blamed line endings, because the
+     tracked diff behind those entries was empty. */
+  if (!/git status --porcelain --untracked-files=no/.test(UPDATER)) {
+    throw new Error("the dirty check counts untracked files again");
+  }
+  if (!/\$sameButWhitespace -and \$dirty\.Count -gt 0/.test(UPDATER)) {
+    throw new Error("the line-endings advice can fire with no tracked change behind it");
+  }
+  return "tracked edits only";
+});
+
 check("a failed fetch is still caught", () => {
   /* The fix must not turn "ignore stderr" into "ignore everything". */
   if (!/\$code\s*=\s*Invoke-Git\s*@\("fetch"[\s\S]{0,120}?if \(\$code -ne 0\)/.test(UPDATER)) {

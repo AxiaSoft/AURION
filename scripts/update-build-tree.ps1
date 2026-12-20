@@ -123,7 +123,16 @@ if (-not (Test-Path ".git")) {
 # What is here now
 # ---------------------------------------------------------------------------
 $before = (git rev-parse --short HEAD).Trim()
-$dirty  = @(git status --porcelain)
+# Tracked edits only.
+#
+# --porcelain also lists untracked files, and in this folder those are
+# data\runtime.env, data\logs\, update_backups\ - everything a build
+# tree writes about itself. Counting them called a clean machine "13
+# local changes", saved an empty patch, and then blamed line endings,
+# because the tracked diff behind those 13 entries was empty. What is
+# untracked is never overwritten by a reset, so it is not this
+# section's business; the sweep below decides what to remove.
+$dirty  = @(git status --porcelain --untracked-files=no)
 
 Head "Before"
 Say "at $before  $((git log -1 --format='%s').Trim())"
@@ -176,7 +185,7 @@ if ($dirty.Count -gt 0) {
         Warn "could not write the patch: $($_.Exception.Message)"
     }
 
-    if ($sameButWhitespace) {
+    if ($sameButWhitespace -and $dirty.Count -gt 0) {
         # Worth naming, because it comes back every single time until
         # it is fixed, and it is not an edit anybody made.
         Warn "Those files differ only in whitespace or line endings - nobody edited them."
@@ -263,7 +272,7 @@ if ($stray.Count -gt 0) {
     Say "$($stray.Count) leftover file(s)/folder(s) not on the branch:"
     $stray | Select-Object -First 10 | ForEach-Object { Say "    $_" }
     if ($stray.Count -gt 10) { Say "    ... and $($stray.Count - 10) more" }
-    $null = Git (@("clean", "-fd") + $keep) -Quiet
+    $null = Invoke-Git (@("clean", "-fd") + $keep) -Quiet
     Good "removed."
 } else {
     Say "nothing left over."
