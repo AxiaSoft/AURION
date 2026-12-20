@@ -44,7 +44,9 @@
 
   Exit codes:
     0  every port is free
-    1  at least one port is still held; the reason is printed
+    1  an AURION process will not let go; the reason is printed
+    2  a port is held by software that is not AURION. Nothing of ours
+       is stuck: the desk moves to the next free port. Informational.
 #>
 [CmdletBinding()]
 param(
@@ -224,8 +226,32 @@ if ($stillHeld.Count -eq 0) {
 
 # ------------------------------------------------------- say the truth
 
+# Two very different situations end up here, and telling a trader the
+# same thing about both is what made this unhelpful in the field.
+#
+#   * One of OUR processes will not die. That is the dangerous one: a
+#     new engine cannot bind, the old one keeps answering, and the
+#     installation runs code that is no longer on disk.
+#
+#   * Somebody else's program simply owns the port. Reported from the
+#     field: Adobe Connect holds 8080 from login. The message below
+#     used to end with "or restart Windows", which could never work -
+#     Connect takes the port again on the next boot - and AURION
+#     refused to start over a number it does not need. The desk moves
+#     to the next free port by itself, so this is news, not a failure.
+$foreignOnly = $true
+foreach ($port in $stillHeld) {
+  foreach ($proc in (Get-PortOwners -Port $port)) {
+    if (Test-IsAurionProcess -Proc $proc) { $foreignOnly = $false }
+  }
+}
+
 Write-Host ""
-Write-Host "  AURION could not free these ports:"
+if ($foreignOnly) {
+  Write-Host "  These ports belong to other software:"
+} else {
+  Write-Host "  AURION could not free these ports:"
+}
 foreach ($port in $stillHeld) {
   foreach ($proc in (Get-PortOwners -Port $port)) {
     Write-Host ("    " + $port + "  <-  " + (Describe-Process -Proc $proc))
@@ -233,6 +259,14 @@ foreach ($port in $stillHeld) {
 }
 foreach ($line in $refused) { Write-Host ("    " + $line) }
 Write-Host ""
+
+if ($foreignOnly) {
+  Write-Host "  Nothing of AURION's is stuck. The desk takes the next free port"
+  Write-Host "  instead and records it in data\desk-port.txt, so the window and"
+  Write-Host "  the browser follow it there. No need to close anything."
+  exit 2
+}
+
 Write-Host "  Starting a second engine now would do nothing: it cannot bind the"
 Write-Host "  port, it exits, and the surviving process keeps answering - which"
 Write-Host "  is how an installation ends up running code that is no longer on"

@@ -220,5 +220,79 @@ console.log("\n=== the launcher no longer gates the desk on Python ===");
       "the desk-only path really does reach the launch");
 }
 
+// --------------------------------------- a port someone else already has --
+
+console.log("\n=== another program on 8080 is not a reason to refuse ===");
+
+{
+  /* Reported from the field: Adobe Connect holds 8080 from login. Every
+     start printed "AURION could not free these ports" and advised
+     restarting Windows - advice that could never work, because Connect
+     takes the port again on the next boot. The desk does not need that
+     number; it needs A port. */
+  const squatPort = 8080;
+  let squatter = null;
+  try {
+    squatter = require("node:http").createServer((q, r) => r.end("not aurion"));
+    squatter.listen(squatPort, "127.0.0.1");
+  } catch { /* */ }
+
+  const dataDir = path.join(TMP, "moved");
+  const env = { ...process.env, AURION_DATA_DIR: dataDir, AURION_NO_SUPERVISOR: "1" };
+  delete env.AURION_PORT;
+  /* Into a file, not a pipe: this test blocks on spawnSync while it
+     waits, so nothing would ever drain a pipe and the log would read
+     as empty. */
+  fs.mkdirSync(dataDir, { recursive: true });
+  const logFile = path.join(TMP, "moved-desk.log");
+  const fd = fs.openSync(logFile, "w");
+  const desk = require("node:child_process").spawn(
+    process.execPath, [path.join(ROOT, "backend", "src", "index.js")],
+    { env, cwd: path.join(ROOT, "backend"), stdio: ["ignore", fd, fd] },
+  );
+  spawnSync(process.execPath, ["-e", "setTimeout(()=>{},6000)"], { timeout: 20000 });
+  let log = "";
+  try { log = fs.readFileSync(logFile, "utf8"); } catch { /* */ }
+
+  const moved = /moving the desk to/.test(log);
+  const crashed = /uncaughtException[\s\S]*EADDRINUSE/.test(log);
+  say(moved && !crashed,
+      "the desk steps up to the next free port instead of dying",
+      moved ? (log.match(/moving the desk to \d+/) || [""])[0] : log.slice(0, 200));
+
+  let published = "";
+  try { published = fs.readFileSync(path.join(dataDir, "desk-port.txt"), "utf8").trim(); } catch { /* */ }
+  say(published !== "" && published !== String(squatPort),
+      "and writes the port it took into data/desk-port.txt, so the window can follow",
+      published);
+
+  try { desk.kill("SIGKILL"); } catch { /* */ }
+  try { if (squatter) squatter.close(); } catch { /* */ }
+}
+
+{
+  /* ws attaches its own "error" listener to the HTTP server and
+     re-emits on itself. Unhandled, that throw aborted the listener
+     chain before the handler that moves the desk could run - which is
+     why the clash surfaced as an uncaught EADDRINUSE. */
+  const index = read("backend/src/index.js");
+  say(/wss\.on\("error"/.test(index),
+      "the websocket server's error is handled, or the port move never runs");
+}
+
+{
+  const cmd = read("start-aurion.cmd");
+  say(/if errorlevel 2 \(call :PORTMOVED\)/.test(cmd),
+      "the launcher tells a foreign port apart from one of ours that will not die");
+  say(/desk-port\.txt/.test(cmd) && !/Waiting for the desk on http:\/\/127\.0\.0\.1:8080/.test(cmd),
+      "and it waits on the port the desk actually took, not on 8080");
+  const stop = read("scripts/stop-engine.ps1");
+  say(/exit 2/.test(stop) && /\$foreignOnly/.test(stop),
+      "stop-engine reports a foreign holder as news, not as a failure");
+  const win = read("installer/window/AppWindow.cs");
+  say(/desk-port\.txt/.test(win) && /private int DeskPort\(\)/.test(win),
+      "the installer window reads the port rather than assuming 8080");
+}
+
 console.log(`\ndesk-without-python: ${failures.length} FAILED of ${pass + failures.length}`);
 if (failures.length) { failures.forEach((f) => console.log("  x " + f)); process.exit(1); }

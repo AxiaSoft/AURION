@@ -89,3 +89,6 @@ engine/models/
 apps/android/build/
 *.keystore
 *.jks
+
+# The port the desk actually bound - runtime state, not source.
+data/desk-port.txt
