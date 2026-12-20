@@ -91,8 +91,13 @@ function Warn { param([string] $T) Write-Host "  $T" -ForegroundColor Yellow }
 # '--short'" - on the one machine whose job is to pull the code.
 function Invoke-Git {
     param(
-        [Parameter(Mandatory = $true)] [string[]] $Arguments,
-        [switch] $Quiet
+        # Positions are pinned. Left implicit, a switch declared after an
+        # array parameter is itself positional, and PowerShell 5.1 then
+        # tried to put the argument array into -Quiet: "Cannot convert
+        # value System.Object[] to type SwitchParameter". Callers also
+        # name -Arguments, so neither side depends on an ordering rule.
+        [Parameter(Mandatory = $true, Position = 0)] [string[]] $Arguments,
+        [Parameter()] [switch] $Quiet
     )
     # Local to this function; the caller's "Stop" is untouched.
     $ErrorActionPreference = "Continue"
@@ -200,7 +205,7 @@ if ($dirty.Count -gt 0) {
 # Fetch by name, never by tracking
 # ---------------------------------------------------------------------------
 Head "Fetching"
-$code = Invoke-Git @("fetch", "origin", $Branch)
+$code = Invoke-Git -Arguments @("fetch", "origin", $Branch)
 if ($code -ne 0) {
     Warn "Could not reach GitHub. Check the connection and try again."
     exit 3
@@ -225,14 +230,14 @@ if ($incoming.Count -gt 0) {
 }
 
 Head "Updating"
-$code = Invoke-Git @("reset", "--hard", "FETCH_HEAD")
+$code = Invoke-Git -Arguments @("reset", "--hard", "FETCH_HEAD")
 if ($code -ne 0) {
     Warn "The reset failed. Nothing was changed."
     exit 4
 }
 
 # Point the branch at origin, so a plain `git pull` works from now on.
-$null = Invoke-Git @("branch", "--set-upstream-to=origin/$Branch") -Quiet
+$null = Invoke-Git -Arguments @("branch", "--set-upstream-to=origin/$Branch") -Quiet
 
 $after = (git rev-parse --short HEAD).Trim()
 
@@ -267,15 +272,33 @@ $keep = @(
     "-e", "runtime/"
 )
 
-$stray = @(@(git clean -nd @keep 2>$null) | ForEach-Object { $_ -replace "^Would remove ", "" })
-if ($stray.Count -gt 0) {
-    Say "$($stray.Count) leftover file(s)/folder(s) not on the branch:"
-    $stray | Select-Object -First 10 | ForEach-Object { Say "    $_" }
-    if ($stray.Count -gt 10) { Say "    ... and $($stray.Count - 10) more" }
-    $null = Invoke-Git (@("clean", "-fd") + $keep) -Quiet
-    Good "removed."
-} else {
-    Say "nothing left over."
+# Built as a plain array and splatted into git itself. The dry run used
+# to splat $keep in the middle of a hand-written command line, which is
+# one more thing to get wrong in a section that has already cost two
+# failed builds.
+# And none of it may fail the update.
+#
+# The code that matters - fetch, reset - has already run and succeeded
+# by the time this starts. Twice now a fault in this housekeeping has
+# ended the script with exit 1 on a tree that was perfectly up to date,
+# which reads as "the update did not finish cleanly" and sends someone
+# looking for a problem upstream that is not there.
+try {
+    $dryRun = @("clean", "-nd") + $keep
+    $stray = @(@(& git @dryRun 2>$null) | ForEach-Object { $_ -replace "^Would remove ", "" })
+    if ($stray.Count -gt 0) {
+        Say "$($stray.Count) leftover file(s)/folder(s) not on the branch:"
+        $stray | Select-Object -First 10 | ForEach-Object { Say "    $_" }
+        if ($stray.Count -gt 10) { Say "    ... and $($stray.Count - 10) more" }
+        $removeArgs = @("clean", "-fd") + $keep
+        $null = Invoke-Git -Arguments $removeArgs -Quiet
+        Good "removed."
+    } else {
+        Say "nothing left over."
+    }
+} catch {
+    Warn "the sweep could not run: $($_.Exception.Message)"
+    Warn "the branch is still in place - leftovers, if any, were not removed."
 }
 
 if ($Deep) {
