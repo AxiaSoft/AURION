@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Diagnostics;
 using System.Drawing;
 using Microsoft.Web.WebView2.Core;
@@ -16,8 +17,40 @@ namespace Aurion.Window;
 /// </summary>
 internal sealed class AppWindow : Form
 {
-    private const string DeskUrl = "http://127.0.0.1:8080";
-    private const string HealthUrl = DeskUrl + "/api/health";
+    /// <summary>
+    /// Where the desk is - asked, not assumed.
+    ///
+    /// 8080 is only the desk's first choice. Reported from the field:
+    /// Adobe Connect holds 8080 from the moment the machine is logged
+    /// in, so every start said the port could not be freed and advised
+    /// restarting Windows - advice that could never work, because the
+    /// other program takes the port again on every boot. The desk now
+    /// steps up to the next free port and writes the number it got
+    /// into data\desk-port.txt. This reads that file, so the window
+    /// follows it wherever it went, and falls back to 8080 when the
+    /// file is not there yet (a desk that is still starting, or an
+    /// older build).
+    /// </summary>
+    private const int DefaultDeskPort = 8080;
+
+    private int DeskPort()
+    {
+        try
+        {
+            var f = Path.Combine(_installDir, "data", "desk-port.txt");
+            if (File.Exists(f)
+                && int.TryParse(File.ReadAllText(f).Trim(), out var p)
+                && p > 0 && p < 65536)
+            {
+                return p;
+            }
+        }
+        catch { /* an unreadable file is just the default */ }
+        return DefaultDeskPort;
+    }
+
+    private string DeskUrl => "http://127.0.0.1:" + DeskPort().ToString(CultureInfo.InvariantCulture);
+    private string HealthUrl => DeskUrl + "/api/health";
 
     /// <summary>
     /// "Is the desk up?" and nothing else.
@@ -33,7 +66,7 @@ internal sealed class AppWindow : Form
     ///
     /// /api/alive answers from the desk itself with no awaits at all.
     /// </summary>
-    private const string AliveUrl = DeskUrl + "/api/alive";
+    private string AliveUrl => DeskUrl + "/api/alive";
 
     // Opening size. Deliberately a window, never maximised: traders keep the
     // desk next to MetaTrader. After the first run the size the user chose is
@@ -1237,7 +1270,7 @@ internal sealed class AppWindow : Form
         var runtimes = Runtimes();
         if (runtimes.Length > 0) parts.Add(runtimes);
 
-        var holder = WhoHasPort8080();
+        var holder = WhoHasDeskPort();
         if (holder.Length > 0) parts.Add(holder);
 
         if (launcherExitCode is int code && code != 0)
@@ -1273,21 +1306,22 @@ internal sealed class AppWindow : Form
     }
 
     /// <summary>
-    /// Name whatever else is listening on 8080.
+    /// Name whatever else is listening on the desk's port.
     ///
     /// No log can report this, because the process that would have written
     /// the log is the one that could not bind. It is also the most common
     /// cause after a missing prerequisite, and the only one the trader can
     /// act on without help.
     /// </summary>
-    private string WhoHasPort8080()
+    private string WhoHasDeskPort()
     {
         try
         {
+            var deskPort = DeskPort();
             var mine = System.Net.NetworkInformation.IPGlobalProperties.GetIPGlobalProperties()
                 .GetActiveTcpListeners()
-                .Any(e => e.Port == 8080);
-            if (!mine) return "Nothing is listening on port 8080.";
+                .Any(e => e.Port == deskPort);
+            if (!mine) return $"Nothing is listening on port {deskPort}.";
 
             /* Something has it. Ask WHAT, rather than assuming.
                "If it were ours the health check would have answered"
@@ -1298,14 +1332,18 @@ internal sealed class AppWindow : Form
                had the port. The other program was AURION. */
             if (AliveSaysAurion()) 
             {
-                return "An AURION desk is already running on port 8080. "
+                return $"An AURION desk is already running on port {deskPort}. "
                      + "This window could not reach it in time, which usually means "
                      + "the machine is busy rather than anything being wrong - "
                      + "closing AURION completely and starting it again will clear it.";
             }
 
-            return "Port 8080 is held by another program. AURION's desk cannot "
-                 + "start while something else has it.";
+            /* Not fatal any more: the desk steps up to the next free
+               port and records it in data\desk-port.txt. Said as a fact
+               rather than as a problem, because a trader who sees this
+               alongside a working desk should not go hunting. */
+            return $"Port {deskPort} is held by another program, so AURION's desk "
+                 + "moves to the next free port on its own.";
         }
         catch
         {

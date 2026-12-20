@@ -1595,6 +1595,20 @@ for (const signal of ["unhandledRejection", "uncaughtException"]) {
 
 const server = http.createServer(app);
 const wss = new WebSocketServer({ server, path: "/ws" });
+/* ws mirrors the HTTP server's "error" onto itself, and an unhandled
+   "error" on an EventEmitter is thrown. That is why a port clash used
+   to surface as an uncaught EADDRINUSE even though the server below
+   handles that event: ws had registered first, its re-emit threw, and
+   the handler that would have moved the desk to a free port never
+   ran. Handled here so the chain survives; the HTTP handler decides
+   what to do about it. */
+wss.on("error", (err) => {
+  console.error(JSON.stringify({
+    ts: new Date().toISOString(),
+    msg: "websocket server error",
+    error: String((err && err.message) || err),
+  }));
+});
 
 function tokenFromRequest(req) {
   // Only Bearer header, never query param (prevents log leakage)
@@ -1743,7 +1757,14 @@ wss.on("connection", (socket, req) => {
 });
 
 const host = process.env.AURION_HOST || cfg.backend.host || "0.0.0.0";
-const port = Number(process.env.AURION_PORT || cfg.backend.port || 8080);
+const PORT_PINNED = Boolean(process.env.AURION_PORT);
+const WANTED_PORT = Number(process.env.AURION_PORT || cfg.backend.port || 8080);
+/* The port actually bound. It is not always the one asked for - see the
+   EADDRINUSE handler below - so everything that reports it reads this. */
+let port = WANTED_PORT;
+/* How far the desk is allowed to walk looking for a free port. */
+const PORT_WALK = 20;
+const PORT_FILE = path.join(DATA, "desk-port.txt");
 /* Whether this is a safe moment to replace the files and restart.
  *
  * Only consulted for an AUTOMATIC install - an owner pressing the
@@ -1908,14 +1929,61 @@ server.on("error", (err) => {
         + "this one is not needed, leaving it to serve" }));
       process.exit(0);
     }
-    console.error(JSON.stringify({ ts, msg:
-      `port ${port} is held by something that is not an AURION desk. `
-      + "AURION cannot start while another program has it - close that program, "
-      + "or set AURION_PORT to a free port." }));
-    process.exit(1);
+    /* Something that is not AURION owns the port.
+     *
+     * Reported from the field: Adobe Connect sits on 8080 from login,
+     * every start said "AURION could not free these ports" and advised
+     * restarting Windows, and no restart would ever have helped - the
+     * other program takes it again the moment it runs. Refusing to
+     * start was the desk insisting on one number out of sixty-five
+     * thousand.
+     *
+     * So move. The next free port up is taken instead, and the number
+     * is written to data/desk-port.txt, which is how the window and
+     * the launcher find the desk wherever it ended up. An explicit
+     * AURION_PORT is still obeyed to the letter: somebody who named a
+     * port meant that port, and is told plainly that it is taken. */
+    if (PORT_PINNED || port >= WANTED_PORT + PORT_WALK) {
+      console.error(JSON.stringify({ ts, msg:
+        `port ${port} is held by something that is not an AURION desk. `
+        + (PORT_PINNED
+          ? "AURION_PORT names this port explicitly, so no other one is tried - "
+            + "close that program, or set AURION_PORT to a free port."
+          : `ports ${WANTED_PORT} to ${port} are all taken, which is more than a `
+            + "clash - close whatever is holding them, or set AURION_PORT.") }));
+      process.exit(1);
+    }
+    const next = port + 1;
+    console.log(JSON.stringify({ ts, msg:
+      `port ${port} is held by another program - moving the desk to ${next}` }));
+    port = next;
+    server.listen(port, host);
   });
 });
 
-server.listen(port, host, () => {
+/* Where the desk ended up, for everybody who has to find it: the
+   installer window, the launcher's readiness check, the browser it
+   opens. Written after the bind succeeds, so it is never a guess. */
+function publishPort() {
+  try {
+    fs.mkdirSync(DATA, { recursive: true });
+    fs.writeFileSync(PORT_FILE, String(port) + "\n");
+  } catch { /* a desk that cannot write this still serves */ }
+}
+process.on("exit", () => {
+  /* Leave nothing stale behind: a port file pointing at a dead desk
+     would send the window somewhere empty on the next start. */
+  try {
+    if (fs.readFileSync(PORT_FILE, "utf8").trim() === String(port)) fs.unlinkSync(PORT_FILE);
+  } catch { /* */ }
+});
+
+/* On "listening", not in a listen() callback: the retry above calls
+   listen() again, and a callback passed to the first call does not run
+   for the second - which would have left a moved desk unannounced and
+   its port file unwritten. */
+server.on("listening", () => {
+  publishPort();
   console.log(JSON.stringify({ ts: new Date().toISOString(), msg: `AURION desk on ${host}:${port}` }));
 });
+server.listen(port, host);

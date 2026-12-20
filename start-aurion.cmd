@@ -229,7 +229,16 @@ REM old process keeps answering /health - so the launcher below would
 REM see 200, report success, and leave the installation running code
 REM that is no longer on disk.
 "%PS%" -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\stop-engine.ps1" -Root "%CD%" >>"%TRAIL%" 2>&1
-if errorlevel 1 call :PORTHELD
+REM Two outcomes, two meanings - and errorlevel 2 must be tested first,
+REM because "if errorlevel 1" is true for 2 as well.
+REM
+REM   2 - another program owns a port. Reported from the field: Adobe
+REM       Connect sits on 8080 from login, so this printed "could not
+REM       free these ports" on every single start and advised a reboot
+REM       that could never help. The desk steps to the next free port
+REM       by itself, so this is a note, not a fault.
+REM   1 - one of OUR processes will not die, which is the real warning.
+if errorlevel 2 (call :PORTMOVED) else if errorlevel 1 call :PORTHELD
 
 if not defined PYCMD goto :NOENGINE
 "%CSCRIPT%" //nologo "%~dp0scripts\hidden.vbs" "%CD%" "%CD%\data\logs\engine.log" %PYCMD% engine\main.py --host 127.0.0.1 --port 18765
@@ -258,17 +267,28 @@ REM this window still existing.
 
 REM Wait for the desk to answer instead of guessing with a fixed sleep, so the
 REM browser never opens onto a connection-refused page.
-echo   Waiting for the desk on http://127.0.0.1:8080 ...
-"%PS%" -NoProfile -ExecutionPolicy Bypass -Command "$ok=$false; for($i=0;$i -lt 60;$i++){ try { $r=Invoke-WebRequest -UseBasicParsing -TimeoutSec 2 http://127.0.0.1:8080/api/health; if($r.StatusCode -eq 200){$ok=$true;break} } catch {}; Start-Sleep -Milliseconds 700 }; if($ok){exit 0}else{exit 1}"
+REM The port is READ, not assumed. The desk takes 8080 when it can and
+REM the next free one when another program has it, writing the number it
+REM got into data\desk-port.txt - so the probe below re-reads that file
+REM on every attempt rather than knocking on a door the desk never
+REM opened. Hard-coding 8080 here is how a trader with Adobe Connect on
+REM that port waited 45 seconds and was then told the desk had failed,
+REM while the desk was up and serving one port higher.
+echo   Waiting for the desk ...
+"%PS%" -NoProfile -ExecutionPolicy Bypass -Command "$f=Join-Path (Get-Location) 'data\desk-port.txt'; $ok=$false; for($i=0;$i -lt 60;$i++){ $p=8080; try { if(Test-Path $f){ $v=[int]((Get-Content $f -Raw).Trim()); if($v -gt 0){$p=$v} } } catch {}; try { $r=Invoke-WebRequest -UseBasicParsing -TimeoutSec 2 ('http://127.0.0.1:' + $p + '/api/health'); if($r.StatusCode -eq 200){$ok=$true;break} } catch {}; Start-Sleep -Milliseconds 700 }; if($ok){exit 0}else{exit 1}"
 if errorlevel 1 goto :NOTREADY
+
+REM Which port it settled on, for the browser and the summary below.
+set "DESKPORT=8080"
+if exist "data\desk-port.txt" set /p DESKPORT=<"data\desk-port.txt"
 
 REM AURION.exe hosts the desk in its own window and sets AURION_NO_BROWSER,
 REM so a browser tab would be a duplicate. Without the variable - double-click
 REM on this file, or any older shortcut - the behaviour is unchanged.
-if not defined AURION_NO_BROWSER start "" "http://127.0.0.1:8080"
+if not defined AURION_NO_BROWSER start "" "http://127.0.0.1:%DESKPORT%"
 
 echo.
-echo   Desk    http://127.0.0.1:8080
+echo   Desk    http://127.0.0.1:%DESKPORT%
 echo   Engine  127.0.0.1:18765
 echo   EA      file inbox + HTTP on 127.0.0.1:18765
 echo   Python  %PYCMD%
@@ -278,6 +298,17 @@ echo   Stop    double-click stop-aurion.cmd
 echo.
 timeout /t 4 >nul
 exit /b 0
+
+:PORTMOVED
+REM Another program owns the desk port. See the note at the stop-engine
+REM call: nothing of AURION's is stuck, so this is information and the
+REM launch carries straight on.
+echo.
+echo   Port 8080 belongs to another program on this machine, so the desk
+echo   is taking the next free port instead. Nothing is wrong and nothing
+echo   needs closing - the window and the browser follow it there.
+echo.
+goto :eof
 
 :PORTHELD
 REM A port is still held by a process we could not stop. Say so, loudly,
@@ -310,12 +341,15 @@ echo   The desk did not answer within 45 seconds.
 echo   Read the real error here:
 echo     %CD%\data\logs\engine.log
 echo     %CD%\data\logs\desk.log
-echo   Common causes: port 8080 held by another program, or a missing
-echo   Python/Node package. Repair packages with:
+echo   Common causes: a missing Python/Node package. A port clash is no
+echo   longer one of them - the desk moves to the next free port and
+echo   writes it to data\desk-port.txt. Repair packages with:
 echo     powershell -ExecutionPolicy Bypass -File scripts\fix-npm.ps1
 echo     powershell -ExecutionPolicy Bypass -File scripts\fix-numpy.ps1
 echo.
-if not defined AURION_NO_BROWSER start "" "http://127.0.0.1:8080"
+set "DESKPORT=8080"
+if exist "data\desk-port.txt" set /p DESKPORT=<"data\desk-port.txt"
+if not defined AURION_NO_BROWSER start "" "http://127.0.0.1:%DESKPORT%"
 timeout /t 8 >nul
 exit /b 1
 
