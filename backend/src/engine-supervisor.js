@@ -131,7 +131,22 @@ function findPython() {
   return { cmd: r.cmd, args: r.args || [], from: r.from };
 }
 
+/* The port the engine is ON, which is not always the port it was asked
+   for: a foreign program on 18765 sends it one higher rather than
+   stopping the product. engine.js publishes whatever it found. */
 function enginePort() {
+  try {
+    const published = engine.publishedEnginePort ? engine.publishedEnginePort() : 0;
+    if (!process.env.AURION_ENGINE_PORT && published) return published;
+    const cfg = loadConfig();
+    return Number(process.env.AURION_ENGINE_PORT || (cfg.engine && cfg.engine.port) || 18765);
+  } catch { return 18765; }
+}
+
+/* ...and the port a NEW engine should be told to want. Starting one on
+   the port a foreign program holds would be pointless, but so would
+   pinning it to where the last engine ended up: the clash may be over. */
+function wantedEnginePort() {
   try {
     const cfg = loadConfig();
     return Number(process.env.AURION_ENGINE_PORT || (cfg.engine && cfg.engine.port) || 18765);
@@ -187,7 +202,7 @@ function startEngine() {
   const log = path.join(DATA, "logs", "engine.log");
   try { fs.mkdirSync(path.join(DATA, "logs"), { recursive: true }); } catch { /* */ }
   const py = findPython();
-  const port = String(enginePort());
+  const port = String(wantedEnginePort());
   const mainPy = path.join("engine", "main.py");
   const args = [...py.args, mainPy, "--host", "127.0.0.1", "--port", port];
 

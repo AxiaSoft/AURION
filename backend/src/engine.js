@@ -1,11 +1,38 @@
 const http = require("http");
+const fs = require("fs");
+const path = require("path");
 const { load } = require("./config");
+const { DATA } = require("./paths");
 const buildId = require("./build-id");
+
+/* Where the engine actually is.
+ *
+ * It prefers the configured port and takes the next free one when
+ * another program has it - the same rule the desk follows for 8080,
+ * after a trader's machine was left unusable by Adobe Connect owning
+ * that port from login. The engine writes the number it bound into
+ * data/engine-port.txt; reading it here is what keeps the desk talking
+ * to the engine that exists rather than to the port we hoped for.
+ *
+ * Read on every call, not cached: the engine can be restarted onto a
+ * different port while the desk stays up, and a cached number would
+ * mean an "engine offline" that nothing can clear. */
+function publishedEnginePort() {
+  try {
+    const raw = fs.readFileSync(path.join(DATA, "engine-port.txt"), "utf8").trim();
+    const n = Number(raw);
+    if (Number.isInteger(n) && n > 0 && n < 65536) return n;
+  } catch { /* absent until an engine has run */ }
+  return 0;
+}
 
 function base() {
   const cfg = load();
   const host = process.env.AURION_ENGINE_HOST || cfg.engine.host || "127.0.0.1";
-  const port = process.env.AURION_ENGINE_PORT || cfg.engine.port || 18765;
+  /* An explicit AURION_ENGINE_PORT still wins: whoever set it meant it. */
+  const port = Number(process.env.AURION_ENGINE_PORT)
+    || publishedEnginePort()
+    || cfg.engine.port || 18765;
   return { host, port };
 }
 
@@ -217,6 +244,7 @@ async function buildState() {
 }
 
 module.exports = {
+  publishedEnginePort,
   proxy, request, healthy, base, buildState,
   liveness, noteHealthy, forgetHealth,
   HEALTH_TIMEOUT_MS, ENGINE_BUSY_GRACE_MS,

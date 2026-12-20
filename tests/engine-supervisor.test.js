@@ -47,7 +47,11 @@ console.log("\n=== the launcher no longer assumes the engine started ===");
   say(!/^time \/t >nul\s*$/m.test(cmd),
     "the line that printed the time and waited for nothing is gone");
   const launch = cmd.slice(cmd.indexOf(":LAUNCH"), cmd.indexOf(":NOTREADY"));
-  say(/18765\/health/.test(launch), "it asks the engine whether it is up");
+  /* The port is read from data\engine-port.txt now - a foreign program
+     on 18765 moves the engine up one instead of stopping the product -
+     so the probe is matched by what it asks for, not by the number. */
+  say(/\/health/.test(launch) && /engine-port\.txt/.test(launch),
+    "it asks the engine whether it is up, on the port the engine published");
   say(/goto :ENGINEUP/.test(launch) && /:ENGINEUP/.test(launch),
     "and branches on the answer rather than carrying on regardless");
   const firstStart = launch.indexOf("engine\\main.py");

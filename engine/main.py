@@ -70,6 +70,50 @@ def _die_numpy() -> None:
 # mean "it broke" and "this machine cannot run it".
 _EXIT_PORT_BUSY = 3
 
+#: How far above the configured port the engine may look for a free one.
+_PORT_WALK = 20
+
+
+def _is_aurion_engine(port: int) -> bool:
+    """Is the thing holding this port one of ours?
+
+    The answer decides between standing down (another engine is already
+    serving, which is correct and must stay correct) and stepping aside
+    onto a free port (a foreign program, which used to stop the product
+    dead). Asked over HTTP with a short timeout, because guessing wrong
+    in either direction is expensive.
+    """
+    import json
+    import urllib.request
+
+    try:
+        with urllib.request.urlopen(
+            f"http://127.0.0.1:{port}/health", timeout=2
+        ) as reply:
+            body = json.loads(reply.read().decode("utf-8", "replace") or "{}")
+    except Exception:
+        return False
+    if not isinstance(body, dict):
+        return False
+    # /health answers with the engine's own fields; anything that parses
+    # as our health document is ours. A foreign web server on the port
+    # will not satisfy this.
+    return bool(body.get("ok") is not None or body.get("engine") or body.get("build"))
+
+
+def _publish_port(port: int) -> None:
+    """Record the port actually bound, for the desk to read.
+
+    The desk cannot assume 18765 any more, for the same reason the
+    launcher cannot assume 8080.
+    """
+    try:
+        data = ROOT / "data"
+        data.mkdir(parents=True, exist_ok=True)
+        (data / "engine-port.txt").write_text(f"{port}\n", encoding="utf-8")
+    except Exception:
+        pass  # an engine that cannot write this still serves
+
 
 def _claim_port(host: str, port: int):
     """Take the engine's listening socket, or return None if it is taken.
@@ -137,6 +181,31 @@ def main() -> None:
     # already ours when uvicorn gets it, there is no window in between
     # for a second process to win the race.
     sock = _claim_port(host, port)
+    if sock is None and not _is_aurion_engine(port):
+        # Somebody else's program owns the port.
+        #
+        # Reported from the field on the desk's side of this: Adobe
+        # Connect holds 8080 from login, and AURION refused to run
+        # rather than use a different number. The engine had the same
+        # flaw, with a worse ending - it exits as "an engine is already
+        # running", the supervisor believes it, and the desk waits
+        # forever for an engine that was never going to exist.
+        #
+        # So walk. The first free port above the wanted one is taken,
+        # and the number is written to data/engine-port.txt, which is
+        # where the desk looks. An engine that is genuinely already
+        # running still wins the branch below - checked first, because
+        # a duplicate must never start on another port and fight it.
+        for candidate in range(port + 1, port + 1 + _PORT_WALK):
+            sock = _claim_port(host, candidate)
+            if sock is not None:
+                sys.stderr.write(
+                    f"\nAURION: port {port} is held by another program - "
+                    f"the engine is using {candidate} instead.\n\n"
+                )
+                port = candidate
+                break
+
     if sock is None:
         sys.stderr.write(
             f"\nAURION: an engine is already listening on {host}:{port}.\n"
@@ -164,6 +233,8 @@ def main() -> None:
             _die_numpy()
         raise
     import uvicorn
+
+    _publish_port(port)
 
     try:
         config = uvicorn.Config(
