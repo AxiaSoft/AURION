@@ -40,10 +40,14 @@
 
 const fs = require("fs");
 const path = require("path");
-const { DATA } = require("./paths");
+const { DATA, ROOT } = require("./paths");
 const buildId = require("./build-id");
 
 const FILE = path.join(DATA, "build-stamp.json");
+/* Written by whoever built this tree - the MSI workflow, or
+   scripts/update-build-tree.ps1 - from the commit actually being
+   built. See scripts/stamp-build.mjs. */
+const BUILD_FILE = process.env.AURION_BUILD_FILE || path.join(ROOT, "build.json");
 
 /** Two digits, always: a stamp with a variable tail is not a format. */
 function pad2(n) {
@@ -112,6 +116,33 @@ function record(info) {
 }
 
 /**
+ * What the BUILDER wrote into this build, if anything.
+ *
+ * This is the only answer that is a fact about the software rather
+ * than a deduction about the machine, and it is why the reported
+ * "installing 26D1301, counted as 26D2001" could happen at all: there
+ * was no such file, so a fresh install had nothing to read and the
+ * desk fell back to describing its own history.
+ */
+function fromBuild() {
+  try {
+    const raw = JSON.parse(fs.readFileSync(BUILD_FILE, "utf8"));
+    if (!raw || typeof raw !== "object") return null;
+    const date = String(raw.date || "").slice(0, 10);
+    if (!isDay(date)) return null;
+    return {
+      date,
+      seq: pad2(raw.seq),
+      version: String(raw.version || ""),
+      commit: String(raw.commit || ""),
+      from: "build",
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
  * The recorded stamp, but only if it still describes what is on disk.
  *
  * Returns null when there is no record, when the record predates the
@@ -120,12 +151,18 @@ function record(info) {
  */
 function current() {
   const saved = read();
-  if (!saved) return null;
-  if (!saved.fingerprint) return null;
-  let disk = "";
-  try { disk = buildId.diskBuildId(); } catch { disk = ""; }
-  if (!disk || disk !== saved.fingerprint) return null;
-  return saved;
+  if (saved && saved.fingerprint) {
+    let disk = "";
+    try { disk = buildId.diskBuildId(); } catch { disk = ""; }
+    /* A record whose fingerprint still matches describes an update
+       that was installed here - the most specific answer there is,
+       because it names software that arrived after the build file was
+       written. */
+    if (disk && disk === saved.fingerprint) return { ...saved, from: "update" };
+  }
+  /* Otherwise what the builder stamped into the tree. An installation
+     from the MSI has never updated, so this is its whole identity. */
+  return fromBuild();
 }
 
 /** Forget it - for tests, and for a repair that resets local state. */
@@ -133,4 +170,4 @@ function reset() {
   try { fs.unlinkSync(FILE); } catch { /* nothing to forget */ }
 }
 
-module.exports = { record, read, current, reset, pad2, FILE };
+module.exports = { record, read, current, fromBuild, reset, pad2, FILE, BUILD_FILE };

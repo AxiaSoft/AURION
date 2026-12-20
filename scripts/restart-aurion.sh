@@ -5,8 +5,15 @@ cd "$ROOT"
 mkdir -p data/logs engine/models
 # Flush dashboard settings (config + runtime-state + settings-backup) before
 # anything is stopped, so a restart never loses what the user applied.
-curl -fsS -m 5 -X POST "http://127.0.0.1:18765/v1/persist" >/dev/null 2>&1 || true
-curl -fsS -m 5 -X POST "http://127.0.0.1:18765/v1/shutdown" >/dev/null 2>&1 || true
+# The engine's port is read, not assumed: it moves to a free one when
+# another program owns 18765 and records the number it took.
+ENGINE_PORT=18765
+if [ -r data/engine-port.txt ]; then
+  _p=$(tr -dc '0-9' < data/engine-port.txt)
+  [ -n "$_p" ] && ENGINE_PORT="$_p"
+fi
+curl -fsS -m 5 -X POST "http://127.0.0.1:${ENGINE_PORT}/v1/persist" >/dev/null 2>&1 || true
+curl -fsS -m 5 -X POST "http://127.0.0.1:${ENGINE_PORT}/v1/shutdown" >/dev/null 2>&1 || true
 sleep 1
 for p in 8080 18765 18766; do
   if command -v fuser >/dev/null 2>&1; then

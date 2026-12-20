@@ -16,8 +16,15 @@ mkdir -p data/logs engine/models
 
 # Settings first, before anything is stopped, or the shutdown loses
 # whatever the trader applied in the last few seconds.
-curl -fsS -m 5 -X POST "http://127.0.0.1:18765/v1/persist" >/dev/null 2>&1 || true
-curl -fsS -m 5 -X POST "http://127.0.0.1:18765/v1/shutdown" >/dev/null 2>&1 || true
+# The engine's port is read, not assumed: it moves to a free one when
+# another program owns 18765 and records the number it took.
+ENGINE_PORT=18765
+if [ -r data/engine-port.txt ]; then
+  _p=$(tr -dc '0-9' < data/engine-port.txt)
+  [ -n "$_p" ] && ENGINE_PORT="$_p"
+fi
+curl -fsS -m 5 -X POST "http://127.0.0.1:${ENGINE_PORT}/v1/persist" >/dev/null 2>&1 || true
+curl -fsS -m 5 -X POST "http://127.0.0.1:${ENGINE_PORT}/v1/shutdown" >/dev/null 2>&1 || true
 sleep 1
 
 # The desk's own port (8080) is in this list, which is the one

@@ -135,6 +135,28 @@ foreach ($need in @("apps\web\index.html", "engine\main.py", "lang\en.json")) {
 # 3. Stop the running desk
 # ---------------------------------------------------------------------------
 Head "Stopping AURION if it is running"
+# Ask the engine to save first.
+#
+# This went straight to killing processes, which loses whatever the
+# engine had not yet flushed - settings, runtime state - on a machine
+# that may have open positions. The port is read rather than assumed:
+# the engine moves to a free one when another program owns 18765.
+$enginePort = 18765
+$pf = Join-Path $InstallFolder "data\engine-port.txt"
+if (Test-Path $pf) {
+    try {
+        $v = [int] ((Get-Content -Raw -Path $pf).Trim())
+        if ($v -gt 0) { $enginePort = $v }
+    } catch { }
+}
+foreach ($u in @("persist", "shutdown")) {
+    try {
+        Invoke-WebRequest -UseBasicParsing -Method POST -TimeoutSec 6 `
+            ("http://127.0.0.1:" + $enginePort + "/v1/" + $u) | Out-Null
+    } catch { }
+}
+Start-Sleep -Milliseconds 800
+
 $stopper = Join-Path $InstallFolder "AURION-Stop.vbs"
 if (Test-Path -LiteralPath $stopper) {
     try { & wscript.exe //nologo $stopper | Out-Null } catch { }
@@ -242,6 +264,29 @@ if (Test-Path -LiteralPath $factory) {
     $dest = Join-Path $InstallFolder "config\aurion.factory.json"
     if (Test-Path -LiteralPath $dest) { try { Set-ItemProperty -LiteralPath $dest -Name IsReadOnly -Value $false } catch { } }
     Copy-Item -LiteralPath $factory -Destination $dest -Force
+}
+
+# The packages the new files need.
+#
+# This copied backend\ and engine\ and then started a desk that might
+# be importing something nobody installed - the same fault the in-app
+# updater had, fixed through the desk's own module so there is one
+# rule for both. Printed, never fatal: the files are already on disk.
+Head "Dependencies"
+try {
+    $depsJs = Join-Path $InstallFolder "backend\src\deps.js"
+    if (Test-Path $depsJs) {
+        $out = & node -e "const d=require(process.argv[1]);console.log(JSON.stringify(d.ensure()));" $depsJs 2>&1
+        $line = @($out)[-1]
+        try {
+            $res = $line | ConvertFrom-Json
+            if (-not $res.ran) { Say "nothing to install" }
+            elseif ($res.ok)  { Say ("installed: " + $res.summary) }
+            else              { Warn ("not installed: " + $res.summary) }
+        } catch { Say ([string] $out) }
+    }
+} catch {
+    Warn "the dependency check could not run: $($_.Exception.Message)"
 }
 
 # Compiled Python from the old version shadows the new source on some

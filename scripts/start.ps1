@@ -7,7 +7,14 @@ Set-Location $Root
 
 $env:PYTHONUNBUFFERED = "1"
 $env:AURION_HOST = "0.0.0.0"
-$env:AURION_PORT = "8080"
+# Deliberately NOT setting AURION_PORT.
+#
+# An explicit AURION_PORT means "this port and no other" - correct for a
+# person who names one, wrong for a script naming it on the user's
+# behalf. Setting it here brought back the fault the desk was just
+# taught to avoid: a machine whose 8080 belongs to another program
+# (Adobe Connect, in the report) refused to start instead of stepping
+# onto the next free port. The desk's own default is 8080 anyway.
 $env:PIP_REQUIRE_HASHES = "0"
 $env:PIP_NO_CACHE_DIR = "1"
 
@@ -128,12 +135,18 @@ Start-Sleep -Seconds 3
 Start-Sleep -Seconds 2
 
 try {
-  $h = Invoke-RestMethod -Uri "http://127.0.0.1:8080/api/health" -TimeoutSec 4
+  $deskPort = 8080
+  $pf = Join-Path $Root "data\desk-port.txt"
+  if (Test-Path $pf) { try { $deskPort = [int] ((Get-Content $pf -Raw).Trim()) } catch { } }
+  $h = Invoke-RestMethod -Uri "http://127.0.0.1:$deskPort/api/health" -TimeoutSec 4
   Write-Host ("health backend={0} engine={1}" -f $h.backend, $h.engine)
 } catch {
   Write-Host "Desk did not answer yet. Open the minimized python/node windows for the real error."
 }
 
-Start-Process "http://127.0.0.1:8080"
-Write-Host "AURION desk  http://127.0.0.1:8080"
+$deskPort = 8080
+$pf = Join-Path $Root "data\desk-port.txt"
+if (Test-Path $pf) { try { $deskPort = [int] ((Get-Content $pf -Raw).Trim()) } catch { } }
+Start-Process "http://127.0.0.1:$deskPort"
+Write-Host "AURION desk  http://127.0.0.1:$deskPort"
 Write-Host "Engine       http://127.0.0.1:18765"

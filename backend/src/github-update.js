@@ -266,6 +266,16 @@ const INCLUDE_FILES = [
   "start-engine.cmd",
   "engine/main.py",
   "engine/requirements.txt",
+  /* The desk's own manifest, which could not be shipped before.
+   *
+   * engine/requirements.txt was here and backend/package.json was not,
+   * so a release could add a Python package (and nothing installed it)
+   * but could not add a Node one at all: code in backend/src requiring
+   * a package that no manifest declared would fail with
+   * MODULE_NOT_FOUND on every machine. Both halves are only safe
+   * because applyUpdate now runs the installs - see backend/src/deps.js. */
+  "backend/package.json",
+  "backend/package-lock.json",
 ];
 
 /* Never, whatever a release contains.

@@ -39,6 +39,13 @@ const read = (...p) => fs.readFileSync(path.join(ROOT, ...p), "utf8");
 
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), "aurion-stamp-"));
 process.env.AURION_DATA_DIR = TMP;
+/* The builder's own stamp is the answer of last resort now (see
+   scripts/stamp-build.mjs), and this repository has one whenever
+   somebody has run a build here. Point the module at a file that does
+   not exist, so these checks exercise the recorded stamp alone; the
+   build-file behaviour gets its own section below. */
+const BUILD_FILE = path.join(TMP, "build.json");
+process.env.AURION_BUILD_FILE = BUILD_FILE;
 
 const stamp = require(path.join(ROOT, "backend", "src", "build-stamp.js"));
 const buildId = require(path.join(ROOT, "backend", "src", "build-id.js"));
@@ -88,7 +95,8 @@ check("a stamp is tied to the files it was taken from", () => {
   if (saved.fingerprint !== buildId.diskBuildId()) {
     throw new Error("the stamp does not describe the engine source on disk");
   }
-  /* Pretend an update replaced the files underneath it. */
+  /* Pretend an update replaced the files underneath it. With no build
+     file either, there is nothing honest left to say. */
   fs.writeFileSync(stamp.FILE, JSON.stringify({ ...saved, fingerprint: "0000000000000000" }), "utf8");
   if (stamp.current() !== null) {
     throw new Error("a stamp from software that is no longer here is still being shown");
@@ -103,6 +111,71 @@ check("nonsense is refused rather than rounded into a number", () => {
   if (stamp.current() !== null) throw new Error("something was recorded after all");
   stamp.reset();
   return "no day, no stamp";
+});
+
+/* ── 1b. the number the BUILDER wrote ──────────────────────────────── */
+
+/* Reported: "I am installing build 26D1301 for the first time and it
+   counted the version as 26D2001." Nothing in a build carried its own
+   number, so the desk deduced one - from the head of main at the
+   moment it first reached GitHub, or from its own config's mtime.
+   Both describe the machine rather than the software. */
+
+check("a build stamped at build time is believed", () => {
+  stamp.reset();
+  fs.writeFileSync(BUILD_FILE, JSON.stringify({
+    date: "2026-12-13", seq: "01", commit: "abc123", version: "1.0.0",
+  }), "utf8");
+  const now = stamp.current();
+  if (!now) throw new Error("the build's own stamp was ignored");
+  if (now.date !== "2026-12-13" || now.seq !== "01") {
+    throw new Error("read as " + now.date + "/" + now.seq);
+  }
+  return "26D1301 stays 26D1301";
+});
+
+check("an installed update outranks the build file", () => {
+  stamp.record({ date: "2026-12-20", seq: "03" });
+  const now = stamp.current();
+  if (!now || now.date !== "2026-12-20" || now.seq !== "03") {
+    throw new Error("the number did not move when the software did");
+  }
+  if (now.from !== "update") throw new Error("the source of the number is not stated");
+  return "an update may move it; a check may not";
+});
+
+check("a stale record falls back to the build file, not to a guess", () => {
+  const saved = JSON.parse(fs.readFileSync(stamp.FILE, "utf8"));
+  fs.writeFileSync(stamp.FILE, JSON.stringify({ ...saved, fingerprint: "0000000000000000" }), "utf8");
+  const now = stamp.current();
+  if (!now || now.date !== "2026-12-13") {
+    throw new Error("a build that is still on disk stopped being able to name itself");
+  }
+  stamp.reset();
+  fs.unlinkSync(BUILD_FILE);
+  return "the builder's answer survives a stale record";
+});
+
+check("a check that finds nothing may not overwrite the builder's number", () => {
+  const u = read("backend", "src", "updater.js");
+  const at = u.indexOf("if (!behind && res.update)");
+  if (at < 0) throw new Error("the recording on a clean check is gone entirely");
+  const block = u.slice(at, at + 1600);
+  if (!/buildStamp\.fromBuild\(\)/.test(block)) {
+    throw new Error("a fresh MSI install is still stamped with the head of main");
+  }
+  return "only an install moves it";
+});
+
+check("the builder writes it from the commit being built", () => {
+  const src = fs.readFileSync(path.join(ROOT, "scripts", "stamp-build.mjs"), "utf8");
+  if (!/rev-list/.test(src) || !/--first-parent/.test(src)) {
+    throw new Error("the sequence is not counted the way the updater counts it");
+  }
+  if (!/%cI/.test(src)) throw new Error("the date is not the commit's own");
+  const stage = fs.readFileSync(path.join(ROOT, "installer", "tools", "stage.ps1"), "utf8");
+  if (!/stamp-build\.mjs/.test(stage)) throw new Error("the MSI payload carries no stamp");
+  return "written once, at the source";
 });
 
 /* ── 2. where the number comes from ────────────────────────────────── */

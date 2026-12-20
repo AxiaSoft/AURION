@@ -89,6 +89,24 @@ function Get-AurionPorts {
   $found = New-Object System.Collections.Generic.List[int]
   foreach ($p in 18765, 18766) { $found.Add($p) | Out-Null }
   if ($Which -eq "all") { $found.Add(8080) | Out-Null }
+  # The ports actually in use, which are not always the configured
+  # ones. The desk and the engine step onto a free port when another
+  # program owns theirs and record the number they took; without
+  # reading those files, "Stop AURION" posts its shutdown to a port
+  # nobody is on, finds no AURION process on the ports it knows, and
+  # reports success while an engine stays attached to MetaTrader and
+  # keeps trading. That is the worst outcome in this script.
+  $live = @{ "engine-port.txt" = $true; "desk-port.txt" = ($Which -eq "all") }
+  foreach ($name in $live.Keys) {
+    if (-not $live[$name]) { continue }
+    $f = Join-Path $InstallRoot ("data\" + $name)
+    if (-not (Test-Path $f)) { continue }
+    try {
+      $v = [int] ((Get-Content -Raw -Path $f).Trim())
+      if ($v -gt 0 -and -not $found.Contains($v)) { $found.Add($v) | Out-Null }
+    } catch { }
+  }
+
   $cfg = Join-Path $InstallRoot "config\aurion.json"
   if (Test-Path $cfg) {
     try {

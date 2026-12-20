@@ -74,6 +74,10 @@ class MT5Bridge:
     def __init__(self) -> None:
         self.native = NativeMT5()
         self._server: asyncio.AbstractServer | None = None
+        # Empty while the EA socket is fine; otherwise why it is not,
+        # so the desk can say so instead of the trader wondering why
+        # the lowest-latency route is quiet.
+        self.ea_socket_error: str = ""
         self._ea_clients: dict[asyncio.StreamWriter, dict[str, Any]] = {}
         self._handlers: list[EventHandler] = []
         self._lock = asyncio.Lock()
@@ -1935,14 +1939,41 @@ class MT5Bridge:
         # firewall the port to it.
         host = cfg["mt5"].get("ea_listen_host") or "127.0.0.1"
         port = int(cfg["mt5"]["ea_listen_port"])
-        self._server = await asyncio.start_server(self._handle_ea, host, port)
+        # A busy EA port is a degradation, not the end of the engine.
+        #
+        # This used to be a bare start_server inside application
+        # startup: anything else on 18766 - a zombie AURION, somebody
+        # else's software - raised OSError, uvicorn's startup failed,
+        # and the whole engine died. There was no reason for that. The
+        # EA has two other ways in, both already running below:
+        # POST /v1/ea/ingest and the file inbox. Losing the socket
+        # costs the lowest-latency route, not the product.
+        self.ea_socket_error = ""
+        try:
+            self._server = await asyncio.start_server(self._handle_ea, host, port)
+        except OSError as exc:
+            self._server = None
+            self.ea_socket_error = f"{host}:{port} - {exc.strerror or exc}"
+            log.warning(
+                "EA socket could not be opened on %s:%s (%s). The engine keeps running: "
+                "the EA can still reach it over HTTP /v1/ea/ingest and the file inbox.",
+                host, port, exc,
+            )
+            await self.emit("log", {
+                "level": "warn",
+                "lang_key": "logs.ea_socket_busy",
+                "message": f"EA socket {host}:{port} is in use - using HTTP and the file inbox",
+            })
         if self._http_task is None or self._http_task.done():
             self._http_task = asyncio.create_task(self._http_sweep_loop(), name="aurion-ea-http")
         if self._file_task is None or self._file_task.done():
             self._file_task = asyncio.create_task(self._file_sweep_loop(), name="aurion-ea-file")
         inbox = ", ".join(str(p) for p in self._inbox_dirs()[:3])
-        log.info("EA socket listening on %s:%s (HTTP /v1/ea/ingest + file inbox %s)", host, port, inbox)
-        await self.emit("log", {"level": "info", "lang_key": "logs.connected", "message": f"EA socket {host}:{port}"})
+        if self._server is not None:
+            log.info("EA socket listening on %s:%s (HTTP /v1/ea/ingest + file inbox %s)", host, port, inbox)
+            await self.emit("log", {"level": "info", "lang_key": "logs.connected", "message": f"EA socket {host}:{port}"})
+        else:
+            log.info("EA ingest over HTTP /v1/ea/ingest + file inbox %s (no TCP socket)", inbox)
 
     async def stop(self) -> None:
         if self._http_task:

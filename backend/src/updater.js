@@ -11,6 +11,7 @@ const github = require("./github-update");
 const hostctl = require("./host");
 const buildId = require("./build-id");
 const buildStamp = require("./build-stamp");
+const deps = require("./deps");
 
 const UPDATE_SETTINGS_FILE = path.join(DATA, "update-settings.json");
 const UPDATE_STATE_FILE = path.join(DATA, "update-state.json");
@@ -382,11 +383,28 @@ async function checkGithub() {
        disk, so it cannot outlive them. */
     if (!behind && res.update) {
       try {
-        buildStamp.record({
-          date: res.update.build_date || "",
-          seq: res.update.build_seq || "",
-          version: res.update.version || "",
-        });
+        /* ...but only when this tree was never stamped by its builder.
+         *
+         * Reported: "I am installing build 26D1301 for the first time
+         * and it counted the version as 26D2001." This line was how.
+         * "No shipped file differs" is not "these are the same build":
+         * a build cut on the 13th and a head on the 20th whose
+         * differences all sit in paths an update does not ship compare
+         * as equal, and the machine was then stamped with the date and
+         * sequence of main's head - a fact about when it looked, not
+         * about what it is running.
+         *
+         * A build.json written at build time is the better answer and
+         * is not overwritten by a check. Only an update that actually
+         * installs may move the number, because only then is the
+         * remote build the software on this disk. */
+        if (!buildStamp.fromBuild()) {
+          buildStamp.record({
+            date: res.update.build_date || "",
+            seq: res.update.build_seq || "",
+            version: res.update.version || "",
+          });
+        }
       } catch { /* a check must not fail over a stamp */ }
     }
     return { ok: true, ...state };
@@ -989,6 +1007,24 @@ async function applyUpdate(updateId, serverUrl, opts = {}) {
        old build on the machine. Every cache goes, asked for in those
        words. See purgeCaches. */
     const purged = purgeCaches();
+
+    /* A build can need packages the machine does not have yet.
+     *
+     * engine/requirements.txt has always shipped and nothing ever ran
+     * pip; backend/package.json did not ship at all, so a desk
+     * dependency could not even be declared. Both are handled here, at
+     * the only moment the manifests and the code that needs them are
+     * both on disk and nothing is running them yet.
+     *
+     * Never fatal: the files are written, and a relaunch that says
+     * which package is missing beats a half-applied tree. */
+    let depsResult = { ran: false, ok: true, summary: "" };
+    try {
+      setProgress({ phase: "dependencies", file: "" });
+      depsResult = deps.ensure(applied);
+    } catch (err) {
+      depsResult = { ran: true, ok: false, summary: String((err && err.message) || err) };
+    }
     /* The files on disk have just changed, so any cached fingerprint of
        them describes the installation that existed a second ago. */
     try { buildId.invalidate(); } catch { /* */ }
@@ -1046,6 +1082,10 @@ async function applyUpdate(updateId, serverUrl, opts = {}) {
       ea_changed: eaFiles.length > 0,
       ea_files: eaFiles,
       bytecode_removed: purged.length,
+      /* What the new build needed, and whether it got it. Reported
+         always: an install that could not install a package is still
+         an install, and the trader has to be told which one. */
+      dependencies: depsResult,
       /* The desk shows one of two different endings on the strength of
          this, so it is always present and never inferred. */
       restarting: restartScheduled,
