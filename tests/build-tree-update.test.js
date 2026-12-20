@@ -98,7 +98,7 @@ check("what is about to be overwritten is saved first", () => {
   const diff = at("git diff HEAD --binary");
   /* Matched loosely: the reset goes through the Git wrapper now, so
      pinning the exact spelling only tests the spelling. */
-  const m = /Invoke-Git\s*@\("reset",\s*"--hard",\s*"FETCH_HEAD"\)/.exec(UPDATER);
+  const m = /Invoke-Git -Arguments @\("reset",\s*"--hard",\s*"FETCH_HEAD"\)/.exec(UPDATER);
   if (!m) throw new Error("the updater no longer resets hard to FETCH_HEAD");
   const reset = m.index;
   if (!(diff < reset)) throw new Error("the reset happens before the patch is written");
@@ -243,6 +243,31 @@ check("every wrapper call site uses the wrapper's real name", () => {
   return "all four go through Invoke-Git";
 });
 
+check("the wrapper cannot be handed its arguments by position", () => {
+  /* "Cannot convert value System.Object[] to type SwitchParameter":
+     a [switch] declared after an array parameter is itself positional
+     in PowerShell 5.1, and the sweep's argument array landed in
+     -Quiet. Positions pinned, and every caller names -Arguments. */
+  if (!/Position = 0\)\]\s*\[string\[\]\]\s*\$Arguments/.test(UPDATER)) {
+    throw new Error("the wrapper's argument array has no pinned position");
+  }
+  const calls = [...UPDATER.matchAll(/(?<!function )Invoke-Git\s+(\S+)/g)].map((m) => m[1])
+    .filter((c) => c !== "{");
+  const unnamed = calls.filter((c) => c !== "-Arguments");
+  if (unnamed.length) throw new Error("a caller passes arguments positionally: " + unnamed[0]);
+  return `${calls.length} call sites, all named`;
+});
+
+check("housekeeping cannot fail an update that worked", () => {
+  /* Twice a fault in the sweep ended the run with exit 1 on a tree
+     that had already fetched and reset correctly. */
+  const sweep = UPDATER.slice(UPDATER.indexOf('Head "Sweeping"'), UPDATER.indexOf("if ($Deep)"));
+  if (!/\ntry \{/.test(sweep) || !/\n} catch \{/.test(sweep)) {
+    throw new Error("the sweep is not contained; a fault in it still fails the whole update");
+  }
+  return "the sweep warns, it does not exit";
+});
+
 check("a build tree's own data is not mistaken for local edits", () => {
   /* data\runtime.env, data\logs\, update_backups\ - untracked, written
      by the build tree about itself, and never at risk from a reset.
@@ -260,10 +285,10 @@ check("a build tree's own data is not mistaken for local edits", () => {
 
 check("a failed fetch is still caught", () => {
   /* The fix must not turn "ignore stderr" into "ignore everything". */
-  if (!/\$code\s*=\s*Invoke-Git\s*@\("fetch"[\s\S]{0,120}?if \(\$code -ne 0\)/.test(UPDATER)) {
+  if (!/\$code\s*=\s*Invoke-Git -Arguments @\("fetch"[\s\S]{0,120}?if \(\$code -ne 0\)/.test(UPDATER)) {
     throw new Error("the fetch's exit code is no longer checked");
   }
-  if (!/\$code\s*=\s*Invoke-Git\s*@\("reset"[\s\S]{0,120}?if \(\$code -ne 0\)/.test(UPDATER)) {
+  if (!/\$code\s*=\s*Invoke-Git -Arguments @\("reset"[\s\S]{0,120}?if \(\$code -ne 0\)/.test(UPDATER)) {
     throw new Error("the reset's exit code is no longer checked");
   }
   return "fetch and reset are both still gated on their exit code";
