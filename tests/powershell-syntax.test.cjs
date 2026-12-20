@@ -227,6 +227,30 @@ for (const file of files) {
   }
 }
 
+// An expression may not be continued by starting the next line with an
+// operator.
+//
+//     Say ("a long sentence "
+//          + "continued here")
+//
+// reads fine and is accepted by PowerShell 7, and Windows PowerShell
+// 5.1 - which is what runs on the build machine - calls it "Missing
+// closing ')' in expression" and refuses to parse the FILE. stage.ps1
+// had it, so the MSI build died at "Staging payload" after twenty
+// minutes of collecting runtimes. Put the operator at the end of the
+// previous line, or use a backtick.
+for (const file of files) {
+  const name = path.relative(ROOT, file).replace(/\\/g, "/");
+  const src = fs.readFileSync(file, "utf8");
+  const hanging = src.split("\n")
+    .map((l, i) => [i + 1, l])
+    .filter(([, l]) => /^\s*[+\-*]\s+["'$(]/.test(l));
+  if (hanging.length) {
+    check(`${name} does not continue an expression with a leading operator`,
+      false, `line ${hanging[0][0]}: ${hanging[0][1].trim().slice(0, 60)}`);
+  }
+}
+
 const bad = results.filter((r) => !r.ok);
 console.log(`\n${results.length - bad.length}/${results.length} checks passed`);
 process.exit(bad.length ? 1 : 0);
