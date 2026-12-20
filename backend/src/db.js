@@ -3,6 +3,7 @@
 const fs = require("fs");
 const { spawnSync } = require("child_process");
 const { DATA, ACCESS_DB, ACCESS_PY, CONFIG } = require("./paths");
+const python = require("./python");
 
 let cache = {
   users: [],
@@ -13,55 +14,30 @@ let cache = {
   error: "",
 };
 
-let _launcher = null;
-
 function pythonLauncher() {
-  // Every DB access (users, sessions, per-user settings) spawns this
-  // interpreter. The old code hardcoded `py -3.12` on Windows, so a machine
-  // with only Python 3.11/3.10 (both supported) killed the backend at boot.
-  // Probe the supported launchers once and cache the first that works.
-  if (_launcher) return _launcher;
-  if (process.env.AURION_PY) {
-    _launcher = { cmd: process.env.AURION_PY, prefix: [] };
-    return _launcher;
-  }
-  const candidates = process.platform === "win32"
-    ? [
-        { cmd: "py", prefix: ["-3.12"] },
-        { cmd: "py", prefix: ["-3.11"] },
-        { cmd: "py", prefix: ["-3.10"] },
-        { cmd: "python", prefix: [] },
-        { cmd: "python3", prefix: [] },
-      ]
-    : [
-        { cmd: "python3", prefix: [] },
-        { cmd: "python", prefix: [] },
-      ];
-  for (const cand of candidates) {
-    try {
-      const probe = spawnSync(cand.cmd, [...cand.prefix, "--version"], {
-        encoding: "utf8",
-        timeout: 8000,
-        windowsHide: true,
-      });
-      if (!probe.error && probe.status === 0) {
-        _launcher = cand;
-        return _launcher;
-      }
-    } catch {}
-  }
-  // Last resort: run() below will surface the real spawn error.
-  _launcher = candidates[candidates.length - 1];
-  return _launcher;
+  // Resolved by ./python, which is the same answer the engine
+  // supervisor and the launcher use.
+  //
+  // This function used to probe `py -3.12`, `python` and `python3` on
+  // the PATH and nothing else. It knew nothing about AURION's own
+  // interpreter in runtime/python, nor about the absolute path setup
+  // records in data/runtime.env - the two places that survive a user
+  // editing their PATH.
+  //
+  // That was the whole of a reported failure: "I removed a PATH entry
+  // belonging to AURION's Python runtime; the engine runs but the desk
+  // will not come up", unfixed by reinstalling the runtime and then
+  // the application. The engine is started with an absolute path, so
+  // it was unaffected. The desk calls this at boot for users, sessions
+  // and settings, found nothing, and died - and reinstalling could not
+  // help, because the installer rewrites exactly the two locations
+  // this function did not read.
+  const r = python.resolve();
+  return { cmd: r.cmd, prefix: r.args || [] };
 }
 
 function pythonLabel() {
-  try {
-    const l = pythonLauncher();
-    return [l.cmd, ...(l.prefix || [])].join(" ");
-  } catch {
-    return "";
-  }
+  return python.label();
 }
 
 function databaseUrlFromConfig() {
@@ -105,7 +81,16 @@ function run(cmd, extra = []) {
     env,
     input: stdinPayload || undefined,
   });
-  if (r.error) throw new Error("access_db spawn: " + r.error.message);
+  if (r.error) {
+    // Say which interpreter was tried and where it came from. Without
+    // it the message is "spawn py ENOENT", which names neither the
+    // thing that is missing nor the place it should have been found.
+    const why = python.diagnosis();
+    throw new Error(
+      `access_db spawn: ${r.error.message} (tried ${pythonLabel()}` +
+      ` from ${python.resolve().from})${why ? " - " + why : ""}`,
+    );
+  }
   const text = String(r.stdout || "").trim();
   if (!text) {
     const err = String(r.stderr || "").trim() || ("exit " + r.status);
