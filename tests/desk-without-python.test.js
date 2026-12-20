@@ -294,5 +294,33 @@ console.log("\n=== another program on 8080 is not a reason to refuse ===");
       "the installer window reads the port rather than assuming 8080");
 }
 
+console.log("\n=== the engine's port is not sacred either ===");
+
+{
+  /* The desk moving was half the job: a foreign program on 18765 used
+     to make the engine exit saying "an engine is already listening",
+     which the supervisor believed - so the desk waited forever for an
+     engine that was never going to exist. */
+  const eng = read("backend/src/engine.js");
+  say(/engine-port\.txt/.test(eng) && /publishedEnginePort/.test(eng),
+      "the desk reads the port the engine published, not the one it hoped for");
+
+  const sup = read("backend/src/engine-supervisor.js");
+  say(/wantedEnginePort\(\)/.test(sup),
+      "a NEW engine is started on the configured port, not pinned to where the last one landed");
+
+  const py = read("engine/main.py");
+  say(/_is_aurion_engine/.test(py) && py.indexOf("_is_aurion_engine(port)") < py.indexOf("for candidate in range(port + 1"),
+      "and an engine already serving still wins, so two never run side by side");
+
+  const cmd = read("start-aurion.cmd");
+  say(/engine-port\.txt/.test(cmd) && /del \/q "data\\engine-port\.txt"/.test(cmd),
+      "the launcher clears the stale number and then waits on the real one");
+
+  const stop = read("scripts/stop-engine.ps1");
+  say(/\$waitable/.test(stop),
+      "and nobody waits 20 seconds for a port that belongs to someone else");
+}
+
 console.log(`\ndesk-without-python: ${failures.length} FAILED of ${pass + failures.length}`);
 if (failures.length) { failures.forEach((f) => console.log("  x " + f)); process.exit(1); }

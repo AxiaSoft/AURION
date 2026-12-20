@@ -241,6 +241,10 @@ REM   1 - one of OUR processes will not die, which is the real warning.
 if errorlevel 2 (call :PORTMOVED) else if errorlevel 1 call :PORTHELD
 
 if not defined PYCMD goto :NOENGINE
+REM Clear the engine's published port before starting it: a leftover
+REM number from the last run would have the desk knocking on a port
+REM this engine may not choose.
+if exist "data\engine-port.txt" del /q "data\engine-port.txt" >nul 2>nul
 "%CSCRIPT%" //nologo "%~dp0scripts\hidden.vbs" "%CD%" "%CD%\data\logs\engine.log" %PYCMD% engine\main.py --host 127.0.0.1 --port 18765
 
 REM Wait for the engine to answer, and start it once more if it did not.
@@ -253,7 +257,10 @@ REM port 18765 for a moment, the new one fails to bind and exits, and what
 REM the user sees is a desk that works with an engine that is not there.
 REM Reported exactly that way - "the engine would not start and I had to
 REM close the app and open it again".
-"%PS%" -NoProfile -ExecutionPolicy Bypass -Command "for($i=0;$i -lt 40;$i++){ try { $r=Invoke-WebRequest -UseBasicParsing -TimeoutSec 2 http://127.0.0.1:18765/health; if($r.StatusCode -eq 200){exit 0} } catch {}; Start-Sleep -Milliseconds 700 }; exit 1"
+REM Like the desk's probe: the port is read from the file the engine
+REM writes, because another program on 18765 moves the engine up one
+REM rather than stopping the product.
+"%PS%" -NoProfile -ExecutionPolicy Bypass -Command "$f=Join-Path (Get-Location) 'data\engine-port.txt'; for($i=0;$i -lt 40;$i++){ $p=18765; try { if(Test-Path $f){ $v=[int]((Get-Content $f -Raw).Trim()); if($v -gt 0){$p=$v} } } catch {}; try { $r=Invoke-WebRequest -UseBasicParsing -TimeoutSec 2 ('http://127.0.0.1:' + $p + '/health'); if($r.StatusCode -eq 200){exit 0} } catch {}; Start-Sleep -Milliseconds 700 }; exit 1"
 if not errorlevel 1 goto :ENGINEUP
 echo [launcher] the engine did not answer in 30s - starting it once more>>"%TRAIL%"
 "%CSCRIPT%" //nologo "%~dp0scripts\hidden.vbs" "%CD%" "%CD%\data\logs\engine.log" %PYCMD% engine\main.py --host 127.0.0.1 --port 18765
@@ -289,7 +296,9 @@ if not defined AURION_NO_BROWSER start "" "http://127.0.0.1:%DESKPORT%"
 
 echo.
 echo   Desk    http://127.0.0.1:%DESKPORT%
-echo   Engine  127.0.0.1:18765
+set "ENGPORT=18765"
+if exist "data\engine-port.txt" set /p ENGPORT=<"data\engine-port.txt"
+echo   Engine  127.0.0.1:%ENGPORT%
 echo   EA      file inbox + HTTP on 127.0.0.1:18765
 echo   Python  %PYCMD%
 echo   Node    %NODECMD%

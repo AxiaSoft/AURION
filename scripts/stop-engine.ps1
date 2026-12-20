@@ -203,13 +203,24 @@ if ($WhatIfOnly) { exit 0 }
 # Stop-Process returns before the process has gone, and a socket can
 # linger for a moment after it does. So poll, rather than sleeping for
 # a guessed two seconds and hoping.
+# Only OUR ports are worth waiting on. A port held by foreign software
+# is never going to go quiet, and waiting twenty seconds for it before
+# saying so was pure delay on every single start for the trader whose
+# machine runs Adobe Connect on 8080. The desk steps around that port
+# in milliseconds; the launcher should not sit still first.
 $deadline = (Get-Date).AddSeconds($TimeoutSec)
 $stillHeld = @()
 while ($true) {
   $stillHeld = @()
+  $waitable = $false
   foreach ($port in $Ports) {
-    if ((Get-PortOwners -Port $port).Count -gt 0) { $stillHeld += $port }
+    $owners = Get-PortOwners -Port $port
+    if ($owners.Count -gt 0) {
+      $stillHeld += $port
+      foreach ($o in $owners) { if (Test-IsAurionProcess -Proc $o) { $waitable = $true } }
+    }
   }
+  if (-not $waitable) { break }
   if ($stillHeld.Count -eq 0) { break }
   if ((Get-Date) -ge $deadline) { break }
   Start-Sleep -Milliseconds 400
