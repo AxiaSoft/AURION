@@ -4,7 +4,7 @@ cd /d "%~dp0.."
 
 REM Flush settings before anything is stopped, so a restart never loses
 REM dashboard changes (engine writes config + runtime-state + settings-backup).
-powershell -NoProfile -ExecutionPolicy Bypass -Command "foreach($u in 'http://127.0.0.1:18765/v1/persist','http://127.0.0.1:18765/v1/shutdown'){ try { Invoke-WebRequest -UseBasicParsing -Method POST $u -TimeoutSec 5 | Out-Null } catch {} }" >nul 2>nul
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$p=18765; $f=Join-Path '%~dp0..' 'data\engine-port.txt'; try { if(Test-Path $f){ $v=[int]((Get-Content $f -Raw).Trim()); if($v -gt 0){$p=$v} } } catch {}; foreach($u in ('http://127.0.0.1:' + $p + '/v1/persist'),('http://127.0.0.1:' + $p + '/v1/shutdown')){ try { Invoke-WebRequest -UseBasicParsing -Method POST $u -TimeoutSec 5 | Out-Null } catch {} }" >nul 2>nul
 
 timeout /t 2 /nobreak >nul
 
@@ -22,7 +22,14 @@ REM -Scope engine: the DESK's port is not in this list. Freeing it used
 REM to kill the desk as part of restarting the engine, which is how a
 REM failure here ended with nothing at all running.
 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0stop-engine.ps1" -Root "%~dp0.." -Scope engine >>"%~dp0..\data\logs\desk.log" 2>&1
-if errorlevel 1 goto :HELD
+REM errorlevel 2 is not a failure: it means a port belongs to software
+REM that is not AURION, nothing of ours is stuck, and the desk and the
+REM engine step onto free ports by themselves. Tested first, because
+REM "if errorlevel 1" in cmd is true for 2 as well - which is how a
+REM machine with Adobe Connect on 8080 was told to reboot on every
+REM single stop.
+if errorlevel 2 (goto :FOREIGNPORT) else if errorlevel 1 goto :HELD
+:FOREIGNPORT
 
 call "%~dp0..\start-aurion.cmd"
 exit /b 0

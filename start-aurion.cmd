@@ -270,6 +270,10 @@ REM this window still existing.
 :ENGINEUP
 :NOENGINE
 
+REM The desk's published port goes the same way as the engine's: a
+REM number left behind by a desk that was killed rather than closed
+REM would send this window, and the shell, to a port nothing serves.
+if exist "data\desk-port.txt" del /q "data\desk-port.txt" >nul 2>nul
 "%CSCRIPT%" //nologo "%~dp0scripts\hidden.vbs" "%CD%\backend" "%CD%\data\logs\desk.log" %NODECMD% src\index.js
 
 REM Wait for the desk to answer instead of guessing with a fixed sleep, so the

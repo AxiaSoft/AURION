@@ -93,3 +93,4 @@ apps/android/build/
 # The port the desk actually bound - runtime state, not source.
 data/desk-port.txt
 data/engine-port.txt
+build.json

@@ -867,6 +867,7 @@
     "entry_elsewhere": "Entry is on the {sym} chart"
   },
   "logs": {
+    "ea_socket_busy": "EA socket port is in use - using HTTP and the file inbox",
     "connected": "Live tape connected",
     "disconnected": "Terminal socket closed",
     "order_sent": "Order sent to MT5",

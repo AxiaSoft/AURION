@@ -48,6 +48,25 @@ Write-Host "  --------------------" -ForegroundColor White
 Say "install  $Root"
 
 # ---------------------------------------------------------------- ports
+#
+# Asked, not assumed. The desk and the engine step onto a free port when
+# another program owns the configured one and write the number they took
+# into data\desk-port.txt and data\engine-port.txt. A doctor that checks
+# 8080 and 18765 regardless tells a trader with a perfectly healthy
+# installation that their desk is down - and the doctor is what they are
+# pointed at when something is wrong.
+function Get-LivePort {
+    param([string] $File, [int] $Fallback)
+    $f = Join-Path $Root ("data\" + $File)
+    if (Test-Path $f) {
+        try {
+            $v = [int] ((Get-Content -Raw -Path $f).Trim())
+            if ($v -gt 0 -and $v -lt 65536) { return $v }
+        } catch { }
+    }
+    return $Fallback
+}
+
 if ($Port -le 0) {
     $Port = 18765
     $cfg = Join-Path $Root "config\aurion.json"
@@ -57,7 +76,9 @@ if ($Port -le 0) {
             if ($json.engine -and $json.engine.port) { $Port = [int] $json.engine.port }
         } catch { }
     }
+    $Port = Get-LivePort -File "engine-port.txt" -Fallback $Port
 }
+$DeskPort = Get-LivePort -File "desk-port.txt" -Fallback 8080
 
 # ----------------------------------------------------------- 1. runtime
 Head "1. The interpreter this installation uses"
@@ -243,7 +264,7 @@ function Get-Owner {
 }
 
 $ourEnginePid = 0
-foreach ($p in @(8080, $Port, ($Port + 1))) {
+foreach ($p in @($DeskPort, $Port, ($Port + 1))) {
     $conns = @()
     try { $conns = @(Get-NetTCPConnection -State Listen -LocalPort $p -ErrorAction Stop) } catch { }
     if (-not $conns -or $conns.Count -eq 0) {
@@ -267,7 +288,7 @@ foreach ($p in @(8080, $Port, ($Port + 1))) {
         }
         if ($owner -eq "mine") {
             Good "$p   held by $name (pid $($c.OwningProcess)) - this installation"
-            if ($p -ne 8080) { $ourEnginePid = [int] $c.OwningProcess }
+            if ($p -ne $DeskPort) { $ourEnginePid = [int] $c.OwningProcess }
             # Said plainly, because it is the actual fault on a machine
             # that has no runtime\python: our engine, somebody else's
             # interpreter. Nothing to kill - something to provision.
@@ -313,12 +334,12 @@ if (-not $health) {
 }
 
 $desk = $null
-try { $desk = Invoke-RestMethod -UseBasicParsing -TimeoutSec 4 "http://127.0.0.1:8080/api/health" } catch { }
-if (-not $desk) { Bad "the desk does not answer on 8080" }
+try { $desk = Invoke-RestMethod -UseBasicParsing -TimeoutSec 4 "http://127.0.0.1:$DeskPort/api/health" } catch { }
+if (-not $desk) { Bad "the desk does not answer on $DeskPort" }
 elseif ($desk.build -and $desk.build.restart_required) {
     Bad "the engine is running older code than the files on disk - it needs restarting"
     Say "running $($desk.build.running)  /  on disk $($desk.build.disk)"
-} elseif ($desk) { Good "the desk answers on 8080" }
+} elseif ($desk) { Good "the desk answers on $DeskPort" }
 
 # -------------------------------------------------------------- 4. logs
 Head "4. The last error the engine wrote"

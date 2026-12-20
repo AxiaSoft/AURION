@@ -84,7 +84,18 @@ function publicBase() {
   const cfg = load();
   const pub = String((cfg.backend && cfg.backend.public_url) || "").replace(/\/$/, "");
   if (pub) return pub;
-  const port = Number((cfg.backend && cfg.backend.port) || 8080);
+  /* The port the desk actually bound, which is not always the
+     configured one: it steps onto a free port when another program
+     owns 8080 and records the number in data/desk-port.txt. */
+  let port = Number((cfg.backend && cfg.backend.port) || 8080);
+  try {
+    const live = Number(
+      require("fs").readFileSync(
+        require("path").join(require("./paths").DATA, "desk-port.txt"), "utf8",
+      ).trim(),
+    );
+    if (Number.isInteger(live) && live > 0 && live < 65536) port = live;
+  } catch { /* the configured port is the fallback */ }
   return `http://127.0.0.1:${port}`;
 }
 

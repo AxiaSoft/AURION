@@ -32,7 +32,7 @@ if not exist "%~dp0..\data\logs" mkdir "%~dp0..\data\logs" >nul 2>nul
 
 REM Settings first, before anything is stopped, or a shutdown loses
 REM whatever the trader applied in the last few seconds.
-powershell -NoProfile -ExecutionPolicy Bypass -Command "foreach($u in 'http://127.0.0.1:18765/v1/persist','http://127.0.0.1:18765/v1/shutdown'){ try { Invoke-WebRequest -UseBasicParsing -Method POST $u -TimeoutSec 5 | Out-Null } catch {} }" >nul 2>nul
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$p=18765; $f=Join-Path '%~dp0..' 'data\engine-port.txt'; try { if(Test-Path $f){ $v=[int]((Get-Content $f -Raw).Trim()); if($v -gt 0){$p=$v} } } catch {}; foreach($u in ('http://127.0.0.1:' + $p + '/v1/persist'),('http://127.0.0.1:' + $p + '/v1/shutdown')){ try { Invoke-WebRequest -UseBasicParsing -Method POST $u -TimeoutSec 5 | Out-Null } catch {} }" >nul 2>nul
 
 timeout /t 2 /nobreak >nul
 
@@ -70,7 +70,14 @@ if not errorlevel 1 (
 REM Everything, this time - "-Scope all" includes the desk's own port,
 REM which is the whole point of using this script instead of the other.
 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0stop-engine.ps1" -Root "%~dp0.." -Scope all >>"%LOG%" 2>&1
-if errorlevel 1 goto :HELD
+REM errorlevel 2 is not a failure: it means a port belongs to software
+REM that is not AURION, nothing of ours is stuck, and the desk and the
+REM engine step onto free ports by themselves. Tested first, because
+REM "if errorlevel 1" in cmd is true for 2 as well - which is how a
+REM machine with Adobe Connect on 8080 was told to reboot on every
+REM single stop.
+if errorlevel 2 (goto :FOREIGNPORT) else if errorlevel 1 goto :HELD
+:FOREIGNPORT
 
 REM Now that nothing is running, throw away every cache of the version
 REM that just went.

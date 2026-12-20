@@ -1924,6 +1924,15 @@ server.on("error", (err) => {
   whoHasPort((mine) => {
     const ts = new Date().toISOString();
     if (mine) {
+      /* Leave the record pointing at the desk that IS serving.
+         The launcher clears data/desk-port.txt before each start so a
+         number from a killed desk cannot mislead the window - which
+         means the desk that stands down here is the only one left
+         that knows where the live one is. */
+      try {
+        fs.mkdirSync(DATA, { recursive: true });
+        fs.writeFileSync(PORT_FILE, String(port) + "\n");
+      } catch { /* */ }
       console.log(JSON.stringify({ ts, msg:
         `an AURION desk is already running on ${host}:${port} (pid ${mine.pid || "?"}) - `
         + "this one is not needed, leaving it to serve" }));

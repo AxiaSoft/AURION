@@ -5,7 +5,10 @@ cd "$ROOT"
 
 export PYTHONUNBUFFERED=1
 export AURION_HOST="${AURION_HOST:-0.0.0.0}"
-export AURION_PORT="${AURION_PORT:-8080}"
+# AURION_PORT is exported only when the caller set one. Setting it here
+# would pin the desk to 8080, and a pinned desk refuses to start when
+# another program owns that port instead of taking the next free one.
+[ -n "${AURION_PORT:-}" ] && export AURION_PORT
 
 # Everything written at runtime. Override to keep the source tree clean.
 export AURION_DATA_DIR="${AURION_DATA_DIR:-$ROOT/data}"
@@ -65,9 +68,11 @@ if [[ "${ENGINE_UP:-0}" != "1" ]]; then
   exit 1
 fi
 
-echo "[aurion] starting desk on :${AURION_PORT}"
+echo "[aurion] starting desk on :${AURION_PORT:-8080(or the next free port)}"
 node backend/src/index.js &
 DESK_PID=$!
 
-echo "[aurion] desk: http://127.0.0.1:${AURION_PORT}"
+DESK_PORT="${AURION_PORT:-8080}"
+[ -r "$AURION_DATA_DIR/desk-port.txt" ] && DESK_PORT="$(tr -dc '0-9' < "$AURION_DATA_DIR/desk-port.txt")"
+echo "[aurion] desk: http://127.0.0.1:${DESK_PORT}"
 wait

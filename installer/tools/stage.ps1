@@ -224,6 +224,28 @@ foreach ($f in @("start-aurion.cmd", "stop-aurion.cmd", "start-desk.cmd",
 }
 
 # ---------------------------------------------------------------------------
+# 5a. The build's own number
+# ---------------------------------------------------------------------------
+# Reported: "I am installing build 26D1301 for the first time and it counted
+# the version as 26D2001." Nothing in a build carried its number, so the desk
+# had to deduce one - from the head of main at the moment it first reached
+# GitHub, or from the mtime of its own config. Both describe the machine, not
+# the software, and two installations of identical bytes disagreed.
+#
+# Written here, from the commit being built. See scripts\stamp-build.mjs.
+Say "build stamp"
+$stampOut = Join-Path $appDir "build.json"
+try {
+    & node (Join-Path $Root "scripts/stamp-build.mjs") --out $stampOut
+    if ($LASTEXITCODE -ne 0) { throw "stamp-build.mjs exited $LASTEXITCODE" }
+} catch {
+    # Not fatal: a build with no stamp falls back to what it can work out,
+    # which is where this started. Said loudly so it is never a surprise.
+    Say ("  ! the build stamp could not be written - the installed copy will "
+         + "guess its build number (" + $_.Exception.Message + ")")
+}
+
+# ---------------------------------------------------------------------------
 # 5b. Bundled runtimes
 # ---------------------------------------------------------------------------
 # installer\vendor is produced by fetch-vendor.ps1 on the build machine. When

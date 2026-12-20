@@ -299,6 +299,18 @@ if ($deleted.Count -gt 0) {
     if ($deleted.Count -gt 10) { Say "    ... and $($deleted.Count - 10) more" }
 }
 
+# The build's own number, rewritten for the commit this folder is now at.
+#
+# Without it the installed copy deduces a number from its own history -
+# which is how a 13 December build reported itself as 26D2001 after first
+# reaching GitHub on the 20th. See scripts\stamp-build.mjs.
+Head "Build stamp"
+try {
+    & node (Join-Path $root "scripts/stamp-build.mjs") | ForEach-Object { Say $_ }
+} catch {
+    Warn "the build stamp could not be written: $($_.Exception.Message)"
+}
+
 # The question that actually gets asked: is the thing I came for here?
 Head "Spot check"
 $look = @(
