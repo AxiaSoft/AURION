@@ -57,6 +57,7 @@ from ..strategy.loader import (
     StrategyValidationError,
 )
 from ..license.guard import Guard
+from ..util.bars import drop_forming
 from ..util.clock import utc_iso
 from ..util.errors import readable_error
 from ..util.history import (
@@ -937,10 +938,30 @@ class Trader:
         except Exception:
             return {}
 
-    def _ctx(self, symbol: str, timeframe: str, tick: dict[str, Any] | None = None) -> StrategyContext:
+    def _ctx(self, symbol: str, timeframe: str, tick: dict[str, Any] | None = None,
+             closed_only: bool = False) -> StrategyContext:
         candles = [c.to_dict() for c in self.bridge.candles_of(symbol, timeframe)]
         if not candles and self._is_ea_symbol(symbol):
             candles = self.store.candles(symbol, timeframe, at_least_window(timeframe))
+        # The bar that is still being written is not shown to anything
+        # that can trade.
+        #
+        # Reported: "do not take a trade from a signal that is still
+        # forming." The approval stage refuses an entry MARKED forming,
+        # and the tick path marks its own - but the ordinary path never
+        # did, for a reason that is easy to miss: when a candle event
+        # announces a new bar, the bar that closed is the previous one,
+        # and the series handed to the strategies still ends with the
+        # one that has just opened. A strategy read that few-second-old
+        # bar as its latest candle and priced an entry off it, and
+        # nothing called it provisional because the evaluation itself
+        # was a closed-bar evaluation.
+        #
+        # Trimming is the fix rather than another gate: a strategy
+        # cannot act on a bar it was never shown, and it costs the
+        # authors of custom strategies nothing. See util/bars.py.
+        if closed_only:
+            candles = drop_forming(candles, timeframe)
         return StrategyContext(
             symbol=symbol,
             timeframe=timeframe,
@@ -1742,7 +1763,8 @@ class Trader:
                 extra={"symbol": symbol, "timeframe": timeframe, "activity": (state.get("activity") or [])[-6:]},
             )
 
-        ctx = self._ctx(symbol, timeframe)
+        # Closed bars only: this is the path that sends orders.
+        ctx = self._ctx(symbol, timeframe, closed_only=True)
         blocked = self.fire_blockers()
         may_fire = not blocked
         try:

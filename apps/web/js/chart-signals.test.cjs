@@ -243,6 +243,60 @@ check("the host toast carries enough to pin the mark on the way back", (() => {
   return fn.indexOf("time:") > 0 && fn.indexOf("side:") > 0;
 })());
 
+/* --- a setup that is still forming must not look like a placed trade ----
+ *
+ * Reported: "the signal is still forming on the open candle and it can
+ * still disappear - I don't want it drawn as though the robot has fired
+ * it, and there must be nothing behind it, because behind it I have seen
+ * it look like the signal was taken."
+ *
+ * Three separate things made it read as a decision: the up/down colour,
+ * the entry line carried across the plot (which is how a RESTING ORDER
+ * is drawn), and the bordered chip around the label. All three are
+ * asserted here against the source of paintLiveSignals, because none of
+ * them shows up in anything but a screenshot.
+ */
+
+const charts = fs.readFileSync(path.join(here, "charts.js"), "utf8");
+const liveSig = charts.slice(
+  charts.indexOf("\n  paintLiveSignals(L) {"),
+  charts.indexOf("pinSignal(sig)"),
+);
+
+check("the forming mark is drawn in one yellow, not in buy/sell colours", (() => {
+  if (!liveSig) return "paintLiveSignals not found";
+  if (liveSig.indexOf("const col = T.warn") < 0) return "the mark is not using the warn hue";
+  return liveSig.indexOf("isBuy ? T.up : T.down") < 0 || "it still picks up/down by side";
+})());
+
+check("the theme publishes the warn hue the forming mark needs",
+  charts.indexOf('pick("--warn"') > 0 && /up, down, gold, violet, accent, ok, bad, warn,/.test(charts));
+
+check("nothing is painted behind the forming mark", (() => {
+  if (!liveSig) return "paintLiveSignals not found";
+  // The entry line ran from the left edge of the plot to the bar.
+  if (liveSig.indexOf("L.plotL") >= 0) return "an entry line is still carried across the plot";
+  // The chip around the word.
+  if (liveSig.indexOf("strokeRect") >= 0) return "the label still has a box around it";
+  return true;
+})());
+
+check("the forming mark still says what it is, and stays hollow", (() => {
+  if (!liveSig) return "paintLiveSignals not found";
+  return (liveSig.indexOf('"signal.forming"') > 0 && liveSig.indexOf("ctx.stroke()") > 0
+          && liveSig.indexOf("forming: true") > 0)
+    || "the word, the outline or the hover flag went missing";
+})());
+
+check("the allow-forming switch warns that it cancels the protection", (() => {
+  const fa = JSON.parse(fs.readFileSync(path.join(here, "..", "..", "..", "lang", "fa.json"), "utf8"));
+  const en = JSON.parse(fs.readFileSync(path.join(here, "..", "..", "..", "lang", "en.json"), "utf8"));
+  const hint = String((en.settings || {}).approval_forming_hint || "");
+  return (hint.indexOf("cancels the protection") > 0
+          && String((fa.settings || {}).approval_forming_hint || "").indexOf("محافظ") > 0)
+    || "the hint does not say what switching it on costs";
+})());
+
 /* ------------------------------------------------------------------------- */
 
 console.log(failed === 0 ? "\nsignal marks: all checks passed" : `\n${failed} check(s) failed`);

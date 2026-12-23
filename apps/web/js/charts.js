@@ -205,6 +205,16 @@ function chartTheme() {
   const bad = pick("--bad", "#f4475b");
   const gold = pick("--gold", "#e8c07a");
   const violet = pick("--violet", "#7c6cff");
+  /* The colour of "not decided yet".
+     A setup on the bar that is still open may still vanish, and it was
+     being drawn in the same green or red as a signal the robot has
+     actually committed to - outline instead of fill being the only
+     difference, which is invisible at arm's length and on a phone. It
+     read as "it has fired". This is the one hue on the chart that means
+     neither up nor down, so a provisional mark can never be mistaken
+     for a decision. --warn, not --gold: gold already marks an open
+     position. */
+  const warn = pick("--warn", "#f0b429");
   /* The desk's own accent, for the one place that needs a THIRD
      neutral colour - three session bands - and must not borrow a
      price colour to get it. */
@@ -217,7 +227,8 @@ function chartTheme() {
     text: pick("--chart-text", "#e8edf7"),
     muted: pick("--chart-muted", "#8b93a7"),
     panel: pick("--chart-panel", "rgba(10,12,18,.9)"),
-    up, down, gold, violet, accent, ok, bad,
+    up, down, gold, violet, accent, ok, bad, warn,
+    warnT: tri(warn, "240,180,41"),
     upT: tri(up, "38,208,124"),
     downT: tri(down, "244,71,91"),
     okT: tri(ok, "38,208,124"),
@@ -3699,8 +3710,13 @@ class CandleChart {
       if (barTime(sig.time) !== headTime
           && this.barIndexCovering(sig.time) !== bars.length - 1) continue;
       const isBuy = sig.side === "buy" || sig.type === "buy";
-      const col = isBuy ? T.up : T.down;
-      const price = Number(sig.price || 0) || (isBuy ? lastRow.l : lastRow.h);
+      /* Yellow, and yellow whichever way the setup points.
+         Asked for in these words: "a signal that is still forming
+         should change to yellow". The direction is already in the
+         triangle; the colour's whole job here is to say that nothing
+         has been decided. Using up/down made a provisional reading
+         look exactly like a placed trade. */
+      const col = T.warn;
       /* Stacked, so two strategies agreeing on the same bar are two
          readable marks rather than one drawn twice. */
       const step = rank * 22;
@@ -3712,18 +3728,14 @@ class CandleChart {
       ctx.fillStyle = col;
       ctx.lineWidth = 1.3;
 
-      // The entry, carried across the plot. This is the line price is
-      // walking towards while the bar is open.
-      if (Number(sig.price)) {
-        ctx.globalAlpha = 0.5;
-        ctx.setLineDash([2, 4]);
-        ctx.beginPath();
-        ctx.moveTo(L.plotL, L.yOf(price));
-        ctx.lineTo(x, L.yOf(price));
-        ctx.stroke();
-        ctx.setLineDash([]);
-        ctx.globalAlpha = 1;
-      }
+      /* Nothing is drawn behind the mark. There used to be a dashed
+         entry line carried from the left edge of the plot to the bar,
+         and that line is the shape of an order that has been PLACED -
+         it is how paintPending and paintOrders draw a real one. A
+         provisional reading that paints itself like a resting order is
+         making a claim it has no right to make, and it is what "behind
+         it I sometimes saw that it had fired the signal" was. The
+         triangle and the word are the whole mark now. */
 
       // Hollow triangle, dashed. Same geometry as the confirmed mark
       // so the eye reads it as the same kind of thing, same outline so
@@ -3750,13 +3762,10 @@ class CandleChart {
       ctx.font = "9px IBM Plex Mono, Vazirmatn, monospace";
       ctx.textAlign = "center";
       ctx.textBaseline = "alphabetic";
-      const w = Math.max(44, ctx.measureText(label).width + 10);
+      /* The word alone, with no box around it. A bordered chip is what
+         a confirmed mark wears, and wearing it twice was half the
+         reason the two read the same. */
       const boxY = isBuy ? anchorY + 6 : anchorY - 20;
-      ctx.globalAlpha = 0.85;
-      ctx.setLineDash([3, 2]);
-      ctx.strokeRect(x - w / 2, boxY, w, 14);
-      ctx.setLineDash([]);
-      ctx.globalAlpha = 1;
       ctx.fillText(label, x, boxY + 10);
       ctx.restore();
 

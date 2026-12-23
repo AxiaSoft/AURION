@@ -797,7 +797,7 @@
     "approval_chase": "Never chase further than",
     "approval_chase_hint": "In ATR, from the level the setup named. Past it the trade on offer is not the one that was judged - this is what stops a late entry.",
     "approval_forming": "Allow entries on an unfinished candle",
-    "approval_forming_hint": "Off by default, and it should stay off unless you are running a tick strategy: half of a bullish engulfing is a long red candle.",
+    "approval_forming_hint": "Off by default, and it should stay off unless you are running a tick strategy: half of a bullish engulfing is a long red candle. Switching it on cancels the protection - the robot may then open a trade on a signal that has not been confirmed and can still disappear before the candle closes (the yellow FORMING mark on the chart).",
     "approval_how": "How picky should the robot be?",
     "approval_how_hint": "Pick one. Every number below moves with it - you only need these if you want to set them yourself.",
     "ap_careful": "Careful",
