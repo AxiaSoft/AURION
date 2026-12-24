@@ -9129,6 +9129,18 @@ class Trader:
             # strategy instance in backtest(), which is where live
             # applies it too.
             "trade_style": str(getattr(self, "trade_style", "normal") or "normal"),
+            # The re-entry brakes with the trader's own numbers. The
+            # guard itself already ran in the replay, but on the
+            # module's defaults, so a desk standing down twelve bars
+            # after a loss was replayed standing down three and the
+            # consecutive-loss brake never fired in a single report.
+            "reentry": {
+                "enabled": bool(getattr(self, "reentry_guard", True)),
+                "cooldown": bool(getattr(self, "cooldown_enabled", False)),
+                "loss_bars": int(getattr(self, "reentry_loss_bars", 3) or 0),
+                "win_bars": int(getattr(self, "reentry_win_bars", 1) or 0),
+                "max_consecutive_losses": int(getattr(self, "max_consecutive_losses", 3) or 0),
+            },
         }
 
     def _backtest_point_value(self, symbol: str) -> float:
@@ -9288,6 +9300,11 @@ class Trader:
                 # risk is read off the setup and scales with equity -
                 # did nothing at all.
                 self._money_state(),
+                # ...and the danger guard, which live is what gets a
+                # position out of trouble before its stop does. A
+                # replay that never ran it reported losses the robot
+                # would have cut.
+                self._danger_state(),
             )
         except Exception as exc:
             log.exception("backtest failed")

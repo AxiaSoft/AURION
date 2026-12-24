@@ -47,8 +47,16 @@ from typing import Any
 
 from ..runtime import conviction as approval
 from ..runtime import discipline, reentry
+from ..runtime import reentry as reentry_rules
 
 __all__ = ["RobotRules", "from_settings"]
+
+
+def _int(value: Any, default: int = 0) -> int:
+    try:
+        return int(float(value))
+    except (TypeError, ValueError):
+        return int(default)
 
 
 def _num(value: Any, default: float = 0.0) -> float:
@@ -80,6 +88,7 @@ class RobotRules:
         min_ai_confidence: float = 0.0,
         min_open_trades: int = 1,
         trade_style: str = "normal",
+        reentry: Any = None,
     ) -> None:
         self.enabled = bool(enabled)
         self.min_quality = max(0.0, min(1.0, _num(min_quality)))
@@ -98,6 +107,22 @@ class RobotRules:
         #: is where live applies it too - to the instance, not to the
         #: decision. See Trader._apply_style_params.
         self.trade_style = str(trade_style or "normal")
+        # The re-entry brakes, with the trader's own numbers.
+        #
+        # These were half-applied: the guard ran, but on the module's
+        # defaults - three bars after a loss, one after a win, and no
+        # streak rule at all - so a desk set to stand down twelve bars
+        # after a loss was replayed standing down three, and the
+        # consecutive-loss brake, which is the one that stops a bad
+        # morning becoming a bad day, never fired in a single report.
+        cfg = reentry if isinstance(reentry, dict) else {}
+        self.reentry_guard = bool(cfg.get("enabled", True))
+        self.cooldown_enabled = bool(cfg.get("cooldown", False))
+        self.loss_bars = max(0, _int(cfg.get("loss_bars"), reentry_rules.DEFAULT_COOLDOWN_LOSS_BARS))
+        self.win_bars = max(0, _int(cfg.get("win_bars"), reentry_rules.DEFAULT_COOLDOWN_WIN_BARS))
+        self.max_consecutive_losses = max(0, _int(cfg.get("max_consecutive_losses"), 0))
+        #: Losses in a row, which is what the streak brake counts.
+        self._loss_streak = 0
         #: What refused how many entries, for the result card.
         self.refusals: dict[str, int] = {}
         #: Consecutive bars the current setup has been seen on.
@@ -142,9 +167,31 @@ class RobotRules:
 
     def note_close(self, net: float, *, bar_index: int, strategy: Any = "",
                    timeframe: str = "") -> None:
-        """A trade closed in the replay: start the stand-down, keep the record."""
-        bars = reentry.cooldown_bars(_num(net))
-        self._cool_until = max(self._cool_until, int(bar_index) + int(bars))
+        """A trade closed in the replay: start the stand-down, keep the record.
+
+        Trader._note_exit, bar for bar. Live it is counted in seconds
+        off the clock and here the bars ARE the clock, which is the one
+        thing a replay models better than the engine it is modelling.
+
+        No stand-down is armed unless the trader asked for one - live
+        returns early when cooldown is off - and the setup memory is
+        cleared either way, because an exit means the next signal on
+        this symbol is genuinely new. The fingerprint guard is about
+        one signal repeating itself, not about never trading the same
+        setup twice.
+        """
+        losing = _num(net) <= 0
+        self._loss_streak = (self._loss_streak + 1) if losing else 0
+        if self.cooldown_enabled:
+            bars = reentry_rules.cooldown_bars(
+                _num(net), loss_bars=self.loss_bars, win_bars=self.win_bars)
+            # Several losses in a row is a different situation from one
+            # loss, and the longer stand-down is the brake that stops a
+            # bad morning becoming a bad day.
+            if self.max_consecutive_losses > 0 and self._loss_streak >= self.max_consecutive_losses:
+                bars = max(bars, reentry_rules.DEFAULT_LOSS_STREAK_BARS)
+            self._cool_until = max(self._cool_until, int(bar_index) + int(bars))
+        self._last_taken = ""
         self._closed.append({
             "net": _num(net),
             "strategy": str(strategy or "strategy"),
@@ -183,11 +230,15 @@ class RobotRules:
         # on an entry too. A replay measures them properly: live they
         # are counted in bars off the clock, here the bars ARE the
         # clock.
-        if self.smart_filters:
+        # The stand-down, and then the repeated-setup guard. Two
+        # separate switches live - cooldown_enabled and reentry_guard -
+        # and they were both being driven by smart_filters here, so a
+        # trader who had turned one off was replayed with both on.
+        if self.cooldown_enabled and int(bar_index) <= self._cool_until:
+            self._refuse("cooldown")
+            return False, "cooldown", 0.0
+        if self.smart_filters and self.reentry_guard:
             mark = reentry.setup_fingerprint(payload)
-            if int(bar_index) <= self._cool_until:
-                self._refuse("cooldown")
-                return False, "cooldown", 0.0
             if self._last_taken and reentry.same_setup(self._last_taken, mark):
                 self._refuse("same_setup")
                 return False, "same_setup", 0.0
@@ -245,7 +296,7 @@ class RobotRules:
             self._refuse(str(verdict.get("code") or "not_approved"))
             return False, str(verdict.get("code") or "not_approved"), 0.0
 
-        if self.smart_filters:
+        if self.smart_filters and self.reentry_guard:
             self._last_taken = reentry.setup_fingerprint(payload)
         return True, "", size_factor
 
@@ -339,6 +390,13 @@ class RobotRules:
             "min_ai_confidence": round(self.min_ai_confidence, 3),
             "min_open_trades": int(self.min_open_trades),
             "trade_style": str(self.trade_style),
+            "reentry": {
+                "enabled": bool(self.reentry_guard),
+                "cooldown": bool(self.cooldown_enabled),
+                "loss_bars": int(self.loss_bars),
+                "win_bars": int(self.win_bars),
+                "max_consecutive_losses": int(self.max_consecutive_losses),
+            },
             # Settings that reached the replay and could not mean
             # anything in it. Said out loud rather than left to look
             # applied: max_chase_atr measures the drift between the
@@ -368,4 +426,5 @@ def from_settings(settings: Any) -> RobotRules:
         min_ai_confidence=_num(cfg.get("min_ai_confidence"), 0.0),
         min_open_trades=int(_num(cfg.get("min_open_trades"), 1)),
         trade_style=str(cfg.get("trade_style") or "normal"),
+        reentry=cfg.get("reentry"),
     )

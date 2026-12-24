@@ -20,6 +20,7 @@ from ..strategy.base import StrategyContext
 from ..util.clock import utc_iso
 from .metrics import summarize
 from .robot import RobotRules
+from ..runtime import danger as danger_rules
 from ..runtime import profit as profit_rule
 from .robot import from_settings as robot_rules
 
@@ -308,6 +309,7 @@ class Backtester:
         profit: Any = None,
         risk_free: dict[str, Any] | None = None,
         money: dict[str, Any] | None = None,
+        danger: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """Replay real bars. `progress(done, total)` is optional and never fatal.
 
@@ -467,6 +469,7 @@ class Backtester:
         fresh_brain: bool = False,
         risk_free: dict[str, Any] | None = None,
         money: dict[str, Any] | None = None,
+        danger: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """The bar loop itself. Split out only so run() can clean up after it.
 
@@ -506,6 +509,7 @@ class Backtester:
         strategy.on_start(ctx_start)
         manage = self._manage_rules(getattr(strategy, "params", {}) or {}, risk_free)
         cash = self._money_rules(money)
+        guard = self._danger_rules(danger)
         # Stops and targets the strategy asked for and this replay would
         # not place, counted by kind. Reported with the result: a run
         # that silently dropped half its targets is a different run from
@@ -663,6 +667,49 @@ class Backtester:
                     # little better than this; a backtest that claimed
                     # the high would be promising something the robot
                     # cannot deliver. Same reasoning as _manage.
+                    # The danger guard, before the profit rule: live it
+                    # is the rule that gets a position out of trouble,
+                    # and a replay that never ran it reported losses
+                    # the robot would have cut.
+                    #
+                    # Not applied on the bar the position opened, which
+                    # is this replay's reading of the live grace
+                    # period: a position judged on the tick it was
+                    # placed is judged on the spread.
+                    if guard["enabled"] and pos.get("time") != bar.get("time"):
+                        verdict = danger_rules.score_position(
+                            {"type": pos.get("type"), "price_open": pos.get("entry"),
+                             "price_current": price, "sl": pos.get("sl"),
+                             "profit": self._pnl(pos, price, point_value)},
+                            candles=list(window)[-32:],
+                            ai=state,
+                            balance=equity,
+                        )
+                        if float(verdict.get("score") or 0) >= guard["threshold"]:
+                            pnl = self._pnl(pos, price, point_value)
+                            equity += pnl
+                            if book is not None:
+                                book.note_close(pnl)
+                            if rules is not None:
+                                rules.note_close(
+                                    pnl, bar_index=i,
+                                    strategy=getattr(strategy, "name", "") or strategy.__class__.__name__,
+                                )
+                            risk0 = pos.get("initial_sl") or pos.get("sl")
+                            trades.append({
+                                **pos,
+                                "exit": price,
+                                "profit": pnl,
+                                "exit_time": bar.get("time"),
+                                "exit_reason": "danger",
+                                "danger": round(float(verdict.get("score") or 0), 1),
+                                "pips": self._pips(pos, price, pip_size),
+                                "risk": (abs(pos["entry"] - float(risk0)) * pos["volume"] * point_value
+                                         if risk0 else 0),
+                            })
+                            positions.remove(pos)
+                            continue
+
                     said = None
                     if taking and taking.get("enabled"):
                         said = profit_rule.verdict(
@@ -1141,6 +1188,7 @@ class Backtester:
             # The money rule this run sized its entries under, for the
             # same reason as the lot mode above.
             "money": dict(cash),
+            "danger": dict(guard),
             "manage": {
                 "risk_free": dict(manage.get("risk_free") or {}),
                 **{k: v for k, v in manage.items() if k != "risk_free"},
@@ -1444,6 +1492,22 @@ class Backtester:
         # Last resort only: a strategy that names no size still has to
         # trade something, or the run reports nothing at all.
         return vol if vol > 0 else 0.1
+
+    @staticmethod
+    def _danger_rules(danger: Any) -> dict[str, Any]:
+        """The danger guard's switch and the score it fires at.
+
+        Off unless the desk says otherwise, and the threshold comes
+        from danger.threshold_for - the same curve the live guard uses,
+        where a higher sensitivity means a lower score is enough.
+        """
+        cfg = danger if isinstance(danger, dict) else {}
+        sensitivity = danger_rules.clamp_sensitivity(cfg.get("sensitivity"), 50)
+        return {
+            "enabled": bool(cfg.get("enabled")),
+            "sensitivity": int(sensitivity),
+            "threshold": float(danger_rules.threshold_for(sensitivity)),
+        }
 
     #: The band the automatic money mode moves inside, as the live
     #: engine declares it. Copied as two numbers rather than imported
