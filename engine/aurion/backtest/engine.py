@@ -1295,8 +1295,7 @@ class Backtester:
                           or (side == "buy" and target > current)
                           or (side == "sell" and target < current))
                 if better:
-                    position["sl"] = target
-                    position["managed"] = f"ladder{reached:g}"
+                    self._note_managed(position, bar, target, f"ladder{reached:g}")
                 return
 
         # 2. Then the risk-free percentages, when they are armed.
@@ -1311,8 +1310,7 @@ class Backtester:
                 trailing_points=0.0,
             )
             if plan is not None:
-                position["sl"] = plan.sl
-                position["managed"] = plan.reason
+                self._note_managed(position, bar, plan.sl, plan.reason)
             return
 
         # 3. And the R rules, which are the default and were the only
@@ -1329,8 +1327,35 @@ class Backtester:
             trail_r=rules.get("trail_r", 0.0),
         )
         if plan is not None:
-            position["sl"] = plan.sl
-            position["managed"] = plan.reason
+            self._note_managed(position, bar, plan.sl, plan.reason)
+
+    @staticmethod
+    def _note_managed(position: dict[str, Any], bar: dict[str, Any],
+                      sl: float, reason: str) -> None:
+        """Move the stop, and remember WHEN it moved and to where.
+
+        The move was already being made; what was missing was any
+        record of it, so a finished run could not be asked the one
+        question a trader asks of a managed trade - at which bar did
+        this stop become risk-free, and at which rung.
+
+        Reported, in these words: the backtest chart should show the
+        stop, the target, the entry, the risk-free move and which rung
+        the profit was taken at. The first three were on the trade
+        already; these two fields are the other two.
+        """
+        position["sl"] = sl
+        position["managed"] = reason
+        position["managed_at"] = bar.get("time")
+        position["managed_sl"] = sl
+        # Every move, not only the last one: a ladder that climbed
+        # three rungs is three decisions, and the chart draws each.
+        steps = position.get("managed_steps")
+        if not isinstance(steps, list):
+            steps = []
+            position["managed_steps"] = steps
+        if len(steps) < 24:
+            steps.append({"at": bar.get("time"), "sl": sl, "why": reason})
 
     def optimize(
         self,

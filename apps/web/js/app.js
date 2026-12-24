@@ -17686,6 +17686,20 @@ function btDoneMarks(bt) {
       profit: Number(t.profit) || 0,
       pips: t.pips,
       reason: t.exit_reason,
+      /* The levels the trade was actually run on.
+       *
+       * Asked for in these words: the backtest chart should show the
+       * stop, the target and the entry, the risk-free move, and which
+       * rung the profit was taken at. None of it was here - the mark
+       * carried a price and a direction and nothing else, so the one
+       * chart meant to explain a trade could not say what the trade
+       * was aiming at or what it was risking. */
+      sl: t.sl,
+      sl0: t.initial_sl,
+      tp: t.tp,
+      managed: t.managed || "",
+      managedAt: t.managed_at ? String(t.managed_at) : "",
+      steps: Array.isArray(t.managed_steps) ? t.managed_steps : [],
     };
     if (t.time) out.push({ ...pair, t: pair.inT, kind: "in", price: t.entry, open: !t.exit_time });
     if (t.exit_time) out.push({ ...pair, t: pair.outT, kind: "out", price: t.exit });
@@ -17941,6 +17955,37 @@ function btMarkAt(px, py, reach) {
  * second, with no interaction, no indicators and no drawing tools. The
  * workspace would rebuild its whole state on every update.
  */
+/**
+ * The rule that moved a stop, in words the desk can read.
+ *
+ * The engine writes these as codes - "ladder2", "breakeven",
+ * "trail" - because they are also what the report is grouped by. A
+ * chart label is read by a person, so the code is translated here
+ * rather than printed raw.
+ */
+function btManagedName(code) {
+  const raw = String(code || "");
+  const rung = raw.match(/^ladder([\d.]+)$/);
+  if (rung) return I18N.t("bt.lv_rung").replace("{n}", rung[1]);
+  const key = `bt.lv_${raw.replace(/[^a-z0-9_]/gi, "_").toLowerCase()}`;
+  const said = I18N.t(key);
+  return said && said !== key ? said : raw;
+}
+
+/**
+ * Which rung of the ladder took this exit, or "" when none did.
+ *
+ * The engine labels a laddered close "take_profit_<code>"; anything
+ * else closed for a different reason and is not a rung.
+ */
+function btRungName(reason) {
+  const raw = String(reason || "");
+  if (!raw.startsWith("take_profit_")) return "";
+  const code = raw.slice("take_profit_".length);
+  const rung = code.match(/(\d+(?:\.\d+)?)/);
+  return rung ? I18N.t("bt.lv_rung").replace("{n}", rung[1]) : btManagedName(code);
+}
+
 function drawReplayChart(all, marks) {
   const cv = $("bt-replay");
   if (!cv || !Array.isArray(all) || all.length < 2) return;
@@ -17995,6 +18040,25 @@ function drawReplayChart(all, marks) {
     if (hgh > 0) hi = Math.max(hi, hgh);
   }
   if (!Number.isFinite(lo) || !Number.isFinite(hi) || hi - lo < 1e-9) return;
+
+  /* The levels of the trade being looked at have to fit in the frame.
+   *
+   * A target is usually outside the range the candles themselves
+   * reached - that is what makes it a target - so drawing it without
+   * widening the scale pinned it to the top edge of the chart, which
+   * is indistinguishable from a target that was almost hit. The same
+   * for a stop that was never touched.
+   *
+   * Only the hovered trade widens the scale, and only by as much as
+   * its own levels need; the chart does not permanently zoom out
+   * around a target nobody is asking about. */
+  const shown = S._btHover;
+  if (shown) {
+    for (const v of [num(shown.entry), num(shown.sl), num(shown.sl0), num(shown.tp)]) {
+      if (v > 0) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
+    }
+  }
+  if (hi - lo < 1e-9) return;
   const pad = (hi - lo) * 0.08;
   lo -= pad; hi += pad;
 
@@ -18045,6 +18109,9 @@ function drawReplayChart(all, marks) {
   /* Where that highlight ended up, so the panel describing the trade
      can be kept off it - see btPlaceTip. */
   let hoverBox = null;
+  /* How far the hovered trade ran, so its own levels can be drawn
+     across exactly that stretch and no further. */
+  let levelBand = null;
   if (hover && (hover.inT || hover.outT)) {
     const ai = atAll.has(hover.inT) ? atAll.get(hover.inT) : -1;
     const bi = atAll.has(hover.outT) ? atAll.get(hover.outT) : all.length - 1;
@@ -18084,7 +18151,75 @@ function drawReplayChart(all, marks) {
         g.strokeRect(Math.min(x0, x1) + 0.5, yTop + 0.5, Math.max(2, Math.abs(x1 - x0)) - 1, Math.max(2, yBot - yTop) - 1);
         g.setLineDash([]);
       }
+
+      /* The three levels the trade was run on, and the moves made to
+         them while it ran.
+         *
+         * Asked for in these words: the backtest chart should show
+         * the stop, the target and the entry, where the trade became
+         * risk-free, and which rung the profit was taken at. A chart
+         * that shows only where a trade opened and closed cannot
+         * answer the question anyone actually has of a losing trade -
+         * was the stop where I asked for it, and how close did this
+         * come to the target.
+         *
+         * Drawn only for the trade under the pointer. All of them at
+         * once would be a cross-hatch, and the request was to be able
+         * to READ one trade.
+         *
+         * Spanning the trade's own duration and no further, because a
+         * stop belongs to the trade that placed it; a full-width line
+         * reads as a level the chart believes in. */
+      levelBand = { x0: Math.min(x0, x1), x1: Math.max(x0, x1) };
     }
+  }
+
+  /* Drawn under the candles - a level must never hide the bar that
+     tested it - and labelled again above them further down. */
+  const levelInk = {
+    entry: pick("--accent", ink),
+    sl: down,
+    tp: up,
+    free: pick("--warn", "#f0b429"),
+  };
+  const levels = [];
+  if (hover && levelBand) {
+    const span = Math.max(26, levelBand.x1 - levelBand.x0);
+    const lx0 = levelBand.x0;
+    const lx1 = lx0 + span;
+    const rule = (price, colour, dash, label) => {
+      const v = num(price);
+      if (!v) return;
+      const cy = Math.round(y(v)) + 0.5;
+      g.save();
+      g.strokeStyle = colour;
+      g.lineWidth = 1.2;
+      g.setLineDash(dash);
+      g.beginPath();
+      g.moveTo(lx0, cy);
+      g.lineTo(lx1, cy);
+      g.stroke();
+      g.restore();
+      levels.push({ y: cy, x: lx1, colour, label });
+    };
+    /* The stop as it was PLACED, not as it ended up. The difference
+       between the two is the risk-free move, and showing only the
+       final stop is what made that move invisible: the trade looked
+       as though it had always been protected. */
+    const sl0 = num(hover.sl0) || num(hover.sl);
+    const slNow = num(hover.sl);
+    rule(num(hover.entry), levelInk.entry, [], I18N.t("bt.lv_entry"));
+    rule(sl0, levelInk.sl, [4, 3], I18N.t("bt.lv_sl"));
+    if (slNow && sl0 && Math.abs(slNow - sl0) > 1e-9) {
+      /* Where the stop was moved to. The label names the rule that
+         moved it - break-even, or which rung of the ladder - because
+         "the stop moved" and "the stop moved to lock rung two" are
+         different facts and only the second one is useful. */
+      rule(slNow, levelInk.free,
+        [2, 3],
+        `${I18N.t("bt.lv_free")}${hover.managed ? " \u00b7 " + btManagedName(hover.managed) : ""}`);
+    }
+    rule(num(hover.tp), levelInk.tp, [4, 3], I18N.t("bt.lv_tp"));
   }
 
   for (let i = 0; i < bars.length; i++) {
@@ -18141,6 +18276,87 @@ function drawReplayChart(all, marks) {
       g.arc(cx, cy, 9, 0, Math.PI * 2);
       g.stroke();
     }
+  }
+
+  /* Where the stop was moved, drawn on the bar it was moved on.
+     *
+     * A horizontal line says what the stop became; it cannot say
+     * when. The moment a trade stopped being able to lose money is
+     * the single most useful thing on a managed trade's chart, and
+     * for a ladder there is one of these per rung. */
+  if (hover && Array.isArray(hover.steps) && hover.steps.length) {
+    const seen = new Set();
+    for (const step of hover.steps) {
+      const key = String((step && step.at) || "");
+      const si = at.get(key);
+      if (si === undefined || seen.has(key)) continue;
+      seen.add(key);
+      const sy = y(num(step.sl));
+      const sx = x(si);
+      g.save();
+      g.strokeStyle = levelInk.free;
+      g.fillStyle = levelInk.free;
+      g.lineWidth = 1.4;
+      /* A small open diamond: an outline, so the candle underneath
+         is still readable, and a shape used by nothing else on this
+         chart so it cannot be mistaken for an entry or an exit. */
+      g.beginPath();
+      g.moveTo(sx, sy - 5);
+      g.lineTo(sx + 5, sy);
+      g.lineTo(sx, sy + 5);
+      g.lineTo(sx - 5, sy);
+      g.closePath();
+      g.stroke();
+      g.restore();
+    }
+  }
+
+  /* Which rung the profit was taken at, written beside the exit.
+     *
+     * The exit dot already says a trade closed in profit. It does
+     * not say the ladder closed it at its second rung, which is the
+     * difference between a target that worked and a rule that
+     * worked, and the trader asked to be able to tell them apart. */
+  if (hover && hover.outT && at.has(hover.outT)) {
+    const rung = btRungName(hover.reason);
+    if (rung) {
+      const ex = x(at.get(hover.outT));
+      const ey = y(num(hover.exit));
+      g.save();
+      g.font = "10px ui-monospace, monospace";
+      g.textBaseline = "middle";
+      g.textAlign = ex > w * 0.6 ? "end" : "start";
+      const tx = ex + (ex > w * 0.6 ? -9 : 9);
+      const pad2 = 3;
+      const tw = g.measureText(rung).width;
+      g.globalAlpha = 0.85;
+      g.fillStyle = pick("--panel", "rgba(0,0,0,.7)");
+      g.fillRect((g.textAlign === "end" ? tx - tw - pad2 : tx - pad2), ey - 8, tw + pad2 * 2, 16);
+      g.globalAlpha = 1;
+      g.fillStyle = num(hover.profit) >= 0 ? up : down;
+      g.fillText(rung, tx, ey);
+      g.restore();
+    }
+  }
+
+  /* The level labels, on top of everything, each at the right-hand
+     end of its own line so they cannot sit on the candles. */
+  for (const lv of levels) {
+    if (!lv.label) continue;
+    g.save();
+    g.font = "10px ui-monospace, monospace";
+    g.textBaseline = "middle";
+    g.textAlign = "start";
+    const tw = g.measureText(lv.label).width;
+    let tx = lv.x + 4;
+    if (tx + tw > w - padR) { tx = Math.max(padL, lv.x - tw - 4); }
+    g.globalAlpha = 0.8;
+    g.fillStyle = pick("--panel", "rgba(0,0,0,.7)");
+    g.fillRect(tx - 2, lv.y - 7, tw + 4, 14);
+    g.globalAlpha = 1;
+    g.fillStyle = lv.colour;
+    g.fillText(lv.label, tx, lv.y);
+    g.restore();
   }
 
   // The price axis: three labels, enough to read the scale.
