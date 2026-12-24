@@ -194,7 +194,10 @@ def test_the_replay_asks_the_veto_between_approval_and_sizing():
 
     from aurion.backtest.engine import Backtester
 
-    src = inspect.getsource(Backtester._replay)
+    # Sizing and opening now live in _open_entry, lifted out of
+    # _replay whole so that a planted entry and a market one size
+    # identically; the two together are the entry path.
+    src = inspect.getsource(Backtester._replay) + inspect.getsource(Backtester._open_entry)
     i_allow = src.index("rules.allow(")
     i_ai = src.index("rules.ai_allows(")
     i_size = src.index("self._entry_volume(")

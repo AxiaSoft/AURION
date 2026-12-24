@@ -169,7 +169,10 @@ def test_the_replay_caps_the_money_before_the_prop_book_caps_the_lot():
     """Two ceilings, and the lower one has to be allowed to win."""
     import inspect
 
-    src = inspect.getsource(Backtester._replay)
+    # The sizing block was lifted out of _replay into _open_entry so
+    # that an entry planted earlier and one taken at market go through
+    # the same arithmetic.
+    src = inspect.getsource(Backtester._open_entry)
     assert src.index("_apply_money_cap(") < src.index("book.cap_volume(")
 
 

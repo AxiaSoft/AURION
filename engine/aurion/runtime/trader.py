@@ -9305,6 +9305,17 @@ class Trader:
                 # replay that never ran it reported losses the robot
                 # would have cut.
                 self._danger_state(),
+                # ...and auto entry, which decides WHERE the entry
+                # goes. A desk that rests its orders at a level was
+                # being replayed buying the close of the signal bar.
+                {
+                    "enabled": bool(getattr(self, "auto_entry", False)),
+                    "zone_depth": float(getattr(self, "auto_entry_depth", 0.5)),
+                    "offset_atr": float(getattr(self, "auto_entry_offset", 0.35)),
+                    "max_drift": float(getattr(self, "auto_entry_max_drift", 0.30)),
+                    "expiry_minutes": int(getattr(self, "auto_entry_expiry", 120)),
+                    "confirm": str(getattr(self, "auto_entry_confirm", "normal")),
+                },
             )
         except Exception as exc:
             log.exception("backtest failed")

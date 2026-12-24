@@ -20,9 +20,19 @@ from ..strategy.base import StrategyContext
 from ..util.clock import utc_iso
 from .metrics import summarize
 from .robot import RobotRules
+from ..runtime import auto_entry as auto_entry_rules
 from ..runtime import danger as danger_rules
 from ..runtime import profit as profit_rule
 from .robot import from_settings as robot_rules
+
+def _f(value: Any, default: float = 0.0) -> float:
+    """A number, or the default - never an exception on the trade path."""
+    try:
+        out = float(value)
+    except (TypeError, ValueError):
+        return default
+    return out if out == out else default
+
 
 log = logging.getLogger(__name__)
 
@@ -310,6 +320,7 @@ class Backtester:
         risk_free: dict[str, Any] | None = None,
         money: dict[str, Any] | None = None,
         danger: dict[str, Any] | None = None,
+        auto_entry: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """Replay real bars. `progress(done, total)` is optional and never fatal.
 
@@ -470,6 +481,7 @@ class Backtester:
         risk_free: dict[str, Any] | None = None,
         money: dict[str, Any] | None = None,
         danger: dict[str, Any] | None = None,
+        auto_entry: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """The bar loop itself. Split out only so run() can clean up after it.
 
@@ -510,6 +522,9 @@ class Backtester:
         manage = self._manage_rules(getattr(strategy, "params", {}) or {}, risk_free)
         cash = self._money_rules(money)
         guard = self._danger_rules(danger)
+        gate = self._auto_entry_rules(auto_entry)
+        #: Plans waiting at their own price for the market to agree.
+        parked: dict[str, dict[str, Any]] = {}
         # Stops and targets the strategy asked for and this replay would
         # not place, counted by kind. Reported with the result: a run
         # that silently dropped half its targets is a different run from
@@ -816,6 +831,23 @@ class Backtester:
                     brain.train(bars[max(0, i + 1 - _LEARN_BARS): i + 1], symbol, timeframe)
                 except Exception:
                     log.exception("replay retrain skipped")
+            # Entries planted on an earlier bar, asked again. Live this
+            # is watch_parked_entries on its own cycle; here the bar IS
+            # the cycle. Done before the strategy speaks, because an
+            # entry already waiting at a price has first claim on this
+            # bar - it was decided first.
+            if parked:
+                for ready in self._release_parked(parked, gate, bar, window, i, refused):
+                    if len(positions) >= cap:
+                        break
+                    opened_entries += self._open_entry(
+                        payload=ready["payload"], action=ready["side"],
+                        price=float(ready["price"]), symbol=symbol, bar=bar, when=when,
+                        positions=positions, cap=cap, equity=equity, cash=cash,
+                        book=book, rules=rules, mode=mode, volume_mode=volume_mode,
+                        manual_volume=manual_volume, point_value=point_value,
+                        form_factor=float(ready.get("form_factor") or 1.0), refused=refused,
+                    )
             state = brain.infer(window, symbol, timeframe, frame=self._feature_row(feats, i, bars))
             ctx = self._ctx(strategy, symbol, timeframe, window, bar, equity, positions, brain, state)
             signal = strategy.on_candle(ctx)
@@ -824,6 +856,7 @@ class Backtester:
                 curve.append(equity)
                 continue
             payload = signal.to_dict() if hasattr(signal, "to_dict") else dict(signal)
+            entry_px = price
             action = payload.get("action")
             if action == "close" and positions:
                 # A close signal flattens the book, the way it does live -
@@ -914,100 +947,32 @@ class Backtester:
                         peak = max(peak, equity)
                         curve.append(equity)
                         continue
-                # Checked against the direction of the trade before the
-                # position exists. A target on the wrong side of the
-                # entry is hit on the next bar and books a loss called
-                # "tp" - see sane_bounds.
-                sl_px, tp_px, dropped = sane_bounds(
-                    action, price, payload.get("sl"), payload.get("tp")
-                )
-                for which in dropped:
-                    refused[which] = refused.get(which, 0) + 1
-                size = self._entry_volume(payload, volume_mode, manual_volume, equity)
-                # How weak the setup was, and how the strategy has been
-                # doing inside this run. Live these are one calculation
-                # in the dispatcher - a weak-but-valid setup goes in
-                # smaller, a strategy on poor form goes in smaller, and
-                # the two multiply rather than fight. The replay applied
-                # only the second half of it.
+                # Auto entry: rest the order at its own level instead
+                # of taking the market, and wait for the candles to
+                # agree with it.
                 #
-                # Skipped in manual lot mode for the live reason: a
-                # trader who typed a size meant that size.
-                if rules is not None and str(mode) != "manual":
-                    shrink = rules.size_factor(payload.get("confidence"), form_factor)
-                    if shrink and shrink != 1.0:
-                        size = round(max(0.01, size * float(shrink)), 2)
-                elif form_factor and form_factor != 1.0:
-                    size = round(max(0.01, size * float(form_factor)), 2)
-                # The account's money rule, after the size is known and
-                # before the prop book caps it.
-                #
-                # Live this is two ceilings and the lower one wins: the
-                # money cap says what a trade may lose, prop says what
-                # the account may lose on one trade. The replay knew
-                # only prop's - it sized every entry from the signal's
-                # confidence alone, through auto_lot - so a trader with
-                # a 10-dollar cap could be shown trades that lost
-                # hundreds, and the automatic mode, where the risk is
-                # worked out from the setup and scales with equity, did
-                # nothing at all.
-                if cash["max_loss_per_lot"] or cash["mode"] == "auto":
-                    cap_money = self._money_cap(
-                        cash, equity, payload.get("confidence"),
-                        # The prop profile's risk-per-trade limit can
-                        # only bring the automatic percentage down -
-                        # the same ceiling signal_risk_pct is given
-                        # live. The prop book applies it to the lot as
-                        # well, one step below; both are ceilings and
-                        # the lower one wins.
-                        book._f("max_risk_per_trade_pct") if book is not None else 0.0,
-                    )
-                    size, sl_px = self._apply_money_cap(
-                        cash, cap_money, str(action), price, sl_px, size, point_value)
-
-                # How many tickets this one signal opens.
-                #
-                # Live, a confirmed signal opens between min_open_trades
-                # and the open-trade ceiling, scaled by how strong it
-                # was - see Trader._entries_for_signal. The replay always
-                # opened exactly one, so a desk configured to take three
-                # tickets on a strong setup was shown a third of its own
-                # position and a third of its own drawdown, and the
-                # min_open_trades setting did nothing at all.
-                want = 1
-                if rules is not None:
-                    want = rules.tickets(payload.get("confidence"), cap - len(positions))
-                    if want <= 0:
+                # The setting did nothing here. A desk that plants its
+                # entries at a level and fills on confirmation was
+                # replayed buying every signal at the close of the bar
+                # it fired on - a different price, a different stop
+                # distance and a different result, which is the whole
+                # reason the setting exists.
+                if gate["enabled"]:
+                    held = self._plan_entry(
+                        gate, payload, str(action), price, window, i, form_factor)
+                    if held is not None:
+                        parked[held["key"]] = held
+                        refused["waiting_entry"] = refused.get("waiting_entry", 0) + 1
                         peak = max(peak, equity)
                         curve.append(equity)
                         continue
-                for _ticket in range(want):
-                    if len(positions) >= cap:
-                        break
-                    ticket_size = size
-                    if book is not None:
-                        # Capped, not refused. A firm with a two-lot
-                        # ceiling does not reject a three-lot order - the
-                        # trader sends two - and a replay that refused it
-                        # would report a strategy taking far fewer trades
-                        # than it really would. Zero room is the one case
-                        # that is a refusal.
-                        #
-                        # Asked per ticket, because each one it has
-                        # already allowed is part of the book the next
-                        # one is measured against - exactly as live,
-                        # where the loop waits for MT5 to report the
-                        # position before sizing the one after it.
-                        per_lot = abs(price - sl_px) * point_value if sl_px else 0.0
-                        ticket_size, _note = book.cap_volume(
-                            ticket_size, symbol, positions, equity, per_lot)
-                        if ticket_size <= 0:
-                            book.refusals["lot"] = book.refusals.get("lot", 0) + 1
-                            break
-                        book.note_entry(when)
-                    positions.append(self._new_position(
-                        symbol, action, ticket_size, price, sl_px, tp_px, bar, payload))
-                    opened_entries += 1
+                opened_entries += self._open_entry(
+                    payload=payload, action=action, price=entry_px, symbol=symbol,
+                    bar=bar, when=when, positions=positions, cap=cap, equity=equity,
+                    cash=cash, book=book, rules=rules, mode=mode,
+                    volume_mode=volume_mode, manual_volume=manual_volume,
+                    point_value=point_value, form_factor=form_factor, refused=refused,
+                )
                 peak = max(peak, equity)
                 curve.append(equity)
                 stopped_at = i
@@ -1189,6 +1154,15 @@ class Backtester:
             # same reason as the lot mode above.
             "money": dict(cash),
             "danger": dict(guard),
+            "auto_entry": dict(gate),
+            # Plans that were still waiting when the run ended. Live
+            # they would still be on the desk; a report that quietly
+            # dropped them would be hiding entries the trader is owed
+            # an explanation for.
+            "waiting_entries": [
+                {"side": it["side"], "price": it["price"], "since": it["since"]}
+                for it in parked.values()
+            ],
             "manage": {
                 "risk_free": dict(manage.get("risk_free") or {}),
                 **{k: v for k, v in manage.items() if k != "risk_free"},
@@ -1605,6 +1579,291 @@ class Backtester:
         fitted = per_lot / point_value
         stop = entry - fitted if str(side) == "buy" else entry + fitted
         return volume, round(stop, 6)
+
+    @staticmethod
+    def _auto_entry_rules(auto_entry: Any) -> dict[str, Any]:
+        """The auto-entry card, with the trader's own numbers.
+
+        Off unless the desk says otherwise, and every number clamped
+        to the same band Trader.set_auto clamps it to, so a value that
+        could never be set on the desk cannot be replayed either.
+        """
+        cfg = auto_entry if isinstance(auto_entry, dict) else {}
+
+        def band(key: str, default: float, lo: float, hi: float) -> float:
+            try:
+                return max(lo, min(hi, float(cfg.get(key, default))))
+            except (TypeError, ValueError):
+                return default
+
+        mode = str(cfg.get("confirm") or "normal").lower()
+        try:
+            expiry = max(0, min(10080, int(float(cfg.get("expiry_minutes", 120)))))
+        except (TypeError, ValueError):
+            expiry = 120
+        return {
+            "enabled": bool(cfg.get("enabled")),
+            "zone_depth": band("zone_depth", auto_entry_rules.DEFAULT_ZONE_DEPTH, 0.0, 1.0),
+            "offset_atr": band("offset_atr", auto_entry_rules.DEFAULT_OFFSET_ATR, 0.0, 5.0),
+            "max_drift": band("max_drift", auto_entry_rules.DEFAULT_MAX_DRIFT, 0.0, 5.0),
+            "expiry_minutes": expiry,
+            "confirm": mode if mode in {"off", "normal", "strict"} else "normal",
+        }
+
+    def _plan_entry(
+        self,
+        gate: dict[str, Any],
+        payload: dict[str, Any],
+        side: str,
+        price: float,
+        window: list[dict[str, Any]],
+        bar_index: int,
+        form_factor: float,
+    ) -> dict[str, Any] | None:
+        """Rest this entry at its own level, or None to take the market.
+
+        None rather than a refusal, exactly as live: auto entry is a
+        preference about *how* to enter, not a veto on entering. When
+        the price cannot be improved the honest outcome is the market
+        order the strategy asked for, not a silently skipped trade.
+
+        A replay has no bid and no ask - there are no ticks in a candle
+        - so the bar's close stands for both. That is the one thing
+        this model cannot do faithfully, and it is also the reason the
+        spread question is still open: with a spread the two prices
+        would differ and the resting level would move with them.
+        """
+        extra = payload.get("extra") if isinstance(payload.get("extra"), dict) else {}
+        if "atr" not in extra:
+            extra = {**extra, "atr": danger_rules.atr(list(window)[-32:])}
+        plan = auto_entry_rules.plan_entry(
+            side, price, price,
+            _f(payload.get("sl")), _f(payload.get("tp")), extra,
+            zone_depth=float(gate["zone_depth"]),
+            offset_atr=float(gate["offset_atr"]),
+            expiry_minutes=int(gate["expiry_minutes"]),
+        )
+        if not plan:
+            return None
+        return {
+            "key": f"{side}|{round(float(plan['price']), 6)}",
+            "side": side,
+            "price": float(plan["price"]),
+            "order_type": plan.get("order_type"),
+            "since": int(bar_index),
+            "form_factor": float(form_factor or 1.0),
+            # The plan's stop and target, not the signal's: the entry
+            # moved, and live the order goes on the wire carrying the
+            # levels plan_entry worked out for it.
+            "payload": {**payload, "sl": plan.get("sl"), "tp": plan.get("tp"),
+                        "entry_plan": plan.get("order_type")},
+        }
+
+    def _release_parked(
+        self,
+        parked: dict[str, dict[str, Any]],
+        gate: dict[str, Any],
+        bar: dict[str, Any],
+        window: list[dict[str, Any]],
+        bar_index: int,
+        refused: dict[str, int],
+    ) -> list[dict[str, Any]]:
+        """Ask the market again about every entry still waiting.
+
+        Mirrors Trader.watch_parked_entries. Three endings, and the
+        replay must model all three or it flatters the setting:
+
+        * the shelf life runs out and the plan is dropped, counted as
+          ``entry_expired`` - these are the trades auto entry COSTS,
+          and a report that hid them would make the setting look free;
+        * the candles confirm the level and it fills at its own price;
+        * price ran so far past the level that this is no longer the
+          planned trade, which live is the drift guard, counted as
+          ``entry_drift``.
+
+        Live counts the shelf life in minutes off the clock. Here it is
+        converted to bars, because a replay's clock is its bars.
+        """
+        ready: list[dict[str, Any]] = []
+        bars_live = self._expiry_bars(gate, window)
+        for key, item in list(parked.items()):
+            if bars_live > 0 and (bar_index - int(item["since"])) > bars_live:
+                parked.pop(key, None)
+                refused["entry_expired"] = refused.get("entry_expired", 0) + 1
+                continue
+            level = float(item["price"])
+            verdict = auto_entry_rules.confirm_entry(
+                item["side"], list(window)[-8:], level, mode=str(gate["confirm"]),
+            )
+            if not verdict.get("confirmed"):
+                continue
+            # Confirmed. Live the order is already resting, so it fills
+            # at its own price; what has to be checked is whether price
+            # has run so far past the level that the ORIGINAL stop
+            # would now make this a different trade - less reward, a
+            # nearer stop, and a quick exit straight back into the
+            # re-entry loop.
+            market = _f(bar.get("close"))
+            ok_drift, _drift = auto_entry_rules.drift_ok(
+                item["side"], level, market, _f((item["payload"] or {}).get("sl")),
+                max_drift=float(gate["max_drift"]),
+            )
+            parked.pop(key, None)
+            if not ok_drift:
+                refused["entry_drift"] = refused.get("entry_drift", 0) + 1
+                continue
+            ready.append(item)
+        return ready
+
+    @staticmethod
+    def _expiry_bars(gate: dict[str, Any], window: list[dict[str, Any]]) -> int:
+        """The shelf life in bars, read off the bars themselves.
+
+        The run's own spacing is used rather than the timeframe name,
+        so a gapped or irregular series does not silently change how
+        long a plan lives.
+        """
+        minutes = int(gate.get("expiry_minutes") or 0)
+        if minutes <= 0:
+            return 0
+        rows = list(window)[-3:]
+        step = 0.0
+        for before, after in zip(rows, rows[1:]):
+            gap = _f(after.get("time")) - _f(before.get("time"))
+            if gap > 0:
+                step = gap if step <= 0 else min(step, gap)
+        if step <= 0:
+            return 0
+        return max(1, int(minutes * 60 / step))
+
+    def _open_entry(
+        self,
+        *,
+        payload: dict[str, Any],
+        action: str,
+        price: float,
+        symbol: str,
+        bar: dict[str, Any],
+        when: Any,
+        positions: list[dict[str, Any]],
+        cap: int,
+        equity: float,
+        cash: dict[str, Any],
+        book: Any,
+        rules: Any,
+        mode: Any,
+        volume_mode: Any,
+        manual_volume: Any,
+        point_value: float,
+        form_factor: float,
+        refused: dict[str, int],
+    ) -> int:
+        """Size one approved entry and put its tickets on the book.
+
+        Lifted out of _replay unchanged so that an entry which was
+        planted earlier and has only now been confirmed opens through
+        exactly the same arithmetic as one taken on the bar it fired -
+        same lot mode, same size factors, same money cap, same prop
+        ceiling, same ticket count. Two entry paths that size
+        differently is how a replay starts disagreeing with itself.
+
+        Appends to ``positions`` in place and returns how many tickets
+        were opened, which may be zero.
+        """
+        opened = 0
+        # Checked against the direction of the trade before the
+        # position exists. A target on the wrong side of the
+        # entry is hit on the next bar and books a loss called
+        # "tp" - see sane_bounds.
+        sl_px, tp_px, dropped = sane_bounds(
+            action, price, payload.get("sl"), payload.get("tp")
+        )
+        for which in dropped:
+            refused[which] = refused.get(which, 0) + 1
+        size = self._entry_volume(payload, volume_mode, manual_volume, equity)
+        # How weak the setup was, and how the strategy has been
+        # doing inside this run. Live these are one calculation
+        # in the dispatcher - a weak-but-valid setup goes in
+        # smaller, a strategy on poor form goes in smaller, and
+        # the two multiply rather than fight. The replay applied
+        # only the second half of it.
+        #
+        # Skipped in manual lot mode for the live reason: a
+        # trader who typed a size meant that size.
+        if rules is not None and str(mode) != "manual":
+            shrink = rules.size_factor(payload.get("confidence"), form_factor)
+            if shrink and shrink != 1.0:
+                size = round(max(0.01, size * float(shrink)), 2)
+        elif form_factor and form_factor != 1.0:
+            size = round(max(0.01, size * float(form_factor)), 2)
+        # The account's money rule, after the size is known and
+        # before the prop book caps it.
+        #
+        # Live this is two ceilings and the lower one wins: the
+        # money cap says what a trade may lose, prop says what
+        # the account may lose on one trade. The replay knew
+        # only prop's - it sized every entry from the signal's
+        # confidence alone, through auto_lot - so a trader with
+        # a 10-dollar cap could be shown trades that lost
+        # hundreds, and the automatic mode, where the risk is
+        # worked out from the setup and scales with equity, did
+        # nothing at all.
+        if cash["max_loss_per_lot"] or cash["mode"] == "auto":
+            cap_money = self._money_cap(
+                cash, equity, payload.get("confidence"),
+                # The prop profile's risk-per-trade limit can
+                # only bring the automatic percentage down -
+                # the same ceiling signal_risk_pct is given
+                # live. The prop book applies it to the lot as
+                # well, one step below; both are ceilings and
+                # the lower one wins.
+                book._f("max_risk_per_trade_pct") if book is not None else 0.0,
+            )
+            size, sl_px = self._apply_money_cap(
+                cash, cap_money, str(action), price, sl_px, size, point_value)
+
+        # How many tickets this one signal opens.
+        #
+        # Live, a confirmed signal opens between min_open_trades
+        # and the open-trade ceiling, scaled by how strong it
+        # was - see Trader._entries_for_signal. The replay always
+        # opened exactly one, so a desk configured to take three
+        # tickets on a strong setup was shown a third of its own
+        # position and a third of its own drawdown, and the
+        # min_open_trades setting did nothing at all.
+        want = 1
+        if rules is not None:
+            want = rules.tickets(payload.get("confidence"), cap - len(positions))
+            if want <= 0:
+                return 0
+        for _ticket in range(want):
+            if len(positions) >= cap:
+                break
+            ticket_size = size
+            if book is not None:
+                # Capped, not refused. A firm with a two-lot
+                # ceiling does not reject a three-lot order - the
+                # trader sends two - and a replay that refused it
+                # would report a strategy taking far fewer trades
+                # than it really would. Zero room is the one case
+                # that is a refusal.
+                #
+                # Asked per ticket, because each one it has
+                # already allowed is part of the book the next
+                # one is measured against - exactly as live,
+                # where the loop waits for MT5 to report the
+                # position before sizing the one after it.
+                per_lot = abs(price - sl_px) * point_value if sl_px else 0.0
+                ticket_size, _note = book.cap_volume(
+                    ticket_size, symbol, positions, equity, per_lot)
+                if ticket_size <= 0:
+                    book.refusals["lot"] = book.refusals.get("lot", 0) + 1
+                    break
+                book.note_entry(when)
+            positions.append(self._new_position(
+                symbol, action, ticket_size, price, sl_px, tp_px, bar, payload))
+            opened += 1
+        return opened
 
     @staticmethod
     def _new_position(symbol, side, volume, price, sl_px, tp_px, bar, payload) -> dict[str, Any]:
