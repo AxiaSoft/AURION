@@ -9281,6 +9281,13 @@ class Trader:
                 # and a desk with risk-free switched OFF was measured
                 # with it on.
                 self._risk_free_state(),
+                # ...and the money card. Two ceilings on a size and the
+                # lower one wins: the replay knew only prop's, so a
+                # trader with a ten-dollar cap was shown trades that
+                # lost hundreds, and the automatic mode - where the
+                # risk is read off the setup and scales with equity -
+                # did nothing at all.
+                self._money_state(),
             )
         except Exception as exc:
             log.exception("backtest failed")

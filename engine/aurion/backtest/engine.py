@@ -13,6 +13,7 @@ from ..ai.engine import AIEngine
 from ..ai.features import FramedWindow, build_feature_frame, candles_to_frame
 from ..ai.models import LiveModels
 from ..prop.replay import PropReplay, parse_bar_time
+from ..runtime.risk import normalise_scope, round_money, signal_risk_pct
 from ..runtime.sizing import auto_lot
 from ..runtime.stops import ladder_target, resolve_stop, resolve_stop_r
 from ..strategy.base import StrategyContext
@@ -306,6 +307,7 @@ class Backtester:
         robot: Any = None,
         profit: Any = None,
         risk_free: dict[str, Any] | None = None,
+        money: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """Replay real bars. `progress(done, total)` is optional and never fatal.
 
@@ -464,6 +466,7 @@ class Backtester:
         taking: dict[str, Any] | None = None,
         fresh_brain: bool = False,
         risk_free: dict[str, Any] | None = None,
+        money: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """The bar loop itself. Split out only so run() can clean up after it.
 
@@ -502,6 +505,7 @@ class Backtester:
         ctx_start = self._ctx(strategy, symbol, timeframe, bars[:warmup], None, equity, [], brain)
         strategy.on_start(ctx_start)
         manage = self._manage_rules(getattr(strategy, "params", {}) or {}, risk_free)
+        cash = self._money_rules(money)
         # Stops and targets the strategy asked for and this replay would
         # not place, counted by kind. Reported with the result: a run
         # that silently dropped half its targets is a different run from
@@ -888,6 +892,32 @@ class Backtester:
                         size = round(max(0.01, size * float(shrink)), 2)
                 elif form_factor and form_factor != 1.0:
                     size = round(max(0.01, size * float(form_factor)), 2)
+                # The account's money rule, after the size is known and
+                # before the prop book caps it.
+                #
+                # Live this is two ceilings and the lower one wins: the
+                # money cap says what a trade may lose, prop says what
+                # the account may lose on one trade. The replay knew
+                # only prop's - it sized every entry from the signal's
+                # confidence alone, through auto_lot - so a trader with
+                # a 10-dollar cap could be shown trades that lost
+                # hundreds, and the automatic mode, where the risk is
+                # worked out from the setup and scales with equity, did
+                # nothing at all.
+                if cash["max_loss_per_lot"] or cash["mode"] == "auto":
+                    cap_money = self._money_cap(
+                        cash, equity, payload.get("confidence"),
+                        # The prop profile's risk-per-trade limit can
+                        # only bring the automatic percentage down -
+                        # the same ceiling signal_risk_pct is given
+                        # live. The prop book applies it to the lot as
+                        # well, one step below; both are ceilings and
+                        # the lower one wins.
+                        book._f("max_risk_per_trade_pct") if book is not None else 0.0,
+                    )
+                    size, sl_px = self._apply_money_cap(
+                        cash, cap_money, str(action), price, sl_px, size, point_value)
+
                 # How many tickets this one signal opens.
                 #
                 # Live, a confirmed signal opens between min_open_trades
@@ -1108,6 +1138,9 @@ class Backtester:
             # rule is named: a run under the trader's own ladder and a
             # run under the engine's 0.8R default used to produce
             # indistinguishable output.
+            # The money rule this run sized its entries under, for the
+            # same reason as the lot mode above.
+            "money": dict(cash),
             "manage": {
                 "risk_free": dict(manage.get("risk_free") or {}),
                 **{k: v for k, v in manage.items() if k != "risk_free"},
@@ -1411,6 +1444,103 @@ class Backtester:
         # Last resort only: a strategy that names no size still has to
         # trade something, or the run reports nothing at all.
         return vol if vol > 0 else 0.1
+
+    #: The band the automatic money mode moves inside, as the live
+    #: engine declares it. Copied as two numbers rather than imported
+    #: from Trader, which cannot be imported here - the trader imports
+    #: this module.
+    AUTO_RISK_MIN_PCT = 0.05
+    AUTO_RISK_MAX_PCT = 10.0
+
+    #: The desk's money card, as _cap() and _scope() read it. A zero cap
+    #: means no rule, which is what a replay handed nothing should apply.
+    MONEY_DEFAULTS = {
+        "mode": "fixed",
+        "risk_pct": 0.0,
+        "max_loss_per_lot": 0.0,
+        "scope": "trade",
+    }
+
+    @staticmethod
+    def _money_rules(money: Any) -> dict[str, Any]:
+        cfg = money if isinstance(money, dict) else {}
+        out = dict(Backtester.MONEY_DEFAULTS)
+        out["mode"] = "auto" if str(cfg.get("mode") or "fixed") == "auto" else "fixed"
+        for key in ("risk_pct", "max_loss_per_lot"):
+            try:
+                out[key] = max(0.0, float(cfg.get(key, 0.0) or 0.0))
+            except (TypeError, ValueError):
+                out[key] = 0.0
+        # Automatic mode is always per trade. A percentage of the account
+        # that then multiplies by the lot size is not a percentage of the
+        # account - the same reason Trader._scope() forces it.
+        out["scope"] = "trade" if out["mode"] == "auto" else normalise_scope(cfg.get("scope"))
+        return out
+
+    def _money_cap(self, rules: dict[str, Any], equity: float,
+                   confidence: Any, prop_pct: float = 0.0) -> float:
+        """The most this one trade may lose, in money.
+
+        Fixed mode is the number the trader typed. Automatic mode is a
+        share of equity worked out from the setup itself - conviction
+        moves it inside a band - which is signal_risk_pct, the same
+        pure function the live engine and the desk's money card both
+        run. Recomputed per entry, so an account that grows risks more
+        and an account in drawdown risks less, exactly as live.
+        """
+        if str(rules.get("mode")) != "auto":
+            return max(0.0, float(rules.get("max_loss_per_lot") or 0.0))
+        if equity <= 0:
+            return max(0.0, float(rules.get("max_loss_per_lot") or 0.0))
+        pct = signal_risk_pct(
+            confidence, None,
+            min_pct=self.AUTO_RISK_MIN_PCT, max_pct=self.AUTO_RISK_MAX_PCT,
+            prop_pct=prop_pct,
+        )
+        return max(0.0, round_money(equity * pct / 100.0))
+
+    @staticmethod
+    def _apply_money_cap(rules: dict[str, Any], cap: float, side: str, entry: float,
+                         sl: float, volume: float, point_value: float) -> tuple[float, float]:
+        """Hold one entry to the cap, and return (volume, stop).
+
+        Two readings of the same number, both live:
+
+          "trade" - the cap is the most this ticket may lose whatever
+                    size it is sent at, so the SIZE comes down;
+          "lot"   - the cap is quoted per 0.01 lot and scales with the
+                    size, so no size satisfies it and the STOP comes in
+                    instead.
+
+        And one shared last resort, which is what the live engine does
+        when the budget will not pay for the smallest lot: the cap
+        tightens the stop rather than refusing the trade. A refusal
+        there is an off switch nobody asked for.
+        """
+        distance = abs(float(entry) - float(sl))
+        if cap <= 0 or distance <= 0 or point_value <= 0 or volume <= 0:
+            return volume, sl
+        per_lot = distance * point_value
+
+        if str(rules.get("scope")) == "trade":
+            allowed = cap / per_lot
+            if allowed >= volume - 1e-9:
+                return volume, sl
+            if allowed >= 0.01:
+                return round(max(0.01, allowed), 2), sl
+            # Even the smallest lot costs more than the cap: pull the
+            # stop in until it does not.
+            volume = 0.01
+            per_lot = cap / volume
+        else:
+            # Per 0.01 lot: the cap bounds the distance, not the size.
+            if per_lot * 0.01 <= cap + 1e-12:
+                return volume, sl
+            per_lot = cap / 0.01
+
+        fitted = per_lot / point_value
+        stop = entry - fitted if str(side) == "buy" else entry + fitted
+        return volume, round(stop, 6)
 
     @staticmethod
     def _new_position(symbol, side, volume, price, sl_px, tp_px, bar, payload) -> dict[str, Any]:
