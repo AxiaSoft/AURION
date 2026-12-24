@@ -9273,6 +9273,14 @@ class Trader:
                 # ...including automatic profit taking, which decides
                 # the EXIT of every trade in the report.
                 profit_rule.normalise(getattr(self, "profit_close", None)),
+                # ...and the risk-free card, which decides where the
+                # stop ends up on every trade that goes the right way.
+                # Without it the replay moved the stop to break-even at
+                # 0.8R whatever the trader had armed: a desk running the
+                # TP ladder was measured on a single break-even move,
+                # and a desk with risk-free switched OFF was measured
+                # with it on.
+                self._risk_free_state(),
             )
         except Exception as exc:
             log.exception("backtest failed")

@@ -14,7 +14,7 @@ from ..ai.features import FramedWindow, build_feature_frame, candles_to_frame
 from ..ai.models import LiveModels
 from ..prop.replay import PropReplay, parse_bar_time
 from ..runtime.sizing import auto_lot
-from ..runtime.stops import resolve_stop_r
+from ..runtime.stops import ladder_target, resolve_stop, resolve_stop_r
 from ..strategy.base import StrategyContext
 from ..util.clock import utc_iso
 from .metrics import summarize
@@ -305,6 +305,7 @@ class Backtester:
         prop: dict[str, Any] | None = None,
         robot: Any = None,
         profit: Any = None,
+        risk_free: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """Replay real bars. `progress(done, total)` is optional and never fatal.
 
@@ -407,6 +408,10 @@ class Backtester:
                 # exit in the report.
                 profit_rule.normalise(profit),
                 scratch is not None,
+                # The desk's risk-free card. Without it the replay
+                # moved every stop to break-even at 0.8R whatever the
+                # trader had armed - see _manage_rules.
+                risk_free,
             )
         finally:
             if scratch is not None:
@@ -458,6 +463,7 @@ class Backtester:
         rules: Any = None,
         taking: dict[str, Any] | None = None,
         fresh_brain: bool = False,
+        risk_free: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """The bar loop itself. Split out only so run() can clean up after it.
 
@@ -495,7 +501,7 @@ class Backtester:
             span = 0
         ctx_start = self._ctx(strategy, symbol, timeframe, bars[:warmup], None, equity, [], brain)
         strategy.on_start(ctx_start)
-        manage = self._manage_rules(getattr(strategy, "params", {}) or {})
+        manage = self._manage_rules(getattr(strategy, "params", {}) or {}, risk_free)
         # Stops and targets the strategy asked for and this replay would
         # not place, counted by kind. Reported with the result: a run
         # that silently dropped half its targets is a different run from
@@ -1098,6 +1104,14 @@ class Backtester:
             # does not say so is quietly answering a different
             # question than the one asked.
             "ai_model": "fresh" if fresh_brain else "desk",
+            # How this run moved its stops, for the same reason the lot
+            # rule is named: a run under the trader's own ladder and a
+            # run under the engine's 0.8R default used to produce
+            # indistinguishable output.
+            "manage": {
+                "risk_free": dict(manage.get("risk_free") or {}),
+                **{k: v for k, v in manage.items() if k != "risk_free"},
+            },
         }
 
     # ------------------------------------------------------------------
@@ -1124,13 +1138,61 @@ class Backtester:
         "trail_r": 0.0,
     }
 
-    def _manage_rules(self, params: dict[str, Any]) -> dict[str, float]:
-        rules: dict[str, float] = {}
+    #: The desk's risk-free card, as _maybe_trail reads it. All off
+    #: here: a replay that invented a ladder nobody had armed would be
+    #: the same fault in the other direction.
+    RISK_FREE_DEFAULTS = {
+        "enabled": False,
+        "trigger_pct": 0.0,
+        "lock_pct": 0.0,
+        "ladder": False,
+        "steps": 3,
+        "halves": False,
+    }
+
+    def _manage_rules(self, params: dict[str, Any],
+                      risk_free: dict[str, Any] | None = None) -> dict[str, Any]:
+        """What moves a stop in this run, and in the live order.
+
+        Live, _maybe_trail resolves three rules against one stop and the
+        precedence is not negotiable:
+
+          1. the ladder, when it is armed and the position has a target
+             to measure rungs against - it protects strictly more than
+             a single break-even move;
+          2. the account's risk-free percentages, when they are armed;
+          3. the R rules, which are the default and the only thing the
+             replay used to know about.
+
+        The replay knew only (3), with 0.8R and 0.1R hard-coded, so a
+        trader who had armed the ladder at TP1 was still backtested on
+        a single break-even move at 0.8R - and one who had switched
+        risk-free OFF was backtested with it on. Both reports described
+        a robot nobody was running.
+        """
+        rules: dict[str, Any] = {}
         for key, default in self.MANAGE_DEFAULTS.items():
             try:
                 rules[key] = float(params.get(key, default))
             except (TypeError, ValueError):
                 rules[key] = float(default)
+        cfg = risk_free if isinstance(risk_free, dict) else {}
+        free: dict[str, Any] = {}
+        for key, default in self.RISK_FREE_DEFAULTS.items():
+            value = cfg.get(key, default)
+            if isinstance(default, bool):
+                free[key] = bool(value)
+            elif isinstance(default, int):
+                try:
+                    free[key] = int(value)
+                except (TypeError, ValueError):
+                    free[key] = int(default)
+            else:
+                try:
+                    free[key] = float(value)
+                except (TypeError, ValueError):
+                    free[key] = float(default)
+        rules["risk_free"] = free
         return rules
 
     def _manage(self, position: dict[str, Any], bar: dict[str, Any], rules: dict[str, float]) -> None:
@@ -1145,6 +1207,61 @@ class Backtester:
         close = float(bar.get("close") or bar.get("c") or 0)
         if entry <= 0 or initial <= 0 or close <= 0:
             return
+        side = str(position.get("type") or "").lower()
+        free = rules.get("risk_free") or {}
+        current = float(position.get("sl") or 0)
+
+        # The percentages, which are what the desk's own card asks for.
+        # A percentage is the same number on every instrument, which is
+        # the only kind of number one box can sensibly ask for: 150
+        # points is a fair trigger on EURUSD and meaningless on gold.
+        armed = bool(free.get("enabled"))
+        lock = entry * float(free.get("lock_pct") or 0.0) / 100.0 if armed else 0.0
+
+        # 1. The ladder first, exactly as live. It protects strictly
+        #    more than a single break-even move, and the rules below
+        #    would only ever pull the stop back towards the entry.
+        if armed and bool(free.get("ladder")):
+            rung = ladder_target(
+                side,
+                entry,
+                float(position.get("tp") or 0),
+                close,
+                steps=int(free.get("steps") or 3),
+                halves=bool(free.get("halves")),
+                lock_points=lock,
+            )
+            if rung is not None:
+                target, reached = rung
+                # Forward only. A rung already locked is never given
+                # up - the same rule the live floor enforces, and here
+                # the position's own stop is that memory.
+                better = (current <= 0
+                          or (side == "buy" and target > current)
+                          or (side == "sell" and target < current))
+                if better:
+                    position["sl"] = target
+                    position["managed"] = f"ladder{reached:g}"
+                return
+
+        # 2. Then the risk-free percentages, when they are armed.
+        if armed:
+            plan = resolve_stop(
+                side,
+                entry,
+                close,
+                current,
+                breakeven_points=entry * float(free.get("trigger_pct") or 0.0) / 100.0,
+                breakeven_lock_points=lock,
+                trailing_points=0.0,
+            )
+            if plan is not None:
+                position["sl"] = plan.sl
+                position["managed"] = plan.reason
+            return
+
+        # 3. And the R rules, which are the default and were the only
+        #    thing this replay used to know about.
         plan = resolve_stop_r(
             position.get("type"),
             entry,
