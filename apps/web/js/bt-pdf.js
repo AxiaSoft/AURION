@@ -641,17 +641,25 @@
     let y = header(g, st, t("bt.pdf_charts"), d.stamp);
     const L = 36, W = PW - 72;
 
+    /* A ledger of every closed deal on the account is not one
+       market's chart, and the empty price card it used to print -
+       with "no chart data" written across it - was a page
+       explaining the absence of a thing the document never
+       promised. When there is no price to draw, the equity curve
+       simply gets the whole sheet. */
     const ch = 290;
-    card(g, L, y, W, ch);
-    text(g, t("bt.pdf_price", { symbol: d.symbol, tf: d.timeframe }),
-      rtl ? PW - 50 : 50, y + 22, { size: 10.5, weight: 700, rtl, max: W - 28 });
-    candles(g, d.bars, L + 14, y + 36, W - 28, ch - 52);
-    if (!d.bars || d.bars.length < 2) {
-      text(g, t("bt.pdf_nochart"), PW / 2, y + ch / 2, { size: 9, col: C.mute, align: "center", rtl });
+    if (!d.noPrice) {
+      card(g, L, y, W, ch);
+      text(g, t("bt.pdf_price", { symbol: d.symbol, tf: d.timeframe }),
+        rtl ? PW - 50 : 50, y + 22, { size: 10.5, weight: 700, rtl, max: W - 28 });
+      candles(g, d.bars, L + 14, y + 36, W - 28, ch - 52);
+      if (!d.bars || d.bars.length < 2) {
+        text(g, t("bt.pdf_nochart"), PW / 2, y + ch / 2, { size: 9, col: C.mute, align: "center", rtl });
+      }
+      y += ch + 10;
     }
-    y += ch + 10;
 
-    const eh = 290;
+    const eh = d.noPrice ? 420 : 290;
     card(g, L, y, W, eh);
     text(g, t("bt.curve_title"), rtl ? PW - 50 : 50, y + 22, { size: 10.5, weight: 700, rtl, max: W - 28 });
     curve(g, d.curve, L + 14, y + 36, W - 28, eh - 62);
@@ -664,6 +672,59 @@
       text(g, d.finalTxt, rtl ? 50 : PW - 50, y + eh - 12,
         { size: 8.5, mono: true, ltr: true, align: rtl ? "left" : "right", max: W / 2 - 20 });
     }
+  }
+
+  /**
+   * The eight status charts, four to a sheet.
+   *
+   * Asked for: all eight of the desk's charts should be in both
+   * reports. They were in neither, and a document carrying the
+   * equity curve alone leaves its reader to take on trust the two
+   * things a curve cannot show - where the losses came from, and
+   * how they were distributed - which is what a prop firm or an
+   * accountant opens it to check.
+   *
+   * The pictures are rasterised by the desk before the writer runs,
+   * because an SVG decodes asynchronously and these painters do
+   * not. A panel that failed to rasterise prints its own name over
+   * an empty card rather than a gap: a missing chart the reader can
+   * see is recoverable, one they cannot is not.
+   */
+  function panelsPage(st, d, items, part, parts) {
+    const { g, rtl, t } = st;
+    paper(g);
+    let y = header(g, st, t("history.pdf_panels"),
+      parts > 1 ? `${d.stamp} \u00b7 ${st.n(part)}/${st.n(parts)}` : d.stamp);
+    const L = 36, W = PW - 72;
+    const gap = 12;
+    const cw = (W - gap) / 2;
+    const chh = Math.min(248, Math.floor((PH - y - 70 - gap) / 2));
+
+    items.forEach((panel, i) => {
+      const col = i % 2;
+      const row = Math.floor(i / 2);
+      /* Laid out from the reading edge, so the pair mirrors itself
+         in Persian and Arabic without a second set of coordinates. */
+      const x = rtl ? (PW - 36 - cw - col * (cw + gap)) : (L + col * (cw + gap));
+      const yy = y + row * (chh + gap);
+      card(g, x, yy, cw, chh);
+      text(g, t(panel.key) || panel.fallback,
+        rtl ? x + cw - 14 : x + 14, yy + 20,
+        { size: 9.5, weight: 700, rtl, max: cw - 28 });
+      if (!panel.cv) {
+        text(g, t("bt.pdf_nochart"), x + cw / 2, yy + chh / 2,
+          { size: 9, col: C.mute, align: "center", rtl });
+        return;
+      }
+      /* Fitted inside the card and centred, never stretched: a
+         distribution drawn to the wrong aspect is a different
+         distribution. */
+      const iw = cw - 24, ih = chh - 40;
+      const scale = Math.min(iw / panel.cv.width, ih / panel.cv.height);
+      const dw = panel.cv.width * scale;
+      const dh = panel.cv.height * scale;
+      g.drawImage(panel.cv, x + (cw - dw) / 2, yy + 30 + (ih - dh) / 2, dw, dh);
+    });
   }
 
   function tradePage(st, d, rows, from) {
@@ -681,8 +742,15 @@
        the table mirrors itself in Persian and Arabic without a second
        set of coordinates. */
     const cols = [0.17, 0.08, 0.08, 0.145, 0.145, 0.1, 0.12, 0.16];
-    const heads = [t("bt.t_when"), t("bt.t_side"), t("bt.t_lots"), t("bt.t_entry"),
-                   t("bt.t_exit"), t("bt.t_pips"), t("bt.t_pnl"), t("bt.t_why")];
+    /* The report that supplies the rows names the columns. Two of
+       the ledger's eight hold something else entirely - the symbol
+       where a replay puts its pips, the strategy where it puts the
+       exit reason - and printing them under the replay's headings
+       labelled the one column a reader scans for "which market" as
+       Pips. */
+    const heads = Array.isArray(d.heads) && d.heads.length === 8 ? d.heads
+      : [t("bt.t_when"), t("bt.t_side"), t("bt.t_lots"), t("bt.t_entry"),
+         t("bt.t_exit"), t("bt.t_pips"), t("bt.t_pnl"), t("bt.t_why")];
     const at = (i) => {
       let acc = 0;
       for (let k = 0; k < i; k++) acc += cols[k] * W;
@@ -830,7 +898,12 @@
        count is PER SECTION, not for the whole file: inside the
        Persian section, "4 / 5" means the Persian part, which is the
        only part its reader is reading. */
-    const total = 1 + 2 + Math.ceil(d.rows.length / per);
+    /* The status charts go four to a sheet, so eight of them is two
+       more pages and the footer has to know before the first one is
+       drawn. */
+    const panels = Array.isArray(d.panels) ? d.panels : [];
+    const sheets = Math.ceil(panels.length / 4);
+    const total = 1 + 2 + sheets + Math.ceil(d.rows.length / per);
     const shot = () => {
       const { cv, g } = page();
       out.push(cv);
@@ -850,6 +923,12 @@
     footer(st.g, st, 3, total);
 
     let n = 4;
+    for (let i = 0; i < panels.length; i += 4) {
+      shot();
+      panelsPage(st, d, panels.slice(i, i + 4), i / 4 + 1, sheets);
+      footer(st.g, st, n, total);
+      n++;
+    }
     for (let i = 0; i < d.rows.length; i += per) {
       shot();
       tradePage(st, d, d.rows.slice(i, i + per), i, n, total);

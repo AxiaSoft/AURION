@@ -715,7 +715,10 @@
     "pdf_title": "Trade history",
     "pdf_about": "This statement",
     "account": "Account",
-    "record": "Wins / losses"
+    "record": "Wins / losses",
+    "symbol": "Symbol",
+    "strategy": "Strategy",
+    "pdf_panels": "Status charts"
   },
   "settings": {
     "robot_focus_hint": "Every trade setting the robot uses. A backtest is replayed under these whether the robot is switched on or not.",

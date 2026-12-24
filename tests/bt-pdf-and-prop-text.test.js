@@ -409,7 +409,11 @@ async function paint(lang) {
 
   check("the desk formats per section rather than per desk",
     read("apps/web/js/app.js").includes("function btPdfFormat(code)")
-    && read("apps/web/js/app.js").includes("data: (t, code) => btPdfData(bt, t, code)"));
+    /* The section's language code reaches the data builder. Matched
+       on the call rather than on a whole line: the same call now
+       also carries the status-chart pictures, which are rendered
+       once and shared by all three sections. */
+    && /data: \(t, code\) => \(?\{?\s*\.{0,3}\s*btPdfData\(bt, t, code\)/.test(read("apps/web/js/app.js")));
   check("the page furniture counts in the section's language too",
     read("apps/web/js/bt-pdf.js").includes("st.n(index)")
     && read("apps/web/js/bt-pdf.js").includes("${st.n(n)} / ${st.n(total)}"));

@@ -18970,6 +18970,154 @@ function btPdfData(bt, t, code) {
   };
 }
 
+/* ------------------------------------------------------------------
+   The eight status charts, as pictures a PDF can hold.
+
+   Asked for: every one of the eight charts the desk draws should be
+   in both reports. They were in neither. A PDF that carries the
+   equity curve and nothing else leaves the reader to take on trust
+   the two things a curve cannot show - where the losses came from
+   and how they were distributed - which is exactly what a prop firm
+   or an accountant opens the document to check.
+
+   The charts are SVG, drawn by PNL, and the report is a canvas. So
+   each one is rasterised through an Image: same drawing code, one
+   source of truth, no second implementation of eight charts.
+   ------------------------------------------------------------------ */
+
+/** The desk's chart palette, resolved and frozen into the SVG.
+ *
+ * An SVG rendered through an Image is its own document: it cannot
+ * see the page's stylesheet, so every class the charts use would
+ * come out as unstyled black on transparent. The values are read
+ * from the live theme rather than hard-coded, so the report matches
+ * the desk the trader is looking at - but printed on the report's
+ * own dark card, which is why ink and line are the PDF's, not the
+ * page's.
+ */
+function pnlPdfStyle() {
+  const css = getComputedStyle(document.documentElement);
+  const pick = (name, fallback) => {
+    let v = (css.getPropertyValue(name) || "").trim();
+    for (let i = 0; i < 4 && /^var\(\s*--/.test(v); i++) {
+      const ref = v.slice(v.indexOf("--")).split(/[,)]/)[0].trim();
+      v = (css.getPropertyValue(ref) || "").trim();
+    }
+    return v && !/^var\(/.test(v) ? v : fallback;
+  };
+  const ok = pick("--ok", "#2bd47d");
+  const bad = pick("--bad", "#f4596c");
+  const ink = "#e8eef7";
+  const mute = "rgba(232,238,247,.58)";
+  const line = "rgba(255,255,255,.10)";
+  const panel = "#121722";
+  return `
+    text{font-family:'Helvetica Neue',Arial,sans-serif}
+    .pc-grid{stroke:${line};stroke-width:1}
+    .pc-zero{stroke:${mute};stroke-width:1;stroke-dasharray:4 4}
+    .pc-axis{fill:${mute};font-size:11px}
+    .pc-name{font-size:11.5px;fill:${ink};opacity:.82}
+    .pc-val{font-size:11.5px;fill:${ink}}
+    .pc-big{fill:${ink};font-size:22px;font-weight:650}
+    .pc-empty{fill:${mute};font-size:13px}
+    .pc-line{fill:none;stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
+    .pc-line.is-up,.pc-dot.is-up{stroke:${ok}}
+    .pc-line.is-down,.pc-dot.is-down{stroke:${bad}}
+    .pc-dot{fill:${panel};stroke-width:2}
+    .pc-area{stroke:none;fill-opacity:.16}
+    .pc-area.is-up{fill:${ok}}
+    .pc-area.is-down{fill:${bad}}
+    .pc-bar.is-up,.pc-key.is-up{fill:${ok}}
+    .pc-bar.is-down,.pc-key.is-down{fill:${bad}}
+    .pc-bar.is-flat,.pc-key.is-flat{fill:${mute}}
+    .pc-arc{stroke-linecap:butt;fill:none}
+    .pc-arc.is-up{stroke:${ok}}
+    .pc-arc.is-down{stroke:${bad}}
+    .pc-arc.is-flat{stroke:${mute}}
+    text.pc-val.is-up{fill:${ok}}
+    text.pc-val.is-down{fill:${bad}}
+  `;
+}
+
+/** One chart, drawn off-screen at print resolution. */
+function pnlPdfShot(mode, data, w, h) {
+  return new Promise((resolve) => {
+    let svg = "";
+    try { svg = PNL.render(mode, data, w, h); } catch (e) { resolve(null); return; }
+    if (!svg) { resolve(null); return; }
+    svg = svg.replace(/^<svg/, '<svg xmlns="http://www.w3.org/2000/svg"')
+      .replace(/(<svg[^>]*>)/, `$1<style>${pnlPdfStyle()}</style>`);
+    const img = new Image();
+    /* A data URL, not a blob: a blob URL taints nothing either, but
+       it has to be revoked and this path can be abandoned halfway by
+       a failed decode. */
+    const url = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
+    const give = (cv) => resolve(cv);
+    img.onload = () => {
+      try {
+        const scale = 2;
+        const cv = document.createElement("canvas");
+        cv.width = Math.round(w * scale);
+        cv.height = Math.round(h * scale);
+        const g = cv.getContext("2d");
+        g.setTransform(scale, 0, 0, scale, 0, 0);
+        g.drawImage(img, 0, 0, w, h);
+        give(cv);
+      } catch (e) { give(null); }
+    };
+    /* A chart that will not rasterise must not take the report down
+       with it: the page is drawn with a note in its place. */
+    img.onerror = () => give(null);
+    img.src = url;
+  });
+}
+
+/**
+ * All eight, ready to be placed on a page.
+ *
+ * Rendered once and shared by all three language sections: these are
+ * pictures of numbers, and redrawing them per language would triple
+ * the work and the file for axis labels that are digits either way.
+ * The TITLES are translated on the page, where the language is known.
+ */
+async function pnlPdfPanels(rows) {
+  if (typeof PNL === "undefined" || !Array.isArray(rows) || !rows.length) return [];
+  let data = null;
+  try { data = PNL.series(rows); } catch (e) { return []; }
+  if (!data || !data.trades.length) return [];
+  const out = [];
+  for (const mode of PNL.MODES) {
+    const cv = await pnlPdfShot(mode.id, data, 520, 260);
+    out.push({ id: mode.id, key: mode.key, fallback: mode.fallback, cv });
+  }
+  return out;
+}
+
+/**
+ * A backtest's trades in the shape the status charts read.
+ *
+ * The charts were written for the account ledger; a replay's trades
+ * carry the same facts under different names. Mapping here rather
+ * than teaching PNL a second shape keeps one set of eight charts in
+ * the product - the alternative is two that drift.
+ */
+function pnlRowsFromBacktest(bt) {
+  const trades = Array.isArray(bt && bt.trades) ? bt.trades : [];
+  return trades.filter((x) => x && x.exit_time).map((x, i) => ({
+    ts: String(x.exit_time || x.time || ""),
+    kind: "close",
+    ticket: i + 1,
+    symbol: String(x.symbol || (bt && bt.symbol) || "-"),
+    strategy: strategyLabel((bt && bt.strategy) || ""),
+    side: String(x.type || ""),
+    volume: Number(x.volume) || 0,
+    profit: Number(x.profit) || 0,
+    swap: 0,
+    commission: 0,
+    net: Number(x.profit) || 0,
+  }));
+}
+
 /** The lock reason, in the language the page is being written in. */
 function btPdfReason(code, args, fallback, t, F) {
   const key = "prop.why_" + String(code || "");
@@ -18986,7 +19134,12 @@ async function btExportPdf(btn) {
   const was = btn ? btn.innerHTML : "";
   if (btn) { btn.disabled = true; btn.textContent = I18N.t("bt.pdf_working"); }
   try {
-    const blob = await AurionBtPdf.export(bt, { data: (t, code) => btPdfData(bt, t, code) });
+    /* Drawn before the writer starts, because rasterising an SVG is
+       asynchronous and the page painters are not. */
+    const panels = await pnlPdfPanels(pnlRowsFromBacktest(bt));
+    const blob = await AurionBtPdf.export(bt, {
+      data: (t, code) => ({ ...btPdfData(bt, t, code), panels }),
+    });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
@@ -20509,22 +20662,39 @@ function histPdfRows() {
 
 function histPdfData(t, code) {
   const F = btPdfFormat(code);
-  const raw = histPdfRows();
+  const all = histPdfRows();
 
-  let net = 0, wins = 0, losses = 0, gross = 0, loss = 0;
-  const curve = [];
-  let running = 0;
-  for (const r of raw.slice().reverse()) {
-    const v = Number(r.net ?? r.profit) || 0;
-    net += v;
-    if (v >= 0) { wins += 1; gross += v; } else { losses += 1; loss += Math.abs(v); }
-    running += v;
-    curve.push(running);
-  }
-  const n = raw.length;
-  const pf = loss > 0 ? gross / loss : null;
-  let peak = curve.length ? curve[0] : 0, dd = 0;
-  for (const v of curve) { if (v > peak) peak = v; if (peak - v > dd) dd = peak - v; }
+  /* Closed deals only, and the account's own definition of a result.
+   *
+   * Three faults in one loop, all of which made the PDF disagree
+   * with the page printed above it:
+   *
+   *   * every ledger row was counted as a trade, so a deposit or a
+   *     withdrawal was a "win" of its own size and went into the net,
+   *     the win rate and the profit factor. PNL.isClose is the filter
+   *     the status charts have always used;
+   *   * a result was profit alone. The account moves by profit plus
+   *     swap plus commission, and MT5's Profit column is gross - the
+   *     report's net could not be reconciled against the balance;
+   *   * the drawdown's peak started at the FIRST point of the curve
+   *     instead of at zero, so a ledger that opened with a loss had
+   *     that loss excluded from its own worst drawdown.
+   *
+   * PNL.series answers all three, and it is the same function the
+   * eight charts are drawn from, so the document and the page can no
+   * longer disagree about what a trade was. */
+  const book = (typeof PNL !== "undefined") ? PNL.series(all) : null;
+  const closed = book ? book.trades : [];
+  const st = book ? book.stats : null;
+  const raw = all.filter((r) => (typeof PNL === "undefined" ? true : PNL.isClose(r)));
+
+  const curve = closed.map((x) => x.cum);
+  const net = st ? st.net : 0;
+  const wins = st ? st.wins : 0;
+  const losses = st ? st.losses : 0;
+  const n = st ? st.trades : 0;
+  const pf = st ? st.profitFactor : null;
+  const dd = st ? Math.abs(st.maxDrawdown) : 0;
 
   const tiles = [
     { k: t("history.net"), v: F.num(net), col: net >= 0 ? "#2bd47d" : "#f4596c" },
@@ -20537,7 +20707,12 @@ function histPdfData(t, code) {
 
   const rows = raw.map((x, i) => {
     const side = String(x.type || x.side || "").toLowerCase();
-    const v = Number(x.net ?? x.profit) || 0;
+    /* The same arithmetic as the figures above, rather than profit
+       alone: a row whose P&L does not add up to the net printed on
+       the summary page is the defect a reader notices first. */
+    const v = (x.net !== undefined && x.net !== null && x.net !== "")
+      ? Number(x.net) || 0
+      : (Number(x.profit) || 0) + (Number(x.swap) || 0) + (Number(x.commission) || 0);
     return {
       band: i % 2 === 1,
       when: F.when(x.ts || x.time || x.ts_close),
@@ -20575,6 +20750,18 @@ function histPdfData(t, code) {
     symbol: "",
     timeframe: "",
     strategy: "",
+    /* The ledger's table is not the replay's. Two of these columns
+       hold something else entirely - the symbol where a replay puts
+       its pips, the strategy where it puts the exit reason - and
+       they were being printed under the replay's headings, so the
+       one column a reader scans for "which market" was labelled
+       Pips. */
+    heads: [t("bt.t_when"), t("bt.t_side"), t("bt.t_lots"), t("bt.t_entry"),
+            t("bt.t_exit"), t("history.symbol"), t("bt.t_pnl"), t("history.strategy")],
+    /* No candles: a ledger of every closed deal on the account is not
+       one market's chart, and an empty price card saying "no chart"
+       is a page explaining a thing the document never promised. */
+    noPrice: true,
     window: span,
     stamp: F.stamp(),
     tiles,
@@ -20594,7 +20781,10 @@ async function historyExportPdf(btn) {
   if (!histPdfRows().length) { toast(I18N.t("status.no_history")); return; }
   if (btn) { btn.disabled = true; btn.textContent = I18N.t("bt.pdf_working"); }
   try {
-    const blob = await AurionBtPdf.export({}, { data: (t, code) => histPdfData(t, code) });
+    const panels = await pnlPdfPanels(histPdfRows());
+    const blob = await AurionBtPdf.export({}, {
+      data: (t, code) => ({ ...histPdfData(t, code), panels }),
+    });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
