@@ -8914,6 +8914,28 @@ class Trader:
             spec = {**spec, "kind": "robot", "name": "robot", "params": params}
         try:
             inst = self.loader.build(spec)
+            # The trading style the desk is set to, on the instance the
+            # replay will use.
+            #
+            # trade_style is not a flag the robot reads at decision
+            # time: _apply_style_params writes a whole pack of
+            # parameters onto the loaded strategies - on ema_rsi,
+            # scalping means fast 3 / slow 8 / sl_atr 0.7 / tp_atr 1.1
+            # against normal's 8 / 21 / 1.6 / 2.4. Those live on
+            # self.book, and the replay builds its own instance from
+            # the request, so the pack never reached it: a desk set to
+            # scalping traded a stop of 0.7 ATR and was backtested on
+            # one of 1.6. Every trade in the report had levels the
+            # robot would not have placed.
+            #
+            # Parameters named in the request still win - someone
+            # typing a number on the backtest card means it - which is
+            # why the overlay goes on first.
+            overlay = (self.STYLE_PACKS.get(str(getattr(self, "trade_style", "normal")))
+                       or {}).get(str(spec.get("name") or ""))
+            if overlay:
+                inst.params = {**(getattr(inst, "params", {}) or {}), **overlay,
+                               **dict(spec.get("params") or {})}
         except StrategyValidationError as exc:
             # The detail is the strategy author's own fault message and
             # cannot be translated; the heading around it can.
@@ -9093,6 +9115,20 @@ class Trader:
             "conviction": dict(getattr(self, "conviction", None) or approval.normalise(None)),
             "smart_filters": bool(getattr(self, "smart_filters", True)),
             "discipline": dict(getattr(self, "discipline", None) or discipline.normalise(None)),
+            # The AI veto. It is the account's rule and lives in exactly
+            # one place live - the dispatcher - so a replay that did not
+            # ask it was measuring a robot that asks nobody, with every
+            # entry the model would have blocked counted as a trade.
+            "require_ai_agree": bool(getattr(self, "require_ai_agree", False)),
+            "min_ai_confidence": float(getattr(self, "min_ai_confidence", 0.0) or 0.0),
+            # What a confirmed signal opens at its weakest. The ceiling
+            # already travels as max_open; without the floor the replay
+            # took one ticket however the desk was configured.
+            "min_open_trades": int(getattr(self, "min_open_trades", 1) or 1),
+            # Carried for the report. The pack itself is applied to the
+            # strategy instance in backtest(), which is where live
+            # applies it too.
+            "trade_style": str(getattr(self, "trade_style", "normal") or "normal"),
         }
 
     def _backtest_point_value(self, symbol: str) -> float:

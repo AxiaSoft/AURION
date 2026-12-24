@@ -406,6 +406,7 @@ class Backtester:
                 # closes trades, so leaving it out would change every
                 # exit in the report.
                 profit_rule.normalise(profit),
+                scratch is not None,
             )
         finally:
             if scratch is not None:
@@ -456,6 +457,7 @@ class Backtester:
         book: PropReplay | None = None,
         rules: Any = None,
         taking: dict[str, Any] | None = None,
+        fresh_brain: bool = False,
     ) -> dict[str, Any]:
         """The bar loop itself. Split out only so run() can clean up after it.
 
@@ -840,6 +842,21 @@ class Backtester:
                         peak = max(peak, equity)
                         curve.append(equity)
                         continue
+                    # Then the AI veto, which live sits immediately
+                    # after the approval stage and immediately before
+                    # the entry is sized - the same place, so the same
+                    # entries survive it.
+                    #
+                    # It was missing entirely: a desk running with
+                    # "the AI must agree" switched on measured a robot
+                    # that asked nobody, and every entry the model
+                    # would have blocked was in the report as a trade.
+                    ok_ai, ai_code = rules.ai_allows(str(action), state)
+                    if not ok_ai:
+                        refused[ai_code] = refused.get(ai_code, 0) + 1
+                        peak = max(peak, equity)
+                        curve.append(equity)
+                        continue
                 # Checked against the direction of the trade before the
                 # position exists. A target on the wrong side of the
                 # entry is hit on the next bar and books a loss called
@@ -850,49 +867,68 @@ class Backtester:
                 for which in dropped:
                     refused[which] = refused.get(which, 0) + 1
                 size = self._entry_volume(payload, volume_mode, manual_volume, equity)
-                # A strategy on poor form inside this very run goes in
-                # smaller, exactly as it would live. Never to zero -
-                # nothing in the form table refuses a trade.
-                if form_factor and form_factor != 1.0:
+                # How weak the setup was, and how the strategy has been
+                # doing inside this run. Live these are one calculation
+                # in the dispatcher - a weak-but-valid setup goes in
+                # smaller, a strategy on poor form goes in smaller, and
+                # the two multiply rather than fight. The replay applied
+                # only the second half of it.
+                #
+                # Skipped in manual lot mode for the live reason: a
+                # trader who typed a size meant that size.
+                if rules is not None and str(mode) != "manual":
+                    shrink = rules.size_factor(payload.get("confidence"), form_factor)
+                    if shrink and shrink != 1.0:
+                        size = round(max(0.01, size * float(shrink)), 2)
+                elif form_factor and form_factor != 1.0:
                     size = round(max(0.01, size * float(form_factor)), 2)
-                if book is not None:
-                    # Capped, not refused. A firm with a two-lot
-                    # ceiling does not reject a three-lot order - the
-                    # trader sends two - and a replay that refused it
-                    # would report a strategy taking far fewer trades
-                    # than it really would. Zero room is the one case
-                    # that is a refusal.
-                    per_lot = abs(price - sl_px) * point_value if sl_px else 0.0
-                    size, _note = book.cap_volume(size, symbol, positions, equity, per_lot)
-                    if size <= 0:
-                        book.refusals["lot"] = book.refusals.get("lot", 0) + 1
+                # How many tickets this one signal opens.
+                #
+                # Live, a confirmed signal opens between min_open_trades
+                # and the open-trade ceiling, scaled by how strong it
+                # was - see Trader._entries_for_signal. The replay always
+                # opened exactly one, so a desk configured to take three
+                # tickets on a strong setup was shown a third of its own
+                # position and a third of its own drawdown, and the
+                # min_open_trades setting did nothing at all.
+                want = 1
+                if rules is not None:
+                    want = rules.tickets(payload.get("confidence"), cap - len(positions))
+                    if want <= 0:
                         peak = max(peak, equity)
                         curve.append(equity)
                         continue
-                    book.note_entry(when)
-                positions.append({
-                    "symbol": symbol,
-                    "type": action,
-                    "volume": size,
-                    "entry": price,
-                    "sl": sl_px,
-                    # The stop as it was placed. Break-even and trailing
-                    # move "sl", and R has to keep meaning what it meant
-                    # when the risk was taken.
-                    "initial_sl": sl_px,
-                    "tp": tp_px,
-                    "time": bar.get("time"),
-                    "reason": payload.get("reason"),
-                    # Carried through so a finished run can be split by it.
-                    # The live quality floor is the strategy's own
-                    # confidence whenever nothing else has an opinion -
-                    # a model that is still learning does not vote - so
-                    # this is the field that makes "what would the floor
-                    # have refused, and was it right to" an answerable
-                    # question instead of an argument.
-                    "confidence": float(payload.get("confidence") or 0),
-                })
-                opened_entries += 1
+                for _ticket in range(want):
+                    if len(positions) >= cap:
+                        break
+                    ticket_size = size
+                    if book is not None:
+                        # Capped, not refused. A firm with a two-lot
+                        # ceiling does not reject a three-lot order - the
+                        # trader sends two - and a replay that refused it
+                        # would report a strategy taking far fewer trades
+                        # than it really would. Zero room is the one case
+                        # that is a refusal.
+                        #
+                        # Asked per ticket, because each one it has
+                        # already allowed is part of the book the next
+                        # one is measured against - exactly as live,
+                        # where the loop waits for MT5 to report the
+                        # position before sizing the one after it.
+                        per_lot = abs(price - sl_px) * point_value if sl_px else 0.0
+                        ticket_size, _note = book.cap_volume(
+                            ticket_size, symbol, positions, equity, per_lot)
+                        if ticket_size <= 0:
+                            book.refusals["lot"] = book.refusals.get("lot", 0) + 1
+                            break
+                        book.note_entry(when)
+                    positions.append(self._new_position(
+                        symbol, action, ticket_size, price, sl_px, tp_px, bar, payload))
+                    opened_entries += 1
+                peak = max(peak, equity)
+                curve.append(equity)
+                stopped_at = i
+                continue
             peak = max(peak, equity)
             curve.append(equity)
             stopped_at = i
@@ -1050,6 +1086,18 @@ class Backtester:
             # say and no pip figure was computed, which the desk shows
             # as a dash rather than a zero.
             "pip_size": float(pip_size or 0.0),
+            # Which brain decided this run.
+            #
+            # "fresh" means the replay trained its own model in a
+            # temporary directory and threw it away - see
+            # _scratch_brain. That is deliberate and must stay: the
+            # live model has been trained on the very period being
+            # replayed, so lending it to a backtest lets the run see
+            # its own future. But it also means the run did NOT
+            # measure the model the desk trades on, and a result that
+            # does not say so is quietly answering a different
+            # question than the one asked.
+            "ai_model": "fresh" if fresh_brain else "desk",
         }
 
     # ------------------------------------------------------------------
@@ -1246,6 +1294,38 @@ class Backtester:
         # Last resort only: a strategy that names no size still has to
         # trade something, or the run reports nothing at all.
         return vol if vol > 0 else 0.1
+
+    @staticmethod
+    def _new_position(symbol, side, volume, price, sl_px, tp_px, bar, payload) -> dict[str, Any]:
+        """One open position, in the shape the rest of the replay reads.
+
+        Lifted out of the bar loop unchanged when a signal became able
+        to open more than one ticket: the fields are identical for
+        every ticket of the same signal, and writing them twice is how
+        two tickets of one trade start to differ.
+        """
+        return {
+            "symbol": symbol,
+            "type": side,
+            "volume": volume,
+            "entry": price,
+            "sl": sl_px,
+            # The stop as it was placed. Break-even and trailing
+            # move "sl", and R has to keep meaning what it meant
+            # when the risk was taken.
+            "initial_sl": sl_px,
+            "tp": tp_px,
+            "time": bar.get("time"),
+            "reason": payload.get("reason"),
+            # Carried through so a finished run can be split by it.
+            # The live quality floor is the strategy's own
+            # confidence whenever nothing else has an opinion -
+            # a model that is still learning does not vote - so
+            # this is the field that makes "what would the floor
+            # have refused, and was it right to" an answerable
+            # question instead of an argument.
+            "confidence": float(payload.get("confidence") or 0),
+        }
 
     def _marks(
         self,

@@ -76,12 +76,28 @@ class RobotRules:
         smart_filters: bool = True,
         form: Any = None,
         enabled: bool = True,
+        require_ai_agree: bool = False,
+        min_ai_confidence: float = 0.0,
+        min_open_trades: int = 1,
+        trade_style: str = "normal",
     ) -> None:
         self.enabled = bool(enabled)
         self.min_quality = max(0.0, min(1.0, _num(min_quality)))
         self.conviction = approval.normalise(conviction)
         self.smart_filters = bool(smart_filters)
         self.form_cfg = discipline.normalise(form)
+        #: The AI veto, which live is the account's rule and lives in
+        #: exactly one place - the dispatcher. See Trader._dispatch_signal.
+        self.require_ai_agree = bool(require_ai_agree)
+        self.min_ai_confidence = max(0.0, min(1.0, _num(min_ai_confidence)))
+        #: What a confirmed signal opens at its weakest. The ceiling is
+        #: the run's own open-trade cap and is passed in per call.
+        self.min_open_trades = max(1, int(_num(min_open_trades, 1)))
+        #: Carried for the report only. The pack itself is applied to
+        #: the strategy instance before the replay starts, because that
+        #: is where live applies it too - to the instance, not to the
+        #: decision. See Trader._apply_style_params.
+        self.trade_style = str(trade_style or "normal")
         #: What refused how many entries, for the result card.
         self.refusals: dict[str, int] = {}
         #: Consecutive bars the current setup has been seen on.
@@ -233,6 +249,78 @@ class RobotRules:
             self._last_taken = reentry.setup_fingerprint(payload)
         return True, "", size_factor
 
+    # -- the AI veto -------------------------------------------------
+
+    def ai_allows(self, side: str, ai: Any) -> tuple[bool, str]:
+        """Does the model agree with this entry, if it is being asked?
+
+        The same two tests the live dispatcher makes and in the same
+        order: the confidence floor first, then the direction. Mirrored
+        rather than shared because the live copy is an async method
+        that journals, announces and awaits - none of which a replay
+        has - while the rule inside it is four lines of comparison.
+
+        A model that is not ready does not refuse anything. That is the
+        live behaviour too (`if ai.get("ready")`), and it matters more
+        here: a replay trains from nothing, so the first stretch of
+        every run has no opinion at all, and treating silence as
+        disagreement would refuse the whole warmup.
+        """
+        if not self.require_ai_agree:
+            return True, ""
+        if not isinstance(ai, dict) or not ai.get("ready"):
+            return True, ""
+        if _num(ai.get("confidence")) < self.min_ai_confidence:
+            self._refuse("ai_low")
+            return False, "ai_low"
+        want = "bull" if str(side) == "buy" else "bear"
+        reading = str(ai.get("direction") or "")
+        if reading not in {want, "neutral"}:
+            self._refuse("ai_disagree")
+            return False, "ai_disagree"
+        return True, ""
+
+    # -- how many tickets --------------------------------------------
+
+    def tickets(self, quality: Any, free: int) -> int:
+        """How many positions one confirmed signal opens.
+
+        The arithmetic of Trader._entries_for_signal, kept to the digit:
+        a weak-but-valid setup takes the minimum, a strong one scales
+        towards the ceiling, and neither exceeds the free slots.
+
+        Without this the replay opened exactly one position per signal
+        however the desk was configured, so a trader running three
+        tickets on a strong setup was shown a third of their own
+        position size and a third of their own drawdown.
+        """
+        free = max(0, int(_num(free)))
+        low = max(1, int(self.min_open_trades))
+        high = max(low, free)
+        if high <= low:
+            want = low
+        else:
+            strength = max(0.0, min(1.0, (_num(quality) - 0.5) / 0.4))
+            want = low + int(round((high - low) * strength))
+        return max(0, min(want, int(free)))
+
+    def size_factor(self, quality: Any, form_factor: Any = 1.0) -> float:
+        """How much of the preset size this entry is sent at.
+
+        Live, in the dispatcher: a weak-but-valid setup trades smaller,
+        a strategy on poor recent form trades smaller, and the two
+        multiply rather than fight. Only ever shrinks, never grows.
+
+        Skipped when smart filters are off, and live it is skipped in
+        manual lot mode as well - the caller passes that in by simply
+        not calling this.
+        """
+        form = max(0.0, min(1.0, _num(form_factor, 1.0)))
+        if not self.smart_filters:
+            return form
+        factor = 0.6 + 0.4 * max(0.0, min(1.0, (_num(quality) - 0.5) / 0.4))
+        return max(0.0, min(1.0, factor)) * form
+
     # -- what the result card shows ----------------------------------
 
     def summary(self) -> dict[str, Any]:
@@ -247,6 +335,16 @@ class RobotRules:
             "min_quality": round(self.min_quality, 3),
             "smart_filters": bool(self.smart_filters),
             "conviction": dict(self.conviction),
+            "require_ai_agree": bool(self.require_ai_agree),
+            "min_ai_confidence": round(self.min_ai_confidence, 3),
+            "min_open_trades": int(self.min_open_trades),
+            "trade_style": str(self.trade_style),
+            # Settings that reached the replay and could not mean
+            # anything in it. Said out loud rather than left to look
+            # applied: max_chase_atr measures the drift between the
+            # price a signal named and the price the order filled at,
+            # and a replay fills at the price it named.
+            "not_applicable": ["conviction.max_chase_atr"],
             "form": {k: dict(v) for k, v in (self._form_table or {}).items()},
             "refusals": dict(self.refusals),
         }
@@ -266,4 +364,8 @@ def from_settings(settings: Any) -> RobotRules:
         conviction=cfg.get("conviction"),
         smart_filters=bool(cfg.get("smart_filters", True)),
         form=cfg.get("discipline"),
+        require_ai_agree=bool(cfg.get("require_ai_agree", False)),
+        min_ai_confidence=_num(cfg.get("min_ai_confidence"), 0.0),
+        min_open_trades=int(_num(cfg.get("min_open_trades"), 1)),
+        trade_style=str(cfg.get("trade_style") or "normal"),
     )
