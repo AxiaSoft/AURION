@@ -98,6 +98,9 @@ class MT5Bridge:
         self._started = False
         self._ea_grace_until = 0.0
         self._order_waiters: list[asyncio.Future] = []
+        #: The file fallback's own queue and the task that drains it.
+        self._file_inbox: asyncio.Queue | None = None
+        self._file_work: asyncio.Task | None = None
         self._hist_waiters: dict[tuple[str, str], list[asyncio.Future]] = defaultdict(list)
         #: (symbol, tf) -> (when we last asked, what we asked for, what we got).
         #: What stops a series the broker cannot deepen from being asked
@@ -1986,6 +1989,12 @@ class MT5Bridge:
             with contextlib.suppress(asyncio.CancelledError):
                 await self._file_task
             self._file_task = None
+        if self._file_work:
+            self._file_work.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await self._file_work
+            self._file_work = None
+            self._file_inbox = None
         if self._native_task:
             self._native_task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
@@ -2342,6 +2351,71 @@ class MT5Bridge:
                 self._tapes["live"]["deals"] = rows
         return [d.to_dict() for d in self.deals]
 
+    #: How many unhandled expert frames may queue up behind a slow
+    #: handler before the oldest are dropped. Generous enough to hold
+    #: a burst of history chunks, small enough that a wedged handler
+    #: cannot grow the process.
+    _EA_INBOX_MAX = 512
+
+    #: Frames handled the instant they are read, ahead of the queue.
+    #:
+    #: These are the ones nothing may be allowed to sit behind. A
+    #: "result" is the confirmation some other task is holding an
+    #: order open for - queueing it behind the very tick whose handler
+    #: is waiting for it reproduces the deadlock the queue exists to
+    #: break. A "pong" is a latency sample and is meaningless once it
+    #: has waited in a line. Neither can start a trade, so neither can
+    #: block anything in turn.
+    _EA_NOW = frozenset({"result", "pong"})
+
+    async def _accept_ea(self, writer: asyncio.StreamWriter | None,
+                         message: dict[str, Any], inbox: "asyncio.Queue",
+                         peer: Any) -> None:
+        """Take one frame off the wire without ever waiting on the robot."""
+        kind = str(message.get("type") or "")
+        if kind in self._EA_NOW:
+            try:
+                await self._on_ea_message(writer, message)
+            except Exception:
+                log.exception("EA message %s failed from %s", kind, peer)
+            return
+        try:
+            inbox.put_nowait(message)
+            return
+        except asyncio.QueueFull:
+            pass
+        # The handler is not keeping up. The OLDEST frame is dropped,
+        # not the newest: everything on this socket is a snapshot of
+        # something - the price, the account, the open positions - and
+        # a stale one is worth less than the one that has just
+        # arrived. Dropping the new frame would leave the robot acting
+        # on the oldest price in the backlog, which is the opposite of
+        # what a late robot needs.
+        with contextlib.suppress(asyncio.QueueEmpty):
+            inbox.get_nowait()
+            inbox.task_done()
+        with contextlib.suppress(asyncio.QueueFull):
+            inbox.put_nowait(message)
+
+    async def _work_ea(self, writer: asyncio.StreamWriter | None,
+                       inbox: "asyncio.Queue", peer: Any) -> None:
+        """Handle expert frames in order, beside the loop that reads them.
+
+        One task, so the frames of a connection are still processed
+        one after another and in the order they arrived - a tick that
+        overtook the position update before it would have the robot
+        sizing against a book that no longer exists. What has changed
+        is only that the socket keeps being drained while this runs.
+        """
+        while True:
+            message = await inbox.get()
+            try:
+                await self._on_ea_message(writer, message)
+            except Exception:
+                log.exception("EA message %s failed from %s", message.get("type"), peer)
+            finally:
+                inbox.task_done()
+
     async def _handle_ea(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         peer = writer.get_extra_info("peername")
         sock = writer.get_extra_info("socket")
@@ -2353,6 +2427,39 @@ class MT5Bridge:
         self._ea_clients[writer] = {"peer": peer, "charts": []}
         buffer = bytearray()
         log.info("EA connected from %s", peer)
+        # Reading and acting are two jobs, and doing them in one task
+        # is why every order was late.
+        #
+        # Reported: "orders go late, the entry point is planted late,
+        # even closing a position is late." All three are the same
+        # fault, and it is a deadlock, not a slow machine.
+        #
+        # This loop used to await _on_ea_message inline. A tick is an
+        # EA message, and handling a tick runs the robot: the stop
+        # cap, the trailing stop, the take-profit rule, the danger
+        # guard and the strategy's own entries all call
+        # bridge.send_order from inside that handler. send_order waits
+        # on a future for the expert's confirmation - and that
+        # confirmation is a "result" frame arriving on THIS socket,
+        # which only this loop reads. So the loop was suspended
+        # waiting for a message it was itself responsible for
+        # reading. Nothing could resolve it, and every single order
+        # sent from the tick path took the full 12-second timeout
+        # before the engine learned what had happened.
+        #
+        # Worse than the order itself: while that handler was parked,
+        # nothing else on the socket was read either. No ticks, no
+        # position updates, no account. The robot went blind for
+        # twelve seconds at a time, which is why closing felt late
+        # too - the close was decided on stale prices, or not decided
+        # at all until the backlog cleared.
+        #
+        # So the socket is now drained by this loop and the work is
+        # done by a second task beside it. See _accept_ea for the
+        # frames that must still be handled here, on the spot.
+        inbox: asyncio.Queue = asyncio.Queue(maxsize=self._EA_INBOX_MAX)
+        work = asyncio.create_task(
+            self._work_ea(writer, inbox, peer), name="aurion-ea-work")
         # A new expert is a new chance to collect whatever happened
         # while nobody was listening - the bars between the moment
         # AURION was closed and the moment it came back. See
@@ -2368,10 +2475,7 @@ class MT5Bridge:
                 buffer.extend(chunk)
                 messages, buffer = decode_buffer(buffer)
                 for message in messages:
-                    try:
-                        await self._on_ea_message(writer, message)
-                    except Exception:
-                        log.exception("EA message %s failed from %s", message.get("type"), peer)
+                    await self._accept_ea(writer, message, inbox, peer)
         except asyncio.CancelledError:
             raise
         except (ConnectionResetError, BrokenPipeError, asyncio.IncompleteReadError) as exc:
@@ -2379,6 +2483,9 @@ class MT5Bridge:
         except Exception:
             log.exception("EA socket error from %s", peer)
         finally:
+            work.cancel()
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                await work
             meta = self._ea_clients.pop(writer, {})
             writer.close()
             with contextlib.suppress(Exception):
@@ -3162,9 +3269,47 @@ class MT5Bridge:
             obj = parse_ea_json(line)
             if obj is None:
                 continue
-            await self.ingest_http(obj, via="file")
+            # The same split as the socket, for the same reason. The
+            # file fallback is swept by ONE loop, so a handler that
+            # parks waiting for an order confirmation stops that loop
+            # reading the very line the confirmation is written on.
+            await self._accept_file(obj)
             count += 1
         return count
+
+    async def _accept_file(self, message: dict[str, Any]) -> None:
+        """Queue one frame from the file fallback, confirmations first."""
+        if str(message.get("type") or "") in self._EA_NOW:
+            with contextlib.suppress(Exception):
+                await self.ingest_http(message, via="file")
+            return
+        inbox = self._file_inbox
+        if inbox is None:
+            inbox = self._file_inbox = asyncio.Queue(maxsize=self._EA_INBOX_MAX)
+        if self._file_work is None or self._file_work.done():
+            self._file_work = asyncio.create_task(
+                self._work_file(inbox), name="aurion-file-work")
+        try:
+            inbox.put_nowait(message)
+            return
+        except asyncio.QueueFull:
+            pass
+        with contextlib.suppress(asyncio.QueueEmpty):
+            inbox.get_nowait()
+            inbox.task_done()
+        with contextlib.suppress(asyncio.QueueFull):
+            inbox.put_nowait(message)
+
+    async def _work_file(self, inbox: "asyncio.Queue") -> None:
+        """Handle file-fallback frames in order, beside the sweep."""
+        while True:
+            message = await inbox.get()
+            try:
+                await self.ingest_http(message, via="file")
+            except Exception:
+                log.exception("ingest message %s failed", message.get("type"))
+            finally:
+                inbox.task_done()
 
     #: A leftover file backlog bigger than this, with no expert
     #: online, is treated as the tail of a download whose terminal
