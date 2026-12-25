@@ -27,7 +27,6 @@ const supervisor = require("./engine-supervisor");
 const support = require("./support-window");
 const buildId = require("./build-id");
 const buildSeq_ = require("./build-seq");
-const loginGuard = require("./login-guard");
 const buildStamp = require("./build-stamp");
 const pythonInfo = require("./python");
 
@@ -637,7 +636,7 @@ app.post("/api/auth/register/start", async (req, res) => {
   res.json({ ok: true, data: { ticket, need_otp: true, channels } });
 });
 
-app.post("/api/auth/register/confirm", async (req, res) => {
+app.post("/api/auth/register/confirm", (req, res) => {
   if (rateLimited(req, "register_ok", 20, 60 * 60 * 1000)) {
     return res.status(429).json({ ok: false, error: "rate" });
   }
@@ -656,7 +655,7 @@ app.post("/api/auth/register/confirm", async (req, res) => {
   }
   const claiming = Boolean(row.gmail && owner.shouldClaimOwner({ type: "gmail", value: row.gmail }));
   try {
-    const user = await auth.createUser({
+    const user = auth.createUser({
       username: row.username,
       password: row.password,
       language: row.language,
@@ -687,7 +686,7 @@ app.post("/api/auth/register", async (req, res) => {
   return app._router.handle(req, res, () => {});
 });
 
-app.post("/api/auth/setup", async (req, res) => {
+app.post("/api/auth/setup", (req, res) => {
   const { username, password, language } = req.body || {};
   if (!username || !password) return res.status(400).json({ ok: false, error: "need_fields" });
   const ident = identity.normalizeIdentity(username);
@@ -707,7 +706,7 @@ app.post("/api/auth/setup", async (req, res) => {
     return res.status(400).json({ ok: false, error: "owner_gmail" });
   }
   try {
-    const user = await auth.createUser({
+    const user = auth.createUser({
       username: ident.value,
       password,
       language: language || req.lang,
@@ -725,47 +724,14 @@ app.post("/api/auth/setup", async (req, res) => {
   }
 });
 
-app.post("/api/auth/login", async (req, res) => {
+app.post("/api/auth/login", (req, res) => {
   const { username, password } = req.body || {};
   const lookup = String(username || "").trim();
-
-  /* Refused before any password work, and the refusal is the whole
-     defence: holding the request open for the delay would be the
-     resource exhaustion this exists to prevent. The wait grows per
-     (address, account) and clears on the first correct password -
-     see login-guard.js for why this is a delay and not a lockout. */
-  const gate = loginGuard.check(req, lookup);
-  if (!gate.allowed) {
-    const seconds = Math.ceil(gate.retryAfterMs / 1000);
-    auth.logAccess({ action: "login_throttled", detail: lookup, req });
-    res.set("Retry-After", String(seconds));
-    return res.status(429).json({ ok: false, error: "too_many_attempts", retry_after: seconds });
-  }
-
-  let user;
-  try {
-    user = await loginGuard.withCostLimit(() => auth.authenticate(lookup, password));
-  } catch (err) {
-    if (err && err.code === "AUTH_BUSY") {
-      /* More password checks are already in flight than this machine
-         will spend CPU on at once. Saying so beats queueing without
-         limit, which turns a CPU attack into a memory one. */
-      res.set("Retry-After", "2");
-      return res.status(503).json({ ok: false, error: "busy" });
-    }
-    throw err;
-  }
-
+  const user = auth.authenticate(lookup, password);
   if (!user) {
-    loginGuard.fail(req, lookup);
     auth.logAccess({ action: "login_fail", detail: lookup, req });
-    /* One answer for a wrong password and for an account that does
-       not exist. authenticate() also spends the same time on both -
-       see ABSENT_HASH - so neither the words nor the clock say
-       whether the account is real. */
     return res.status(401).json({ ok: false, error: "invalid" });
   }
-  loginGuard.succeed(req, lookup);
   if (Number(user.totp_enabled) === 1) {
     const ticket = auth.issueTotpTicket(user);
     auth.logAccess({ user, action: "login_totp_pending", req });
@@ -840,7 +806,7 @@ app.post("/api/auth/license-session", async (req, res) => {
   let user = auth.findByUsername("owner");
   if (!user) {
     try {
-      user = await auth.createUser({
+      user = auth.createUser({
         username: "owner",
         password: crypto.randomBytes(18).toString("hex"),
         language: req.lang || "en",
@@ -950,7 +916,7 @@ guarded.get("/users", ownerOnly, (_req, res) => {
 guarded.get("/access", ownerOnly, (req, res) => {
   res.json({ ok: true, data: auth.listAccess(Number(req.query.limit) || 80) });
 });
-guarded.post("/users", ownerOnly, async (req, res) => {
+guarded.post("/users", ownerOnly, (req, res) => {
   const { username, password, language, role } = req.body || {};
   if (!username || !password) return res.status(400).json({ ok: false, error: "need_fields" });
   const ident = identity.normalizeIdentity(username);
@@ -958,7 +924,7 @@ guarded.post("/users", ownerOnly, async (req, res) => {
   if (String(password).length < 8) return res.status(400).json({ ok: false, error: "weak_password" });
   const wantRole = role && role !== "owner" ? role : "trader";
   try {
-    const user = await auth.createUser({
+    const user = auth.createUser({
       username: ident.value,
       password,
       language: language || req.user.language || "en",
@@ -1009,8 +975,8 @@ guarded.post("/profile", (req, res) => {
   const user = auth.updateProfile(req.user.id, req.body || {});
   res.json({ ok: true, data: user });
 });
-guarded.post("/profile/password", async (req, res) => {
-  const out = await auth.setPassword(req.user.id, (req.body || {}).current, (req.body || {}).next);
+guarded.post("/profile/password", (req, res) => {
+  const out = auth.setPassword(req.user.id, (req.body || {}).current, (req.body || {}).next);
   if (!out.ok) return res.status(400).json(out);
   res.json(out);
 });

@@ -9,11 +9,6 @@ const { SECRET_FILE, DATA } = require("./paths");
 const { load } = require("./config");
 const db = require("./db");
 
-/* Unchanged from the synchronous code it replaces: existing stored
-   hashes carry their own cost and keep verifying regardless, so this
-   governs new passwords only. */
-const BCRYPT_COST = 12;
-
 const ROLES = ["owner", "admin", "trader", "viewer"];
 const WRITE_ROLES = ["owner", "admin", "trader"];
 const ADMIN_ROLES = ["owner", "admin"];
@@ -221,12 +216,7 @@ function rotateBoot() {
   return id;
 }
 
-/* Asynchronous for the same reason authenticate() is: hashing a new
-   password is the same quarter-second of CPU, and registration runs
-   on the same thread as everything else the desk is doing. The
-   validation order is unchanged, so an invalid request is still
-   refused without spending the hash. */
-async function createUser({
+function createUser({
   username,
   password,
   language = "en",
@@ -262,14 +252,13 @@ async function createUser({
     throw err;
   }
   if (is_owner) role = "owner";
-  const passwordHash = await bcrypt.hash(String(password), BCRYPT_COST);
   const mail = String(gmail || (identity_type === "gmail" ? name : "")).toLowerCase();
   const mob = String(phone || (identity_type === "phone" ? name : ""));
   const user = {
     id: uuid(),
     username: name,
     identity_type: identity_type || "",
-    password_hash: passwordHash,
+    password_hash: bcrypt.hashSync(String(password), 12),
     language: language || "en",
     role,
     is_owner: is_owner ? 1 : 0,
@@ -307,52 +296,14 @@ async function createUser({
   return publicUser(findById(user.id));
 }
 
-/* A hash of nothing in particular, to be compared against when there
- * is no real one.
- *
- * authenticate() used to return the instant it failed to find a user,
- * and spend a quarter of a second of bcrypt when it did find one.
- * The two answers are the same words - 401 "invalid" - but they take
- * measurably different times, and that difference is a working
- * account-enumeration oracle: ask about a thousand addresses, keep
- * the slow ones. Comparing against this constant costs the same as
- * comparing against a real hash, so an unknown account and a wrong
- * password now take the same work as well as saying the same thing.
- *
- * Built once at module load, at the same cost as a stored hash, so
- * the timings match. */
-const ABSENT_HASH = bcrypt.hashSync("aurion: no such account", 12);
-
-/** Find the account being named, or null. No password work. */
-function lookupUser(login) {
+function authenticate(login, password) {
   const identity = require("./identity");
   const ident = identity.normalizeLogin(login);
   let user = ident ? findByIdentity(ident) : findByUsername(String(login || "").trim());
   if (!user) user = findByUsername(String(login || "").trim());
   if (!user || Number(user.disabled) === 1) return null;
-  return user;
-}
-
-/**
- * The account, if this password belongs to it.
- *
- * Asynchronous because bcrypt at cost 12 is about a quarter of a
- * second of CPU, and the synchronous form spent it inside the event
- * loop - so a few concurrent sign-in attempts, from anybody, froze
- * every other request the desk had, including the ones that close
- * positions. Same algorithm, same cost, same stored hashes: bcryptjs
- * yields between rounds in its callback form instead of holding the
- * thread.
- */
-async function authenticate(login, password) {
-  const user = lookupUser(login);
-  const supplied = String(password || "");
-  if (!user || !user.password_hash) {
-    // Deliberately still pays the price. See ABSENT_HASH.
-    await bcrypt.compare(supplied, ABSENT_HASH);
-    return null;
-  }
-  if (!(await bcrypt.compare(supplied, user.password_hash))) return null;
+  if (!user.password_hash) return null;
+  if (!bcrypt.compareSync(String(password || ""), user.password_hash)) return null;
   return user;
 }
 
@@ -602,15 +553,12 @@ function markVerified(userId, type) {
   return publicUser(findById(userId));
 }
 
-async function setPassword(userId, current, next) {
+function setPassword(userId, current, next) {
   const user = findById(userId);
   if (!user) return { ok: false, error: "missing" };
-  if (!(await bcrypt.compare(String(current || ""), user.password_hash))) {
-    return { ok: false, error: "invalid" };
-  }
+  if (!bcrypt.compareSync(String(current || ""), user.password_hash)) return { ok: false, error: "invalid" };
   if (String(next || "").length < 8) return { ok: false, error: "weak_password" };
-  const hashed = await bcrypt.hash(String(next), BCRYPT_COST);
-  db.exec("UPDATE users SET password_hash = ?, updated = ? WHERE id = ?", [hashed, nowIso(), userId]);
+  db.exec("UPDATE users SET password_hash = ?, updated = ? WHERE id = ?", [bcrypt.hashSync(String(next), 12), nowIso(), userId]);
   return { ok: true, user: publicUser(findById(userId)) };
 }
 
@@ -713,7 +661,6 @@ module.exports = {
   hasOwner,
   createUser,
   authenticate,
-  lookupUser,
   sign,
   verify,
   tokenValid,
