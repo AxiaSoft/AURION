@@ -9018,6 +9018,11 @@ class Trader:
                 # day the trader picked. See _run_backtest.
                 int(window.get("warmup") or 0),
                 prop_profile,
+                # What a round turn costs on this account. Taken from
+                # the run request so a trader can test the same
+                # strategy against two brokers' costs without
+                # changing a setting.
+                self._backtest_costs(symbol, body.get("costs")),
             ),
             name=f"aurion-backtest-{symbol}",
         )
@@ -9064,6 +9069,67 @@ class Trader:
         await self.bus.publish("backtest", dict(state))
         await self.journal("info", "backtest", "Backtest cancelled by the trader")
         return {"ok": True, "cancelling": True, **state}
+
+    def _backtest_costs(self, symbol: str, asked: Any = None) -> dict[str, float]:
+        """What a round turn costs, for the replay to charge.
+
+        Three numbers, and the live robot treats them as two different
+        kinds of thing, so this does too.
+
+        The SPREAD is a decision input live - protective_distance
+        floors the stop with it, _size_for_budget floors the stop
+        distance with it, breakeven_target derives its lock from it,
+        and _spread_ok refuses an entry when it eats the edge. A
+        replay that charged nothing for it was not merely optimistic,
+        it was placing stops the live engine would have refused to
+        place. So when the trader does not name one, the broker's own
+        current spread for this symbol is used: it is a measurement,
+        not an assumption, and it is the same number the live path
+        reads off the tick.
+
+        COMMISSION and SWAP are not decision inputs - nothing live
+        chooses differently because of them. They are results: the
+        reconciler folds them into `net`, and discipline judges a
+        strategy on that net, which is already wired into the replay.
+        Those two have no measurement available from a candle, and
+        MT5 does not publish commission at all, so they stay at zero
+        until a trader types them. Zero means "do not charge", and
+        the report prints whatever was used.
+        """
+        cfg = asked if isinstance(asked, dict) else {}
+
+        def num(key: str, default: float = 0.0) -> float:
+            try:
+                return float(cfg.get(key, default) or default)
+            except (TypeError, ValueError):
+                return default
+
+        spread = num("spread", -1.0)
+        if spread < 0:
+            spread = 0.0
+            quote = self.tick_of(symbol) or {}
+            try:
+                live = float(quote.get("ask") or 0) - float(quote.get("bid") or 0)
+            except (TypeError, ValueError):
+                live = 0.0
+            if live > 0:
+                spread = live
+            else:
+                try:
+                    spec = self.bridge.symbol_spec(symbol) or {}
+                    # The spec quotes spread in points, not price.
+                    pts = float(spec.get("spread") or 0.0)
+                    point = float(spec.get("point") or 0.0)
+                    if pts > 0 and point > 0:
+                        spread = pts * point
+                except (TypeError, ValueError, AttributeError):
+                    spread = 0.0
+        return {
+            "spread": max(0.0, spread),
+            "commission": max(0.0, num("commission")),
+            "swap_long": num("swap_long"),
+            "swap_short": num("swap_short"),
+        }
 
     def _backtest_pip_size(self, symbol: str) -> float:
         """How much price a pip is, for this broker's quote of this symbol.
@@ -9201,6 +9267,7 @@ class Trader:
         started: str,
         prepended: int = 0,
         prop_profile: dict[str, Any] | None = None,
+        costs: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """The replay itself, off the request path, reporting as it goes.
 

@@ -321,6 +321,7 @@ class Backtester:
         money: dict[str, Any] | None = None,
         danger: dict[str, Any] | None = None,
         auto_entry: dict[str, Any] | None = None,
+        costs: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """Replay real bars. `progress(done, total)` is optional and never fatal.
 
@@ -427,6 +428,20 @@ class Backtester:
                 # moved every stop to break-even at 0.8R whatever the
                 # trader had armed - see _manage_rules.
                 risk_free,
+                # The four cards that were accepted here and then
+                # dropped on the floor.
+                #
+                # run() grew a parameter for each of them as they were
+                # added - money, danger, auto_entry - and the call
+                # below was never extended to match, so the desk sent
+                # them, this method took them, and _replay ran on its
+                # defaults. Every one of them is a setting a trader
+                # can see on their own screen, which is the whole
+                # reason they were wired in the first place.
+                money,
+                danger,
+                auto_entry,
+                costs,
             )
         finally:
             if scratch is not None:
@@ -482,6 +497,7 @@ class Backtester:
         money: dict[str, Any] | None = None,
         danger: dict[str, Any] | None = None,
         auto_entry: dict[str, Any] | None = None,
+        costs: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """The bar loop itself. Split out only so run() can clean up after it.
 
@@ -519,10 +535,17 @@ class Backtester:
             span = 0
         ctx_start = self._ctx(strategy, symbol, timeframe, bars[:warmup], None, equity, [], brain)
         strategy.on_start(ctx_start)
+        fees = self._cost_rules(costs)
         manage = self._manage_rules(getattr(strategy, "params", {}) or {}, risk_free)
+        # Carried with the stop rules rather than passed separately:
+        # _manage is called from the bar loop and every caller would
+        # otherwise have to remember it.
+        manage["costs"] = dict(fees)
         cash = self._money_rules(money)
         guard = self._danger_rules(danger)
-        gate = self._auto_entry_rules(auto_entry)
+        gate = self._auto_entry_rules(
+            {**(auto_entry if isinstance(auto_entry, dict) else {}),
+             "spread": fees["spread"]})
         #: Plans waiting at their own price for the market to agree.
         parked: dict[str, dict[str, Any]] = {}
         # Stops and targets the strategy asked for and this replay would
@@ -647,7 +670,7 @@ class Backtester:
             for pos in list(positions):
                 hit = self._hit(pos, bar)
                 if hit:
-                    pnl = self._pnl(pos, hit["price"], point_value)
+                    pnl = self._pnl(pos, hit["price"], point_value, fees, bar)
                     equity += pnl
                     if book is not None:
                         book.note_close(pnl)
@@ -695,13 +718,13 @@ class Backtester:
                         verdict = danger_rules.score_position(
                             {"type": pos.get("type"), "price_open": pos.get("entry"),
                              "price_current": price, "sl": pos.get("sl"),
-                             "profit": self._pnl(pos, price, point_value)},
+                             "profit": self._pnl(pos, price, point_value, fees, bar)},
                             candles=list(window)[-32:],
                             ai=state,
                             balance=equity,
                         )
                         if float(verdict.get("score") or 0) >= guard["threshold"]:
-                            pnl = self._pnl(pos, price, point_value)
+                            pnl = self._pnl(pos, price, point_value, fees, bar)
                             equity += pnl
                             if book is not None:
                                 book.note_close(pnl)
@@ -734,7 +757,7 @@ class Backtester:
                         )
                         pos["best_gain"] = said.best
                     if said is not None and said.close:
-                        pnl = self._pnl(pos, price, point_value)
+                        pnl = self._pnl(pos, price, point_value, fees, bar)
                         equity += pnl
                         if book is not None:
                             book.note_close(pnl)
@@ -774,7 +797,7 @@ class Backtester:
                     forced = book.must_close(pos, when)
                     if not forced:
                         continue
-                    pnl = self._pnl(pos, price, point_value)
+                    pnl = self._pnl(pos, price, point_value, fees, bar)
                     equity += pnl
                     book.note_close(pnl)
                     if rules is not None:
@@ -847,6 +870,7 @@ class Backtester:
                         book=book, rules=rules, mode=mode, volume_mode=volume_mode,
                         manual_volume=manual_volume, point_value=point_value,
                         form_factor=float(ready.get("form_factor") or 1.0), refused=refused,
+                        spread=fees["spread"],
                     )
             state = brain.infer(window, symbol, timeframe, frame=self._feature_row(feats, i, bars))
             ctx = self._ctx(strategy, symbol, timeframe, window, bar, equity, positions, brain, state)
@@ -871,7 +895,7 @@ class Backtester:
                     if book is not None and not book.may_close(pos, when):
                         kept.append(pos)
                         continue
-                    pnl = self._pnl(pos, price, point_value)
+                    pnl = self._pnl(pos, price, point_value, fees, bar)
                     equity += pnl
                     if book is not None:
                         book.note_close(pnl)
@@ -972,6 +996,7 @@ class Backtester:
                     cash=cash, book=book, rules=rules, mode=mode,
                     volume_mode=volume_mode, manual_volume=manual_volume,
                     point_value=point_value, form_factor=form_factor, refused=refused,
+                    spread=fees["spread"],
                 )
                 peak = max(peak, equity)
                 curve.append(equity)
@@ -988,7 +1013,7 @@ class Backtester:
         final = bars[max(0, min(stopped_at, len(bars) - 1))]
         for pos in list(positions):
             last = float(final.get("close") or 0)
-            pnl = self._pnl(pos, last, point_value)
+            pnl = self._pnl(pos, last, point_value, fees, final)
             equity += pnl
             trades.append({**pos, "exit": last, "profit": pnl, "exit_time": final.get("time"),
                            "exit_reason": "cancelled" if cancelled else "eod",
@@ -1155,6 +1180,10 @@ class Backtester:
             "money": dict(cash),
             "danger": dict(guard),
             "auto_entry": dict(gate),
+            # Printed whatever it is, including all zeros: a run whose
+            # costs are not recoverable from its own report is a
+            # result nobody can check.
+            "costs": dict(fees),
             # Plans that were still waiting when the run ended. Live
             # they would still be on the desk; a report that quietly
             # dropped them would be hiding entries the trader is owed
@@ -1308,6 +1337,12 @@ class Backtester:
                 breakeven_points=entry * float(free.get("trigger_pct") or 0.0) / 100.0,
                 breakeven_lock_points=lock,
                 trailing_points=0.0,
+                # The cost that has to be crossed on the way out, and
+                # the difference between "cannot lose" and "loses a
+                # little". Live it is the measured spread; here it is
+                # the one the desk typed. Zero behaves exactly as
+                # before.
+                spread=float((rules.get("costs") or {}).get("spread") or 0.0),
             )
             if plan is not None:
                 self._note_managed(position, bar, plan.sl, plan.reason)
@@ -1564,7 +1599,8 @@ class Backtester:
 
     @staticmethod
     def _apply_money_cap(rules: dict[str, Any], cap: float, side: str, entry: float,
-                         sl: float, volume: float, point_value: float) -> tuple[float, float]:
+                         sl: float, volume: float, point_value: float,
+                         floor: float = 0.0) -> tuple[float, float]:
         """Hold one entry to the cap, and return (volume, stop).
 
         Two readings of the same number, both live:
@@ -1602,6 +1638,13 @@ class Backtester:
             per_lot = cap / 0.01
 
         fitted = per_lot / point_value
+        # A stop inside the spread is not a stop, it is an instant exit
+        # wearing one, and the live sizer floors this distance for
+        # exactly that reason. Honoured here even though it means the
+        # ticket can cost more than the cap: the alternative is a
+        # report full of trades that would have been stopped out on
+        # their own entry tick.
+        fitted = max(fitted, max(0.0, float(floor)))
         stop = entry - fitted if str(side) == "buy" else entry + fitted
         return volume, round(stop, 6)
 
@@ -1633,6 +1676,11 @@ class Backtester:
             "max_drift": band("max_drift", auto_entry_rules.DEFAULT_MAX_DRIFT, 0.0, 5.0),
             "expiry_minutes": expiry,
             "confirm": mode if mode in {"off", "normal", "strict"} else "normal",
+            # Carried on this card so plan_entry gets a bid and an ask
+            # rather than one price twice. Without a spread it has no
+            # scale to judge "too close to rest an order" on and falls
+            # back to zero, which rests orders a tick off the market.
+            "spread": max(0.0, float((cfg or {}).get("spread") or 0.0)),
         }
 
     def _plan_entry(
@@ -1661,8 +1709,9 @@ class Backtester:
         extra = payload.get("extra") if isinstance(payload.get("extra"), dict) else {}
         if "atr" not in extra:
             extra = {**extra, "atr": danger_rules.atr(list(window)[-32:])}
+        half = max(0.0, float(gate.get("spread") or 0.0)) / 2.0
         plan = auto_entry_rules.plan_entry(
-            side, price, price,
+            side, price - half, price + half,
             _f(payload.get("sl")), _f(payload.get("tp")), extra,
             zone_depth=float(gate["zone_depth"]),
             offset_atr=float(gate["offset_atr"]),
@@ -1782,6 +1831,7 @@ class Backtester:
         point_value: float,
         form_factor: float,
         refused: dict[str, int],
+        spread: float = 0.0,
     ) -> int:
         """Size one approved entry and put its tickets on the book.
 
@@ -1845,7 +1895,11 @@ class Backtester:
                 book._f("max_risk_per_trade_pct") if book is not None else 0.0,
             )
             size, sl_px = self._apply_money_cap(
-                cash, cap_money, str(action), price, sl_px, size, point_value)
+                cash, cap_money, str(action), price, sl_px, size, point_value,
+                # Live this floor is max(spread, spec.min_stop_distance);
+                # a replay has no broker spec, so the spread is the
+                # whole of it.
+                floor=max(0.0, float(spread or 0.0)))
 
         # How many tickets this one signal opens.
         #
@@ -2033,6 +2087,92 @@ class Backtester:
         except (TypeError, ValueError, KeyError, ZeroDivisionError):
             return 0.0
 
-    def _pnl(self, position: dict[str, Any], exit_price: float, point_value: float) -> float:
+    def _pnl(self, position: dict[str, Any], exit_price: float, point_value: float,
+             cost: dict[str, Any] | None = None, bar: dict[str, Any] | None = None) -> float:
         direction = 1.0 if position["type"] == "buy" else -1.0
-        return (exit_price - float(position["entry"])) * direction * float(position["volume"]) * float(point_value)
+        gross = ((exit_price - float(position["entry"])) * direction
+                 * float(position["volume"]) * float(point_value))
+        return gross - self._charges(position, bar, cost, point_value)
+
+    @staticmethod
+    def _cost_rules(costs: Any) -> dict[str, float]:
+        """What a round turn costs on this account, as the desk typed it.
+
+        Every one defaults to ZERO, which means "do not charge". There
+        is no cost data inside a candle and no honest default: a
+        number invented here would be an assumption printed as a
+        result. A trader who leaves the card empty gets the costless
+        run they used to get, and the report says so.
+
+        Spread is in price units, commission is per lot for the round
+        turn, and the two swaps are per lot per night.
+        """
+        cfg = costs if isinstance(costs, dict) else {}
+
+        def num(key: str) -> float:
+            try:
+                v = float(cfg.get(key, 0.0) or 0.0)
+            except (TypeError, ValueError):
+                return 0.0
+            return v if v == v else 0.0
+
+        return {
+            "spread": max(0.0, num("spread")),
+            "commission": max(0.0, num("commission")),
+            # Swap is signed: most pairs pay on one side and charge on
+            # the other, and forcing it positive would turn a credit
+            # into a cost.
+            "swap_long": num("swap_long"),
+            "swap_short": num("swap_short"),
+        }
+
+    @staticmethod
+    def _nights(position: dict[str, Any], bar: dict[str, Any] | None) -> int:
+        """How many rollovers this position has sat through.
+
+        Counted as date changes between the entry bar and this one,
+        which is what a broker charges on. Wednesday's triple swap is
+        deliberately not modelled: it depends on the broker's rollover
+        hour, and a replay that guessed it would be inventing a cost
+        rather than applying one.
+        """
+        if not bar:
+            return 0
+        a = parse_bar_time(_bar_time(position))
+        b = parse_bar_time(_bar_time(bar))
+        if a is None or b is None:
+            return 0
+        return max(0, (b.date() - a.date()).days)
+
+    def _charges(self, position: dict[str, Any], bar: dict[str, Any] | None,
+                 cost: dict[str, Any] | None, point_value: float) -> float:
+        """What this position has cost in money, over and above the move.
+
+        Live, these are three different kinds of thing and the robot
+        treats them differently, so the replay does too:
+
+        * the SPREAD is crossed once on the way in and once on the way
+          out, so a round turn pays it once in full. The live engine
+          also makes decisions with it - the stop floor, the size, the
+          break-even step - and those are wired separately;
+        * COMMISSION is the broker's fee per lot, charged on the round
+          turn;
+        * SWAP is per lot per night held.
+
+        Charged whole from the moment the position exists, including
+        in the unrealised figure the danger guard reads, because that
+        figure is what the position would net if it closed now.
+        """
+        rules = cost if isinstance(cost, dict) else None
+        if not rules:
+            return 0.0
+        volume = float(position.get("volume") or 0)
+        if volume <= 0:
+            return 0.0
+        side = str(position.get("type") or "").lower()
+        swap = float(rules.get("swap_long" if side == "buy" else "swap_short") or 0.0)
+        return (
+            float(rules.get("spread") or 0.0) * volume * float(point_value)
+            + float(rules.get("commission") or 0.0) * volume
+            - swap * volume * self._nights(position, bar)
+        )

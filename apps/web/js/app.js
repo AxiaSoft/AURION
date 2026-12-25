@@ -12476,6 +12476,7 @@ const views = {
         <section class="bt-step">
         <h4 class="bt-step-h"><i>3</i>${esc(I18N.t("bt.step_when"))}</h4>
         ${backtestPeriodHtml()}
+        ${backtestCostsHtml()}
         </section>
         <!-- One action bar, not a button on an inline margin. It is the
              only thing on the card that starts work, and the cancel and
@@ -17068,6 +17069,69 @@ function backtestPeriodHtml() {
   </div>`;
 }
 
+/**
+ * What a round turn costs on this account.
+ *
+ * Every field starts EMPTY, and empty means zero - except the spread,
+ * where empty means "use the one the broker is quoting right now".
+ * There is no honest default for commission or swap: they differ per
+ * broker and per account, nothing in a candle reveals them, and a
+ * guessed number would be printed as a result.
+ *
+ * The spread is not decoration. The live robot floors its stop
+ * distance with it, derives the break-even lock from it, and refuses
+ * entries when it eats the edge; the replay now does the same. The
+ * other two are money only, because live they are money only - they
+ * land in the reconciler's net and nothing chooses differently
+ * because of them.
+ */
+function backtestCostsHtml() {
+  const f = (id, key, val, ph) =>
+    `<label class="field"><span>${esc(I18N.t(key))}</span>
+      <input type="number" step="any" min="0" id="${id}" value="${esc(String(val || ""))}"
+        placeholder="${esc(ph)}" inputmode="decimal"></label>`;
+  return `<div class="bt-costs" id="bt-costs">
+    <span class="field-lab">${esc(I18N.t("bt.costs"))}</span>
+    <div class="ct-grid ct-grid-2">
+      ${f("bt-cost-spread", "bt.cost_spread", S._btCostSpread, I18N.t("bt.cost_spread_ph"))}
+      ${f("bt-cost-comm", "bt.cost_commission", S._btCostComm, "0")}
+      ${f("bt-cost-swapl", "bt.cost_swap_long", S._btCostSwapL, "0")}
+      ${f("bt-cost-swaps", "bt.cost_swap_short", S._btCostSwapS, "0")}
+    </div>
+    <p class="sub">${esc(I18N.t("bt.costs_note"))}</p>
+  </div>`;
+}
+
+/**
+ * The three costs as the engine wants them, or nothing at all.
+ *
+ * A key is only sent when the trader typed something. Omitting the
+ * spread is meaningfully different from sending zero: omitted asks
+ * the engine for the broker's live spread, zero asks for a frictionless
+ * market. Both are legitimate answers and the desk must be able to say
+ * either.
+ */
+function btCostsBody() {
+  const num = (v) => {
+    const t = String(v == null ? "" : v).trim();
+    if (!t) return null;
+    const n = Number(t);
+    return Number.isFinite(n) ? n : null;
+  };
+  const out = {};
+  const pairs = [
+    ["spread", S._btCostSpread],
+    ["commission", S._btCostComm],
+    ["swap_long", S._btCostSwapL],
+    ["swap_short", S._btCostSwapS],
+  ];
+  for (const [key, raw] of pairs) {
+    const n = num(raw);
+    if (n !== null) out[key] = n;
+  }
+  return Object.keys(out).length ? out : null;
+}
+
 /** The sentence under the chips: exactly which bars this run will read. */
 function btPeriodNote(span, r) {
   if (span === "all") return I18N.t("bt.period_all");
@@ -17166,6 +17230,17 @@ function bindBacktestPeriod() {
     paintBacktestPeriod();
   };
   if (to) to.onchange = () => { S._btTo = String(to.value || ""); paintBacktestPeriod(); };
+  /* Kept on S rather than read off the DOM at run time: the card is
+     repainted on every progress tick, and a field read at the end of
+     a run would be read off an element that no longer exists. */
+  const cost = (id, key) => {
+    const el = $(id);
+    if (el) el.oninput = () => { S[key] = String(el.value || ""); };
+  };
+  cost("bt-cost-spread", "_btCostSpread");
+  cost("bt-cost-comm", "_btCostComm");
+  cost("bt-cost-swapl", "_btCostSwapL");
+  cost("bt-cost-swaps", "_btCostSwapS");
 }
 
 /* ------------------------------------------------------------------ *
@@ -19611,8 +19686,28 @@ function btProvenance(bt) {
     ${I18N.t("bt.prov_source")} · <b class="mono">${esc(String(d.source || "mt5").toUpperCase())}</b>
     · ${I18N.t("bt.prov_window")} <b class="mono">${span}</b>
     · ${I18N.t("bt.prov_bars")} <b class="mono">${fmt(d.tested_bars || bt.bars || 0, 0)}</b>${d.warmup_bars ? ` (+${fmt(d.warmup_bars, 0)} ${I18N.t("bt.prov_warmup")})` : ""}
-    ${btLotProvenance(bt)}
+    ${btLotProvenance(bt)}${btCostProvenance(bt)}
   </p>`;
+}
+
+/**
+ * What this particular result was charged.
+ *
+ * Printed with the provenance rather than beside the inputs because
+ * it is part of what makes the numbers above readable: a net of +180
+ * means nothing until it is known whether a spread was crossed. Said
+ * only when something was actually charged - a costless run is the
+ * normal case and a line reading "0, 0, 0" would be noise.
+ */
+function btCostProvenance(bt) {
+  const c = (bt && bt.costs) || {};
+  const bits = [];
+  if (Number(c.spread) > 0) bits.push(`${I18N.t("bt.cost_spread")} ${fmt(Number(c.spread), 5)}`);
+  if (Number(c.commission) > 0) bits.push(`${I18N.t("bt.cost_commission")} ${fmt(Number(c.commission), 2)}`);
+  if (Number(c.swap_long)) bits.push(`${I18N.t("bt.cost_swap_long")} ${fmt(Number(c.swap_long), 2)}`);
+  if (Number(c.swap_short)) bits.push(`${I18N.t("bt.cost_swap_short")} ${fmt(Number(c.swap_short), 2)}`);
+  if (!bits.length) return "";
+  return ` · ${I18N.t("bt.costs")} <b class="mono">${esc(bits.join(", "))}</b>`;
 }
 
 /**
@@ -20204,6 +20299,8 @@ async function startBacktest(opts) {
     if (prop) body.prop = true;
     if (from) body.from = from;
     if (to) body.to = to;
+    const costs = btCostsBody();
+    if (costs) body.costs = costs;
     const r = await postBacktestWhenHistoryIsReady(body);
     if (r && r.cancelled_wait) {
       S.backtest = { ok: false, running: false, mode: "backtest", error: "" };
