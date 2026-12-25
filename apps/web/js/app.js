@@ -12476,6 +12476,7 @@ const views = {
         <section class="bt-step">
         <h4 class="bt-step-h"><i>3</i>${esc(I18N.t("bt.step_when"))}</h4>
         ${backtestPeriodHtml()}
+        ${backtestCostsHtml()}
         </section>
         <!-- One action bar, not a button on an inline margin. It is the
              only thing on the card that starts work, and the cancel and
@@ -17068,6 +17069,69 @@ function backtestPeriodHtml() {
   </div>`;
 }
 
+/**
+ * What a round turn costs on this account.
+ *
+ * Every field starts EMPTY, and empty means zero - except the spread,
+ * where empty means "use the one the broker is quoting right now".
+ * There is no honest default for commission or swap: they differ per
+ * broker and per account, nothing in a candle reveals them, and a
+ * guessed number would be printed as a result.
+ *
+ * The spread is not decoration. The live robot floors its stop
+ * distance with it, derives the break-even lock from it, and refuses
+ * entries when it eats the edge; the replay now does the same. The
+ * other two are money only, because live they are money only - they
+ * land in the reconciler's net and nothing chooses differently
+ * because of them.
+ */
+function backtestCostsHtml() {
+  const f = (id, key, val, ph) =>
+    `<label class="field"><span>${esc(I18N.t(key))}</span>
+      <input type="number" step="any" min="0" id="${id}" value="${esc(String(val || ""))}"
+        placeholder="${esc(ph)}" inputmode="decimal"></label>`;
+  return `<div class="bt-costs" id="bt-costs">
+    <span class="field-lab">${esc(I18N.t("bt.costs"))}</span>
+    <div class="ct-grid ct-grid-2">
+      ${f("bt-cost-spread", "bt.cost_spread", S._btCostSpread, I18N.t("bt.cost_spread_ph"))}
+      ${f("bt-cost-comm", "bt.cost_commission", S._btCostComm, "0")}
+      ${f("bt-cost-swapl", "bt.cost_swap_long", S._btCostSwapL, "0")}
+      ${f("bt-cost-swaps", "bt.cost_swap_short", S._btCostSwapS, "0")}
+    </div>
+    <p class="sub">${esc(I18N.t("bt.costs_note"))}</p>
+  </div>`;
+}
+
+/**
+ * The three costs as the engine wants them, or nothing at all.
+ *
+ * A key is only sent when the trader typed something. Omitting the
+ * spread is meaningfully different from sending zero: omitted asks
+ * the engine for the broker's live spread, zero asks for a frictionless
+ * market. Both are legitimate answers and the desk must be able to say
+ * either.
+ */
+function btCostsBody() {
+  const num = (v) => {
+    const t = String(v == null ? "" : v).trim();
+    if (!t) return null;
+    const n = Number(t);
+    return Number.isFinite(n) ? n : null;
+  };
+  const out = {};
+  const pairs = [
+    ["spread", S._btCostSpread],
+    ["commission", S._btCostComm],
+    ["swap_long", S._btCostSwapL],
+    ["swap_short", S._btCostSwapS],
+  ];
+  for (const [key, raw] of pairs) {
+    const n = num(raw);
+    if (n !== null) out[key] = n;
+  }
+  return Object.keys(out).length ? out : null;
+}
+
 /** The sentence under the chips: exactly which bars this run will read. */
 function btPeriodNote(span, r) {
   if (span === "all") return I18N.t("bt.period_all");
@@ -17166,6 +17230,17 @@ function bindBacktestPeriod() {
     paintBacktestPeriod();
   };
   if (to) to.onchange = () => { S._btTo = String(to.value || ""); paintBacktestPeriod(); };
+  /* Kept on S rather than read off the DOM at run time: the card is
+     repainted on every progress tick, and a field read at the end of
+     a run would be read off an element that no longer exists. */
+  const cost = (id, key) => {
+    const el = $(id);
+    if (el) el.oninput = () => { S[key] = String(el.value || ""); };
+  };
+  cost("bt-cost-spread", "_btCostSpread");
+  cost("bt-cost-comm", "_btCostComm");
+  cost("bt-cost-swapl", "_btCostSwapL");
+  cost("bt-cost-swaps", "_btCostSwapS");
 }
 
 /* ------------------------------------------------------------------ *
@@ -17686,6 +17761,20 @@ function btDoneMarks(bt) {
       profit: Number(t.profit) || 0,
       pips: t.pips,
       reason: t.exit_reason,
+      /* The levels the trade was actually run on.
+       *
+       * Asked for in these words: the backtest chart should show the
+       * stop, the target and the entry, the risk-free move, and which
+       * rung the profit was taken at. None of it was here - the mark
+       * carried a price and a direction and nothing else, so the one
+       * chart meant to explain a trade could not say what the trade
+       * was aiming at or what it was risking. */
+      sl: t.sl,
+      sl0: t.initial_sl,
+      tp: t.tp,
+      managed: t.managed || "",
+      managedAt: t.managed_at ? String(t.managed_at) : "",
+      steps: Array.isArray(t.managed_steps) ? t.managed_steps : [],
     };
     if (t.time) out.push({ ...pair, t: pair.inT, kind: "in", price: t.entry, open: !t.exit_time });
     if (t.exit_time) out.push({ ...pair, t: pair.outT, kind: "out", price: t.exit });
@@ -17941,6 +18030,37 @@ function btMarkAt(px, py, reach) {
  * second, with no interaction, no indicators and no drawing tools. The
  * workspace would rebuild its whole state on every update.
  */
+/**
+ * The rule that moved a stop, in words the desk can read.
+ *
+ * The engine writes these as codes - "ladder2", "breakeven",
+ * "trail" - because they are also what the report is grouped by. A
+ * chart label is read by a person, so the code is translated here
+ * rather than printed raw.
+ */
+function btManagedName(code) {
+  const raw = String(code || "");
+  const rung = raw.match(/^ladder([\d.]+)$/);
+  if (rung) return I18N.t("bt.lv_rung").replace("{n}", rung[1]);
+  const key = `bt.lv_${raw.replace(/[^a-z0-9_]/gi, "_").toLowerCase()}`;
+  const said = I18N.t(key);
+  return said && said !== key ? said : raw;
+}
+
+/**
+ * Which rung of the ladder took this exit, or "" when none did.
+ *
+ * The engine labels a laddered close "take_profit_<code>"; anything
+ * else closed for a different reason and is not a rung.
+ */
+function btRungName(reason) {
+  const raw = String(reason || "");
+  if (!raw.startsWith("take_profit_")) return "";
+  const code = raw.slice("take_profit_".length);
+  const rung = code.match(/(\d+(?:\.\d+)?)/);
+  return rung ? I18N.t("bt.lv_rung").replace("{n}", rung[1]) : btManagedName(code);
+}
+
 function drawReplayChart(all, marks) {
   const cv = $("bt-replay");
   if (!cv || !Array.isArray(all) || all.length < 2) return;
@@ -17995,6 +18115,25 @@ function drawReplayChart(all, marks) {
     if (hgh > 0) hi = Math.max(hi, hgh);
   }
   if (!Number.isFinite(lo) || !Number.isFinite(hi) || hi - lo < 1e-9) return;
+
+  /* The levels of the trade being looked at have to fit in the frame.
+   *
+   * A target is usually outside the range the candles themselves
+   * reached - that is what makes it a target - so drawing it without
+   * widening the scale pinned it to the top edge of the chart, which
+   * is indistinguishable from a target that was almost hit. The same
+   * for a stop that was never touched.
+   *
+   * Only the hovered trade widens the scale, and only by as much as
+   * its own levels need; the chart does not permanently zoom out
+   * around a target nobody is asking about. */
+  const shown = S._btHover;
+  if (shown) {
+    for (const v of [num(shown.entry), num(shown.sl), num(shown.sl0), num(shown.tp)]) {
+      if (v > 0) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
+    }
+  }
+  if (hi - lo < 1e-9) return;
   const pad = (hi - lo) * 0.08;
   lo -= pad; hi += pad;
 
@@ -18045,6 +18184,9 @@ function drawReplayChart(all, marks) {
   /* Where that highlight ended up, so the panel describing the trade
      can be kept off it - see btPlaceTip. */
   let hoverBox = null;
+  /* How far the hovered trade ran, so its own levels can be drawn
+     across exactly that stretch and no further. */
+  let levelBand = null;
   if (hover && (hover.inT || hover.outT)) {
     const ai = atAll.has(hover.inT) ? atAll.get(hover.inT) : -1;
     const bi = atAll.has(hover.outT) ? atAll.get(hover.outT) : all.length - 1;
@@ -18084,7 +18226,75 @@ function drawReplayChart(all, marks) {
         g.strokeRect(Math.min(x0, x1) + 0.5, yTop + 0.5, Math.max(2, Math.abs(x1 - x0)) - 1, Math.max(2, yBot - yTop) - 1);
         g.setLineDash([]);
       }
+
+      /* The three levels the trade was run on, and the moves made to
+         them while it ran.
+         *
+         * Asked for in these words: the backtest chart should show
+         * the stop, the target and the entry, where the trade became
+         * risk-free, and which rung the profit was taken at. A chart
+         * that shows only where a trade opened and closed cannot
+         * answer the question anyone actually has of a losing trade -
+         * was the stop where I asked for it, and how close did this
+         * come to the target.
+         *
+         * Drawn only for the trade under the pointer. All of them at
+         * once would be a cross-hatch, and the request was to be able
+         * to READ one trade.
+         *
+         * Spanning the trade's own duration and no further, because a
+         * stop belongs to the trade that placed it; a full-width line
+         * reads as a level the chart believes in. */
+      levelBand = { x0: Math.min(x0, x1), x1: Math.max(x0, x1) };
     }
+  }
+
+  /* Drawn under the candles - a level must never hide the bar that
+     tested it - and labelled again above them further down. */
+  const levelInk = {
+    entry: pick("--accent", ink),
+    sl: down,
+    tp: up,
+    free: pick("--warn", "#f0b429"),
+  };
+  const levels = [];
+  if (hover && levelBand) {
+    const span = Math.max(26, levelBand.x1 - levelBand.x0);
+    const lx0 = levelBand.x0;
+    const lx1 = lx0 + span;
+    const rule = (price, colour, dash, label) => {
+      const v = num(price);
+      if (!v) return;
+      const cy = Math.round(y(v)) + 0.5;
+      g.save();
+      g.strokeStyle = colour;
+      g.lineWidth = 1.2;
+      g.setLineDash(dash);
+      g.beginPath();
+      g.moveTo(lx0, cy);
+      g.lineTo(lx1, cy);
+      g.stroke();
+      g.restore();
+      levels.push({ y: cy, x: lx1, colour, label });
+    };
+    /* The stop as it was PLACED, not as it ended up. The difference
+       between the two is the risk-free move, and showing only the
+       final stop is what made that move invisible: the trade looked
+       as though it had always been protected. */
+    const sl0 = num(hover.sl0) || num(hover.sl);
+    const slNow = num(hover.sl);
+    rule(num(hover.entry), levelInk.entry, [], I18N.t("bt.lv_entry"));
+    rule(sl0, levelInk.sl, [4, 3], I18N.t("bt.lv_sl"));
+    if (slNow && sl0 && Math.abs(slNow - sl0) > 1e-9) {
+      /* Where the stop was moved to. The label names the rule that
+         moved it - break-even, or which rung of the ladder - because
+         "the stop moved" and "the stop moved to lock rung two" are
+         different facts and only the second one is useful. */
+      rule(slNow, levelInk.free,
+        [2, 3],
+        `${I18N.t("bt.lv_free")}${hover.managed ? " \u00b7 " + btManagedName(hover.managed) : ""}`);
+    }
+    rule(num(hover.tp), levelInk.tp, [4, 3], I18N.t("bt.lv_tp"));
   }
 
   for (let i = 0; i < bars.length; i++) {
@@ -18141,6 +18351,87 @@ function drawReplayChart(all, marks) {
       g.arc(cx, cy, 9, 0, Math.PI * 2);
       g.stroke();
     }
+  }
+
+  /* Where the stop was moved, drawn on the bar it was moved on.
+     *
+     * A horizontal line says what the stop became; it cannot say
+     * when. The moment a trade stopped being able to lose money is
+     * the single most useful thing on a managed trade's chart, and
+     * for a ladder there is one of these per rung. */
+  if (hover && Array.isArray(hover.steps) && hover.steps.length) {
+    const seen = new Set();
+    for (const step of hover.steps) {
+      const key = String((step && step.at) || "");
+      const si = at.get(key);
+      if (si === undefined || seen.has(key)) continue;
+      seen.add(key);
+      const sy = y(num(step.sl));
+      const sx = x(si);
+      g.save();
+      g.strokeStyle = levelInk.free;
+      g.fillStyle = levelInk.free;
+      g.lineWidth = 1.4;
+      /* A small open diamond: an outline, so the candle underneath
+         is still readable, and a shape used by nothing else on this
+         chart so it cannot be mistaken for an entry or an exit. */
+      g.beginPath();
+      g.moveTo(sx, sy - 5);
+      g.lineTo(sx + 5, sy);
+      g.lineTo(sx, sy + 5);
+      g.lineTo(sx - 5, sy);
+      g.closePath();
+      g.stroke();
+      g.restore();
+    }
+  }
+
+  /* Which rung the profit was taken at, written beside the exit.
+     *
+     * The exit dot already says a trade closed in profit. It does
+     * not say the ladder closed it at its second rung, which is the
+     * difference between a target that worked and a rule that
+     * worked, and the trader asked to be able to tell them apart. */
+  if (hover && hover.outT && at.has(hover.outT)) {
+    const rung = btRungName(hover.reason);
+    if (rung) {
+      const ex = x(at.get(hover.outT));
+      const ey = y(num(hover.exit));
+      g.save();
+      g.font = "10px ui-monospace, monospace";
+      g.textBaseline = "middle";
+      g.textAlign = ex > w * 0.6 ? "end" : "start";
+      const tx = ex + (ex > w * 0.6 ? -9 : 9);
+      const pad2 = 3;
+      const tw = g.measureText(rung).width;
+      g.globalAlpha = 0.85;
+      g.fillStyle = pick("--panel", "rgba(0,0,0,.7)");
+      g.fillRect((g.textAlign === "end" ? tx - tw - pad2 : tx - pad2), ey - 8, tw + pad2 * 2, 16);
+      g.globalAlpha = 1;
+      g.fillStyle = num(hover.profit) >= 0 ? up : down;
+      g.fillText(rung, tx, ey);
+      g.restore();
+    }
+  }
+
+  /* The level labels, on top of everything, each at the right-hand
+     end of its own line so they cannot sit on the candles. */
+  for (const lv of levels) {
+    if (!lv.label) continue;
+    g.save();
+    g.font = "10px ui-monospace, monospace";
+    g.textBaseline = "middle";
+    g.textAlign = "start";
+    const tw = g.measureText(lv.label).width;
+    let tx = lv.x + 4;
+    if (tx + tw > w - padR) { tx = Math.max(padL, lv.x - tw - 4); }
+    g.globalAlpha = 0.8;
+    g.fillStyle = pick("--panel", "rgba(0,0,0,.7)");
+    g.fillRect(tx - 2, lv.y - 7, tw + 4, 14);
+    g.globalAlpha = 1;
+    g.fillStyle = lv.colour;
+    g.fillText(lv.label, tx, lv.y);
+    g.restore();
   }
 
   // The price axis: three labels, enough to read the scale.
@@ -18754,6 +19045,154 @@ function btPdfData(bt, t, code) {
   };
 }
 
+/* ------------------------------------------------------------------
+   The eight status charts, as pictures a PDF can hold.
+
+   Asked for: every one of the eight charts the desk draws should be
+   in both reports. They were in neither. A PDF that carries the
+   equity curve and nothing else leaves the reader to take on trust
+   the two things a curve cannot show - where the losses came from
+   and how they were distributed - which is exactly what a prop firm
+   or an accountant opens the document to check.
+
+   The charts are SVG, drawn by PNL, and the report is a canvas. So
+   each one is rasterised through an Image: same drawing code, one
+   source of truth, no second implementation of eight charts.
+   ------------------------------------------------------------------ */
+
+/** The desk's chart palette, resolved and frozen into the SVG.
+ *
+ * An SVG rendered through an Image is its own document: it cannot
+ * see the page's stylesheet, so every class the charts use would
+ * come out as unstyled black on transparent. The values are read
+ * from the live theme rather than hard-coded, so the report matches
+ * the desk the trader is looking at - but printed on the report's
+ * own dark card, which is why ink and line are the PDF's, not the
+ * page's.
+ */
+function pnlPdfStyle() {
+  const css = getComputedStyle(document.documentElement);
+  const pick = (name, fallback) => {
+    let v = (css.getPropertyValue(name) || "").trim();
+    for (let i = 0; i < 4 && /^var\(\s*--/.test(v); i++) {
+      const ref = v.slice(v.indexOf("--")).split(/[,)]/)[0].trim();
+      v = (css.getPropertyValue(ref) || "").trim();
+    }
+    return v && !/^var\(/.test(v) ? v : fallback;
+  };
+  const ok = pick("--ok", "#2bd47d");
+  const bad = pick("--bad", "#f4596c");
+  const ink = "#e8eef7";
+  const mute = "rgba(232,238,247,.58)";
+  const line = "rgba(255,255,255,.10)";
+  const panel = "#121722";
+  return `
+    text{font-family:'Helvetica Neue',Arial,sans-serif}
+    .pc-grid{stroke:${line};stroke-width:1}
+    .pc-zero{stroke:${mute};stroke-width:1;stroke-dasharray:4 4}
+    .pc-axis{fill:${mute};font-size:11px}
+    .pc-name{font-size:11.5px;fill:${ink};opacity:.82}
+    .pc-val{font-size:11.5px;fill:${ink}}
+    .pc-big{fill:${ink};font-size:22px;font-weight:650}
+    .pc-empty{fill:${mute};font-size:13px}
+    .pc-line{fill:none;stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
+    .pc-line.is-up,.pc-dot.is-up{stroke:${ok}}
+    .pc-line.is-down,.pc-dot.is-down{stroke:${bad}}
+    .pc-dot{fill:${panel};stroke-width:2}
+    .pc-area{stroke:none;fill-opacity:.16}
+    .pc-area.is-up{fill:${ok}}
+    .pc-area.is-down{fill:${bad}}
+    .pc-bar.is-up,.pc-key.is-up{fill:${ok}}
+    .pc-bar.is-down,.pc-key.is-down{fill:${bad}}
+    .pc-bar.is-flat,.pc-key.is-flat{fill:${mute}}
+    .pc-arc{stroke-linecap:butt;fill:none}
+    .pc-arc.is-up{stroke:${ok}}
+    .pc-arc.is-down{stroke:${bad}}
+    .pc-arc.is-flat{stroke:${mute}}
+    text.pc-val.is-up{fill:${ok}}
+    text.pc-val.is-down{fill:${bad}}
+  `;
+}
+
+/** One chart, drawn off-screen at print resolution. */
+function pnlPdfShot(mode, data, w, h) {
+  return new Promise((resolve) => {
+    let svg = "";
+    try { svg = PNL.render(mode, data, w, h); } catch (e) { resolve(null); return; }
+    if (!svg) { resolve(null); return; }
+    svg = svg.replace(/^<svg/, '<svg xmlns="http://www.w3.org/2000/svg"')
+      .replace(/(<svg[^>]*>)/, `$1<style>${pnlPdfStyle()}</style>`);
+    const img = new Image();
+    /* A data URL, not a blob: a blob URL taints nothing either, but
+       it has to be revoked and this path can be abandoned halfway by
+       a failed decode. */
+    const url = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
+    const give = (cv) => resolve(cv);
+    img.onload = () => {
+      try {
+        const scale = 2;
+        const cv = document.createElement("canvas");
+        cv.width = Math.round(w * scale);
+        cv.height = Math.round(h * scale);
+        const g = cv.getContext("2d");
+        g.setTransform(scale, 0, 0, scale, 0, 0);
+        g.drawImage(img, 0, 0, w, h);
+        give(cv);
+      } catch (e) { give(null); }
+    };
+    /* A chart that will not rasterise must not take the report down
+       with it: the page is drawn with a note in its place. */
+    img.onerror = () => give(null);
+    img.src = url;
+  });
+}
+
+/**
+ * All eight, ready to be placed on a page.
+ *
+ * Rendered once and shared by all three language sections: these are
+ * pictures of numbers, and redrawing them per language would triple
+ * the work and the file for axis labels that are digits either way.
+ * The TITLES are translated on the page, where the language is known.
+ */
+async function pnlPdfPanels(rows) {
+  if (typeof PNL === "undefined" || !Array.isArray(rows) || !rows.length) return [];
+  let data = null;
+  try { data = PNL.series(rows); } catch (e) { return []; }
+  if (!data || !data.trades.length) return [];
+  const out = [];
+  for (const mode of PNL.MODES) {
+    const cv = await pnlPdfShot(mode.id, data, 520, 260);
+    out.push({ id: mode.id, key: mode.key, fallback: mode.fallback, cv });
+  }
+  return out;
+}
+
+/**
+ * A backtest's trades in the shape the status charts read.
+ *
+ * The charts were written for the account ledger; a replay's trades
+ * carry the same facts under different names. Mapping here rather
+ * than teaching PNL a second shape keeps one set of eight charts in
+ * the product - the alternative is two that drift.
+ */
+function pnlRowsFromBacktest(bt) {
+  const trades = Array.isArray(bt && bt.trades) ? bt.trades : [];
+  return trades.filter((x) => x && x.exit_time).map((x, i) => ({
+    ts: String(x.exit_time || x.time || ""),
+    kind: "close",
+    ticket: i + 1,
+    symbol: String(x.symbol || (bt && bt.symbol) || "-"),
+    strategy: strategyLabel((bt && bt.strategy) || ""),
+    side: String(x.type || ""),
+    volume: Number(x.volume) || 0,
+    profit: Number(x.profit) || 0,
+    swap: 0,
+    commission: 0,
+    net: Number(x.profit) || 0,
+  }));
+}
+
 /** The lock reason, in the language the page is being written in. */
 function btPdfReason(code, args, fallback, t, F) {
   const key = "prop.why_" + String(code || "");
@@ -18770,7 +19209,12 @@ async function btExportPdf(btn) {
   const was = btn ? btn.innerHTML : "";
   if (btn) { btn.disabled = true; btn.textContent = I18N.t("bt.pdf_working"); }
   try {
-    const blob = await AurionBtPdf.export(bt, { data: (t, code) => btPdfData(bt, t, code) });
+    /* Drawn before the writer starts, because rasterising an SVG is
+       asynchronous and the page painters are not. */
+    const panels = await pnlPdfPanels(pnlRowsFromBacktest(bt));
+    const blob = await AurionBtPdf.export(bt, {
+      data: (t, code) => ({ ...btPdfData(bt, t, code), panels }),
+    });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
@@ -19242,8 +19686,28 @@ function btProvenance(bt) {
     ${I18N.t("bt.prov_source")} · <b class="mono">${esc(String(d.source || "mt5").toUpperCase())}</b>
     · ${I18N.t("bt.prov_window")} <b class="mono">${span}</b>
     · ${I18N.t("bt.prov_bars")} <b class="mono">${fmt(d.tested_bars || bt.bars || 0, 0)}</b>${d.warmup_bars ? ` (+${fmt(d.warmup_bars, 0)} ${I18N.t("bt.prov_warmup")})` : ""}
-    ${btLotProvenance(bt)}
+    ${btLotProvenance(bt)}${btCostProvenance(bt)}
   </p>`;
+}
+
+/**
+ * What this particular result was charged.
+ *
+ * Printed with the provenance rather than beside the inputs because
+ * it is part of what makes the numbers above readable: a net of +180
+ * means nothing until it is known whether a spread was crossed. Said
+ * only when something was actually charged - a costless run is the
+ * normal case and a line reading "0, 0, 0" would be noise.
+ */
+function btCostProvenance(bt) {
+  const c = (bt && bt.costs) || {};
+  const bits = [];
+  if (Number(c.spread) > 0) bits.push(`${I18N.t("bt.cost_spread")} ${fmt(Number(c.spread), 5)}`);
+  if (Number(c.commission) > 0) bits.push(`${I18N.t("bt.cost_commission")} ${fmt(Number(c.commission), 2)}`);
+  if (Number(c.swap_long)) bits.push(`${I18N.t("bt.cost_swap_long")} ${fmt(Number(c.swap_long), 2)}`);
+  if (Number(c.swap_short)) bits.push(`${I18N.t("bt.cost_swap_short")} ${fmt(Number(c.swap_short), 2)}`);
+  if (!bits.length) return "";
+  return ` · ${I18N.t("bt.costs")} <b class="mono">${esc(bits.join(", "))}</b>`;
 }
 
 /**
@@ -19835,6 +20299,8 @@ async function startBacktest(opts) {
     if (prop) body.prop = true;
     if (from) body.from = from;
     if (to) body.to = to;
+    const costs = btCostsBody();
+    if (costs) body.costs = costs;
     const r = await postBacktestWhenHistoryIsReady(body);
     if (r && r.cancelled_wait) {
       S.backtest = { ok: false, running: false, mode: "backtest", error: "" };
@@ -20293,22 +20759,39 @@ function histPdfRows() {
 
 function histPdfData(t, code) {
   const F = btPdfFormat(code);
-  const raw = histPdfRows();
+  const all = histPdfRows();
 
-  let net = 0, wins = 0, losses = 0, gross = 0, loss = 0;
-  const curve = [];
-  let running = 0;
-  for (const r of raw.slice().reverse()) {
-    const v = Number(r.net ?? r.profit) || 0;
-    net += v;
-    if (v >= 0) { wins += 1; gross += v; } else { losses += 1; loss += Math.abs(v); }
-    running += v;
-    curve.push(running);
-  }
-  const n = raw.length;
-  const pf = loss > 0 ? gross / loss : null;
-  let peak = curve.length ? curve[0] : 0, dd = 0;
-  for (const v of curve) { if (v > peak) peak = v; if (peak - v > dd) dd = peak - v; }
+  /* Closed deals only, and the account's own definition of a result.
+   *
+   * Three faults in one loop, all of which made the PDF disagree
+   * with the page printed above it:
+   *
+   *   * every ledger row was counted as a trade, so a deposit or a
+   *     withdrawal was a "win" of its own size and went into the net,
+   *     the win rate and the profit factor. PNL.isClose is the filter
+   *     the status charts have always used;
+   *   * a result was profit alone. The account moves by profit plus
+   *     swap plus commission, and MT5's Profit column is gross - the
+   *     report's net could not be reconciled against the balance;
+   *   * the drawdown's peak started at the FIRST point of the curve
+   *     instead of at zero, so a ledger that opened with a loss had
+   *     that loss excluded from its own worst drawdown.
+   *
+   * PNL.series answers all three, and it is the same function the
+   * eight charts are drawn from, so the document and the page can no
+   * longer disagree about what a trade was. */
+  const book = (typeof PNL !== "undefined") ? PNL.series(all) : null;
+  const closed = book ? book.trades : [];
+  const st = book ? book.stats : null;
+  const raw = all.filter((r) => (typeof PNL === "undefined" ? true : PNL.isClose(r)));
+
+  const curve = closed.map((x) => x.cum);
+  const net = st ? st.net : 0;
+  const wins = st ? st.wins : 0;
+  const losses = st ? st.losses : 0;
+  const n = st ? st.trades : 0;
+  const pf = st ? st.profitFactor : null;
+  const dd = st ? Math.abs(st.maxDrawdown) : 0;
 
   const tiles = [
     { k: t("history.net"), v: F.num(net), col: net >= 0 ? "#2bd47d" : "#f4596c" },
@@ -20321,7 +20804,12 @@ function histPdfData(t, code) {
 
   const rows = raw.map((x, i) => {
     const side = String(x.type || x.side || "").toLowerCase();
-    const v = Number(x.net ?? x.profit) || 0;
+    /* The same arithmetic as the figures above, rather than profit
+       alone: a row whose P&L does not add up to the net printed on
+       the summary page is the defect a reader notices first. */
+    const v = (x.net !== undefined && x.net !== null && x.net !== "")
+      ? Number(x.net) || 0
+      : (Number(x.profit) || 0) + (Number(x.swap) || 0) + (Number(x.commission) || 0);
     return {
       band: i % 2 === 1,
       when: F.when(x.ts || x.time || x.ts_close),
@@ -20359,6 +20847,18 @@ function histPdfData(t, code) {
     symbol: "",
     timeframe: "",
     strategy: "",
+    /* The ledger's table is not the replay's. Two of these columns
+       hold something else entirely - the symbol where a replay puts
+       its pips, the strategy where it puts the exit reason - and
+       they were being printed under the replay's headings, so the
+       one column a reader scans for "which market" was labelled
+       Pips. */
+    heads: [t("bt.t_when"), t("bt.t_side"), t("bt.t_lots"), t("bt.t_entry"),
+            t("bt.t_exit"), t("history.symbol"), t("bt.t_pnl"), t("history.strategy")],
+    /* No candles: a ledger of every closed deal on the account is not
+       one market's chart, and an empty price card saying "no chart"
+       is a page explaining a thing the document never promised. */
+    noPrice: true,
     window: span,
     stamp: F.stamp(),
     tiles,
@@ -20378,7 +20878,10 @@ async function historyExportPdf(btn) {
   if (!histPdfRows().length) { toast(I18N.t("status.no_history")); return; }
   if (btn) { btn.disabled = true; btn.textContent = I18N.t("bt.pdf_working"); }
   try {
-    const blob = await AurionBtPdf.export({}, { data: (t, code) => histPdfData(t, code) });
+    const panels = await pnlPdfPanels(histPdfRows());
+    const blob = await AurionBtPdf.export({}, {
+      data: (t, code) => ({ ...histPdfData(t, code), panels }),
+    });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;

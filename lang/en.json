@@ -715,7 +715,10 @@
     "pdf_title": "Trade history",
     "pdf_about": "This statement",
     "account": "Account",
-    "record": "Wins / losses"
+    "record": "Wins / losses",
+    "symbol": "Symbol",
+    "strategy": "Strategy",
+    "pdf_panels": "Status charts"
   },
   "settings": {
     "robot_focus_hint": "Every trade setting the robot uses. A backtest is replayed under these whether the robot is switched on or not.",
@@ -797,7 +800,7 @@
     "approval_chase": "Never chase further than",
     "approval_chase_hint": "In ATR, from the level the setup named. Past it the trade on offer is not the one that was judged - this is what stops a late entry.",
     "approval_forming": "Allow entries on an unfinished candle",
-    "approval_forming_hint": "Off by default, and it should stay off unless you are running a tick strategy: half of a bullish engulfing is a long red candle.",
+    "approval_forming_hint": "Off by default, and it should stay off unless you are running a tick strategy: half of a bullish engulfing is a long red candle. Switching it on cancels the protection - the robot may then open a trade on a signal that has not been confirmed and can still disappear before the candle closes (the yellow FORMING mark on the chart).",
     "approval_how": "How picky should the robot be?",
     "approval_how_hint": "Pick one. Every number below moves with it - you only need these if you want to set them yourself.",
     "ap_careful": "Careful",
@@ -1609,6 +1612,13 @@
     "t_lots": "Lots",
     "t_pips": "Pips",
     "period": "Period",
+    "costs": "Trading costs",
+    "cost_spread": "Spread (price)",
+    "cost_spread_ph": "broker’s current",
+    "cost_commission": "Commission (per lot, round turn)",
+    "cost_swap_long": "Swap, long (per lot per night)",
+    "cost_swap_short": "Swap, short (per lot per night)",
+    "costs_note": "Leave a field empty to charge nothing. An empty spread uses the one your broker is quoting now; the spread also moves stops, exactly as it does live. Swap may be negative or positive.",
     "span_all": "All history",
     "span_today": "Today",
     "span_week": "Last 7 days",
@@ -1693,7 +1703,16 @@
     "equity_title": "Account over the run",
     "step_what": "What to test",
     "step_rules": "By whose rules",
-    "step_when": "Over what period"
+    "step_when": "Over what period",
+    "lv_entry": "Entry",
+    "lv_sl": "Stop",
+    "lv_tp": "Target",
+    "lv_free": "Risk-free",
+    "lv_rung": "Rung {n}",
+    "lv_breakeven": "break-even",
+    "lv_trail": "trailing",
+    "lv_trailing": "trailing",
+    "lv_be": "break-even"
   },
   "chart": {
     "regime_hint": "The slider above shows direction and regime per chart - move between charts with the arrows.",

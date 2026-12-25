@@ -103,11 +103,27 @@ def test_confirm_bars_is_measured_over_consecutive_bars():
 
 
 def test_the_re_entry_brakes_apply_too():
+    """And they apply only when the desk has them switched on.
+
+    This used to compare smart_filters alone, because the replay drove
+    BOTH brakes from that one flag. Live they are two switches -
+    reentry_guard for the repeated-setup fingerprint and
+    cooldown_enabled for the stand-down - and cooldown is off by
+    default, so a replay that stood down anyway was refusing entries
+    the live robot would have taken.
+    """
     off = _run(min_signal_quality=0.0, conviction={"min_score": 0.1}, smart_filters=False)
-    on = _run(min_signal_quality=0.0, conviction={"min_score": 0.1}, smart_filters=True)
+    on = _run(min_signal_quality=0.0, conviction={"min_score": 0.1}, smart_filters=True,
+              reentry={"enabled": True, "cooldown": True, "loss_bars": 5, "win_bars": 2})
     assert len(on["trades"]) < len(off["trades"])
     refused = on["robot"]["refusals"]
     assert refused.get("cooldown", 0) + refused.get("same_setup", 0) > 0
+
+
+def test_the_stand_down_is_not_applied_when_the_desk_has_it_switched_off():
+    """Cooldown is off by default live, and must be off here too."""
+    out = _run(min_signal_quality=0.0, conviction={"min_score": 0.1}, smart_filters=True)
+    assert out["robot"]["refusals"].get("cooldown", 0) == 0
 
 
 def test_the_run_reports_which_settings_it_used():
