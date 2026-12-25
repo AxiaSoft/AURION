@@ -13,96 +13,22 @@ const ROLES = ["owner", "admin", "trader", "viewer"];
 const WRITE_ROLES = ["owner", "admin", "trader"];
 const ADMIN_ROLES = ["owner", "admin"];
 
-/* The JWT signing key, read from disk ONCE.
- *
- * This used to be a function that did real filesystem work - mkdirSync,
- * chmodSync, existsSync, readFileSync - and it is called by verify(),
- * which is called by the auth middleware, which is on EVERY
- * authenticated request. Four synchronous syscalls per request, on the
- * event loop, for a value that cannot change while the process lives.
- * On a desk polling snapshots several times a second that is pure
- * latency added to every reply, and it is latency added to the one
- * thread that also has to answer "close this position".
- *
- * The value genuinely is immutable for the lifetime of the process:
- * every token already signed with it has to keep verifying, so
- * re-reading the file could only ever return the same bytes or break
- * every live session. Caching is not an optimisation that trades
- * correctness for speed here - it is a statement of what the value is.
- *
- * Loaded through initSecret() at boot so that a broken or unwritable
- * data directory is discovered while the desk is starting, where it
- * can be logged and shown, rather than on the first trader's login.
- */
-let secretCache = "";
-let secretFault = null;
-
-function readSecret() {
-  // The environment wins, and costs nothing: no directory is needed
-  // and nothing is written. A deployment that injects its own key
-  // should not have AURION creating key files beside it.
-  const injected = String(process.env.AURION_JWT_SECRET || "").trim();
-  if (injected) return injected;
-
+function secret() {
   fs.mkdirSync(DATA, { recursive: true, mode: 0o700 });
   try { fs.chmodSync(DATA, 0o700); } catch {}
-
+  if (process.env.AURION_JWT_SECRET) return process.env.AURION_JWT_SECRET;
   if (fs.existsSync(SECRET_FILE)) {
     try { fs.chmodSync(SECRET_FILE, 0o600); } catch {}
-    const held = fs.readFileSync(SECRET_FILE, "utf8").trim();
-    // An empty or whitespace-only key file used to be returned as "",
-    // and jsonwebtoken then threw "secretOrPrivateKey must have a
-    // value" from inside sign() - at login, with no indication that
-    // the cause was a truncated file. A key file that says nothing is
-    // a broken install, and it is said here where it can be read.
-    if (!held) {
-      throw new Error(`the sign-in key file is empty: ${SECRET_FILE}`);
-    }
-    return held;
+    return fs.readFileSync(SECRET_FILE, "utf8").trim();
   }
-
   const value = crypto.randomBytes(48).toString("hex");
   try {
     fs.writeFileSync(SECRET_FILE, value, { encoding: "utf8", mode: 0o600 });
     fs.chmodSync(SECRET_FILE, 0o600);
   } catch {
-    // Kept from the original: some filesystems (a Windows share, a
-    // container volume) reject the mode but accept the write. A key
-    // that exists with loose permissions still beats a desk nobody
-    // can sign in to - but it must survive a restart, so if the
-    // second attempt fails too the error travels.
     fs.writeFileSync(SECRET_FILE, value, "utf8");
   }
   return value;
-}
-
-/* Load the key and keep it. Safe to call more than once.
- *
- * Throws on a key that cannot be read or created. There is deliberately
- * no fallback value: a process-local random key would let the desk
- * appear to work while silently invalidating every session on restart,
- * and a constant one would be a published secret. */
-function initSecret() {
-  if (secretCache) return secretCache;
-  try {
-    secretCache = readSecret();
-    secretFault = null;
-  } catch (err) {
-    secretFault = err instanceof Error ? err : new Error(String(err));
-    throw secretFault;
-  }
-  return secretCache;
-}
-
-function secret() {
-  if (secretCache) return secretCache;
-  // Re-raise the boot failure rather than retrying the filesystem on
-  // a request path. The desk is allowed to keep running without a
-  // working key (it is the only part of the product that can explain
-  // why), but signing and verifying must refuse in terms somebody can
-  // act on.
-  if (secretFault) throw secretFault;
-  return initSecret();
 }
 
 function nowIso() {
@@ -642,11 +568,6 @@ function saveSettings(userId, patch) {
 }
 
 function boot() {
-  // Before the database: a desk that cannot sign a token is broken in
-  // a way the trader has to be told about, and finding that out here
-  // means it is reported by the same path that reports a missing
-  // interpreter - see the boot fault handling in index.js.
-  initSecret();
   db.init();
   rotateBoot();
 }
@@ -681,7 +602,6 @@ module.exports = {
   listAccess,
   logAccess,
   secret,
-  initSecret,
   bootId,
   updateProfile,
   attachChannel,
