@@ -273,19 +273,68 @@ app.get("/api/updates/latest", rateLimit(60, 60_000), async (req, res) => {
     // return safe info without internal notes
     res.json({
       ok: true,
-      update: {
+      update: signManifest({
         id: latest.id,
         version: latest.version,
         changelog: latest.changelog || "",
         published_at: latest.published_at,
         files: latest.files || [], // each { path, hash, size, url }
         mandatory: !!latest.mandatory,
-      }
+      })
     });
   } catch (e) {
     res.status(500).json({ ok: false, error: "internal" });
   }
 });
+
+// ---------------------------------------------------------------------------
+// Release signing.
+//
+// This server signs nothing today, so a desk has no way to tell a release we
+// cut from anything else that can answer at this address. TLS proves the
+// host; it says nothing about the payload's origin. And because a manifest
+// can ship backend/package.json - and applying an update runs npm install -
+// control of this response is control of code execution on a trader's
+// machine.
+//
+// The signature is over the SAME object the desk verifies, serialised the
+// same deterministic way (keys sorted at every level, `signature` excluded,
+// since it cannot cover itself).
+//
+// The private key is read from the environment and never written to disk by
+// this process. It must NOT be the licence key, and ideally it does not live
+// on this server at all - signing belongs with whoever cuts the release. A
+// server that is taken over can then refuse to serve, or serve something
+// old, but cannot mint a manifest the desks will accept.
+//
+// Unset = unsigned, exactly as before, and the desk treats that as
+// "unverified" rather than "trusted". Nothing breaks by adding this; the
+// protection only begins when a key exists on this side AND a public key is
+// configured on the desks.
+//   Generate:  openssl genpkey -algorithm ed25519 -out release.key
+//              openssl pkey -in release.key -pubout -out release.pub
+const SIGNING_KEY = String(process.env.UPDATE_SIGNING_KEY || "").replace(/\\n/g, "\n").trim();
+
+function canonicalJson(value) {
+  if (value === null || typeof value !== "object") return JSON.stringify(value);
+  if (Array.isArray(value)) return "[" + value.map(canonicalJson).join(",") + "]";
+  const keys = Object.keys(value).filter((k) => k !== "signature").sort();
+  return "{" + keys.map((k) => JSON.stringify(k) + ":" + canonicalJson(value[k])).join(",") + "}";
+}
+
+/** Returns the manifest with a `signature` added, or unchanged if no key. */
+function signManifest(manifest) {
+  if (!SIGNING_KEY || !manifest) return manifest;
+  try {
+    const sig = crypto.sign(null, Buffer.from(canonicalJson(manifest), "utf8"),
+                            crypto.createPrivateKey(SIGNING_KEY));
+    return { ...manifest, signature: sig.toString("base64") };
+  } catch (e) {
+    // Never serve a manifest carrying a signature we failed to make.
+    console.error("UPDATE SIGNING FAILED - serving unsigned:", e.message);
+    return manifest;
+  }
+}
 
 // GET /api/updates/check - dashboard sends its file manifest to check diff
 app.post("/api/updates/check", rateLimit(30, 60_000), express.json({ limit: "5mb" }), async (req, res) => {
@@ -328,7 +377,7 @@ app.post("/api/updates/check", rateLimit(30, 60_000), express.json({ limit: "5mb
     res.json({
       ok: true,
       update_available: needUpdate,
-      update: needUpdate ? {
+      update: needUpdate ? signManifest({
         id: latest.id,
         version: latest.version,
         changelog: latest.changelog || "",
@@ -336,7 +385,7 @@ app.post("/api/updates/check", rateLimit(30, 60_000), express.json({ limit: "5mb
         files: changedFiles.length ? changedFiles : (latest.files || []),
         all_files: latest.files || [],
         mandatory: !!latest.mandatory,
-      } : null,
+      }) : null,
     });
   } catch (e) {
     res.status(500).json({ ok: false, error: "internal" });

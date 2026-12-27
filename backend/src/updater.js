@@ -132,6 +132,97 @@ function getSourceUrl() {
   return "";
 }
 
+/* ---------------------------------------------------------------------------
+ * Update authenticity.
+ *
+ * Everything below exists because the update channel proved what it is,
+ * rather than what it claimed. The desk fetched a manifest over https and
+ * then believed it: the file list, the paths to write, and the hash each
+ * file was checked against all came from the same response as the file
+ * itself. Whoever could answer as the update server - a compromised server,
+ * a stolen hosting account, anything that could get in front of the
+ * connection - chose both the bytes and the hash they were measured by, so
+ * the check could never fail. TLS authenticates the *host*; it says nothing
+ * about whether the release is one we made.
+ *
+ * That became sharper than an integrity problem: the manifest can ship
+ * backend/package.json, and applying an update runs `npm install`. Content
+ * control over the channel was control over code execution on the trader's
+ * machine.
+ *
+ * The fix is a signature the server cannot forge by being the server. The
+ * release is signed with an ed25519 private key that lives with whoever cuts
+ * releases - never on the update server, never the licence key - and the
+ * desk carries only the public half. A server that has been taken over can
+ * still refuse to serve, or serve something old; it cannot produce a
+ * manifest this key will accept.
+ *
+ * The hash of each file is then taken from the SIGNED manifest instead of
+ * from the download's own headers, which is what makes the signature worth
+ * anything: signing a manifest and then trusting a per-response header would
+ * leave the same hole one level down.
+ *
+ * ed25519 via node:crypto - no dependency, and nothing to install on a
+ * desk that is already running.
+ * ------------------------------------------------------------------------ */
+
+/** The release public key, if the operator has configured one. */
+function updatePublicKey() {
+  const fromEnv = String(process.env.AURION_UPDATE_PUBKEY || "").trim();
+  if (fromEnv) return fromEnv.replace(/\\n/g, "\n");
+  try {
+    const cfg = liveConfig();
+    const k = cfg && cfg.updates && cfg.updates.public_key;
+    if (k) return String(k).replace(/\\n/g, "\n");
+  } catch { /* a desk with no config still has to boot */ }
+  return "";
+}
+
+/**
+ * Serialise a manifest for signing, deterministically.
+ *
+ * Two sides have to agree on the exact bytes or every signature fails, so
+ * object key order cannot be whatever JSON.stringify happened to produce.
+ * Keys are sorted at every level, and `signature` is excluded - it cannot
+ * cover itself.
+ */
+function canonicalJson(value) {
+  if (value === null || typeof value !== "object") return JSON.stringify(value);
+  if (Array.isArray(value)) return "[" + value.map(canonicalJson).join(",") + "]";
+  const keys = Object.keys(value).filter((k) => k !== "signature").sort();
+  return "{" + keys.map((k) => JSON.stringify(k) + ":" + canonicalJson(value[k])).join(",") + "}";
+}
+
+/**
+ * Is this manifest signed by the key we trust?
+ *
+ * Returns a reason rather than a bare false, because "no key configured"
+ * and "the signature is wrong" must not be reported to the operator as the
+ * same event. The first is a deployment that has not been finished; the
+ * second is an attack or a broken release.
+ */
+function verifyManifest(manifest) {
+  const pub = updatePublicKey();
+  if (!pub) return { ok: true, verified: false, reason: "no_public_key_configured" };
+  const sig = manifest && manifest.signature;
+  if (!sig) return { ok: false, verified: false, reason: "manifest_not_signed" };
+  try {
+    const key = crypto.createPublicKey(pub);
+    const good = crypto.verify(
+      null,                                   // ed25519 takes no separate digest
+      Buffer.from(canonicalJson(manifest), "utf8"),
+      key,
+      Buffer.from(String(sig), "base64"),
+    );
+    return good
+      ? { ok: true, verified: true, reason: "" }
+      : { ok: false, verified: false, reason: "bad_signature" };
+  } catch (e) {
+    /* A malformed key or signature is a refusal, never a pass. */
+    return { ok: false, verified: false, reason: "signature_error:" + (e.message || "unknown") };
+  }
+}
+
 function getSettings() {
   const defaults = {
     update_server_url: "",
@@ -446,11 +537,24 @@ async function checkForUpdates() {
     if (!data || !data.ok) {
       return { ok: false, error: data?.error || "server_error" };
     }
+
+    /* Check the signature before anything is stored, so a rejected
+       manifest never becomes the "latest" that a later apply reads back
+       out of UPDATE_STATE_FILE. */
+    const sigCheck = data.update ? verifyManifest(data.update) : { ok: true, verified: false, reason: "no_update" };
+    if (!sigCheck.ok) {
+      return { ok: false, error: "update_rejected:" + sigCheck.reason };
+    }
+
     // save state
     const state = {
       last_check: new Date().toISOString(),
       update_available: !!data.update_available,
       latest: data.update || null,
+      /* Recorded so the desk can say which it is. An unverified update is
+         not the same thing as a verified one and must not look like it. */
+      signature_verified: sigCheck.verified,
+      signature_note: sigCheck.reason,
     };
     writeSecure(UPDATE_STATE_FILE, state);
     saveSettings({ last_check: state.last_check, last_check_result: state });
@@ -461,7 +565,7 @@ async function checkForUpdates() {
   }
 }
 
-async function downloadUpdateFile(updateId, fileId, serverUrl) {
+async function downloadUpdateFile(updateId, fileId, serverUrl, expectedHash) {
   const url = String(serverUrl).replace(/\/+$/, "") + `/api/updates/file/${encodeURIComponent(updateId)}/${encodeURIComponent(fileId)}`;
   return new Promise((resolve, reject) => {
     try {
@@ -498,9 +602,26 @@ async function downloadUpdateFile(updateId, fileId, serverUrl) {
         res.on("end", () => {
           const buf = Buffer.concat(chunks);
           const filePath = res.headers["x-file-path"];
-          const fileHash = res.headers["x-file-hash"];
           const hash = crypto.createHash("sha256").update(buf).digest("hex");
-          if (fileHash && hash !== fileHash) {
+
+          /* The hash to measure against comes from the manifest, which is
+             signed, and NOT from this response.
+             
+             It used to be `res.headers["x-file-hash"]` - set by whoever
+             served the bytes, which made the comparison a formality: the
+             same party chose the content and the number it was checked
+             against. Worse, the test was `if (fileHash && ...)`, so simply
+             omitting the header skipped verification altogether.
+
+             expectedHash is passed in by the caller from the manifest entry.
+             When it is absent the download is refused rather than accepted:
+             an update whose own manifest does not say what a file should
+             hash to is not one to write over a running install. */
+          if (!expectedHash) {
+            reject(new Error("no_expected_hash_in_manifest"));
+            return;
+          }
+          if (hash !== String(expectedHash).toLowerCase()) {
             reject(new Error("hash_mismatch"));
             return;
           }
@@ -936,7 +1057,7 @@ async function applyUpdate(updateId, serverUrl, opts = {}) {
         ? fromArchive
         : kind === "github"
           ? await github.fetchFile(liveConfig(), f)
-          : await downloadUpdateFile(updateId, f.id, url);
+          : await downloadUpdateFile(updateId, f.id, url, f.hash);
       const targetPath = path.join(ROOT, dl.filePath);
       const safeRoot = path.resolve(ROOT);
       const safeTarget = path.resolve(targetPath);

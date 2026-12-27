@@ -22,7 +22,7 @@
   "engine": {
     "host": "127.0.0.1",
     "port": 18765,
-    "bind": "0.0.0.0",
+    "bind": "127.0.0.1",
     "heartbeat_seconds": 2,
     "tick_buffer": 5000,
     "candle_lookback": 1500
