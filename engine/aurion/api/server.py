@@ -969,6 +969,8 @@ async def telegram_admin_state(request: Request) -> dict[str, Any]:
             "token_origin": bot.token_origin(),
             "token_from_source": bot.source_token_set(),
             "source_path": secret.source_path_hint(),
+            "install_id": secret.install_id(),
+            "install_id_path": str(secret.INSTALL_ID_FILE),
             "uptime_seconds": bot.uptime(),
         }
     )

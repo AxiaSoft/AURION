@@ -99,4 +99,7 @@ data/engine-port.txt
 data/engine.token
 # The Telegram bot this install owns, if it has been given its own.
 data/telegram.token
+# This installation's name. Not a secret, but it is per-machine: a committed
+# one would arrive identical in every copy, which is the opposite of unique.
+data/install.id
 build.json

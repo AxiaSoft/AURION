@@ -327,6 +327,10 @@ def format_status(snap: dict[str, Any] | None, lang: str = "fa") -> str:
     version = snap.get("version") or get_version()
     lines = [
         f"🚀 AURION v{version}",
+        # Which desk is answering. A trader with two machines, or anyone on
+        # a shared bot, cannot tell otherwise - and support has nothing to
+        # ask for.
+        f"🖥 {secret.install_id()}",
         "━━━━━━━━━━━━━━━",
         t(lang, "engine_on") if snap.get("engine") == "online" or snap else t(lang, "engine_off"),
         t(lang, "mt5_on") if mt_live else t(lang, "mt5_off"),
@@ -554,13 +558,30 @@ class TelegramBot:
             "running": bool(self._task and not self._task.done()) and self.enabled(),
             "last_error": self._last_error,
             "pair_active": bool(self._pair_code and time.time() < self._pair_until),
+            # Who this desk is. Identifies, never authenticates - pairing
+            # does that. Safe to print in a chat; meant to be read aloud.
+            "install_id": secret.install_id(),
             "version": get_version(),
         }
 
     def make_pair_code(self) -> dict[str, Any]:
+        """A one-time code that ties a Telegram account to THIS desk.
+
+        The code is carried with the install id because, on a shared bot,
+        "I sent the code" is not the same question as "which machine did it
+        reach". Showing both lets the trader check the desk that answered is
+        the desk in front of them, and gives support something to ask for.
+        """
         self._pair_code = f"{secrets.randbelow(1_000_000):06d}"
         self._pair_until = time.time() + PAIR_TTL
-        return {"ok": True, "code": self._pair_code, "ttl": PAIR_TTL}
+        return {
+            "ok": True,
+            "code": self._pair_code,
+            "ttl": PAIR_TTL,
+            "install_id": secret.install_id(),
+            # What to type, so the desk and the guide cannot drift apart.
+            "send": f"/start {self._pair_code}",
+        }
 
     def _save(self, patch: dict[str, Any]) -> dict[str, Any]:
         current = self._cfg()
@@ -1107,7 +1128,12 @@ class TelegramBot:
             return
         from_user = msg.get("from") if isinstance(msg.get("from"), dict) else {}
         if self._try_pair(chat_id, text, from_user):
-            await self.send(chat_id, t(self.lang(), "paired") + "\n\n" + t(self.lang(), "help"), self._desk_keyboard())
+            # Name the desk in the confirmation. On a shared bot the code can
+            # only ever be redeemed by the install that issued it, but the
+            # person has no way to see that unless the reply says so - and a
+            # trader with two machines needs to know which one just answered.
+            paired = t(self.lang(), "paired") + f"\n{secret.install_id()}"
+            await self.send(chat_id, paired + "\n\n" + t(self.lang(), "help"), self._desk_keyboard())
             return
         if not self._authorized(chat_id):
             # Only answer a stranger while this desk is actually waiting to

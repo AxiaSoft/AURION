@@ -111,15 +111,37 @@ def shared_token() -> str:
     return _from_file()
 
 
+def env_token_scope() -> str:
+    """Is the token in the environment this install's, or the whole fleet's?
+
+    ``AURION_TELEGRAM_TOKEN`` is the recommended way to provision a bot,
+    because the credential then never touches a file that could be packaged
+    or copied. But it says nothing about **how many** desks were given that
+    same value, and the two cases need opposite handling: one bot per
+    install is safe, one bot across the fleet means every desk is competing
+    for everyone else's messages.
+
+    The default is ``shared``, because that is the deployment the variable
+    was introduced for and because guessing wrong in that direction only
+    turns protections on. Set ``AURION_TELEGRAM_TOKEN_SCOPE=install`` when
+    each desk genuinely has its own bot.
+    """
+    raw = (os.environ.get("AURION_TELEGRAM_TOKEN_SCOPE") or "").strip().lower()
+    return "install" if raw in {"install", "own", "private", "per-install"} else "shared"
+
+
 def is_shared() -> bool:
     """Is the bot we are about to talk to shared with other customers?
 
-    True only when the shared build token is what will actually be used -
-    an install with its own token, or one configured through the
-    environment, is not sharing anything and must not be warned about.
+    An install that put its own token in ``data/telegram.token`` chose that
+    file for itself, so it is never sharing. An environment token is taken
+    as fleet-wide unless the operator says otherwise - see
+    ``env_token_scope()``. The build token is shared by definition.
     """
-    if _from_env() or _from_install():
+    if _from_install():
         return False
+    if _from_env():
+        return env_token_scope() != "install"
     return bool(_from_file())
 
 
@@ -144,7 +166,9 @@ def token_origin() -> str:
     one is in use.
     """
     if _from_env():
-        return "env"
+        if env_token_scope() == "install":
+            return "env (this install only)"
+        return "env (shared with every install given this value)"
     if _from_install():
         return "file:data/telegram.token"
     if TOKEN_FILE.exists() and _from_file():
@@ -179,3 +203,67 @@ def resolve(config_token: Any = None) -> tuple[str, str]:
     if _looks_like_token(legacy):
         return legacy, "config:aurion.json"
     return "", ""
+
+
+# ---------------------------------------------------------------------------
+# Who this desk is
+# ---------------------------------------------------------------------------
+#
+# A short, stable, human-sayable name for THIS installation.
+#
+# Needed as soon as more than one desk shares a bot: a trader with two
+# machines, or a support conversation about "my desk", has nothing to point
+# at otherwise. It appears in the pairing message and in /status, so the
+# person reading Telegram can tell which machine answered.
+#
+# It is NOT a secret and must never be treated as one. It identifies, it does
+# not authenticate - pairing does that. Printing it in a chat is fine; it is
+# designed to be read aloud.
+#
+# Format: AUR-XXXX-XXXX from an unambiguous alphabet. 0/O, 1/I/L and 5/S are
+# left out, because this string gets read over the phone.
+INSTALL_ID_FILE = ROOT / "data" / "install.id"
+_ID_ALPHABET = "ABCDEFGHJKMNPQRTUVWXYZ2346789"
+_install_id_cache = ""
+
+
+def _format_install_id(raw: bytes) -> str:
+    chars = [_ID_ALPHABET[b % len(_ID_ALPHABET)] for b in raw[:8]]
+    return "AUR-" + "".join(chars[:4]) + "-" + "".join(chars[4:8])
+
+
+def install_id() -> str:
+    """This installation's name, created once and then never changed.
+
+    Lives in ``data/install.id`` for the same reason the bot token does:
+    ``data/`` is not packaged by ``stage.ps1`` and is fenced by the updater,
+    so the identity survives an update and is not cloned into every copy of
+    a build the way anything under ``config/`` would be.
+    """
+    global _install_id_cache
+    if _install_id_cache:
+        return _install_id_cache
+    env = (os.environ.get("AURION_INSTALL_ID") or "").strip()
+    if env:
+        _install_id_cache = env
+        return _install_id_cache
+    try:
+        existing = INSTALL_ID_FILE.read_text(encoding="utf-8").strip()
+        if existing:
+            _install_id_cache = existing
+            return _install_id_cache
+    except Exception:
+        pass
+    import secrets as _secrets
+
+    fresh = _format_install_id(_secrets.token_bytes(8))
+    try:
+        INSTALL_ID_FILE.parent.mkdir(parents=True, exist_ok=True)
+        INSTALL_ID_FILE.write_text(fresh + "\n", encoding="utf-8")
+    except Exception:
+        # Unwritable data folder. The id then lasts for this process only,
+        # which is worse than useless for support but harmless: nothing
+        # authenticates with it.
+        pass
+    _install_id_cache = fresh
+    return _install_id_cache
