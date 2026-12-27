@@ -505,15 +505,60 @@ class PropEngine:
                 return True, f"news blackout {title}"
         return False, ""
 
+    # Only the last twenty are ever read - see metrics() - but the list
+    # they are read from grew without end. /v1/prop/lock takes its
+    # reason from the request body and nothing in front of it says who
+    # is asking, so the list is append-on-demand from the network: a
+    # loop over that route is a memory leak with a trigger. Keeping a
+    # little more than is shown leaves room for anything that wants a
+    # longer tail later without making the bound meaningless.
+    VIOLATION_HISTORY = 200
+
+    # What a lock reason is allowed to be. Everything the engine locks
+    # itself for is a short code - "daily_target", "max_daily_loss" -
+    # which the desk translates; the reason is never shown as English.
+    # Free text only ever arrives from the request body, and it arrived
+    # with no ceiling and no filter, travelling from here into the
+    # violation list, the WebSocket, the PDF and the Excel export.
+    # Escaping at the sinks (see the desk's esc()) stops it being
+    # markup; it does not stop it being a megabyte, and it does not
+    # stop a newline from forging a second line in desk.log through the
+    # log.warning below.
+    LOCK_REASON_MAX = 120
+
+    @staticmethod
+    def _clean_reason(reason: Any) -> str:
+        """A lock reason, trimmed to something a desk can show.
+
+        Control characters go - a reason is one line by definition, and
+        a newline in it is a forged log entry. The cap is applied after
+        that, so padding with control characters cannot be used to push
+        the visible part past it. The codes the engine raises itself
+        pass through this untouched, which is the point: this changes
+        nothing about how a real violation reads.
+        """
+        text = str(reason or "")
+        # A removed control character becomes a space rather than
+        # nothing. Deleting it welds the words on either side together
+        # - "manual\nflatten" reads back as "manualflatten", which is a
+        # reason nobody wrote - and the collapse below tidies up after.
+        text = "".join(ch if ch.isprintable() else " " for ch in text)
+        text = " ".join(text.split())
+        if len(text) > PropEngine.LOCK_REASON_MAX:
+            text = text[: PropEngine.LOCK_REASON_MAX - 1] + "\u2026"
+        return text or "manual"
+
     def _record(self, code: str, message: str) -> None:
         item = {"ts": utc_iso(), "code": code, "message": message}
         self.violations.append(item)
+        if len(self.violations) > self.VIOLATION_HISTORY:
+            del self.violations[: -self.VIOLATION_HISTORY]
         log.warning("prop violation %s %s", code, message)
 
     def lock(self, reason: str) -> None:
         self.locked = True
-        self.lock_reason = reason
-        self._record("lock", reason)
+        self.lock_reason = self._clean_reason(reason)
+        self._record("lock", self.lock_reason)
 
     def unlock(self, account: dict[str, Any] | None = None) -> None:
         """Release the lock and give the desk a clean slate to trade from.

@@ -114,6 +114,26 @@ $NodeZipName = "node-$NodeVersion-win-x64.zip"
 $NodeZipUrl  = "https://nodejs.org/dist/$NodeVersion/$NodeZipName"
 $NodeSumsUrl = "https://nodejs.org/dist/$NodeVersion/SHASUMS256.txt"
 
+# The zip is checked against SHASUMS256.txt - which is fetched from the same
+# host, over the same connection, at the same moment. Whoever can serve a bad
+# zip can serve a matching checksum for it, so that check catches corruption
+# and nothing else. nodejs.org also publishes SHASUMS256.txt.sig, signed with
+# the Node release keys, and that signature is never looked at.
+#
+# Verifying the .sig properly would mean shipping the release keyring and a
+# GPG dependency to every build machine. Pinning the hash in this script does
+# the same job for a pinned version: the value travels with the source,
+# through code review and git history, instead of over the wire next to the
+# thing it is meant to vouch for.
+#
+# EMPTY ON PURPOSE - this value must be filled in by a human from a trusted
+# source, and must not be copied from a build machine's own download (that
+# would pin whatever was served, defeating the point). Get it from
+# https://nodejs.org/dist/v20.17.0/SHASUMS256.txt, cross-checked against the
+# .sig or a second network, then paste the node-v20.17.0-win-x64.zip line's
+# hash here. While it is empty the build still works and warns.
+$NodeZipSha256 = ""
+
 $WebViewName      = "MicrosoftEdgeWebview2Setup.exe"
 $WebViewUrl       = "https://go.microsoft.com/fwlink/p/?LinkId=2124703"
 $WebViewPublisher = "Microsoft Corporation"
@@ -238,6 +258,27 @@ if ($actual -ne $expected.ToUpperInvariant()) {
            "  Both it and SHASUMS256.txt were deleted. Run the build again to re-fetch them.")
 }
 Say "checksum verified against nodejs.org"
+
+# The pinned value is the authoritative one when it is present: it is checked
+# against the zip directly, and also against what SHASUMS256.txt claimed, so
+# a substituted checksum file is caught as well as a substituted zip.
+if ($NodeZipSha256) {
+    $pin = $NodeZipSha256.Trim().ToUpperInvariant()
+    if ($actual -ne $pin) {
+        Remove-Item -LiteralPath $zip -Force -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath $sumsPath -Force -ErrorAction SilentlyContinue
+        throw ("$NodeZipName does not match the hash pinned in this script.`n" +
+               "  pinned:   $pin`n" +
+               "  download: $actual`n" +
+               "  The download was deleted. Either nodejs.org served something " +
+               "else, or `$NodeZipSha256 is stale after a version bump.")
+    }
+    Say "matches the hash pinned in this script"
+} else {
+    Write-Warning ("`$NodeZipSha256 is not set in this script, so Node is only " +
+          "verified against a checksum file fetched from the same host as the " +
+          "zip. See the comment next to `$NodeZipSha256 for how to fill it in.")
+}
 
 # ---------------------------------------------------------------------------
 # WebView2

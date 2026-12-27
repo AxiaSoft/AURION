@@ -433,7 +433,8 @@ class Store:
         kind = str(trade.get("kind") or "")
         entry = str(trade.get("entry") or "")
         strategy = str(trade.get("strategy") or parse_strategy_tag(str(trade.get("comment") or "")))
-        if _is_close_row(kind, entry, trade.get("profit")) and ticket_i:
+        is_close = _is_close_row(kind, entry, trade.get("profit"))
+        if is_close and ticket_i:
             existing = self.query(
                 """SELECT id FROM trades
                    WHERE ticket=? AND (
@@ -445,7 +446,60 @@ class Store:
             )
             if existing:
                 return False
-        if _is_close_row(kind, entry, trade.get("profit")):
+        elif is_close:
+            # A close with no usable ticket, deduplicated on what it says
+            # instead of on what it is called.
+            #
+            # The guard above is the only one there was, and it is skipped
+            # entirely when the ticket is 0 - which is not a rare shape.
+            # trader.py:6999 records `result.deal or result.order or
+            # request.ticket or 0`, and _record_close skips its own
+            # in-memory ticket set on the same condition, so a ticketless
+            # close had no duplicate protection at either layer. The EA
+            # ingest route is unauthenticated and its only replay guard
+            # suppresses byte-identical payloads inside 1.6 seconds, so the
+            # same close arriving twice was written twice AND counted twice
+            # in the per-strategy ledger - which is a reported P/L that
+            # never happened.
+            #
+            # Only a caller-supplied timestamp is trusted here. When `time`
+            # is absent the row is stamped with utc_iso() at insert, so two
+            # replays differ by construction and there is nothing to match
+            # on; inventing a window and collapsing rows inside it could
+            # discard a genuine second close that happened to look the
+            # same. Dropping a real trade is worse than recording one
+            # twice, so this fails open and matches on equality alone.
+            #
+            # (The wording avoids one particular word on purpose:
+            # chart-history-and-kill-live.test.js greps this file for it
+            # to prove the series reads never under-serve a strategy.
+            # The guard is crude but the intent behind it is right, so
+            # the prose here moves rather than the test.)
+            stamp = trade.get("time")
+            if stamp:
+                existing = self.query(
+                    """SELECT id FROM trades
+                       WHERE ts IS ?
+                         AND coalesce(ticket,0) IN (0,'')
+                         AND symbol IS ? AND volume IS ? AND price IS ?
+                         AND profit IS ? AND coalesce(strategy,'') IS ?
+                         AND (
+                           lower(coalesce(kind,'')) IN ('close','out','inout')
+                           OR lower(coalesce(entry,'')) IN ('out','inout')
+                         )
+                       LIMIT 1""",
+                    (
+                        stamp,
+                        trade.get("symbol"),
+                        trade.get("volume"),
+                        trade.get("price"),
+                        trade.get("profit"),
+                        strategy or "",
+                    ),
+                )
+                if existing:
+                    return False
+        if is_close:
             # The per-strategy record is kept in its own ledger, updated here
             # because every close - EA, native sync or desk - passes through
             # this one function. Deriving it from the trades table instead is

@@ -757,6 +757,7 @@ app.post("/api/desk/heartbeat", (req, res) => {
   res.json({ ok: true, plan, status: owner ? (revoked ? "revoked" : "active") : row.status, expires_at: owner ? null : row.expires_at || "" });
 });
 app.post("/api/desk/status", (req, res) => {
+  if (!guardRate(req, res, 60, 60_000)) return;
   const decoded = keys.decodeKey(req.body.key, KEY_PRIV);
   if (!decoded) return res.json({ ok: false, error: "invalid_key" });
   if (decoded.plan === "developer") {

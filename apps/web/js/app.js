@@ -4813,7 +4813,12 @@ function renderRobotLogs(filter = "") {
   if (!rows.length) return `<div class="l-info">${I18N.t("terminal.robot_empty")}</div>`;
   return rows.map((l) => {
     const msg = l.message || (l.lang_key && I18N.t(l.lang_key)) || "";
-    return `<div class="l-${l.level || "info"}"><span class="ts">${l.ts || ""}</span>${esc(msg)}</div>`;
+    // esc() on the level and the timestamp too. Both are machine-made
+    // today - levelname from Python's logging and utc_iso() - so this
+    // closes no hole that is open; it removes a trap. The message beside
+    // them was escaped and these were not, which is exactly the kind of
+    // asymmetry that turns one new log source into an injection.
+    return `<div class="l-${esc(l.level || "info")}"><span class="ts">${esc(l.ts || "")}</span>${esc(msg)}</div>`;
   }).join("");
 }
 function robotPanelBox() {
@@ -10683,7 +10688,7 @@ function propStatusHtml() {
       <p class="pr-state ${!on ? "is-off" : p.locked ? "is-locked" : "is-ok"}" id="risk-state">${
         !on ? I18N.t("risk.prop_off") : (p.locked ? I18N.t("status.safe_mode") : I18N.t("status.prop_ok"))
       }</p>
-      <p class="sub" id="risk-lock">${p.lock_reason || ""}</p>
+      <p class="sub" id="risk-lock">${esc(p.lock_reason || "")}</p>
 
       <div class="pr-meters">
         ${propMeter("command.daily_pl", p.daily_pl_pct, pr.max_daily_loss_pct, "risk-dpl")}
@@ -13692,7 +13697,7 @@ function table(rows, keys, closable) {
      is the whole of the information. */
   const label = (k) => (I18N.t("table." + k) !== "table." + k ? I18N.t("table." + k) : k);
   const head = keys.map((k) => `<th scope="col">${label(k)}</th>`).join("");
-  const body = rows.map((r) => `<tr data-ticket="${r.ticket || ""}">${keys.map((k) => {
+  const body = rows.map((r) => `<tr data-ticket="${esc(r.ticket || "")}">${keys.map((k) => {
     const v = k === "profit_pct" ? posProfitPct(r) : r[k];
     // Every money column is signed, not just profit. A swap of -4.10 shown
     // in the same colour as a profit of 4.10 is a column the eye skips.
@@ -13706,8 +13711,8 @@ function table(rows, keys, closable) {
        updates cells with textContent on every tick - which would wipe
        a real label out of the DOM and leave the first paint looking
        correct and every one after it wrong. */
-    return `<td class="mono ${c}" data-k="${k}" data-label="${esc(label(k))}">${text}</td>`;
-  }).join("")}${closable ? `<td class="c-act"><button class="btn tiny ghost" type="button" data-close="${r.ticket}">${I18N.t("exec.close")}</button></td>` : ""}</tr>`).join("");
+    return `<td class="mono ${c}" data-k="${k}" data-label="${esc(label(k))}">${esc(text)}</td>`;
+  }).join("")}${closable ? `<td class="c-act"><button class="btn tiny ghost" type="button" data-close="${esc(r.ticket)}">${I18N.t("exec.close")}</button></td>` : ""}</tr>`).join("");
   // A colgroup, so the CSS can fix the column widths. Without declared
   // widths a fixed-layout table divides itself evenly, and with no fixed
   // layout at all the columns re-measure on every price tick and the row
@@ -13851,7 +13856,9 @@ function renderLogs(filter = "") {
   const q = filter.toLowerCase();
   return (S.logs || []).filter((l) => JSON.stringify(l).toLowerCase().includes(q)).slice(-400).map((l) => {
     const msg = l.message || (l.lang_key && I18N.t(l.lang_key)) || "";
-    return `<div class="l-${l.level||"info"}"><span class="ts">${l.ts || ""}</span>${esc(msg)}</div>`;
+    // See renderRobotLogs: escaped for the same reason, which is that
+    // the next person to add a log source should not have to notice.
+    return `<div class="l-${esc(l.level||"info")}"><span class="ts">${esc(l.ts || "")}</span>${esc(msg)}</div>`;
   }).join("");
 }
 function esc(s) { return String(s).replace(/[&<>"]/g, (c) => ({ "&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;" }[c])); }

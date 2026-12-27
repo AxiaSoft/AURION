@@ -85,7 +85,22 @@ app.use((req, res, next) => {
   next();
 });
 
-app.use(express.json({ limit: "10mb" }));
+// The global parser runs before any route-level one, and a body it has
+// already parsed is skipped downstream. So the `limit: "5mb"` written on
+// /api/updates/check was dead code: the real ceiling for every route on this
+// server, admin and public alike, was this 10mb — and the public check route
+// is unauthenticated, so anyone could make the process buffer and parse 10MB
+// of JSON per request.
+//
+// 10mb was never needed. The admin JSON routes carry small metadata objects
+// and file uploads go through multer, not through here. 256kb covers them
+// with room to spare. /api/updates/check is excluded so that its own 5mb
+// parser is the one that actually applies to it — the one place a genuinely
+// large body (an installed-file manifest) is legitimate.
+app.use((req, res, next) => {
+  if (req.path === "/api/updates/check") return next();
+  return express.json({ limit: "256kb" })(req, res, next);
+});
 
 // CORS - only allow dashboard origin (configurable)
 const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGINS || "http://127.0.0.1:8080,http://localhost:8080,app://aurion").split(",").map(s=>s.trim()).filter(Boolean);
@@ -106,7 +121,82 @@ function safeEqual(a, b) {
   return crypto.timingSafeEqual(ba, bb);
 }
 
+// ---------------------------------------------------------------------------
+// Rate limiting.
+//
+// This server had none of any kind. Every public route was unlimited: the
+// update feed could be scraped flat out, `/api/updates/file/...` streams
+// release binaries to anyone who asks, and `/api/updates/check` accepts a
+// JSON body on every call. The admin routes were protected by a token but
+// not by a limit, so the token itself could be guessed at line speed.
+//
+// Deliberately dependency-free. Adding `express-rate-limit` means editing
+// this service's manifest and lockfile, and the whole point of F-274 was
+// that installs pull dependencies; a counter in a Map is maybe forty lines
+// and carries no supply chain. The trade-off is that the counters are
+// per-process and in memory: they reset on restart and do not add up across
+// instances behind a load balancer. That is the right shape for abuse
+// control, and it is NOT a substitute for authentication anywhere.
+//
+// Unlike the desk, this server plausibly does sit behind a reverse proxy, so
+// the forwarded header is honoured when TRUST_PROXY=1 and ignored otherwise.
+// Ignoring it with a proxy in front would put every client in one bucket and
+// lock them all out together; trusting it without one lets any caller mint a
+// fresh bucket per request, which is exactly the bypass found in the desk
+// backend (F-260).
+const TRUST_PROXY = String(process.env.TRUST_PROXY || "").trim() === "1";
+
+function clientIp(req) {
+  if (TRUST_PROXY) {
+    const xf = req.headers && (req.headers["x-forwarded-for"] || req.headers["x-real-ip"]);
+    if (xf) return String(xf).split(",")[0].trim();
+  }
+  return (req.socket && req.socket.remoteAddress) || "";
+}
+
+const rateHits = new Map();
+
+// Unbounded growth here would be a denial of service in its own right: one
+// caller per forged address would add a Map entry for ever. Sweep whenever
+// the Map gets large, dropping only windows that are already expired.
+function sweepRate(now) {
+  if (rateHits.size < 10000) return;
+  for (const [key, hits] of rateHits) {
+    const live = hits.filter((t) => now - t < 3600000);
+    if (live.length) rateHits.set(key, live);
+    else rateHits.delete(key);
+  }
+}
+
+/**
+ * Allow `limit` requests per `windowMs` per caller per route.
+ * Answers 429 and returns false when the caller is over.
+ */
+function rateLimit(limit, windowMs) {
+  return function (req, res, next) {
+    const now = Date.now();
+    sweepRate(now);
+    const key = clientIp(req) + ":" + req.path;
+    const hits = (rateHits.get(key) || []).filter((t) => now - t < windowMs);
+    hits.push(now);
+    rateHits.set(key, hits);
+    if (hits.length > limit) {
+      res.setHeader("Retry-After", String(Math.ceil(windowMs / 1000)));
+      return res.status(429).json({ ok: false, error: "too_many_requests" });
+    }
+    return next();
+  };
+}
+
+const adminThrottle = rateLimit(20, 60_000);
+
 function requireAdmin(req, res, next) {
+  // A bearer token with no attempt limit can be brute-forced at line speed.
+  // Throttle before the comparison so a wrong token costs the caller time.
+  return adminThrottle(req, res, () => requireAdminChecked(req, res, next));
+}
+
+function requireAdminChecked(req, res, next) {
   if (!ADMIN_TOKEN) {
     if (process.env.NODE_ENV === "production") {
       return res.status(500).json({ ok: false, error: "admin_not_configured" });
@@ -137,9 +227,21 @@ ensureSecureDir(path.join(DATA_DIR, "tmp"));
 
 // Helper: sanitize file path to prevent traversal
 function sanitizeFilePath(p) {
-  let clean = String(p).replace(/\\/g, "/").replace(/\.\./g, "").replace(/^\/+/, "");
-  // only allow alphanumeric, -, _, /, .
-  clean = clean.replace(/[^a-zA-Z0-9_\-./]/g, "");
+  // Character filter FIRST. It used to run last, which meant it could put
+  // back the very thing the stripper had just removed: ".." is not present
+  // in "a/. ./b", so the strip pass left it alone, and then deleting the
+  // space produced "a/../b". A NUL byte did the same. Dropping the illegal
+  // characters before looking for "<dot><dot>" is the only order in which
+  // the search sees the string the caller will actually get.
+  let clean = String(p).replace(/\\/g, "/").replace(/[^a-zA-Z0-9_\-./]/g, "");
+  // And strip to a fixed point, because one pass is not enough either:
+  // "....//" collapses to ".." under a single non-recursive replace.
+  let previous;
+  do {
+    previous = clean;
+    clean = clean.replace(/\.\./g, "");
+  } while (clean !== previous);
+  clean = clean.replace(/^\/+/, "");
   if (clean.length > 500) clean = clean.slice(0, 500);
   return clean;
 }
@@ -150,7 +252,7 @@ function computeHash(buffer) {
 
 // PUBLIC API - dashboard checks this
 // GET /api/updates/latest - returns latest PUBLISHED update only
-app.get("/api/updates/latest", async (req, res) => {
+app.get("/api/updates/latest", rateLimit(60, 60_000), async (req, res) => {
   try {
     const all = await store.list("updates", 1000);
     // only published, sorted by version desc or updated_at desc
@@ -186,7 +288,7 @@ app.get("/api/updates/latest", async (req, res) => {
 });
 
 // GET /api/updates/check - dashboard sends its file manifest to check diff
-app.post("/api/updates/check", express.json({ limit: "5mb" }), async (req, res) => {
+app.post("/api/updates/check", rateLimit(30, 60_000), express.json({ limit: "5mb" }), async (req, res) => {
   try {
     const { current_version, files } = req.body || {};
     // files = [{ path, hash }]
@@ -242,7 +344,7 @@ app.post("/api/updates/check", express.json({ limit: "5mb" }), async (req, res) 
 });
 
 // GET /api/updates/file/:updateId/:fileId - download file (only if update published)
-app.get("/api/updates/file/:updateId/:fileId", async (req, res) => {
+app.get("/api/updates/file/:updateId/:fileId", rateLimit(120, 60_000), async (req, res) => {
   try {
     const updateId = String(req.params.updateId || "").replace(/[^a-zA-Z0-9_\-]/g, "").slice(0,128);
     const fileId = String(req.params.fileId || "").replace(/[^a-zA-Z0-9_\-]/g, "").slice(0,128);

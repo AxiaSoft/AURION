@@ -940,7 +940,18 @@ async function applyUpdate(updateId, serverUrl, opts = {}) {
       const targetPath = path.join(ROOT, dl.filePath);
       const safeRoot = path.resolve(ROOT);
       const safeTarget = path.resolve(targetPath);
-      if (!safeTarget.startsWith(safeRoot)) {
+      /* A prefix test is not a containment test. `startsWith` accepts
+         any SIBLING whose name begins with the root's - an update for
+         "../AURION-evil/x" resolves outside the tree and still passes,
+         because the string does start with the root's string. The path
+         relative to the root is the question actually being asked: it
+         is empty for the root itself, starts with ".." for anything
+         above it, and is absolute when the two live on different
+         Windows volumes. The file path here is handed over by the
+         update server, so this is the boundary that keeps a server
+         that has been lied to from writing anywhere on the disk. */
+      const rel = path.relative(safeRoot, safeTarget);
+      if (!rel || rel === ".." || rel.startsWith(".." + path.sep) || path.isAbsolute(rel)) {
         throw new Error("path_traversal_blocked: " + dl.filePath);
       }
       // backup old file if exists

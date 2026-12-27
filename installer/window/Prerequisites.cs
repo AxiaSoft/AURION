@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography.X509Certificates;
 using System.Text.RegularExpressions;
 
@@ -1455,9 +1456,42 @@ internal static class Prerequisites
             // the one build that has no other way to obtain pip. A build that
             // bundled the file - which is every release build, see
             // fetch-vendor.ps1 - never reaches this.
+            // This downloads a Python script and then executes it on the
+            // customer's machine. The only check it ever had was a length
+            // test, which rejects an error page and nothing else: any file
+            // over 100 kB was run as-is.
+            //
+            // It cannot be fixed the way the Node zip and the installers are.
+            // bootstrap.pypa.io publishes no checksum file for get-pip.py and
+            // the script is rolling - it changes without a version bump - so
+            // there is nothing stable to pin and nothing signed to verify.
+            //
+            // What makes that acceptable is that no release build reaches
+            // here: fetch-vendor.ps1 bundles get-pip.py, and the bundled copy
+            // is taken above. Only a build made without the vendor step has
+            // an empty Bundled() result. So rather than keep an unverifiable
+            // remote-execute on a path customers can hit, it now requires the
+            // person doing the build to ask for it explicitly. A customer who
+            // somehow lands here gets the repair instruction instead, which is
+            // the correct answer for them anyway.
+            var allowUnverified =
+                string.Equals(
+                    Environment.GetEnvironmentVariable("AURION_ALLOW_UNVERIFIED_GETPIP"),
+                    "1", StringComparison.Ordinal);
+            if (!allowUnverified)
+            {
+                throw new InvalidOperationException(
+                    "This build does not bundle get-pip.py, and get-pip.py cannot be " +
+                    "verified after download - bootstrap.pypa.io publishes no checksum " +
+                    "or signature for it. Downloading and running it unchecked is not " +
+                    "done on a customer's machine. Repair AURION from Settings > Apps to " +
+                    "restore the runtime it ships with. To bootstrap pip anyway on a " +
+                    "development machine, set AURION_ALLOW_UNVERIFIED_GETPIP=1.");
+            }
+
             getPip = Path.Combine(Path.GetTempPath(), "AURION-setup", GetPipName);
             Directory.CreateDirectory(Path.GetDirectoryName(getPip)!);
-            say.Report("Downloading get-pip.py from bootstrap.pypa.io…");
+            say.Report("Downloading get-pip.py from bootstrap.pypa.io (UNVERIFIED - opt-in)…");
             var bytes = await Http.GetByteArrayAsync("https://bootstrap.pypa.io/get-pip.py", ct);
             if (bytes.Length < 100_000)
             {
@@ -1745,8 +1779,141 @@ internal static class Prerequisites
     /// ships a patch; a publisher check keeps being true, and is the same
     /// question Windows itself asks before it runs the thing.
     /// </summary>
+    // --- Authenticode verification -----------------------------------
+    //
+    // CreateFromSignedFile does NOT verify anything. It reads the
+    // certificate out of the PE's security directory and hands it back:
+    // it does not hash the file, does not check that the signature covers
+    // the bytes, does not build a chain and does not consult revocation.
+    // So the old check here answered "what does this file CLAIM", and a
+    // binary carrying a copied certificate blob - or a genuine signed
+    // installer modified after signing - passed it while being whatever
+    // the attacker wanted. That gate stood in front of running
+    // python-3.12.7-amd64.exe and the WebView2 bootstrapper on the
+    // trader's machine.
+    //
+    // WinVerifyTrust is the call Windows itself makes. It is the only way
+    // to ask the question the old doc comment claimed to be asking.
+
+    private static readonly Guid WINTRUST_ACTION_GENERIC_VERIFY_V2 =
+        new("00AAC56B-CD44-11d0-8CC2-00C04FC295EE");
+
+    private const uint WTD_UI_NONE = 2;
+    private const uint WTD_REVOKE_NONE = 0;
+    private const uint WTD_CHOICE_FILE = 1;
+    private const uint WTD_STATEACTION_VERIFY = 1;
+    private const uint WTD_STATEACTION_CLOSE = 2;
+    private const uint WTD_SAFER_FLAG = 0x100;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct WINTRUST_FILE_INFO
+    {
+        public uint cbStruct;
+        [MarshalAs(UnmanagedType.LPWStr)] public string pcwszFilePath;
+        public IntPtr hFile;
+        public IntPtr pgKnownSubject;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct WINTRUST_DATA
+    {
+        public uint cbStruct;
+        public IntPtr pPolicyCallbackData;
+        public IntPtr pSIPClientData;
+        public uint dwUIChoice;
+        public uint fdwRevocationChecks;
+        public uint dwUnionChoice;
+        public IntPtr pUnion;
+        public uint dwStateAction;
+        public IntPtr hWVTStateData;
+        public IntPtr pwszURLReference;
+        public uint dwProvFlags;
+        public uint dwUIContext;
+        public IntPtr pSignatureSettings;
+    }
+
+    [DllImport("wintrust.dll", ExactSpelling = true, CharSet = CharSet.Unicode)]
+    private static extern int WinVerifyTrust(
+        IntPtr hwnd,
+        [MarshalAs(UnmanagedType.LPStruct)] Guid pgActionID,
+        IntPtr pWVTData);
+
+    /// <summary>
+    /// Does Windows itself trust this file's Authenticode signature?
+    ///
+    /// Revocation is deliberately NOT checked (WTD_REVOKE_NONE). This runs
+    /// during setup on machines that may have no route to a CRL/OCSP
+    /// responder, and a revocation lookup that times out would fail an
+    /// install for a reason that has nothing to do with the file. The hash
+    /// and the chain are still verified, which is what stops a tampered or
+    /// forged binary.
+    /// </summary>
+    private static bool TrustedByWindows(string path)
+    {
+        var file = new WINTRUST_FILE_INFO
+        {
+            cbStruct = (uint)Marshal.SizeOf<WINTRUST_FILE_INFO>(),
+            pcwszFilePath = path,
+            hFile = IntPtr.Zero,
+            pgKnownSubject = IntPtr.Zero,
+        };
+        var filePtr = Marshal.AllocHGlobal(Marshal.SizeOf<WINTRUST_FILE_INFO>());
+        var dataPtr = IntPtr.Zero;
+        try
+        {
+            Marshal.StructureToPtr(file, filePtr, false);
+            var data = new WINTRUST_DATA
+            {
+                cbStruct = (uint)Marshal.SizeOf<WINTRUST_DATA>(),
+                dwUIChoice = WTD_UI_NONE,
+                fdwRevocationChecks = WTD_REVOKE_NONE,
+                dwUnionChoice = WTD_CHOICE_FILE,
+                pUnion = filePtr,
+                dwStateAction = WTD_STATEACTION_VERIFY,
+                dwProvFlags = WTD_SAFER_FLAG,
+            };
+            dataPtr = Marshal.AllocHGlobal(Marshal.SizeOf<WINTRUST_DATA>());
+            Marshal.StructureToPtr(data, dataPtr, false);
+
+            var result = WinVerifyTrust(IntPtr.Zero, WINTRUST_ACTION_GENERIC_VERIFY_V2, dataPtr);
+
+            // The state handle has to be released whatever the verdict,
+            // or every checked file leaks one for the life of the process.
+            var close = Marshal.PtrToStructure<WINTRUST_DATA>(dataPtr);
+            close.dwStateAction = WTD_STATEACTION_CLOSE;
+            Marshal.StructureToPtr(close, dataPtr, false);
+            WinVerifyTrust(IntPtr.Zero, WINTRUST_ACTION_GENERIC_VERIFY_V2, dataPtr);
+
+            return result == 0;
+        }
+        catch
+        {
+            // wintrust unavailable or the call blew up: refuse, never allow.
+            return false;
+        }
+        finally
+        {
+            if (dataPtr != IntPtr.Zero) Marshal.FreeHGlobal(dataPtr);
+            Marshal.FreeHGlobal(filePtr);
+        }
+    }
+
+    /// <summary>
+    /// Is this file Authenticode-signed, genuinely, by who we expect?
+    ///
+    /// Two questions, and both have to be answered. WinVerifyTrust says
+    /// the signature is real and covers these exact bytes; the subject
+    /// check says it is the publisher we wanted rather than merely some
+    /// publisher Windows happens to trust - without it, any validly
+    /// signed binary on earth would pass.
+    ///
+    /// Checked instead of a pinned hash on purpose. A hash pins one exact
+    /// build and quietly starts rejecting the genuine file the day the
+    /// vendor ships a patch; a publisher check keeps being true.
+    /// </summary>
     private static bool SignedBy(string path, string publisher)
     {
+        if (!TrustedByWindows(path)) return false;
         try
         {
             using var cert = new X509Certificate2(X509Certificate.CreateFromSignedFile(path));

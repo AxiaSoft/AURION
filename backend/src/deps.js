@@ -205,7 +205,22 @@ function ensure(applied) {
       results.push({ what: "desk packages", ok: true, skipped: true, detail: "nothing missing" });
       ledger.backend_package = pkgDigest;
     } else {
-      const r = run(findNpm(), ["install", "--omit=dev", "--no-audit", "--no-fund"], {
+      /* --ignore-scripts, because this install is driven by an update.
+         backend/package.json became a shippable file (see INCLUDE_FILES
+         in github-update.js), so the manifest that reaches a desk now
+         decides what npm fetches here. The update-server manifest is
+         unsigned (F-246) and the desk still trusts an x-file-hash header
+         it is handed, so "whoever can influence an update" is a wider
+         set than "whoever owns the release" - and without this flag a
+         dependency's preinstall/postinstall would run as the trader,
+         turning a content compromise straight into code execution.
+
+         Nothing legitimate is lost: all six dependencies are pure
+         JavaScript and pinned to exact versions, so none of them has a
+         build step to skip. If a native package is ever added, this is
+         the line that has to be revisited deliberately rather than
+         discovered. */
+      const r = run(findNpm(), ["install", "--omit=dev", "--no-audit", "--no-fund", "--ignore-scripts"], {
         cwd: BACKEND_DIR, timeout: NPM_TIMEOUT_MS,
       });
       results.push({ what: "desk packages", ...r, missing });

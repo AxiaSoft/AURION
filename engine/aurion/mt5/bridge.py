@@ -446,6 +446,62 @@ class MT5Bridge:
 
     # ---- contract specification ------------------------------------------
 
+    #: The most contract specs worth keeping. A broker's full symbol list
+    #: runs to a couple of thousand; this is well clear of any real book
+    #: and still a bound. See _trim_specs() for why there is one at all.
+    SPECS_MAX = 4096
+
+    def _protected_symbols(self) -> set[str]:
+        """Normalised names that must never be evicted from ``_specs``.
+
+        Anything the desk or the trader could ask to price right now:
+        every chart that has been seen, every open position, every
+        resting order, and every symbol carrying a tick. Dropping a spec
+        for one of these makes ``symbol_spec()`` come back empty, which
+        lands in ``_no_spec()`` and refuses a real trade - so the cap is
+        only ever allowed to take names nothing is using.
+        """
+        keep: set[str] = set()
+        for agent in self.agents.values():
+            if agent.symbol:
+                keep.add(self._norm_sym(agent.symbol))
+        for row in list(self.positions) + list(self.orders):
+            name = getattr(row, "symbol", "")
+            if name:
+                keep.add(self._norm_sym(name))
+        for name in self.ticks:
+            if name:
+                keep.add(self._norm_sym(name))
+        keep.discard("")
+        return keep
+
+    def _trim_specs(self) -> None:
+        """Hold ``_specs`` to SPECS_MAX, oldest unused entry first.
+
+        ``remember_spec`` is reachable from the EA ingest route, which
+        asks for no credential and whose only replay guard suppresses
+        byte-identical payloads inside 1.6 s. The symbol is used directly
+        as the key, so without a bound a stranger can make this dict grow
+        for as long as the process lives - and ``snapshot_full`` and the
+        desk's money state republish what is in it, so the cost is paid
+        again on every snapshot rather than once.
+
+        Insertion order is the eviction order and ``remember_spec`` moves
+        a name to the end each time it is seen, so what goes is whatever
+        has been quiet longest. Protected names are skipped entirely; if
+        everything is protected the dict is simply allowed to be large,
+        because refusing to price a live symbol is worse than holding it.
+        """
+        if len(self._specs) <= self.SPECS_MAX:
+            return
+        protected = self._protected_symbols()
+        for name in list(self._specs):
+            if len(self._specs) <= self.SPECS_MAX:
+                break
+            if name in protected:
+                continue
+            del self._specs[name]
+
     def remember_spec(self, symbol: str, spec: dict[str, Any] | None) -> None:
         """Keep what a source said about a symbol, if it said anything."""
         name = self._norm_sym(symbol)
@@ -455,7 +511,12 @@ class MT5Bridge:
         if not clean:
             return
         clean["symbol"] = str(symbol)
-        self._specs[name] = {**self._specs.get(name, {}), **clean}
+        merged = {**self._specs.pop(name, {}), **clean}
+        # Re-inserted rather than updated in place: the dict's own order is
+        # what _trim_specs evicts by, so a symbol that is still being talked
+        # about has to move back to the end.
+        self._specs[name] = merged
+        self._trim_specs()
 
     def known_symbols(self) -> list[str]:
         """Every symbol a contract spec has been seen for.
@@ -1031,6 +1092,7 @@ class MT5Bridge:
             )
             self.agents[cid] = agent
             created = True
+            self._trim_agents()
         else:
             agent.status = "online"
             agent.last_seen = utc_iso()
@@ -1050,6 +1112,39 @@ class MT5Bridge:
             await self.emit("agents", {"items": [a.to_dict() for a in self.online_agents()]})
             await self.emit("status", self.snapshot_status)
         return agent
+
+    #: The most charts worth tracking at once. A trader runs a handful;
+    #: a platform full of them is a few dozen. Same reasoning as
+    #: SPECS_MAX, and the same untrusted source: chart_id comes straight
+    #: off the message.
+    AGENTS_MAX = 512
+
+    def _trim_agents(self) -> None:
+        """Hold ``self.agents`` to AGENTS_MAX, stalest chart first.
+
+        ``chart_id`` is attacker-chosen on the ingest route, and every
+        new one allocates an agent that ``snapshot_full`` then serialises
+        into each snapshot the desk receives.
+
+        A chart with a fresh heartbeat is never dropped, whatever the
+        pressure: it is a real terminal and losing it would blank a live
+        card. Only charts that have gone quiet are candidates, oldest
+        beat first.
+        """
+        if len(self.agents) <= self.AGENTS_MAX:
+            return
+        stale = [
+            cid for cid in self.agents
+            if not self._fresh_beat(int(cid))
+        ]
+        stale.sort(key=lambda cid: float(self._agent_beat.get(int(cid), 0.0) or 0.0))
+        for cid in stale:
+            if len(self.agents) <= self.AGENTS_MAX:
+                break
+            self.agents.pop(cid, None)
+            self._agent_beat.pop(cid, None)
+            self._http_seen.pop(cid, None)
+            self._agent_owner.pop(cid, None)
 
     @staticmethod
     def _merged_candle(held: Candle, fresh: Candle) -> Candle:

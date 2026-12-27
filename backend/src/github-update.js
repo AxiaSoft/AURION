@@ -916,6 +916,20 @@ function download(src, url, timeoutMs, hops = 0, onBytes = null) {
   });
 }
 
+/* A cap on the download is not a cap on what the download expands into.
+   MAX_ARCHIVE bounds the compressed bytes only, and deflate routinely
+   carries a thousand to one: measured here, a 408 KB archive unpacked to
+   419 MB and took 818 MB of resident memory. At the 60 MB ceiling the same
+   ratio reaches tens of gigabytes, so the transfer limit alone lets a
+   single archive end the backend process.
+
+   Two ceilings, because the declared size is itself input. Each entry is
+   held to MAX_BLOB - the limit the per-file path already applies, so no
+   file that could be installed through the blobs API is refused here - and
+   the whole tree to MAX_UNPACKED, which is comfortably above the real one
+   (about 10 MB) and far below anything that threatens the process. */
+const MAX_UNPACKED = 256 * 1024 * 1024;
+
 /**
  * Read a zip into path -> bytes.
  *
@@ -945,11 +959,13 @@ function readZip(buf) {
     start = Number(buf.readBigUInt64LE(z64 + 48));
   }
   const out = new Map();
+  let unpacked = 0;
   let off = start;
   for (let i = 0; i < count; i++) {
     if (off + 46 > buf.length || buf.readUInt32LE(off) !== 0x02014b50) throw new Error("bad_archive");
     const method = buf.readUInt16LE(off + 10);
     const csize = buf.readUInt32LE(off + 20);
+    const usize = buf.readUInt32LE(off + 24);
     const nlen = buf.readUInt16LE(off + 28);
     const elen = buf.readUInt16LE(off + 30);
     const clen = buf.readUInt16LE(off + 32);
@@ -961,9 +977,35 @@ function readZip(buf) {
     const dataAt = lho + 30 + buf.readUInt16LE(lho + 26) + buf.readUInt16LE(lho + 28);
     if (dataAt + csize > buf.length) throw new Error("bad_archive");
     const raw = buf.subarray(dataAt, dataAt + csize);
-    if (method === 0) out.set(name, Buffer.from(raw));
-    else if (method === 8) out.set(name, zlib.inflateRawSync(raw));
-    else throw new Error("bad_archive");
+    /* Refused on what it says before anything is spent decompressing it,
+       and then again on what it actually produced, because an entry that
+       understates its size in the directory is exactly the shape this is
+       defending against. maxOutputLength stops inflate mid-stream rather
+       than after the memory has already been taken. */
+    if (usize > MAX_BLOB) throw new Error("archive_entry_too_large");
+    const room = MAX_UNPACKED - unpacked;
+    if (room <= 0) throw new Error("archive_unpacks_too_large");
+    let bytes;
+    if (method === 0) bytes = Buffer.from(raw);
+    else if (method === 8) {
+      /* Which ceiling was hit decides what the operator is told: one
+         oversized file is a different problem from a tree that is too
+         big overall, and "entry too large" about a 2 MB file would send
+         whoever reads the log looking for the wrong thing. */
+      const cap = Math.min(MAX_BLOB, room);
+      try {
+        bytes = zlib.inflateRawSync(raw, { maxOutputLength: cap });
+      } catch (e) {
+        if (e && (e.code === "ERR_BUFFER_TOO_LARGE" || /maxOutputLength|too large/i.test(e.message || ""))) {
+          throw new Error(cap < MAX_BLOB ? "archive_unpacks_too_large" : "archive_entry_too_large");
+        }
+        throw new Error("bad_archive");
+      }
+    } else throw new Error("bad_archive");
+    if (bytes.length > MAX_BLOB) throw new Error("archive_entry_too_large");
+    unpacked += bytes.length;
+    if (unpacked > MAX_UNPACKED) throw new Error("archive_unpacks_too_large");
+    out.set(name, bytes);
   }
   return out;
 }

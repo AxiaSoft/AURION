@@ -35,10 +35,30 @@ function nowIso() {
   return new Date().toISOString();
 }
 
+// x-forwarded-for and x-real-ip are just request headers: anyone talking to
+// the desk can put anything in them. Trusting them unconditionally made every
+// per-IP rate limit in the product free to bypass — a caller that rotates the
+// header gets a fresh bucket on every attempt. Measured against this build:
+// 300 requests with rotating x-forwarded-for produced 0 rate-limited replies,
+// while 100 from one fixed IP produced 41.
+//
+// The desk is a local application and is not deployed behind a reverse proxy,
+// so there is nothing legitimate in front of it to forward an address and the
+// headers carry no information we want. The socket address is the truth.
+//
+// They are only honoured when the operator explicitly says a proxy exists, by
+// setting AURION_TRUST_PROXY=1. That has to stay opt-in in both directions:
+// trusting the header with no proxy reopens the bypass, and ignoring it behind
+// a real proxy would collapse every user onto the proxy's single address and
+// rate-limit them as one person.
+const TRUST_PROXY = String(process.env.AURION_TRUST_PROXY || "").trim() === "1";
+
 function clientIp(req) {
   if (!req) return "";
-  const xf = req.headers && (req.headers["x-forwarded-for"] || req.headers["x-real-ip"]);
-  if (xf) return String(xf).split(",")[0].trim();
+  if (TRUST_PROXY) {
+    const xf = req.headers && (req.headers["x-forwarded-for"] || req.headers["x-real-ip"]);
+    if (xf) return String(xf).split(",")[0].trim();
+  }
   return (req.socket && req.socket.remoteAddress) || "";
 }
 
@@ -576,6 +596,7 @@ module.exports = {
   ROLES,
   WRITE_ROLES,
   ADMIN_ROLES,
+  clientIp,
   boot,
   firstRun,
   needsOwner,

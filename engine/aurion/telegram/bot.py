@@ -738,6 +738,15 @@ class TelegramBot:
         """
         if self.chat_ids():
             return True
+        return self._pairing_open()
+
+    def _pairing_open(self) -> bool:
+        """Is this desk, right now, expecting a stranger to say hello?
+
+        A pairing code is live only in the minutes after the trader asked
+        the desk for one. Outside that window an unknown chat has no
+        business hearing anything back from this install.
+        """
         return bool(self._pair_code and time.time() < self._pair_until)
 
     def _authorized(self, chat_id: int) -> bool:
@@ -1082,7 +1091,24 @@ class TelegramBot:
             await self.send(chat_id, t(self.lang(), "paired") + "\n\n" + t(self.lang(), "help"), self._desk_keyboard())
             return
         if not self._authorized(chat_id):
-            await self.send(chat_id, t(self.lang(), "denied"))
+            # Only answer a stranger while this desk is actually waiting to
+            # be paired. The shipped build gives every customer the SAME bot
+            # token (stage.ps1 writes one config/telegram.token into every
+            # install), so every running desk polls the same bot and sees
+            # every other customer's chats. Replying "not linked" to all of
+            # them meant one stranger's /start produced a reply from every
+            # desk on earth that happened to win the getUpdates race, and
+            # told them a machine they have nothing to do with is online.
+            #
+            # Commands were never exposed - _authorized gates those - so the
+            # reply is the whole of what leaked, and this removes it. It is a
+            # stopgap, not the fix: the shared token still lets one install
+            # consume updates destined for another (getUpdates hands each
+            # update to one caller and _offset then acks it away). The fix is
+            # a per-customer bot token, which is a provisioning change in
+            # stage.ps1, not something this function can reach.
+            if self._pairing_open():
+                await self.send(chat_id, t(self.lang(), "denied"))
             return
         parts = text.split()
         cmd = parts[0].lower().split("@", 1)[0]
