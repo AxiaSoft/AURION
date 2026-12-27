@@ -67,7 +67,16 @@ param(
     [string] $Destination = "",
     [switch] $SkipWheels,
     [switch] $SkipRuntime,
-    [switch] $Force
+    [switch] $Force,
+    # Build Node without a pinned hash, on purpose.
+    #
+    # Without this the build now STOPS when $NodeZipSha256 is empty. It used
+    # to print a warning and carry on, which meant the weakest possible
+    # verification - a checksum fetched from the same host, over the same
+    # connection, as the thing it vouches for - was the silent default, and
+    # a warning in a few hundred lines of build output is not a decision
+    # anybody makes. Now it is one, and it is recorded in the command line.
+    [switch] $AllowUnpinnedNode
 )
 
 Set-StrictMode -Version Latest
@@ -274,10 +283,22 @@ if ($NodeZipSha256) {
                "else, or `$NodeZipSha256 is stale after a version bump.")
     }
     Say "matches the hash pinned in this script"
+} elseif ($AllowUnpinnedNode) {
+    Write-Warning ("`$NodeZipSha256 is not set and -AllowUnpinnedNode was passed, so " +
+          "Node is only verified against a checksum file fetched from the same host " +
+          "as the zip. That catches corruption and nothing else.")
 } else {
-    Write-Warning ("`$NodeZipSha256 is not set in this script, so Node is only " +
-          "verified against a checksum file fetched from the same host as the " +
-          "zip. See the comment next to `$NodeZipSha256 for how to fill it in.")
+    Remove-Item -LiteralPath $zip -Force -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $sumsPath -Force -ErrorAction SilentlyContinue
+    throw ("`$NodeZipSha256 is empty, so there is nothing to verify $NodeZipName " +
+           "against except a checksum file served by the same host as the zip - " +
+           "whoever can substitute one can substitute the other.`n" +
+           "  Fix it: open https://nodejs.org/dist/$NodeVersion/SHASUMS256.txt from a " +
+           "machine other than this one, cross-check it against SHASUMS256.txt.sig or " +
+           "a second network, and paste the $NodeZipName hash into `$NodeZipSha256 " +
+           "near the top of this script.`n" +
+           "  Or, to build anyway and accept that: re-run with -AllowUnpinnedNode.`n" +
+           "  The download was deleted.")
 }
 
 # ---------------------------------------------------------------------------

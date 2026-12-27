@@ -58,6 +58,19 @@ FREE_BOT_WINDOW_HOURS = 5
 # Heartbeat cadence: at most one report per 12h (plus one on engine boot).
 HEARTBEAT_MIN_INTERVAL_SEC = 12 * 3600
 
+#: How long a paid install may go without reaching the key server before
+#: premium is suspended. **0 disables the check**, and 0 is the default, so
+#: nothing changes for any existing install until an owner sets a number.
+#:
+#: Why it is not simply switched on: a revoked or refunded key only stops
+#: working when a heartbeat reports it, and an install that never reaches the
+#: network never hears. But a trader on a VPS with the key server firewalled
+#: off, or an offline activation, is a legitimate customer - and how many days
+#: of that are acceptable is a commercial decision about the product, not a
+#: security constant. Set ``license.offline_grace_days`` in config, or
+#: ``AURION_LICENSE_OFFLINE_GRACE_DAYS`` in the environment.
+OFFLINE_GRACE_DAYS_DEFAULT = 0
+
 log = logging.getLogger(__name__)
 
 DIR = DATA_DIR / "license"
@@ -676,6 +689,46 @@ class Guard:
         exp = parse_iso(self.state.get("expires"))
         return bool(exp) and exp <= _now()
 
+    def offline_grace_days(self) -> int:
+        """0 means the staleness check is off. Never negative."""
+        raw = os.environ.get("AURION_LICENSE_OFFLINE_GRACE_DAYS", "").strip()
+        if not raw:
+            try:
+                raw = str(((load() or {}).get("license") or {}).get("offline_grace_days") or "")
+            except Exception:
+                raw = ""
+        try:
+            days = int(float(raw)) if raw else OFFLINE_GRACE_DAYS_DEFAULT
+        except (TypeError, ValueError):
+            days = OFFLINE_GRACE_DAYS_DEFAULT
+        return days if days > 0 else 0
+
+    def heartbeat_age_days(self) -> float | None:
+        """Days since this install last proved itself to the key server.
+
+        Falls back to the activation date, because an install that has never
+        heartbeated at all is the case the check most needs to cover - using
+        last_heartbeat alone would make "never contacted anyone" the safest
+        state to be in. None when there is no date to measure from.
+        """
+        when = parse_iso(self.state.get("last_heartbeat")) or parse_iso(self.state.get("activated"))
+        if not when:
+            return None
+        delta = (_now() - when).total_seconds()
+        return max(0.0, delta / 86400.0)
+
+    def heartbeat_stale(self) -> bool:
+        grace = self.offline_grace_days()
+        if not grace:
+            return False
+        age = self.heartbeat_age_days()
+        if age is None:
+            # Paid, but no activation date and no heartbeat to judge by.
+            # Suspending on no evidence would punish a state we cannot read,
+            # so this is not stale.
+            return False
+        return age > grace
+
     def premium_active(self) -> bool:
         if not self._is_paid_plan():
             return False
@@ -691,6 +744,10 @@ class Guard:
             return False
         if str(self.state.get("plan")) == "developer":
             return True
+        if self.heartbeat_stale():
+            # Off unless an owner sets license.offline_grace_days. A single
+            # successful heartbeat clears it, because last_heartbeat moves.
+            return False
         return not self.expired()
 
     def feature(self, name: str) -> bool:
@@ -759,6 +816,11 @@ class Guard:
             "machine_ok": str(self.state.get("machine") or "") == machine_id(),
             "remote_revoked": self.state.get("remote_revoked") or "",
             "last_heartbeat": self.state.get("last_heartbeat") or "",
+            # So the desk can warn a trader BEFORE the grace runs out rather
+            # than greeting them with a dead premium one morning.
+            "offline_grace_days": self.offline_grace_days(),
+            "heartbeat_age_days": self.heartbeat_age_days(),
+            "heartbeat_stale": self.heartbeat_stale(),
             "tampered": bool(self.state.get("tampered")),
             "clock_rollback": bool(self.state.get("clock_rollback")),
             "features": self.features(),

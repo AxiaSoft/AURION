@@ -572,6 +572,17 @@ class Trader:
         self._danger_inflight: set[int] = set()
         self.kill_switch = bool(load()["execution"].get("kill_switch_default"))
         self.safe_mode = False
+        # Why the desk is in safe mode, so that whoever clears it can be
+        # asked whether they are clearing *their own* fault.
+        #
+        # Safe mode is one flag with several unrelated causes: a prop rule
+        # tripped, a strategy crashed mid-tick, or the trader threw the
+        # switch by hand. "Unlock prop" used to clear the flag whatever had
+        # set it, so unlocking a prop breach silently re-armed a desk whose
+        # strategy had crashed thirty seconds earlier - the fault was still
+        # there, the only sign of it was gone, and auto-trade resumed.
+        self.safe_mode_origin = ""
+        self.safe_mode_detail = ""
         self.active_symbol = ""
         self.active_timeframe = "M15"
         self.last_signal: dict[str, Any] | None = None
@@ -971,7 +982,7 @@ class Trader:
 
     async def _handle_prop_trip(self, decision: dict[str, Any]) -> None:
         action = decision.get("action") or ""
-        self.safe_mode = True
+        self.enter_safe_mode("prop", str(decision.get("code") or "prop rule"))
         await self.bus.publish("prop", decision)
         self.store.log_event("warning", str(decision.get("code")), "status.prop_block", decision)
         if "flatten" in action:
@@ -3667,7 +3678,7 @@ class Trader:
                 signal = inst.on_tick(ctx)
             except Exception as exc:
                 log.exception("strategy %s on_tick crashed", name)
-                self.safe_mode = True
+                self.enter_safe_mode("strategy", f"{name}: {exc}")
                 await self.bus.publish("log", {"level": "error", "message": f"strategy fault: {exc}"})
                 return
             if signal:
@@ -7172,6 +7183,8 @@ class Trader:
             "version": ver,
             "kill_switch": self.kill_switch,
             "safe_mode": self.safe_mode,
+            "safe_mode_origin": getattr(self, "safe_mode_origin", ""),
+            "safe_mode_detail": getattr(self, "safe_mode_detail", ""),
             "active_symbol": self.active_symbol,
             "active_timeframe": self.active_timeframe,
             "strategy": self.strategy_meta,
@@ -7835,6 +7848,8 @@ class Trader:
             log.exception("store recreate failed")
         self.kill_switch = False
         self.safe_mode = False
+        self.safe_mode_origin = ""
+        self.safe_mode_detail = ""
         # Take the settings back from the file that was just restored,
         # rather than restating them here.
         #
@@ -8129,10 +8144,48 @@ class Trader:
         self._publish_now("status", {"kill_switch": self.kill_switch})
         return {"ok": True, "kill_switch": self.kill_switch}
 
+    def enter_safe_mode(self, origin: str, detail: str = "") -> None:
+        """Put the desk in safe mode and remember who did it.
+
+        The first cause wins: if a strategy has already crashed, a prop
+        trip on top of it does not get to relabel the fault as its own,
+        because the strategy is the one still broken.
+        """
+        if not self.safe_mode or not self.safe_mode_origin:
+            self.safe_mode_origin = str(origin or "manual")
+            self.safe_mode_detail = str(detail or "")
+        self.safe_mode = True
+
+    def release_safe_mode(self, origin: str) -> bool:
+        """Clear safe mode only if *this* is what put the desk there.
+
+        Returns True when the flag was actually cleared. A prop unlock
+        releases a prop block; it must not release a crashed strategy,
+        which is a different fault with a different fix.
+        """
+        current = str(getattr(self, "safe_mode_origin", "") or "")
+        if self.safe_mode and current and current != str(origin):
+            log.info(
+                "safe mode kept: %s cannot clear a %s fault (%s)",
+                origin, current, getattr(self, "safe_mode_detail", ""),
+            )
+            return False
+        self.safe_mode = False
+        self.safe_mode_origin = ""
+        self.safe_mode_detail = ""
+        return True
+
     def set_safe(self, value: bool) -> dict[str, Any]:
-        self.safe_mode = bool(value)
+        # The hand switch is the trader's override: turning it off clears
+        # whatever set the flag, because a human looked at it and decided.
+        if value:
+            self.enter_safe_mode("manual", "set by the trader")
+        else:
+            self.safe_mode = False
+            self.safe_mode_origin = ""
+            self.safe_mode_detail = ""
         self._publish_now("status", {"safe_mode": self.safe_mode})
-        return {"ok": True, "safe_mode": self.safe_mode}
+        return {"ok": True, "safe_mode": self.safe_mode, "safe_mode_origin": self.safe_mode_origin}
 
     def _schedule_live_ai(self, symbol: str) -> None:
         now = time.time()

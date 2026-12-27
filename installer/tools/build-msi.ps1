@@ -74,7 +74,10 @@ param(
     [switch] $SkipWheels,
     [switch] $SkipRuntime,
     [switch] $InstallDotnet,
-    [ValidateSet("Release", "Debug")] [string] $Configuration = "Release"
+    [ValidateSet("Release", "Debug")] [string] $Configuration = "Release",
+    # Passed straight to fetch-vendor.ps1. Needed only while $NodeZipSha256
+    # in that script is empty; see "Pinning the Node hash" in installer/README.md.
+    [switch] $AllowUnpinnedNode
 )
 
 $ErrorActionPreference = "Stop"
@@ -526,7 +529,7 @@ if ($NoBundle) {
     # build to a momentary refusal from nodejs.org, with 139 MB of verified
     # payload already sitting on disk, is not an acceptable trade.
     try {
-        & (Join-Path $PSScriptRoot "fetch-vendor.ps1") -SkipWheels:$SkipWheels -SkipRuntime:$SkipRuntime
+        & (Join-Path $PSScriptRoot "fetch-vendor.ps1") -SkipWheels:$SkipWheels -SkipRuntime:$SkipRuntime -AllowUnpinnedNode:$AllowUnpinnedNode
     } catch {
         $vendorDir = Join-Path $installerDir "vendor"
         $needed = @("python-3.12.7-amd64.exe", "node-v20.17.0-win-x64.zip",
