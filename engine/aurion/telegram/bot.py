@@ -478,6 +478,7 @@ class TelegramBot:
         self._task: asyncio.Task | None = None
         self._client: Any = None
         self._offset = 0
+        self._warned_shared = False
         self._stop = asyncio.Event()
         self._pair_code = ""
         self._pair_until = 0.0
@@ -535,6 +536,13 @@ class TelegramBot:
             "token_origin": self.token_origin(),
             "token_from_source": from_source,
             "token_editable": not from_source,
+            # Whether this desk is sharing a bot with every other install of
+            # the same build. The panel needs to be able to say so: on a
+            # shared bot a command can be consumed by somebody else's desk
+            # and silently never arrive here, which for /kill is the
+            # difference between "sent" and "acted on".
+            "token_shared": secret.is_shared(),
+            "install_token_path": secret.install_path_hint(),
             "token_hint": mask_token(token) if token else "",
             "language": self.lang(),
             "notify_open": c.get("notify_open", True) is not False,
@@ -691,6 +699,17 @@ class TelegramBot:
                 except asyncio.TimeoutError:
                     continue
                 continue
+            if not self._warned_shared and secret.is_shared():
+                # Once per process, not per poll: this loop runs forever and
+                # a warning repeated every few seconds is one nobody reads.
+                self._warned_shared = True
+                log.warning(
+                    "telegram: using the bot token shipped with this build, which every "
+                    "other install of it also has. Updates are handed to one poller, so a "
+                    "command sent here can be consumed by another install and never arrive. "
+                    "Give this install its own bot: create one with BotFather and put the "
+                    "token in %s", secret.install_path_hint(),
+                )
             try:
                 await self._call("deleteWebhook", {"drop_pending_updates": False})
                 me = await self._call("getMe")
