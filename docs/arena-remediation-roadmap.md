@@ -1843,3 +1843,61 @@ a literal `copytree` of desk A's directory; B is refused, A is unaffected,
 support releases, B takes over); the same e2e on the unmodified guard scores
 **7/11**. Node sweep **30**, diff against the W02-29 baseline empty. Engine
 suite 1811 passed / 25 failed, unchanged.
+
+---
+
+## W02-31 — the install binding could be stolen from the customer
+
+A review of W02-30, the morning it was committed. The enforcement was
+sound; the *adoption* clause was not, and it failed toward the worst
+possible party.
+
+**The hole.** Adopt-on-first-sight took the first install id it saw for an
+unbound key. `/api/desk/heartbeat` authenticates nothing but a SHA-256 of
+the key, and the one group guaranteed to possess a copied licence is the
+group that copied it. So a thief could bind a legacy key to their own
+install before the real customer's desk next phoned home. From that moment
+the customer — the one with the receipt — heartbeats with a different id
+and is refused. The anti-piracy feature becomes a tool for locking paying
+customers out of licences they own.
+
+There was a machine fingerprint check sitting right above it, and it did
+not help, because it is written `if (bound && machine && bound !== machine)`
+— it only fires when the caller *supplies* a fingerprint. Sending no
+`machine` field at all skipped it and went straight to adoption. The attack
+needed no forgery, just an omission.
+
+The activate path had the same flaw in a sharper form: `installCheck` ran
+*before* the machine comparison, so a thief activating from the wrong
+machine was refused — and got the binding written to the row on the way
+out.
+
+**The fix.** Adoption now requires evidence that the caller is the
+established holder: the recorded machine fingerprint must match. Both call
+sites pass it. An absent fingerprint cannot satisfy the comparison, which
+is the entire point — "said nothing" must not read as "matched".
+
+Where no fingerprint was ever recorded, adoption still proceeds: there is
+nothing to impersonate and so nothing to steal.
+
+When the evidence is missing the call **succeeds and the key stays
+unbound**. Refusing would break exactly the legacy desks the adoption
+clause exists to protect, and the cost of staying unbound is nil: the
+legitimate desk matches its own fingerprint and binds on its next
+heartbeat, after which the thief is a second seat and is refused like any
+other.
+
+**Validation.** Eight new cases in `store/keyserver/test/install-binding.test.cjs`,
+driving the attack as a thief would: heartbeat with a stolen key hash and
+no machine field, then with a lying one, then the real customer binding
+normally, then the thief refused — and the activate variant. Against the
+fix **32/32**. Against the version committed that morning, **25/32**, and
+the failures are the theft itself: the thief claims the key, and
+`the established machine still binds normally` fails, which is the customer
+discovering they have been locked out. End-to-end **11/11** and the relay
+suites **36/36** and **6/6** confirm the legitimate path was not collateral
+damage.
+
+The lesson worth keeping: a bootstrap clause that exists to avoid breaking
+honest users is an authentication decision, and the attacker reaches it on
+the same path they do.

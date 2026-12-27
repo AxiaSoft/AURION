@@ -721,17 +721,43 @@ function cleanInstall(raw) {
  *
  * Keys activated before install ids existed have none recorded, and every
  * one of those is a paying customer. Refusing them would be a self-inflicted
- * outage, so the first install to present an id claims the key - exactly how
- * the machine binding above already behaves. After that a different id is a
- * second seat and is refused.
+ * outage, so an unbound key can still be claimed. After that a different id
+ * is a second seat and is refused.
+ *
+ * Who is allowed to do the claiming is the whole problem. "First caller
+ * wins" is not safe here: the party most likely to be holding a copy of a
+ * legacy licence is precisely the party who copied it, and heartbeat needs
+ * nothing but the key hash. A thief could bind the key to their own install
+ * before the real customer's desk next phoned home, and the customer - who
+ * has the receipt - would be the one locked out. That turns this feature
+ * into a weapon against the person it exists to protect.
+ *
+ * So adoption requires evidence that the caller is the established holder:
+ * the machine fingerprint recorded at activation must match. Where no
+ * fingerprint was ever recorded there is nothing to impersonate and nothing
+ * to steal, so adoption proceeds.
+ *
+ * When that evidence is missing the key simply stays unbound and the call
+ * succeeds. Refusing would break the legacy desks this clause exists to
+ * protect; staying unbound costs nothing, because the legitimate desk does
+ * match its own fingerprint and binds the key on its very next heartbeat -
+ * after which the thief is refused like any other second seat.
  */
-function installCheck(row, installId) {
+function installCheck(row, installId, machine) {
   if (!installId) {
     // An older desk that does not send one yet. Nothing to check.
     return { ok: true, adopted: false };
   }
   const bound = cleanInstall(row.install_id);
   if (!bound) {
+    const boundMachine = String(row.machine || "").trim();
+    const seenMachine = String(machine || "").trim();
+    // An empty seenMachine never satisfies this, which is the point: the
+    // machine check upstream is skipped when the caller sends no
+    // fingerprint, so this must not treat "said nothing" as "matched".
+    if (boundMachine && boundMachine !== seenMachine) {
+      return { ok: true, adopted: false, unclaimed: true };
+    }
     row.install_id = installId;
     row.install_bound_at = new Date().toISOString();
     return { ok: true, adopted: true };
@@ -763,7 +789,11 @@ app.post("/api/desk/activate", (req, res) => {
   if (row.status === "revoked") return res.json({ ok: false, error: "key_revoked" });
   if (row.status === "replaced") return res.json({ ok: false, error: "key_replaced", recover: true });
   if (row.status === "active") {
-    const inst = installCheck(row, installId);
+    // The machine is passed because the mismatch check below runs *after*
+    // this one: without it an install id would be adopted onto the row and
+    // only then refused for the wrong machine, handing the binding to the
+    // very caller being turned away.
+    const inst = installCheck(row, installId, machine);
     if (!inst.ok) return res.json({ ok: false, error: inst.error, recover: true });
     if (row.machine === machine) { store.save(); return res.json({ ok: true, plan: row.plan, plan_label: keys.PLAN_LABEL[row.plan], activated_at: row.activated_at, expires_at: row.expires_at, machine_unchanged: true, install_id: row.install_id || "" }); }
     if (!row.machine) { row.machine = machine; store.save(); return res.json({ ok: true, plan: row.plan, plan_label: keys.PLAN_LABEL[row.plan], activated_at: row.activated_at, expires_at: row.expires_at, rebind: true, install_id: row.install_id || "" }); }
@@ -806,7 +836,7 @@ app.post("/api/desk/heartbeat", (req, res) => {
    * heartbeat interval rather than never. Owner keys are exempt - they are
    * deliberately multi-machine and carry their own limit. */
   if (!owner) {
-    const inst = installCheck(row, installHb);
+    const inst = installCheck(row, installHb, machine);
     if (!inst.ok) {
       store.push("violations", {
         id: store.nextId(), plan, key_tail: String(row.key).slice(-8),

@@ -76,9 +76,59 @@ function get(p, headers = {}) {
   r = await post("/api/desk/heartbeat", { key_hash: kh2, machine: "machine-two", install_id: A });
   check("...after which a second one is refused", r.error === "install_mismatch", r);
 
+  // --- A legacy key must not be stealable by whoever calls first.
+  //
+  // Heartbeat needs only the key hash, and adoption used to happen for any
+  // caller presenting one. The party most likely to hold a copy of an old
+  // licence is the party who copied it, so "first caller wins" would let a
+  // thief bind the key to their install and lock out the customer who has
+  // the receipt.
+  const m3 = await post("/api/admin/mint", { plan: "m1", note: "legacy" }, ADMIN);
+  const K3 = m3.key || (m3.keys && m3.keys[0]);
+  // activate it the old way: a machine, no install id at all
+  await post("/api/desk/activate", { key: K3, machine: "customer-pc" });
+  const kh3 = crypto.createHash("sha256").update(keys.normalizeKey(K3)).digest("hex");
+
+  const THIEF = "AUR-DDDD-DDDD";
+  // The thief omits the machine field entirely, which skips the machine
+  // check upstream. This is the exact shape of the attack.
+  r = await post("/api/desk/heartbeat", { key_hash: kh3, install_id: THIEF });
+  check("a caller with no machine id does not get refused (old desks)", r.ok === true, r);
+  let after = (await get("/api/admin/installs", ADMIN)).installs || [];
+  check("THE CLAIM: ...but it does NOT get to claim the key",
+        !after.some(i => i.install_id === THIEF), after);
+
+  // a thief that lies about the machine fares no better
+  r = await post("/api/desk/heartbeat", { key_hash: kh3, machine: "thief-pc", install_id: THIEF });
+  after = (await get("/api/admin/installs", ADMIN)).installs || [];
+  check("a wrong machine cannot claim it either",
+        !after.some(i => i.install_id === THIEF), after);
+
+  // the real customer, on the machine the key was activated from, binds it
+  const REAL = "AUR-EEEE-EEEE";
+  r = await post("/api/desk/heartbeat", { key_hash: kh3, machine: "customer-pc", install_id: REAL });
+  check("the established machine still binds normally", r.ok === true, r);
+  after = (await get("/api/admin/installs", ADMIN)).installs || [];
+  check("...and the key is now the customer's", after.some(i => i.install_id === REAL), after);
+
+  // and now the thief is just a second seat
+  r = await post("/api/desk/heartbeat", { key_hash: kh3, install_id: THIEF });
+  check("after which the thief is refused outright", r.error === "install_mismatch", r);
+
+  // --- the same theft via activate, which refuses but used to bind anyway
+  const m4 = await post("/api/admin/mint", { plan: "m1", note: "legacy2" }, ADMIN);
+  const K4 = m4.key || (m4.keys && m4.keys[0]);
+  await post("/api/desk/activate", { key: K4, machine: "owner-pc" });
+  r = await post("/api/desk/activate", { key: K4, machine: "thief-pc", install_id: THIEF });
+  check("activating from the wrong machine is refused", r.ok === false, r);
+  after = (await get("/api/admin/installs", ADMIN)).installs || [];
+  check("...and that refusal does not hand over the binding",
+        !after.some(i => i.install_id === THIEF), after);
+
   // --- admin
   let adm = await get("/api/admin/installs", ADMIN);
-  check("the admin panel lists both installs", (adm.installs || []).length === 2, adm);
+  check("the admin panel lists the bound installs",
+        [A, B].every(id => (adm.installs || []).some(i => i.install_id === id)), adm);
   check("it shows the key tail, never the key",
         (adm.installs || []).every(i => i.key_tail && i.key_tail.length <= 10 && !i.key), adm);
   check("conflicts are reported", (adm.conflicts || []).some(c => c.seen_install === B || c.seen_install === A), adm.conflicts);
