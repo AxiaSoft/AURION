@@ -1864,7 +1864,14 @@ wss.on("connection", (socket, req) => {
 
     const open = () => {
       if (gone || socket.readyState !== 1) return;
-      upstream = new (require("ws"))(`ws://${host}:${port}/v1/stream`);
+      /* The engine's live stream needs the install token too - it hands
+       * out a full account snapshot in its very first frame. Sent as a
+       * header, which a Node client can do; the query form exists for
+       * browsers, which cannot, and the browser never reaches the engine
+       * directly anyway - it talks to this proxy. */
+      const engineTok = engine.engineToken();
+      upstream = new (require("ws"))(`ws://${host}:${port}/v1/stream`,
+        engineTok ? { headers: { "x-aurion-token": engineTok } } : undefined);
       upstream.on("open", () => { tries = 0; tell("online"); });
       upstream.on("message", (buf) => {
         if (socket.readyState === 1) socket.send(buf.toString());

@@ -75,6 +75,7 @@
         <li><b>AurionBridge.mq5 نسخه ۱.۱۹</b> روی چارت دسکتاپ - تیک، کندل بسته، حساب و پوزیشن را می‌فرستد و سفارش ربات را اجرا می‌کند. دو لوله دارد: فایل مشترک متاتریدر (بدون WebRequest) و HTTP به <code>18765</code>.</li>
       </ol>
       <div class="card warn">اپ رسمی موبایل متاتریدر نمی‌تواند EA نگه دارد. AURION فقط ویندوز است. اجرا روی همین PC یا VPS ویندوز است.</div>
+      <div class="card">موتور یک توکن دسترسی دارد. در اولین اجرا خودش آن را در <code>data/engine.token</code> می‌سازد و میز همان فایل را می‌خواند؛ کاری از شما لازم نیست. اگر دستی با <code>curl</code> به موتور وصل می‌شوید، هدر <code>X-Aurion-Token</code> را با محتوای همان فایل بفرستید. تنها <code>/health</code> و ورودی EA بدون توکن جواب می‌دهند. این توکن در آپدیت پاک نمی‌شود و در بسته نصب قرار نمی‌گیرد.</div>
 
       <h2 id="fa-2">۲. سه مفهوم جدا - قاطی نکنید</h2>
       <table>
@@ -414,6 +415,7 @@
         <li><b>AurionBridge.mq5 1.33</b> on a desktop MT5 chart. Two pipes: the MT5 Common Files drop (no WebRequest) and HTTP to <code>18765</code>.</li>
       </ol>
       <div class="card warn">Official MT5 mobile cannot host EAs. AURION is Windows-only. Execution is on this PC or a Windows VPS.</div>
+      <div class="card">The engine requires an access token. It mints one into <code>data/engine.token</code> on first boot and the desk reads that same file, so there is nothing to configure. If you call the engine by hand, send the file's contents as <code>X-Aurion-Token</code>. Only <code>/health</code> and the EA ingest answer without it. The token survives updates and is never packaged.</div>
 
       <h2 id="en-2">2. Three separate knobs</h2>
       <table>

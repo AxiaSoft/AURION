@@ -119,9 +119,39 @@ def _b32dec(s: str, nbytes: int) -> bytes:
     return num.to_bytes(nbytes, "big")
 
 
+#: Remembered for the life of the process.
+#:
+#: Without this, an install whose data directory cannot be written minted a
+#: *fresh* random secret on every call - so the tag written by _sign_state
+#: never matched the one _load recomputed, and a perfectly honest state.json
+#: was declared tampered on every single read.
+_SECRET_CACHE: bytes | None = None
+#: True when the secret only lives in memory, i.e. it will not survive a
+#: restart. The desk has no business claiming tamper-evidence in that state.
+_SECRET_DEGRADED = False
+_SECRET_WARNED = False
+
+
+def _derived_secret() -> bytes:
+    """The old fallback: sha256(public key + machine id).
+
+    Kept for **verification only**. Both halves are readable on the machine -
+    the public key is embedded in the shipped source and the machine id is
+    computed from the machine itself - so anything that can run code here can
+    recompute it, forge the tag, and edit state.json freely. As a secret it is
+    not one. As a way to keep reading state written by an older build that had
+    no choice but to use it, it is exactly right, which is why it is accepted
+    below and then immediately re-signed with the real key.
+    """
+    return hashlib.sha256((_pub() + machine_id().encode())).digest()
+
+
 def _local_secret() -> bytes:
     """Local HMAC secret for state.json - random 32 bytes, 0o600, per machine.
     Preserves Ed25519 license model, but makes state tampering require secret extraction."""
+    global _SECRET_CACHE, _SECRET_DEGRADED, _SECRET_WARNED
+    if _SECRET_CACHE is not None:
+        return _SECRET_CACHE
     try:
         DIR.mkdir(parents=True, exist_ok=True)
         try:
@@ -158,13 +188,51 @@ def _local_secret() -> bytes:
                 sec_path.write_bytes(sec)
             except Exception:
                 pass
+        if not sec_path.exists():
+            # Written nowhere. Carry on with the random key for this process
+            # rather than falling back to a value anyone here can recompute,
+            # but say plainly that the guarantee is gone.
+            _SECRET_DEGRADED = True
+            if not _SECRET_WARNED:
+                _SECRET_WARNED = True
+                log.error(
+                    "license secret could not be written to %s; state.json "
+                    "tamper-evidence lasts only until this process exits",
+                    sec_path,
+                )
+        _SECRET_CACHE = sec
         return sec
     except Exception:
-        return hashlib.sha256((_pub() + machine_id().encode())).digest()
+        # Even the directory is unreachable. Same rule: a per-process random
+        # key, never the publicly derivable one. _derived_secret() used to be
+        # returned here, and because it is computable by anything running on
+        # this machine the HMAC stopped being tamper-evidence at all - the
+        # file said "signed" while anyone could sign it.
+        _SECRET_DEGRADED = True
+        if not _SECRET_WARNED:
+            _SECRET_WARNED = True
+            log.error(
+                "license secret directory is unusable; state.json "
+                "tamper-evidence lasts only until this process exits"
+            )
+        _SECRET_CACHE = os.urandom(32)
+        return _SECRET_CACHE
+
+
+def secret_is_durable() -> bool:
+    """False when the HMAC key only lives in memory."""
+    _local_secret()
+    return not _SECRET_DEGRADED
+
 
 def _mac(msg: str) -> str:
     """Tamper-evidence tag for local license state file using local secret, not public key."""
     return hmac.new(_local_secret(), msg.encode("utf-8"), hashlib.sha256).hexdigest()
+
+
+def _mac_derived(msg: str) -> str:
+    """The tag an older build would have produced on an unwritable install."""
+    return hmac.new(_derived_secret(), msg.encode("utf-8"), hashlib.sha256).hexdigest()
 
 
 def _tag(body: str) -> str:
@@ -492,9 +560,32 @@ class Guard:
         sig = str(st.pop("signature", "") or "")
         # verify with local secret (not public)
         if sig and not hmac.compare_digest(sig, self._sign_state(st)):
-            st = self._empty()
-            st["tampered"] = True
-            st["tamper_time"] = _iso(_now())
+            # Before calling it tampered, ask whether an OLDER build wrote it.
+            #
+            # That build fell back to sha256(public key + machine id) whenever
+            # secret.key could not be written, so a genuine state.json on such
+            # an install carries that tag and nothing else. Refusing it would
+            # wipe a paid activation on upgrade. It is accepted once, here,
+            # and the write below re-signs it with the real key - after which
+            # the weak tag is never produced or accepted for that file again.
+            payload = json.dumps(
+                {k: st.get(k) for k in ("plan", "identity", "activated", "expires",
+                                        "key_hash", "machine", "bot_trades")},
+                sort_keys=True,
+                separators=(",", ":"),
+            )
+            legacy_ok = False
+            try:
+                legacy_ok = hmac.compare_digest(sig, _mac_derived(payload))
+            except Exception:
+                legacy_ok = False
+            if legacy_ok:
+                st["secret_migrated"] = True
+                log.info("license state re-signed with the per-machine secret key")
+            else:
+                st = self._empty()
+                st["tampered"] = True
+                st["tamper_time"] = _iso(_now())
         last = parse_iso(st.get("last_seen"))
         now = _now()
         if last and last - now > timedelta(hours=12):
@@ -527,6 +618,9 @@ class Guard:
     def _write(self, st: dict[str, Any]) -> None:
         blob = dict(st)
         blob.pop("machine_now", None)
+        # A note about THIS load, not a property of the licence. Persisting it
+        # would make every later read look like a fresh migration.
+        blob.pop("secret_migrated", None)
         blob["signature"] = self._sign_state(blob)
         tmp = STATE.with_suffix(".json.tmp")
         tmp.write_text(json.dumps(blob, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")

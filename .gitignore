@@ -93,4 +93,10 @@ apps/android/build/
 # The port the desk actually bound - runtime state, not source.
 data/desk-port.txt
 data/engine-port.txt
+# The engine's API token. Minted per install at first boot, read back by the
+# desk to prove it is local. A committed one would be a shared one, which is
+# the whole thing it exists to avoid.
+data/engine.token
+# The Telegram bot this install owns, if it has been given its own.
+data/telegram.token
 build.json

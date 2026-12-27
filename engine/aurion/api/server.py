@@ -23,6 +23,7 @@ from ..indicators import IndicatorError, IndicatorStore
 from ..strategy.loader import BUILTIN_NAMES
 from ..util.log import RING, get as get_log
 from ..util.clock import utc_iso
+from . import localauth
 #: When this process started, so the desk can say how old the engine it
 #: is talking to actually is. A build id answers "which code"; this
 #: answers "and since when", which is what makes a surviving process
@@ -85,6 +86,42 @@ app.add_middleware(
     allow_methods=["GET", "POST", "OPTIONS"],
     allow_headers=["Content-Type", "Authorization"],
 )
+
+
+@app.middleware("http")
+async def _require_token(request: Request, call_next):
+    """Every route needs the install's token, bar the three that cannot.
+
+    Until this existed, all 82 routes answered anyone who could reach the
+    port. Loopback binding is not a substitute: the trader's own browser can
+    be made to POST to 127.0.0.1 by any page it visits, and /v1/order,
+    /v1/kill and /v1/factory-reset are all reachable that way. CORS does not
+    stop the request arriving — it only stops the page reading the answer.
+
+    OPTIONS is let through so the CORS preflight can be answered; a preflight
+    carries no credentials by definition and performs nothing.
+    """
+    path = request.url.path
+    if request.method == "OPTIONS" or localauth.path_is_open(path):
+        return await call_next(request)
+    if localauth.auth_disabled():
+        global _AUTH_OFF_WARNED
+        if not _AUTH_OFF_WARNED:
+            _AUTH_OFF_WARNED = True
+            log.warning(
+                "AURION_ENGINE_AUTH=off: the engine API is unauthenticated; "
+                "anything on this machine can place orders through it"
+            )
+        return await call_next(request)
+    if not localauth.matches(localauth.presented(request.headers, request.query_params)):
+        return JSONResponse(
+            {"ok": False, "error": "unauthorized", "detail": "engine token missing or wrong"},
+            status_code=401,
+        )
+    return await call_next(request)
+
+
+_AUTH_OFF_WARNED = False
 
 
 def ok(data: Any, status: int = 200) -> JSONResponse:
@@ -665,10 +702,23 @@ async def prop_save(body: dict[str, Any]) -> dict[str, Any]:
 @app.post("/v1/prop/unlock")
 async def prop_unlock() -> dict[str, Any]:
     trader.prop.unlock(trader.bridge.account.to_dict())
-    trader.safe_mode = False
+    # Release safe mode only if the prop rule is what set it.
+    #
+    # This used to be a bare ``trader.safe_mode = False``: unlocking a
+    # prop breach also cleared a safe mode that a crashed strategy or
+    # the trader's own hand switch had set, and auto-trade resumed with
+    # the real fault still in place and no longer visible anywhere.
+    released = trader.release_safe_mode("prop")
     metrics = trader.prop.metrics(trader.bridge.account.to_dict())
     await trader.bus.publish("prop", metrics)
-    return {"ok": True, "prop": metrics}
+    out: dict[str, Any] = {"ok": True, "prop": metrics, "safe_mode": bool(trader.safe_mode)}
+    if not released:
+        # Say so plainly, so the desk does not read "unlocked" as "ready".
+        out["safe_mode_origin"] = getattr(trader, "safe_mode_origin", "")
+        out["note"] = "prop unlocked, but the desk stays in safe mode: " + (
+            getattr(trader, "safe_mode_detail", "") or out["safe_mode_origin"] or "another fault"
+        )
+    return out
 
 
 @app.post("/v1/prop/lock")
@@ -1188,6 +1238,15 @@ async def stream(ws: WebSocket) -> None:
     Neither is a reason to disconnect a desk. They are logged and
     skipped.
     """
+    # HTTP middleware never sees a WebSocket scope, so the stream has to ask
+    # for itself. It is refused BEFORE accept(): an unauthenticated client
+    # must not get a socket at all, let alone the snapshot sent below, which
+    # carries the account. A browser cannot set headers on a WebSocket, so
+    # ?token= is accepted here as well.
+    if not localauth.auth_disabled():
+        if not localauth.matches(localauth.presented(ws.headers, ws.query_params)):
+            await ws.close(code=4401)
+            return
     await ws.accept()
     queue: asyncio.Queue = asyncio.Queue(maxsize=BUS_QUEUE_MAX)
     trader.bus.add_client(queue)
