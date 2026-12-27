@@ -19,6 +19,7 @@ from typing import Any
 
 from ..config import load, merge, ROOT
 from . import secret
+from . import relay as tgrelay
 from ..util.log import get
 
 log = get("telegram")
@@ -482,6 +483,13 @@ class TelegramBot:
         self._task: asyncio.Task | None = None
         self._client: Any = None
         self._offset = 0
+        # Relay bookkeeping. Registration is attempted lazily on the first
+        # call so that a desk with no relay configured pays nothing, and
+        # retried on failure rather than assumed.
+        self._relay_registered = False
+        # make_pair_code() is synchronous and the relay call is not, so the
+        # code is parked here and announced by the poll loop.
+        self._pending_code: tuple[str, float] | None = None
         self._warned_shared = False
         self._stop = asyncio.Event()
         self._pair_code = ""
@@ -574,6 +582,11 @@ class TelegramBot:
         """
         self._pair_code = f"{secrets.randbelow(1_000_000):06d}"
         self._pair_until = time.time() + PAIR_TTL
+        if tgrelay.enabled():
+            # The relay has to be told whose code this is before the trader
+            # can send it: pairing is the one moment when a chat has no
+            # owner, so it is the one moment the relay cannot route alone.
+            self._pending_code = (self._pair_code, PAIR_TTL)
         return {
             "ok": True,
             "code": self._pair_code,
@@ -684,6 +697,32 @@ class TelegramBot:
         return self._client
 
     async def _call(self, method: str, payload: dict[str, Any] | None = None, token: str | None = None) -> dict[str, Any]:
+        # Through the relay when one is configured.
+        #
+        # This is the whole desk-side change. The relay is the fleet's only
+        # getUpdates caller, which is the only arrangement in which a shared
+        # bot can route messages correctly: Telegram serves one queue per
+        # bot and the first caller's offset acks a message for everybody, so
+        # N pollers means N-1 customers losing messages they were sent.
+        #
+        # An explicit `token` argument still goes direct - that path is the
+        # admin panel testing a token someone just typed in, which is about
+        # that token and not about this install's bot.
+        if token is None and tgrelay.enabled():
+            if not self._relay_registered:
+                self._relay_registered = True
+                reg = await tgrelay.register(await self._client_of())
+                if not reg.get("ok"):
+                    # Try again next call rather than running blind: an
+                    # unregistered desk is authorised for nothing.
+                    self._relay_registered = False
+                    self._last_error = f"relay: {reg.get('error') or 'register failed'}"
+                    log.warning("telegram relay registration failed: %s", self._last_error)
+                    return {"ok": False, "error": self._last_error}
+            out = await tgrelay.call(await self._client_of(), method, payload)
+            if not out.get("ok"):
+                self._last_error = str(out.get("error") or out.get("description") or "relay")
+            return out
         tok = token if token is not None else self.token()
         if not tok or is_masked_token(tok):
             return {"ok": False, "error": "no_token"}
@@ -720,7 +759,19 @@ class TelegramBot:
                 except asyncio.TimeoutError:
                     continue
                 continue
-            if not self._warned_shared and secret.is_shared():
+            if self._pending_code is not None:
+                code, ttl = self._pending_code
+                self._pending_code = None
+                ann = await tgrelay.announce_code(await self._client_of(), code, ttl)
+                if not ann.get("ok"):
+                    # A code the relay does not know is a code that can
+                    # never pair. Retire it here rather than letting the
+                    # trader type it into Telegram and watch nothing happen.
+                    self._pair_code = ""
+                    self._pair_until = 0.0
+                    self._last_error = f"relay: {ann.get('error') or 'pair failed'}"
+                    log.warning("telegram relay refused the pairing code: %s", self._last_error)
+            if not self._warned_shared and secret.is_shared() and not tgrelay.enabled():
                 # Once per process, not per poll: this loop runs forever and
                 # a warning repeated every few seconds is one nobody reads.
                 self._warned_shared = True

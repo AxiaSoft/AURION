@@ -16,6 +16,9 @@ const keys = require("./keys");
 const { ZarinPal } = require("./zarinpal");
 const captcha = require("./captcha");
 const notify = require("./notify");
+const { Relay, mount: mountRelay } = require("./telegram-relay");
+
+let relay = null;
 
 // ---------------------------------------------------------------------------
 // Config (.env manual)
@@ -1153,6 +1156,24 @@ if (require.main === module) {
     can_mint: Boolean(String(process.env.AURION_KEY_PRIVATE_HEX || "").trim()),
     time: new Date().toISOString(),
   }));
+
+  // The Telegram relay.
+  //
+  // Off unless AURION_TELEGRAM_TOKEN is set, because a relay with no bot is
+  // a set of endpoints that answer "relay_has_no_token" - worse than a 404,
+  // which at least tells a desk to stop asking.
+  //
+  // It lives here rather than in its own service because it needs exactly
+  // what this process already has: a persistent store, a rate limiter and a
+  // public address the desks can reach outbound.
+  const tgToken = String(process.env.AURION_TELEGRAM_TOKEN || "").trim();
+  if (tgToken) {
+    relay = new Relay({ store, token: tgToken });
+    mountRelay(app, relay, guardRate);
+    // Deliberately not awaited: this is the fleet's only poller and it runs
+    // for the life of the process.
+    relay.start().catch((err) => console.error("[tg-relay]", err && err.message));
+  }
 
   app.listen(PORT, () => {
     console.log("");

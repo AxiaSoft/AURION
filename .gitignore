@@ -102,4 +102,6 @@ data/telegram.token
 # This installation's name. Not a secret, but it is per-machine: a committed
 # one would arrive identical in every copy, which is the opposite of unique.
 data/install.id
+# This install's password to the Telegram relay.
+data/relay.secret
 build.json
