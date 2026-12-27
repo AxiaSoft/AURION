@@ -702,11 +702,50 @@ app.post("/api/support/reply", authRequired, (req, res) => {
 // ---------------------------------------------------------------------------
 // Desk API
 // ---------------------------------------------------------------------------
+/* The desk's own name for itself, as minted in data/install.id.
+ *
+ * This is a SECOND binding, next to the machine fingerprint, not a
+ * replacement for it. They fail in opposite directions and that is the
+ * point: the machine id is derived from hardware and the install path, so
+ * it moves when a customer changes a disk; the install id is a random value
+ * that lives in the install's own data folder, so it survives hardware
+ * changes but travels if somebody copies the whole folder. Requiring both
+ * to match means neither failure mode alone hands out a free seat.
+ */
+function cleanInstall(raw) {
+  const v = String(raw || "").trim().toUpperCase();
+  return /^AUR-[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(v) ? v : "";
+}
+
+/* Adopt-on-first-sight, then enforce.
+ *
+ * Keys activated before install ids existed have none recorded, and every
+ * one of those is a paying customer. Refusing them would be a self-inflicted
+ * outage, so the first install to present an id claims the key - exactly how
+ * the machine binding above already behaves. After that a different id is a
+ * second seat and is refused.
+ */
+function installCheck(row, installId) {
+  if (!installId) {
+    // An older desk that does not send one yet. Nothing to check.
+    return { ok: true, adopted: false };
+  }
+  const bound = cleanInstall(row.install_id);
+  if (!bound) {
+    row.install_id = installId;
+    row.install_bound_at = new Date().toISOString();
+    return { ok: true, adopted: true };
+  }
+  if (bound === installId) return { ok: true, adopted: false };
+  return { ok: false, error: "install_mismatch" };
+}
+
 app.post("/api/desk/activate", (req, res) => {
   if (!guardRate(req, res, 30, 60_000)) return;
   const decoded = keys.decodeKey(req.body.key, KEY_PRIV);
   if (!decoded) return res.json({ ok: false, error: "invalid_key" });
   const machine = String(req.body.machine || "").trim();
+  const installId = cleanInstall(req.body.install_id);
   if (decoded.plan === "developer") {
     const nowIso = new Date().toISOString();
     let row = store.findIn("owner_keys", k => k.key === decoded.key);
@@ -724,13 +763,17 @@ app.post("/api/desk/activate", (req, res) => {
   if (row.status === "revoked") return res.json({ ok: false, error: "key_revoked" });
   if (row.status === "replaced") return res.json({ ok: false, error: "key_replaced", recover: true });
   if (row.status === "active") {
-    if (row.machine === machine) return res.json({ ok: true, plan: row.plan, plan_label: keys.PLAN_LABEL[row.plan], activated_at: row.activated_at, expires_at: row.expires_at, machine_unchanged: true });
-    if (!row.machine) { row.machine = machine; store.save(); return res.json({ ok: true, plan: row.plan, plan_label: keys.PLAN_LABEL[row.plan], activated_at: row.activated_at, expires_at: row.expires_at, rebind: true }); }
+    const inst = installCheck(row, installId);
+    if (!inst.ok) return res.json({ ok: false, error: inst.error, recover: true });
+    if (row.machine === machine) { store.save(); return res.json({ ok: true, plan: row.plan, plan_label: keys.PLAN_LABEL[row.plan], activated_at: row.activated_at, expires_at: row.expires_at, machine_unchanged: true, install_id: row.install_id || "" }); }
+    if (!row.machine) { row.machine = machine; store.save(); return res.json({ ok: true, plan: row.plan, plan_label: keys.PLAN_LABEL[row.plan], activated_at: row.activated_at, expires_at: row.expires_at, rebind: true, install_id: row.install_id || "" }); }
     return res.json({ ok: false, error: "machine_mismatch", recover: true });
   }
   const now = new Date().toISOString();
-  row.status = "active"; row.machine = machine; row.activated_at = now; row.expires_at = keys.expiresAt(now, row.plan); store.save();
-  res.json({ ok: true, plan: row.plan, plan_label: keys.PLAN_LABEL[row.plan], activated_at: now, expires_at: row.expires_at });
+  row.status = "active"; row.machine = machine; row.activated_at = now; row.expires_at = keys.expiresAt(now, row.plan);
+  if (installId) { row.install_id = installId; row.install_bound_at = now; }
+  store.save();
+  res.json({ ok: true, plan: row.plan, plan_label: keys.PLAN_LABEL[row.plan], activated_at: now, expires_at: row.expires_at, install_id: row.install_id || "" });
 });
 function keyHashOf(rawKey) { return crypto.createHash("sha256").update(keys.normalizeKey(rawKey)).digest("hex"); }
 app.post("/api/desk/heartbeat", (req, res) => {
@@ -738,6 +781,7 @@ app.post("/api/desk/heartbeat", (req, res) => {
   const kh = String(req.body.key_hash || "").toLowerCase();
   if (!/^[0-9a-f]{64}$/.test(kh)) return res.json({ ok: false, error: "invalid_key" });
   const machine = String(req.body.machine || "").trim();
+  const installHb = cleanInstall(req.body.install_id);
   const ip = clientIp(req);
   const now = new Date().toISOString();
   let row = store.findIn("keys", k => keyHashOf(k.key) === kh);
@@ -756,8 +800,25 @@ app.post("/api/desk/heartbeat", (req, res) => {
     store.save();
     return res.json({ ok: false, error: "machine_mismatch", action: "downgrade", plan });
   }
+  /* The install-id half of the binding. This is where it actually bites:
+   * activation happens once, but every desk heartbeats forever, so a key
+   * that was copied to a second install is caught here within the
+   * heartbeat interval rather than never. Owner keys are exempt - they are
+   * deliberately multi-machine and carry their own limit. */
+  if (!owner) {
+    const inst = installCheck(row, installHb);
+    if (!inst.ok) {
+      store.push("violations", {
+        id: store.nextId(), plan, key_tail: String(row.key).slice(-8),
+        bound_install: cleanInstall(row.install_id), seen_install: installHb, ip, at: now,
+      });
+      store.save();
+      return res.json({ ok: false, error: "install_mismatch", action: "downgrade", plan });
+    }
+    if (installHb) row.install_last_seen = now;
+  }
   store.save();
-  res.json({ ok: true, plan, status: owner ? (revoked ? "revoked" : "active") : row.status, expires_at: owner ? null : row.expires_at || "" });
+  res.json({ ok: true, plan, status: owner ? (revoked ? "revoked" : "active") : row.status, expires_at: owner ? null : row.expires_at || "", install_id: owner ? "" : (row.install_id || "") });
 });
 app.post("/api/desk/status", (req, res) => {
   if (!guardRate(req, res, 60, 60_000)) return;
@@ -825,7 +886,7 @@ app.get("/api/admin/keys", adminRequired, (req, res) => {
   let rows = store.filterIn("keys", k => !want || k.status === want);
   if (q) rows = rows.filter(k => k.key.toLowerCase().includes(q) || k.plan.includes(q));
   rows = rows.slice(-500).reverse().map(k => ({
-    key: k.key, plan: k.plan, status: k.status, order_id: k.order_id, user_id: k.user_id, machine: k.machine ? k.machine.slice(0, 12) + "…" : "", activated_at: k.activated_at || "", expires_at: k.expires_at || "", replacements: k.replacements || 0, note: k.note || "", created_at: k.created_at,
+    key: k.key, plan: k.plan, status: k.status, order_id: k.order_id, user_id: k.user_id, machine: k.machine ? k.machine.slice(0, 12) + "…" : "", install_id: k.install_id || "", activated_at: k.activated_at || "", expires_at: k.expires_at || "", replacements: k.replacements || 0, note: k.note || "", created_at: k.created_at,
   }));
   res.json({ ok: true, keys: rows });
 });
@@ -898,6 +959,85 @@ app.post("/api/admin/grant", adminRequired, (req, res) => {
   store.save(); audit(req, "grant", notify.mask(user.identity), `${plan} · ${order.order_no}`);
   res.json({ ok: true, key: key.key, order_no: order.order_no, invoice_no: order.invoice_no });
 });
+/* Every install the owner has ever seen, with the key it holds.
+ *
+ * Built from the key rows rather than kept as a separate list, so it cannot
+ * drift out of step with what is actually enforced: if a row is not here,
+ * no binding exists for it.
+ */
+app.get("/api/admin/installs", adminRequired, (req, res) => {
+  const q = String(req.query.q || "").trim().toUpperCase();
+  const rows = store.filterIn("keys", (k) => cleanInstall(k.install_id))
+    .filter((k) => !q || cleanInstall(k.install_id).includes(q) || String(k.key).toUpperCase().includes(q))
+    .slice(-500)
+    .reverse()
+    .map((k) => ({
+      install_id: cleanInstall(k.install_id),
+      /* The key tail only. The admin panel is for recognising a seat, not
+       * for reading licence keys back out of the database. */
+      key_tail: String(k.key || "").slice(-10),
+      plan: k.plan,
+      status: k.status,
+      user_id: k.user_id || "",
+      machine: k.machine ? String(k.machine).slice(0, 12) + "\u2026" : "",
+      bound_at: k.install_bound_at || "",
+      last_seen: k.install_last_seen || k.last_seen || "",
+      expires_at: k.expires_at || "",
+    }));
+  const conflicts = store.doc.violations
+    .filter((v) => v && v.seen_install)
+    .slice(-100)
+    .reverse();
+  res.json({ ok: true, installs: rows, conflicts });
+});
+
+/* Move a licence to a new machine.
+ *
+ * The honest case this exists for: a customer's disk died, or they
+ * reinstalled Windows. Clearing the binding lets the next desk to present
+ * itself claim the key, which is the same adopt-on-first-sight rule
+ * activation uses. It is audited, because it is also exactly what somebody
+ * would ask support to do in order to run a second seat for free.
+ */
+app.post("/api/admin/install-release", adminRequired, (req, res) => {
+  if (!guardRate(req, res, 30, 60_000)) return;
+  const raw = keys.normalizeKey(req.body.key);
+  const row = store.findIn("keys", (k) => k.key === raw);
+  if (!row) return res.status(404).json({ ok: false, error: "key_not_found" });
+  const was = cleanInstall(row.install_id);
+  row.install_id = "";
+  row.install_bound_at = "";
+  /* The machine fingerprint is released with it. Releasing one and not the
+   * other leaves the customer refused by the half nobody thought about,
+   * which reads to them as "support did nothing". */
+  row.machine = "";
+  store.save();
+  audit(req, "install_release", raw.slice(-10), `was=${was || "none"}`);
+  res.json({ ok: true, released: was });
+});
+
+/* Pin a licence to one install by hand, without waiting for it to call in. */
+app.post("/api/admin/install-bind", adminRequired, (req, res) => {
+  if (!guardRate(req, res, 30, 60_000)) return;
+  const raw = keys.normalizeKey(req.body.key);
+  const want = cleanInstall(req.body.install_id);
+  if (!want) return res.status(400).json({ ok: false, error: "bad_install_id" });
+  const row = store.findIn("keys", (k) => k.key === raw);
+  if (!row) return res.status(404).json({ ok: false, error: "key_not_found" });
+  const clash = store.findIn("keys", (k) => k.key !== raw && cleanInstall(k.install_id) === want);
+  if (clash) {
+    /* One install, one licence. Allowing two would make "which key is this
+     * desk on" unanswerable, and that question is the whole reason the id
+     * exists. */
+    return res.status(409).json({ ok: false, error: "install_already_bound", key_tail: String(clash.key).slice(-10) });
+  }
+  row.install_id = want;
+  row.install_bound_at = new Date().toISOString();
+  store.save();
+  audit(req, "install_bind", raw.slice(-10), `install=${want}`);
+  res.json({ ok: true });
+});
+
 app.post("/api/admin/reset-machines", adminRequired, (req, res) => {
   if (!guardRate(req, res, 60, 60_000)) return;
   const raw = keys.normalizeKey(req.body.key);

@@ -7,7 +7,8 @@
   "scripts": {
     "start": "node src/index.js",
     "dev": "node --watch src/index.js",
-    "test": "node test/key-parity.mjs && node test/api-support.mjs",
+    "test": "node test/key-parity.mjs && node test/api-support.mjs && node test/relay.test.cjs && node test/relay-codes.test.cjs",
+    "test:installs": "node test/install-binding.test.cjs",
     "mint": "node src/mint.js"
   },
   "engines": { "node": ">=18" },

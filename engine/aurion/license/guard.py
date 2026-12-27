@@ -159,6 +159,38 @@ def _derived_secret() -> bytes:
     return hashlib.sha256((_pub() + machine_id().encode())).digest()
 
 
+# Why premium went away, in words a trader can act on.
+_REVOKE_REASONS = {
+    "install_mismatch": (
+        "This licence is registered to a different AURION installation. "
+        "A licence key works on one install only — if you have moved to a "
+        "new machine or reinstalled, ask support to release the key."
+    ),
+    "revoked": "This licence key has been revoked. Contact support.",
+    "expired": "This licence has expired. Renew it to restore premium.",
+    "unknown_key": "The key server does not recognise this licence key.",
+    "machine_mismatch": (
+        "This licence is registered to a different machine. Ask support to "
+        "reset the machine binding."
+    ),
+}
+
+
+def _install_id() -> str:
+    """This installation's public name, or "" if it cannot be read.
+
+    Imported lazily and defensively: the licence must keep working on an
+    install whose data folder is read-only, and a missing id simply means
+    the server has nothing extra to check rather than a refusal.
+    """
+    try:
+        from ..telegram.secret import install_id
+
+        return str(install_id() or "")
+    except Exception:
+        return ""
+
+
 def _local_secret() -> bytes:
     """Local HMAC secret for state.json - random 32 bytes, 0o600, per machine.
     Preserves Ed25519 license model, but makes state tampering require secret extraction."""
@@ -815,6 +847,7 @@ class Guard:
             "bot_window_hours": FREE_BOT_WINDOW_HOURS,
             "machine_ok": str(self.state.get("machine") or "") == machine_id(),
             "remote_revoked": self.state.get("remote_revoked") or "",
+            "revoked_reason": self.state.get("revoked_reason") or "",
             "last_heartbeat": self.state.get("last_heartbeat") or "",
             # So the desk can warn a trader BEFORE the grace runs out rather
             # than greeting them with a dead premium one morning.
@@ -911,6 +944,15 @@ class Guard:
             {
                 "key_hash": kh,
                 "machine": machine_id(),
+                # The desk's own name for itself, sent alongside the hardware
+                # fingerprint rather than instead of it. The two fail in
+                # opposite directions: the machine id moves when a customer
+                # changes a disk, and the install id travels if somebody
+                # copies the whole folder. Requiring both means neither
+                # failure alone hands out a free seat - and this is the call
+                # that runs forever, so a copied licence is caught here
+                # within a heartbeat rather than never.
+                "install_id": _install_id(),
                 "plan": str(self.state.get("plan") or ""),
                 "product": PRODUCT,
             }
@@ -933,9 +975,15 @@ class Guard:
         self.state.pop("clock_rollback", None)
         if payload.get("ok"):
             self.state.pop("remote_revoked", None)
+            self.state.pop("revoked_reason", None)
             self._write(self.state)
             return {"ok": True}
-        self.state["remote_revoked"] = f"{payload.get('error') or 'unknown'} @ {self.state['last_heartbeat']}"
+        code = str(payload.get("error") or "unknown")
+        self.state["remote_revoked"] = f"{code} @ {self.state['last_heartbeat']}"
+        # A revoked key and a copied install are different accidents and need
+        # different answers from the trader. "install_mismatch" on its own
+        # reads like a bug report; said plainly it tells them what to do.
+        self.state["revoked_reason"] = _REVOKE_REASONS.get(code, "")
         self._write(self.state)
         return {"ok": False, "error": self.state["remote_revoked"]}
 
@@ -946,7 +994,12 @@ class Guard:
         server = self.license_urls().get("keyserver_url") or ""
         if not server:
             return None
-        body = json.dumps({"key": key, "machine": machine_id(), "product": PRODUCT}).encode("utf-8")
+        body = json.dumps({
+            "key": key,
+            "machine": machine_id(),
+            "install_id": _install_id(),
+            "product": PRODUCT,
+        }).encode("utf-8")
         req = urllib.request.Request(
             server + "/api/desk/activate",
             data=body,

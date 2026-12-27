@@ -53,7 +53,7 @@ const ACCOUNT_TABS = [
   ["dash","داشبورد"],["orders","سفارش‌ها"],["keys","کلیدها"],["invoices","فاکتورها"],["tickets","تیکت‌ها"],["wishlist","علاقه‌مندی"],["profile","پروفایل"],["security","امنیت"]
 ];
 const ADMIN_TABS = [
-  ["dash","داشبورد"],["orders","سفارش‌ها"],["users","کاربران"],["keys","کلیدها"],["products","محصولات"],["coupons","کوپن‌ها"],["tickets","تیکت‌ها"],["viol","نقض‌ها"],["owner","کلید مالک"],["audit","لاگ ممیزی"],["settings","تنظیمات"],["export","خروجی"]
+  ["dash","داشبورد"],["orders","سفارش‌ها"],["users","کاربران"],["keys","کلیدها"],["products","محصولات"],["coupons","کوپن‌ها"],["tickets","تیکت‌ها"],["installs","نصب‌ها"],["viol","نقض‌ها"],["owner","کلید مالک"],["audit","لاگ ممیزی"],["settings","تنظیمات"],["export","خروجی"]
 ];
 
 const state = {
@@ -786,6 +786,51 @@ async function renderAdmin(){
     body.querySelectorAll("[data-tst]").forEach(b=>b.onclick=()=>{state.admTStatus=b.dataset.tst; renderAdmin();});
     body.querySelectorAll("[data-aticket]").forEach(el=>el.onclick=()=>{state.adminTicket=Number(el.dataset.aticket); renderAdmin();});
     const tq=$("t-q"); if(tq){tq.oninput=e=>state.admQ=e.target.value; tq.onkeydown=e=>{if(e.key==="Enter") renderAdmin();};}
+  }
+  else if(tab==="installs"){
+    // Every desk the owner has ever seen, and the licence it holds.
+    //
+    // Built from the key rows on the server, so this table cannot drift
+    // away from what is actually enforced: a row missing here means no
+    // binding exists for it.
+    const r=await api("/api/admin/installs?q="+encodeURIComponent(state.admQ||""));
+    const rows=(r.installs||[]).map(i=>`<tr>`
+      +`<td class="mono"><b>${esc(i.install_id)}</b></td>`
+      +`<td class="mono">…${esc(i.key_tail)}</td>`
+      +`<td>${esc(i.plan)}</td>`
+      +`<td>${pill(i.status)}</td>`
+      +`<td class="mono">${esc(i.machine)}</td>`
+      +`<td>${day(i.bound_at)}</td>`
+      +`<td>${day(i.last_seen)}</td>`
+      +`<td class="row"><button class="btn small ghost" data-inst-release="${esc(i.key_tail)}" title="برای تعویض سیستم مشتری">آزادسازی</button></td>`
+      +`</tr>`).join("")||`<tr><td colspan="8" class="sub">هنوز نصبی ثبت نشده</td></tr>`;
+    const clashes=(r.conflicts||[]).map(v=>`<tr>`
+      +`<td>${esc(String(v.at||"").slice(0,19).replace("T"," "))}</td>`
+      +`<td class="mono">…${esc(v.key_tail)}</td>`
+      +`<td class="mono">${esc(v.bound_install||"")}</td>`
+      +`<td class="mono">${esc(v.seen_install||"")}</td>`
+      +`<td class="mono">${esc(v.ip||"")}</td>`
+      +`</tr>`).join("")||`<tr><td colspan="5" class="sub">چیزی نیست</td></tr>`;
+    body.innerHTML=`<div class="card">`
+      +`<p class="sub">هر نصب یک شناسهٔ یکتا دارد که در <span class="mono">data/install.id</span> ساخته می‌شود. لایسنس به همان شناسه بسته می‌شود: اگر همان کلید روی نصب دیگری بالا بیاید، رد می‌شود.</p>`
+      +`<p class="sub">«آزادسازی» برای وقتی است که سیستم مشتری عوض شده — شناسه و اثر انگشت سخت‌افزار هر دو پاک می‌شوند و اولین دسکی که بعد از آن خودش را معرفی کند، کلید را می‌گیرد. این کار در لاگ ممیزی ثبت می‌شود.</p>`
+      +`<div class="row" style="margin-bottom:10px"><input id="inst-q" placeholder="جستجو شناسه یا کلید" value="${esc(state.admQ||"")}" style="max-width:260px" /></div>`
+      +`<table><thead><tr><th>شناسهٔ نصب</th><th>دم کلید</th><th>پلن</th><th>وضعیت</th><th>ماشین</th><th>بسته‌شده</th><th>آخرین تماس</th><th></th></tr></thead><tbody>${rows}</tbody></table>`
+      +`</div>`
+      +`<div class="card"><h4>تلاش برای استفاده روی نصب دیگر</h4>`
+      +`<p class="sub">این سطرها یعنی همان کلید از شناسه‌ای غیر از شناسهٔ بسته‌شده heartbeat زده — کپی شدن نصب.</p>`
+      +`<table><thead><tr><th>زمان</th><th>دم کلید</th><th>شناسهٔ اصلی</th><th>شناسهٔ غریبه</th><th>IP</th></tr></thead><tbody>${clashes}</tbody></table></div>`;
+    const iq=$("inst-q"); if(iq){iq.oninput=e=>state.admQ=e.target.value; iq.onkeydown=e=>{if(e.key==="Enter") renderAdmin();};}
+    body.querySelectorAll("[data-inst-release]").forEach(b=>b.onclick=async()=>{
+      // The full key is never sent to this page, so releasing asks for it.
+      // Printing licence keys into an admin table to save one paste is not
+      // a trade worth making.
+      const full=prompt("کلید کامل این لایسنس را وارد کنید (برای تأیید):");
+      if(!full) return;
+      const out=await api("/api/admin/install-release",{method:"POST",body:{key:full}});
+      if(!out.ok) alert("نشد: "+(out.error||"")); 
+      renderAdmin();
+    });
   }
   else if(tab==="viol"){
     const r=await api("/api/admin/violations"); body.innerHTML=`<div class="card"><p class="sub">heartbeat یک کلید از سیستمی غیر از بایندشده — کپی/لو رفتن.</p><table><thead><tr><th>زمان</th><th>پلن</th><th>دم کلید</th><th>اصلی</th><th>غریبه</th><th>IP</th></tr></thead><tbody>${(r.violations||[]).map(v=>`<tr><td>${esc(String(v.at||"").slice(0,19).replace("T"," "))}</td><td>${esc(v.plan)}</td><td class="mono">…${esc(v.key_tail)}</td><td class="mono">${esc((v.bound_machine||"").slice(0,10))}…</td><td class="mono">${esc((v.seen_machine||"").slice(0,10))}…</td><td class="mono">${esc(v.ip)}</td></tr>`).join("")||`<tr><td colspan="6" class="sub">چیزی نیست</td></tr>`}</tbody></table></div>`;
