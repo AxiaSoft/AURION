@@ -74,7 +74,7 @@ the smallest thing here.
 | S-010 | `backend/src/deps.js:176` + `engine/requirements.txt` | Medium | CONFIRMED | OPEN | An update runs `pip install -r engine/requirements.txt`. `requirements.txt` is shippable, the pins are lower bounds (`>=`) with no hashes, and pip has no `--ignore-scripts`: a source distribution's `setup.py` executes as the trader. The npm side was closed with `--ignore-scripts` (F-274); the Python side has no equivalent in place. |
 | S-011 | `backend/src/index.js:816,834` + `backend/src/auth.js:524` | **Critical** | DEMONSTRATED | **FIXED** `fc783d3` | Neither `/api/auth/login` nor `/api/auth/login/totp` was rate limited, and a wrong TOTP code did not consume the five-minute ticket. Measured against a running desk: **0/60** password attempts and **0/300** second-factor guesses refused, with the ticket still valid afterwards — a brute-forceable second factor. |
 | S-012 | `store/keyserver/src/index.js:462` (`/api/auth/reset`) | **Critical** | DEMONSTRATED | **FIXED** `afc19ad` | `/api/auth/verify` capped OTP attempts at five; `/api/auth/reset` read the **same** row and neither checked nor incremented the counter, and takes no captcha. Measured against a running keyserver: **200/200** wrong reset codes processed, none refused, then the real code redeemed — password changed, identity marked verified, session token returned. Full account takeover. |
-| S-013 | `store/keyserver/src/telegram-relay.js:239` + `engine/aurion/telegram/bot.py:850` | **Critical** | DEMONSTRATED | **FIXED** `pending` | Pairing codes were matched with `text.includes(code)` — a substring, against **every** live code in the fleet. Codes are six digits, so one long run of digits sweeps many at once. Demonstrated: a chat never told the code captured a stranger's install after **111 messages** (~4 s at Telegram's rate), consuming the owner's code so their pairing silently failed. |
+| S-013 | `store/keyserver/src/telegram-relay.js:239` + `engine/aurion/telegram/bot.py:850` | **Critical** | DEMONSTRATED | **FIXED** `7d4e3c6` | Pairing codes were matched with `text.includes(code)` — a substring, against **every** live code in the fleet. Codes are six digits, so one long run of digits sweeps many at once. Demonstrated: a chat never told the code captured a stranger's install after **111 messages** (~4 s at Telegram's rate), consuming the owner's code so their pairing silently failed. |
 
 ### Evidence
 
@@ -510,7 +510,7 @@ needed; it drives the `Relay` class with a stub fetch.
 | Commit | Harness result |
 |---|---|
 | `691e88e` (before the fix) | **3 / 6** |
-| `pending` (the fix) | **6 / 6** |
+| `7d4e3c6` (the fix) | **6 / 6** |
 
 The three checks that pass on both arms are the honest ones — `/start`
 pairing, a bare code, and the desk messaging its own chat. They are there
