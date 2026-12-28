@@ -23,7 +23,7 @@ Last updated: 2026-12-28 (W02-33) · Branch `arena/24187b8b-aurion` · HEAD `c4c
 | **F-001…F-145** (~135 IDs) | **Records missing / UNKNOWN** — see §4. The text of these findings was already unrecoverable when this work began. Not fixed, not refuted: *unknown*. They were never guessed at and never dropped from the schedule. |
 | **F-146…F-275** | Issued by the Arena audit; ~86 active at its close |
 | Findings tracked in §2 | **27** — only those actually worked on |
-| Of those, fixed + validated | **25** |
+| Of those, fixed + validated | **23** (recounted from the §2 table, 2026-12-28; the figure here previously said 25) |
 | Still open in §2 | F-252 (owner decision), F-265 (owner decision), F-270 (needs Windows runtime), F-275 (needs repo write access) |
 | Issued but never individually tracked | roughly **59** |
 | ID ceiling | **F-275** · next free ID **F-276** |
@@ -38,8 +38,8 @@ Last updated: 2026-12-28 (W02-33) · Branch `arena/24187b8b-aurion` · HEAD `c4c
 > compacted as it grows.
 >
 > So "are all ~250 bugs fixed?" cannot be answered from this repository, and
-> the honest answer is **no**: 27 findings are tracked here and 25 of those
-> are closed. Everything else is either unknown or untracked, and some of it
+> the honest answer is **no**: 27 findings are tracked here and 23 of those
+> are closed, with 4 still open (F-252, F-265, F-270, F-275). Everything else is either unknown or untracked, and some of it
 > is certainly still live. Any count larger than 27 that anyone quotes from
 > this file is an invention.
 >
