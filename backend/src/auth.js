@@ -531,6 +531,28 @@ function peekTotpTicket(ticket) {
   return findById(row.userId);
 }
 
+/* A wrong second factor has to cost something. (S-011)
+ *
+ * The ticket lived five minutes and only a SUCCESSFUL code consumed it, so
+ * a caller holding one could guess as often as it liked. Measured against a
+ * running desk: 300 wrong codes, none refused, and the ticket still worked
+ * afterwards. A six-digit code with a one-step window either side is three
+ * values in a million per guess - fine against a handful of attempts, and
+ * not fine against unlimited ones inside a five minute window.
+ *
+ * Five wrong codes burns the ticket. The user goes back to the password
+ * step, which is where a human who mistyped was going anyway.
+ */
+const MAX_TOTP_ATTEMPTS = 5;
+
+function failTotpTicket(ticket) {
+  const row = pendingTotp.get(ticket);
+  if (!row) return;
+  row.tries = Number(row.tries || 0) + 1;
+  if (row.tries >= MAX_TOTP_ATTEMPTS) pendingTotp.delete(ticket);
+  else pendingTotp.set(ticket, row);
+}
+
 function consumeTotpTicket(ticket) {
   const user = peekTotpTicket(ticket);
   if (user) pendingTotp.delete(ticket);
@@ -698,6 +720,7 @@ module.exports = {
   totpCheck,
   issueTotpTicket,
   peekTotpTicket,
+  failTotpTicket,
   consumeTotpTicket,
   localOperator,
   getSettings,

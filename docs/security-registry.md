@@ -45,7 +45,7 @@ What has actually been read, so the gaps are visible instead of implied.
 |---|---|---|---|---|
 | `admin/update-server/` | 2 | 860 | **AUDITED** — 4 findings, all fixed | A1 |
 | `store/keyserver/src/` | 8 | 2 562 | not yet | — |
-| `backend/src/` | 26 | 10 032 | **partial** — `auth.js` and `otp.js` full; `index.js` route/guard table + auth routes; `updater.js` signing, download, apply, containment; `github-update.js` path filters + channel trust. `deps.js`, `db.js`, `engine-supervisor.js` reviewed for command execution. `excel.js`, `billing.js` and ~3 500 lines unread. | A2 (partial) |
+| `backend/src/` | 26 | 10 032 | **partial** — `auth.js` and `otp.js` full; `index.js` route/guard table + auth routes; `updater.js` signing, download, apply, containment; `github-update.js` path filters + channel trust. `deps.js`, `db.js`, `engine-supervisor.js` reviewed for command execution; `excel.js`, `billing.js`, `totp.js` reviewed. ~3 000 lines (`config.js`, `mailer.js`, `notify.js`, `identity.js`, `owner.js`, `python.js`, `host.js`, `support-window.js`, `i18n.js`, `engine.js`, build stamps) unread. | A2 (partial) |
 | `engine/aurion/api/` | — | — | not yet | — |
 | `engine/aurion/` (rest) | — | ~66 000 | not yet — only `api/localauth.py` token gate read, in service of S-006 | — |
 | `apps/web/js/` | 35 | 55 020 | not yet | — |
@@ -72,6 +72,7 @@ the smallest thing here.
 | S-008 | `backend/src/updater.js:604` (was `res.headers["x-file-path"]`) | High | DEMONSTRATED | **FIXED** `b1ff8a6` | The install **destination** was taken from an unsigned response header while the hash came from the signed manifest. A server could serve the genuine bytes of a signed entry and still choose where they landed — demonstrated by overwriting `scripts/start.ps1` with a file the manifest declared as `README-note.md`. Survived the S-007 fix. |
 | S-009 | `backend/src/otp.js:121` + `backend/src/index.js:918,925` | High | DEMONSTRATED | **FIXED** `44b6fc3` | `otp.verify()` had no attempt counter and neither OTP route had a rate limit. Every wrong guess cost a **308 ms synchronous** bcrypt (cost 12), so ~3 unauthenticated requests/second occupied the desk's whole event loop. `otp.issue()` costs the same and also sends real mail/SMS to an address the caller names. |
 | S-010 | `backend/src/deps.js:176` + `engine/requirements.txt` | Medium | CONFIRMED | OPEN | An update runs `pip install -r engine/requirements.txt`. `requirements.txt` is shippable, the pins are lower bounds (`>=`) with no hashes, and pip has no `--ignore-scripts`: a source distribution's `setup.py` executes as the trader. The npm side was closed with `--ignore-scripts` (F-274); the Python side has no equivalent in place. |
+| S-011 | `backend/src/index.js:816,834` + `backend/src/auth.js:524` | **Critical** | DEMONSTRATED | **FIXED** `pending` | Neither `/api/auth/login` nor `/api/auth/login/totp` was rate limited, and a wrong TOTP code did not consume the five-minute ticket. Measured against a running desk: **0/60** password attempts and **0/300** second-factor guesses refused, with the ticket still valid afterwards — a brute-forceable second factor. |
 
 ### Evidence
 
@@ -348,4 +349,56 @@ compiling; or accept the risk and record that decision here.
 - `deps.js` npm install — `--ignore-scripts` present and still correct. Its comment cited F-246 and the `x-file-hash` header as live problems; both are now fixed, so the comment was rewritten to say what the flag actually still defends against. A stale comment that overstates a fix is how the next person skips a check.
 - `db.js` — SQL and params go to Python over **stdin** as JSON, never argv, so nothing leaks into the process list; no shell anywhere; `spawnSync` with an argument array.
 - `engine-supervisor.js` — spawns with an argument array and no shell, and binds the engine to `127.0.0.1` explicitly rather than inheriting a wildcard.
+
+---
+
+## S-011 — the second factor could be guessed
+
+The TOTP implementation itself is fine: AES-256-GCM around the stored
+secret, a timing-safe comparison, a one-step window. What was missing sat
+around it.
+
+`/api/auth/login` and `/api/auth/login/totp` were the last two
+auth-adjacent routes in `index.js` with no `rateLimited()` call, and
+`peekTotpTicket` only deleted the ticket on **success**. So a caller who
+got past the password step held a five-minute window in which wrong codes
+cost nothing.
+
+Measured against a desk actually running, not read off the source:
+
+| | before | after |
+|---|---|---|
+| password attempts refused | **0 / 60** | 42 / 60 |
+| second-factor guesses refused | **0 / 300** | 30 / 60 |
+| ticket still valid after the run | **yes** | no |
+
+Three valid codes in a million per guess is a fine margin against a handful
+of attempts and no margin at all against unlimited ones inside five
+minutes. Password login was also running bcrypt per attempt, so the same
+route was the S-009 event-loop problem a second time.
+
+Both halves were needed. A limiter alone still allows a slow grind across
+fresh tickets; an attempt counter alone leaves the route itself free.
+
+Harness: `backend/test/audit-a2-login-throttle.test.cjs` — it needs a
+running desk and a seeded user, and the desk must be **restarted between
+runs** because the buckets live in memory.
+
+| Commit | Harness result |
+|---|---|
+| `691e88e` (before the fix) | **2 / 5** |
+| `pending` (the fix) | **5 / 5** |
+
+A note on the method: the first run of the fixed arm came back 2/5 and the
+cause was the isolate still holding the old `auth.js` — the fix had never
+been copied in. The arm was checked before it was believed, which is the
+only reason that run was recorded as the control it actually was rather
+than as a failed fix.
+
+### Also checked in this pass, and sound
+
+- `excel.js` — every cell is written as `inlineStr`, never `<f>`, so a value beginning with `=` stays a literal string rather than becoming a formula; XML entities escaped.
+- `/api/exports/:name` — `path.basename`, an `^[A-Za-z0-9._-]+\.xlsx$` allowlist, a containment check and `auth.middleware`.
+- `billing.js` — the gateway callback re-verifies server-to-server with the amount taken from the stored row, and is idempotent once `status === "paid"`, so a forged callback cannot grant a licence.
+- `totp.js` — GCM-wrapped secret, `timingSafeEqual`, ±1 step. One known limitation left as-is: a code can be replayed inside its own 30-second step, which the attempt cap and the limiter now bound.
 

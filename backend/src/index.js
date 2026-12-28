@@ -814,6 +814,15 @@ app.post("/api/auth/setup", (req, res) => {
 });
 
 app.post("/api/auth/login", (req, res) => {
+  /* Password login is rate limited per caller. (S-011)
+   *
+   * It was not, and authenticate() runs bcrypt - 308 ms of synchronous
+   * work per attempt - so an unauthenticated caller got both unlimited
+   * password guesses and the desk's event loop for the price of a request.
+   * Measured before this: 60 wrong passwords, none refused. */
+  if (rateLimited(req, "login", 20, 15 * 60 * 1000)) {
+    return res.status(429).json({ ok: false, error: "rate" });
+  }
   const { username, password } = req.body || {};
   const lookup = String(username || "").trim();
   const user = auth.authenticate(lookup, password);
@@ -832,11 +841,21 @@ app.post("/api/auth/login", (req, res) => {
 });
 
 app.post("/api/auth/login/totp", (req, res) => {
+  /* The second factor is rate limited too, and a wrong code spends one of
+     the ticket's five attempts. Either alone is not enough: the limiter
+     without the counter still allows a slow grind across fresh tickets,
+     and the counter without the limiter leaves the route itself free. */
+  if (rateLimited(req, "login_totp", 30, 15 * 60 * 1000)) {
+    return res.status(429).json({ ok: false, error: "rate" });
+  }
   const ticket = String((req.body || {}).ticket || "");
   const code = String((req.body || {}).code || "");
   const user = auth.peekTotpTicket(ticket);
   if (!user) return res.status(401).json({ ok: false, error: "otp" });
-  if (!auth.totpCheck(user, code)) return res.status(401).json({ ok: false, error: "otp" });
+  if (!auth.totpCheck(user, code)) {
+    auth.failTotpTicket(ticket);
+    return res.status(401).json({ ok: false, error: "otp" });
+  }
   auth.consumeTotpTicket(ticket);
   const ident = identity.normalizeIdentity(user.username);
   auth.logAccess({ user, action: "login", detail: "totp", req });
