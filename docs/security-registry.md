@@ -45,7 +45,7 @@ What has actually been read, so the gaps are visible instead of implied.
 |---|---|---|---|---|
 | `admin/update-server/` | 2 | 860 | **AUDITED** — 4 findings, all fixed | A1 |
 | `store/keyserver/src/` | 8 | 2 562 | not yet | — |
-| `backend/src/` | 26 | 10 032 | **partial** — `auth.js` and `otp.js` full; `index.js` route/guard table + auth routes; `updater.js` signing, download, apply, containment; `github-update.js` path filters + channel trust. `excel.js`, `billing.js`, `engine-supervisor.js`, `deps.js`, `db.js` and ~4 500 lines unread. | A2 (partial) |
+| `backend/src/` | 26 | 10 032 | **partial** — `auth.js` and `otp.js` full; `index.js` route/guard table + auth routes; `updater.js` signing, download, apply, containment; `github-update.js` path filters + channel trust. `deps.js`, `db.js`, `engine-supervisor.js` reviewed for command execution. `excel.js`, `billing.js` and ~3 500 lines unread. | A2 (partial) |
 | `engine/aurion/api/` | — | — | not yet | — |
 | `engine/aurion/` (rest) | — | ~66 000 | not yet — only `api/localauth.py` token gate read, in service of S-006 | — |
 | `apps/web/js/` | 35 | 55 020 | not yet | — |
@@ -71,6 +71,7 @@ the smallest thing here.
 | S-007 | `backend/src/updater.js:204-222` | **Critical** | DEMONSTRATED | **FIXED** `e41ba68` | Release signature verification was optional *and off by default*: with no `updates.public_key` configured — and none ships in `config/aurion.json` or the factory copy — `verifyManifest` returned `ok:true` and the install proceeded. A server answering the configured URL could serve an unsigned manifest and have its bytes written into the install tree. |
 | S-008 | `backend/src/updater.js:604` (was `res.headers["x-file-path"]`) | High | DEMONSTRATED | **FIXED** `b1ff8a6` | The install **destination** was taken from an unsigned response header while the hash came from the signed manifest. A server could serve the genuine bytes of a signed entry and still choose where they landed — demonstrated by overwriting `scripts/start.ps1` with a file the manifest declared as `README-note.md`. Survived the S-007 fix. |
 | S-009 | `backend/src/otp.js:121` + `backend/src/index.js:918,925` | High | DEMONSTRATED | **FIXED** `44b6fc3` | `otp.verify()` had no attempt counter and neither OTP route had a rate limit. Every wrong guess cost a **308 ms synchronous** bcrypt (cost 12), so ~3 unauthenticated requests/second occupied the desk's whole event loop. `otp.issue()` costs the same and also sends real mail/SMS to an address the caller names. |
+| S-010 | `backend/src/deps.js:176` + `engine/requirements.txt` | Medium | CONFIRMED | OPEN | An update runs `pip install -r engine/requirements.txt`. `requirements.txt` is shippable, the pins are lower bounds (`>=`) with no hashes, and pip has no `--ignore-scripts`: a source distribution's `setup.py` executes as the trader. The npm side was closed with `--ignore-scripts` (F-274); the Python side has no equivalent in place. |
 
 ### Evidence
 
@@ -305,4 +306,46 @@ Harness: `backend/test/audit-a2-otp.test.cjs`.
 S-009c and S-009d exist so the cap cannot pass by breaking the feature: a
 correct code still verifies, and a user who mistypes twice can still use
 the real one afterwards.
+
+---
+
+## S-010 — the Python half of the dependency problem
+
+`deps.js` is careful about npm: `--ignore-scripts`, with a comment
+explaining that an update deciding what gets fetched must not also be able
+to run a lifecycle script as the trader. The pip call a few lines above has
+no equivalent, and pip has no such flag — installing a source distribution
+runs its `setup.py` by design.
+
+Three facts together:
+
+| | |
+|---|---|
+| `engine/requirements.txt` shippable? | **yes** — `isShippable()` returns true |
+| version pins | lower bounds only (`fastapi>=0.116.1`, …) |
+| hashes | none |
+
+So each install resolves to whatever the index serves at that moment. The
+exposure is no longer "anyone who can answer the update URL" — S-007 and
+S-008 closed that — it is an upstream package being compromised, or a new
+name being resolved from somewhere unexpected.
+
+**Left OPEN deliberately, not patched.** The obvious hardening
+(`--only-binary=:all:`, exact pins, `--require-hashes`) collides with
+something the file has clearly already thought about: the comments in
+`requirements.txt` describe a deliberate x86 / aarch64 split around NumPy
+1.26.4 and the x86-64-v2 wheel baseline. Pinning that matrix wrongly breaks
+installs on real customer hardware, and that trade belongs to whoever owns
+the supported-platform list.
+
+Options for the owner: exact pins plus `--require-hashes` generated per
+platform; or `--only-binary=:all:` so no `setup.py` runs, accepting that a
+package without a wheel for a given platform then fails loudly instead of
+compiling; or accept the risk and record that decision here.
+
+### Checked and sound in this pass
+
+- `deps.js` npm install — `--ignore-scripts` present and still correct. Its comment cited F-246 and the `x-file-hash` header as live problems; both are now fixed, so the comment was rewritten to say what the flag actually still defends against. A stale comment that overstates a fix is how the next person skips a check.
+- `db.js` — SQL and params go to Python over **stdin** as JSON, never argv, so nothing leaks into the process list; no shell anywhere; `spawnSync` with an argument array.
+- `engine-supervisor.js` — spawns with an argument array and no shell, and binds the engine to `127.0.0.1` explicitly rather than inheriting a wildcard.
 
