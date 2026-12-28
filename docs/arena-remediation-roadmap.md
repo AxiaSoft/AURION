@@ -10,7 +10,7 @@
 > `AURION-fa.pdf`, the HTML guides, `ar/`, `en/`, `fa/`) belong to the user
 > and are never written by this process.
 
-Last updated: 2026-12-28 (W02-17) — TRACK 1 COMPLETE; F-268 VALIDATED; engine bind closed; F-246 signing + F-265 per-install bot token; F-260 FIXED; Track-1 low-severity sweep DONE (F-273/275/266/267/269) · Branch `arena/24187b8b-aurion` · HEAD `c873c4f5`
+Last updated: 2026-12-28 (W02-33) · Branch `arena/24187b8b-aurion` · HEAD `c4c0aa4`
 
 ---
 
@@ -18,13 +18,28 @@ Last updated: 2026-12-28 (W02-17) — TRACK 1 COMPLETE; F-268 VALIDATED; engine 
 
 | | |
 |---|---|
-| Audit phase | **CLOSED** — findings F-111…F-260 issued. Do not restart. |
-| Finding registry | Lives in conversation only; **no finding ID appears in any tracked file** |
-| Active findings | 86 (83 + F-261 + F-262 + F-263) |
-| ID ceiling | **F-263** · next free ID **F-264** |
+| Audit phase | **CLOSED** — findings F-111…F-275 issued. Do not restart. |
+| Finding registry | **Lives in conversation only.** No finding ID appears in any tracked file, so the registry cannot be recounted from this repository. See the warning below. |
+| Findings issued | ~86 active at the close of the audit |
+| Findings tracked in §2 | **27** — only those actually worked on |
+| Of those, fixed + validated | **25** |
+| Still open in §2 | F-252 (owner decision), F-265 (owner decision), F-270 (needs Windows runtime), F-275 (needs repo write access) |
+| Never individually tracked | roughly **59** — issued during the audit, never carried into a file |
+| ID ceiling | **F-275** · next free ID **F-276** |
 | Permanently burned | F-143, F-258 — never reusable |
-| Resolved | **0.** A code change plus a green suite is not a resolution. |
-| Commits / pushes / merges | **none** |
+| Commits / pushes | on `arena/24187b8b-aurion`, up to `c4c0aa4` |
+
+> **The registry is the weak point of this whole effort.** The findings were
+> issued in conversation and only the ones that were worked on were ever
+> written down here. Everything else exists only in a transcript, which is
+> compacted as it grows. So "are all ~250 bugs fixed?" cannot be answered
+> from this repository, and the honest answer is no: 27 findings were
+> tracked and 25 of those closed. The remainder were never individually
+> recorded, and some of them are certainly still live.
+>
+> Twice in one session this file sent a reviewer at findings that were
+> already closed, because its own rows had gone stale. Treat it as a log of
+> what was done, never as an inventory of what is left.
 
 ### Incident of record
 The Python engine suite writes into the live `data/` directory. On
