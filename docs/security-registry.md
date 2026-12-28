@@ -66,7 +66,7 @@ the smallest thing here.
 | S-002 | `admin/update-server/src/index.js:258-280` | Medium | DEMONSTRATED | **FIXED** `698728f` | The multer `fileFilter` builds an `allowed` extension list, then calls `cb(null, true)` unconditionally. The "check later" its comment promises does not exist anywhere. |
 | S-003 | `admin/update-server/src/index.js:779` | High | DEMONSTRATED | **FIXED** `698728f` | The release version is interpolated raw into the **public, unauthenticated** front page. Stored XSS, and the page CSP allows `script-src 'unsafe-inline'`. |
 | S-004 | `admin/update-server/src/index.js:708-712` | Low | DEMONSTRATED | **FIXED** `698728f` | The front page reports the **oldest** published release as "latest": `store.list()` sorts newest-first, the page then reads `live[live.length - 1]`. Correctness, not security — but it masked S-003. |
-| S-005 | `backend/src/auth.js:44-110` | High | DEMONSTRATED | **FIXED** `pending` | The **same** leftmost-`x-forwarded-for` bypass as S-001, in the authentication service, where `clientIp()` keys the login throttle and is written into session audit rows. Found while fixing S-001; `backend/` is not yet audited. |
+| S-005 | `backend/src/auth.js:44-110` | High | DEMONSTRATED | **FIXED** `ef552e6` | The **same** leftmost-`x-forwarded-for` bypass as S-001, in the authentication service, where `clientIp()` keys the login throttle and is written into session audit rows. Found while fixing S-001; `backend/` is not yet audited. |
 
 ### Evidence
 
@@ -93,7 +93,7 @@ Harness: `backend/test/audit-a2-clientip.test.cjs`, driving the real exported
 | Commit | Harness result |
 |---|---|
 | `e6cf360` (before the fix) | **1 / 5** |
-| `pending` (the fix) | **5 / 5** |
+| `ef552e6` (the fix) | **5 / 5** |
 
 Measured on the login throttle, limit 5:
 
