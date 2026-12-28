@@ -114,6 +114,33 @@ def sanitize_stem(filename: str) -> str:
 
 
 def validate_source(source: str) -> dict[str, Any]:
+    """Catch the obvious mistakes in an uploaded strategy. NOT a sandbox.
+
+    This is a denylist over the AST, and a denylist cannot contain Python.
+    It stops the things a confused or careless author writes by accident -
+    ``import os``, a stray ``eval`` - and it does not stop anybody who is
+    trying. Demonstrated bypasses, all currently accepted and all of which
+    execute as soon as the file is imported:
+
+    * ``importlib.import_module('o'+'s')`` - ``importlib`` is not a
+      forbidden module and the name is built at runtime, so no ``ast.Name``
+      ever reads ``os``.
+    * ``getattr(builtins, 'ev'+'al')`` - same trick against the builtins.
+    * ``().__class__.__bases__[0].__subclasses__()`` - reaches the whole
+      class hierarchy with no import at all.
+
+    Closing those three changes nothing: the next one is another string
+    concatenation away. A real boundary means a separate interpreter with
+    dropped privileges, which the roadmap tracks as its own project
+    (F-232 / F-233 / F-173).
+
+    The consequence to keep in mind when touching this: a strategy file
+    runs with the rights of the user running the engine, so it can read the
+    MT5 credentials, ``data/engine.token`` and everything else in the
+    install. That is acceptable for code the trader wrote. It is not
+    acceptable for code a stranger sent them, which is why the README no
+    longer calls this a sandbox (S-014).
+    """
     try:
         tree = ast.parse(source)
     except SyntaxError as exc:

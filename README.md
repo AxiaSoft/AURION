@@ -51,7 +51,7 @@ MT5 Python API (Windows) ──────────┘              │
 
 - Live MT5 bridge (official Python package on Windows **and** a socket/file EA on every chart)
 - AI that trains only on real OHLC from that account
-- Hot-swappable Python strategies with a sandboxed loader
+- Hot-swappable Python strategies, checked for obvious mistakes on upload (**not** a security sandbox — a strategy file runs with your own user's rights, so only upload code you would run yourself)
 - Prop-firm rules (daily loss, drawdown, lot, hours, optional news calendar) bound to the live account, so a new login always starts a flat day
 - A robot trade budget you set yourself — "open between 1 and N trades" — plus smart filters (higher-timeframe trend, spread, chop) and one quality score per entry
 - Backtester that refuses to run without real history

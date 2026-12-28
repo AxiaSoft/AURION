@@ -75,6 +75,7 @@ the smallest thing here.
 | S-011 | `backend/src/index.js:816,834` + `backend/src/auth.js:524` | **Critical** | DEMONSTRATED | **FIXED** `fc783d3` | Neither `/api/auth/login` nor `/api/auth/login/totp` was rate limited, and a wrong TOTP code did not consume the five-minute ticket. Measured against a running desk: **0/60** password attempts and **0/300** second-factor guesses refused, with the ticket still valid afterwards — a brute-forceable second factor. |
 | S-012 | `store/keyserver/src/index.js:462` (`/api/auth/reset`) | **Critical** | DEMONSTRATED | **FIXED** `afc19ad` | `/api/auth/verify` capped OTP attempts at five; `/api/auth/reset` read the **same** row and neither checked nor incremented the counter, and takes no captcha. Measured against a running keyserver: **200/200** wrong reset codes processed, none refused, then the real code redeemed — password changed, identity marked verified, session token returned. Full account takeover. |
 | S-013 | `store/keyserver/src/telegram-relay.js:239` + `engine/aurion/telegram/bot.py:850` | **Critical** | DEMONSTRATED | **FIXED** `7d4e3c6` | Pairing codes were matched with `text.includes(code)` — a substring, against **every** live code in the fleet. Codes are six digits, so one long run of digits sweeps many at once. Demonstrated: a chat never told the code captured a stranger's install after **111 messages** (~4 s at Telegram's rate), consuming the owner's code so their pairing silently failed. |
+| S-014 | `README.md:54` + `engine/aurion/strategy/loader.py:116` | Medium | DEMONSTRATED | **FIXED (the claim)** `pending` | The README advertised "a sandboxed loader". `validate_source` is an AST denylist and three one-line bypasses were demonstrated executing code on import. The product's own roadmap already said sandboxing was unbuilt (F-232/F-233/F-173). The false assurance is the risk: it invites a trader to run a strategy a stranger sent them. |
 
 ### Evidence
 
@@ -571,4 +572,69 @@ have to know which copy is in scope. `app.js`'s copy also rendered
 `null` as the text "null"; it now renders empty, matching its siblings.
 
 All 13 `apps/web/js/*.test.cjs` suites pass.
+
+---
+
+## S-014 — the loader was advertised as a sandbox and is not one
+
+Two statements in this repository could not both be true. `README.md:54`
+sold "Hot-swappable Python strategies with a sandboxed loader", while
+`docs/arena-remediation-roadmap.md:167` recorded "Strategy sandboxing is a
+separate project" under F-232 / F-233 / F-173. The README was wrong.
+
+`validate_source` walks the AST and refuses a denylist of modules, names
+and calls. That genuinely catches the careless author — `import os`, a
+stray `eval`. It cannot catch anyone who is trying, because a denylist
+cannot contain Python. Three bypasses, each accepted by the validator and
+each confirmed to execute on import:
+
+| source | why it passes |
+|---|---|
+| `importlib.import_module('o'+'s')` then `getattr(m,'sys'+'tem')` | `importlib` is not a forbidden module; the names are built at runtime so no `ast.Name` ever reads `os` |
+| `getattr(builtins,'ev'+'al')` | same trick, against the builtins |
+| `().__class__.__bases__[0].__subclasses__()` | reaches the class hierarchy with no import at all |
+
+End to end: the validator accepted the first, `exec_module` ran it — the
+same call the loader uses — and the directory it was told to create
+appeared on disk.
+
+**What was fixed is the claim, not the execution.** Closing those three
+holes would achieve nothing; the fourth is another string concatenation
+away. A real boundary means a separate interpreter with dropped
+privileges, and the roadmap is right that this is its own project. So:
+
+- the README now says the upload is checked for obvious mistakes, **not**
+  sandboxed, and that a strategy runs with the user's own rights;
+- `validate_source` carries a docstring naming these three bypasses, so
+  the next reader cannot mistake it for a boundary;
+- nothing about the trading behaviour changed.
+
+This grading is deliberate. On a single-user desk the person uploading is
+the owner, and running their own code is the product working. The risk is
+the sentence in the README: traders pass strategy files around, and
+"sandboxed" is exactly the word that makes someone open one from a
+stranger. Rated Medium for that reason, not for the code execution, which
+is by design.
+
+Harness: `engine/tests/test_audit_strategy_validator.py` — 9 checks. It
+asserts the three bypasses are **accepted**, which is a record rather than
+a wish: if someone later builds a real boundary these fail and tell them
+the claim they are now allowed to make.
+
+| Commit | Harness result |
+|---|---|
+| before | **8 / 9** (fails only on the README claim) |
+| `pending` | **9 / 9** |
+
+A note on method: an earlier draft of the filename test demanded that
+`"../../evil"` be *refused*. It is not — it is flattened to `evil.py`
+inside the strategies folder, which is the property that actually matters.
+The test was wrong, not the code, and it now asserts containment. It also
+accepts either outcome for a backslash path, because a backslash is a
+separator on Windows and an ordinary character on POSIX.
+
+### Also checked in the engine API, and sound
+
+- `localauth.py` — token from `data/engine.token` (0600, excluded from packaging and fenced by the updater's `isProtected`), `hmac.compare_digest`, accepted via header, bearer or query for the WebSocket; `OPEN_PATHS` is an exact-match frozenset, deliberately not a prefix rule.
+- `sanitize_stem` — basename, strict `[A-Za-z_][A-Za-z0-9_]*`, leading underscore refused, reserved names refused. No traversal reaches the strategies folder.
 
