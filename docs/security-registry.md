@@ -45,7 +45,7 @@ What has actually been read, so the gaps are visible instead of implied.
 |---|---|---|---|---|
 | `admin/update-server/` | 2 | 860 | **AUDITED** — 4 findings, all fixed | A1 |
 | `store/keyserver/src/` | 8 | 2 562 | not yet | — |
-| `backend/src/` | 26 | 10 032 | **partial** — `auth.js` full; `index.js` route/guard table; `updater.js` signing + download + apply path. `github-update.js`, `excel.js`, `billing.js` and ~6 000 other lines unread. | A2 (partial) |
+| `backend/src/` | 26 | 10 032 | **partial** — `auth.js` full; `index.js` route/guard table; `updater.js` signing, download, apply and containment; `github-update.js` path filters + channel trust model. `excel.js`, `billing.js` and ~5 000 other lines unread. | A2 (partial) |
 | `engine/aurion/api/` | — | — | not yet | — |
 | `engine/aurion/` (rest) | — | ~66 000 | not yet — only `api/localauth.py` token gate read, in service of S-006 | — |
 | `apps/web/js/` | 35 | 55 020 | not yet | — |
@@ -69,7 +69,7 @@ the smallest thing here.
 | S-005 | `backend/src/auth.js:44-110` | High | DEMONSTRATED | **FIXED** `ef552e6` | The **same** leftmost-`x-forwarded-for` bypass as S-001, in the authentication service, where `clientIp()` keys the login throttle and is written into session audit rows. Found while fixing S-001; `backend/` is not yet audited. |
 | S-006 | `backend/src/index.js:352-353` + `engine/aurion/api/localauth.py:57` | High | CONFIRMED | OPEN | `/v1/ea/ingest` and `/api/ea/ingest` take a 4 MB body from anyone, with no token on the desk and an explicit exemption from the engine's token (`OPEN_PATHS`). The desk binds `0.0.0.0` by default, so this reaches the live trading bridge (`trader.bridge.ingest_http`) from any host on the network. |
 | S-007 | `backend/src/updater.js:204-222` | **Critical** | DEMONSTRATED | **FIXED** `e41ba68` | Release signature verification was optional *and off by default*: with no `updates.public_key` configured — and none ships in `config/aurion.json` or the factory copy — `verifyManifest` returned `ok:true` and the install proceeded. A server answering the configured URL could serve an unsigned manifest and have its bytes written into the install tree. |
-| S-008 | `backend/src/updater.js:604` (was `res.headers["x-file-path"]`) | High | DEMONSTRATED | **FIXED** `pending` | The install **destination** was taken from an unsigned response header while the hash came from the signed manifest. A server could serve the genuine bytes of a signed entry and still choose where they landed — demonstrated by overwriting `scripts/start.ps1` with a file the manifest declared as `README-note.md`. Survived the S-007 fix. |
+| S-008 | `backend/src/updater.js:604` (was `res.headers["x-file-path"]`) | High | DEMONSTRATED | **FIXED** `b1ff8a6` | The install **destination** was taken from an unsigned response header while the hash came from the signed manifest. A server could serve the genuine bytes of a signed entry and still choose where they landed — demonstrated by overwriting `scripts/start.ps1` with a file the manifest declared as `README-note.md`. Survived the S-007 fix. |
 
 ### Evidence
 
@@ -244,7 +244,7 @@ Harness: `backend/test/audit-a2-update-path.test.cjs`.
 | Commit | Harness result |
 |---|---|
 | `e41ba68` (before the fix) | **1 / 4** |
-| `pending` (the fix) | **4 / 4** |
+| `b1ff8a6` (the fix) | **4 / 4** |
 
 S-008c and S-008d exist so the fix cannot pass by simply refusing
 everything: an honest server must still install, and the install must not
