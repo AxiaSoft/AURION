@@ -13861,7 +13861,12 @@ function renderLogs(filter = "") {
     return `<div class="l-${esc(l.level||"info")}"><span class="ts">${esc(l.ts || "")}</span>${esc(msg)}</div>`;
   }).join("");
 }
-function esc(s) { return String(s).replace(/[&<>"]/g, (c) => ({ "&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;" }[c])); }
+// Also escapes the apostrophe. No template here uses single-quoted
+// attributes today, so this fixes nothing by itself - it removes the trap,
+// because four copies of esc() exist in this app and only one of them was
+// apostrophe-safe. The next single-quoted attribute someone writes should
+// not depend on which copy happens to be in scope.
+function esc(s) { return String(s === null || s === undefined ? "" : s).replace(/[&<>"']/g, (c) => ({ "&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;" }[c])); }
 
 function pushRobotLocal(level, message) {
   const item = { ts: new Date().toISOString(), level, message, channel: "robot" };

@@ -528,3 +528,47 @@ and `test_telegram_isolation.py` run on **both** trees with an identical
 - `setPairCode` — refuses a code already live for another install, and refuses **before** retiring the caller's existing code, so a rejected request leaves the trader's working code alone.
 - `pollOnce` — advances the offset for every update including unrouted ones, which is correct for the single-poller design, and the loop has a 250 ms floor so a misbehaving upstream cannot spin the event loop.
 
+---
+
+## Pass A2 — `apps/web/js/` (52 511 lines): no finding
+
+Reviewed for XSS and token handling. Nothing was found that warrants an
+S-number, which is worth stating plainly rather than leaving a silence.
+
+Method, so the limits are visible: a script walked every backtick template
+in every non-test file, kept the ones containing an HTML tag, and listed
+each `${...}` interpolation not wrapped in `esc()` / `icon()` / `svg()` /
+`fmt*()` / `I18N.t()`. That produced 172 candidates; filtering to
+expressions naming data that arrives over the network (`symbol`,
+`strategy`, `message`, `name`, `detail`, `comment`, `user`, …) left about
+40, and each was read. All were internal identifiers, numbers, i18n keys,
+or already-escaped HTML fragments being composed.
+
+The boundaries most likely to carry hostile text were checked by hand and
+all escape: engine log lines (`renderLogs`, `renderRobotLogs`), strategy
+names (which a customer supplies as a filename), admin user and audit
+tables, the confirm/modal body, and backtest result fields.
+
+Not XSS but checked while here: `location.href = r.data.url` on the
+billing redirect. The URL is built server-side in `billing.js:144` as
+`https://${startHost}/pg/StartPay/${authority}`, so the scheme is fixed and
+a `javascript:` target cannot be returned. No URL-derived value reaches
+HTML; `location.search` is read only for a `paid=ok|fail` comparison.
+
+Token handling was already corrected in an earlier pass and remains so:
+`sessionStorage`, never `localStorage`, never in a query string, with a
+one-time migration that clears the legacy key.
+
+### Hardening applied (not a vulnerability)
+
+Four copies of `esc()` exist — `app.js`, `chart-tools.js`, `datetime.js`,
+`pnl-charts.js` — and only `pnl-charts.js` escaped the apostrophe. No
+template in the app uses single-quoted attributes, so nothing was
+exploitable; the three weaker copies now escape `'` as well. The reason to
+touch it at all is S-012: when the same guard is written four times, the
+copies drift, and the next person to write `attr='${esc(x)}'` should not
+have to know which copy is in scope. `app.js`'s copy also rendered
+`null` as the text "null"; it now renders empty, matching its siblings.
+
+All 13 `apps/web/js/*.test.cjs` suites pass.
+
