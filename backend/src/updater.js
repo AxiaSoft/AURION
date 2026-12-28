@@ -587,7 +587,7 @@ async function checkForUpdates() {
   }
 }
 
-async function downloadUpdateFile(updateId, fileId, serverUrl, expectedHash) {
+async function downloadUpdateFile(updateId, fileId, serverUrl, expectedHash, expectedPath) {
   const url = String(serverUrl).replace(/\/+$/, "") + `/api/updates/file/${encodeURIComponent(updateId)}/${encodeURIComponent(fileId)}`;
   return new Promise((resolve, reject) => {
     try {
@@ -623,7 +623,19 @@ async function downloadUpdateFile(updateId, fileId, serverUrl, expectedHash) {
         });
         res.on("end", () => {
           const buf = Buffer.concat(chunks);
-          const filePath = res.headers["x-file-path"];
+          /* Where this file is installed comes from the SIGNED manifest,
+             not from the response. (S-008)
+
+             It used to be `res.headers["x-file-path"]`. The hash had
+             already been moved to the manifest one bug earlier, but the
+             destination was left behind, so a server could serve the
+             genuine bytes of a signed entry and still choose where they
+             landed. Demonstrated: a manifest correctly signed by the
+             release key declared "README-note.md", the response header
+             said "scripts/start.ps1", and the launcher was overwritten.
+             Signing the manifest means nothing if the server still picks
+             the path. */
+          const filePath = expectedPath;
           const hash = crypto.createHash("sha256").update(buf).digest("hex");
 
           /* The hash to measure against comes from the manifest, which is
@@ -641,6 +653,12 @@ async function downloadUpdateFile(updateId, fileId, serverUrl, expectedHash) {
              hash to is not one to write over a running install. */
           if (!expectedHash) {
             reject(new Error("no_expected_hash_in_manifest"));
+            return;
+          }
+          /* Same reasoning as the hash: an entry whose manifest does not
+             say where it goes is not one to write over a running install. */
+          if (!filePath) {
+            reject(new Error("no_file_path_in_manifest"));
             return;
           }
           if (hash !== String(expectedHash).toLowerCase()) {
@@ -1079,7 +1097,7 @@ async function applyUpdate(updateId, serverUrl, opts = {}) {
         ? fromArchive
         : kind === "github"
           ? await github.fetchFile(liveConfig(), f)
-          : await downloadUpdateFile(updateId, f.id, url, f.hash);
+          : await downloadUpdateFile(updateId, f.id, url, f.hash, f.filePath);
       const targetPath = path.join(ROOT, dl.filePath);
       const safeRoot = path.resolve(ROOT);
       const safeTarget = path.resolve(targetPath);
