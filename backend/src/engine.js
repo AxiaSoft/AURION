@@ -26,6 +26,39 @@ function publishedEnginePort() {
   return 0;
 }
 
+/* The engine's access token.
+ *
+ * Every engine route except /health and the EA ingest now requires it. The
+ * engine writes the secret into data/engine.token at boot; the desk, which
+ * is the same install on the same machine, reads it back. Filesystem access
+ * is the proof of locality - the property a loopback-only service actually
+ * wants, and the one a web page pointed at 127.0.0.1 cannot forge.
+ *
+ * Read on every call for the same reason the port is: the engine can be
+ * restarted - or reinstalled - under a desk that stays up, and a cached
+ * secret would mean a permanent 401 that nothing can clear. A tiny cache
+ * keyed on mtime keeps that off the hot path.
+ */
+let _tokenCache = { mtime: 0, value: "" };
+function engineToken() {
+  const fromEnv = (process.env.AURION_ENGINE_TOKEN || "").trim();
+  if (fromEnv) return fromEnv;
+  const file = path.join(DATA, "engine.token");
+  try {
+    const st = fs.statSync(file);
+    if (st.mtimeMs === _tokenCache.mtime && _tokenCache.value) return _tokenCache.value;
+    const value = fs.readFileSync(file, "utf8").trim();
+    _tokenCache = { mtime: st.mtimeMs, value };
+    return value;
+  } catch {
+    /* Absent until an engine has booted once. Sending no token is the
+     * honest thing to do: the engine answers 401 and the desk reports it,
+     * rather than the desk inventing a credential. */
+    _tokenCache = { mtime: 0, value: "" };
+    return "";
+  }
+}
+
 function base() {
   const cfg = load();
   const host = process.env.AURION_ENGINE_HOST || cfg.engine.host || "127.0.0.1";
@@ -38,6 +71,7 @@ function base() {
 
 function request(method, path, body, timeoutMs = 25000) {
   const { host, port } = base();
+  const token = engineToken();
   const payload = body === undefined ? null : Buffer.from(JSON.stringify(body));
   return new Promise((resolve, reject) => {
     const req = http.request(
@@ -49,6 +83,9 @@ function request(method, path, body, timeoutMs = 25000) {
         timeout: timeoutMs,
         headers: {
           "content-type": "application/json",
+          /* Proves this request came from the install, not from a page in
+           * the trader's browser that happens to know the port. */
+          ...(token ? { "x-aurion-token": token } : {}),
           ...(payload ? { "content-length": payload.length } : {}),
         },
       },
@@ -244,6 +281,7 @@ async function buildState() {
 }
 
 module.exports = {
+  engineToken,
   publishedEnginePort,
   proxy, request, healthy, base, buildState,
   liveness, noteHealthy, forgetHealth,

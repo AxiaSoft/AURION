@@ -19,6 +19,7 @@ from typing import Any
 
 from ..config import load, merge, ROOT
 from . import secret
+from . import relay as tgrelay
 from ..util.log import get
 
 log = get("telegram")
@@ -327,6 +328,10 @@ def format_status(snap: dict[str, Any] | None, lang: str = "fa") -> str:
     version = snap.get("version") or get_version()
     lines = [
         f"🚀 AURION v{version}",
+        # Which desk is answering. A trader with two machines, or anyone on
+        # a shared bot, cannot tell otherwise - and support has nothing to
+        # ask for.
+        f"🖥 {secret.install_id()}",
         "━━━━━━━━━━━━━━━",
         t(lang, "engine_on") if snap.get("engine") == "online" or snap else t(lang, "engine_off"),
         t(lang, "mt5_on") if mt_live else t(lang, "mt5_off"),
@@ -478,6 +483,14 @@ class TelegramBot:
         self._task: asyncio.Task | None = None
         self._client: Any = None
         self._offset = 0
+        # Relay bookkeeping. Registration is attempted lazily on the first
+        # call so that a desk with no relay configured pays nothing, and
+        # retried on failure rather than assumed.
+        self._relay_registered = False
+        # make_pair_code() is synchronous and the relay call is not, so the
+        # code is parked here and announced by the poll loop.
+        self._pending_code: tuple[str, float] | None = None
+        self._warned_shared = False
         self._stop = asyncio.Event()
         self._pair_code = ""
         self._pair_until = 0.0
@@ -535,6 +548,13 @@ class TelegramBot:
             "token_origin": self.token_origin(),
             "token_from_source": from_source,
             "token_editable": not from_source,
+            # Whether this desk is sharing a bot with every other install of
+            # the same build. The panel needs to be able to say so: on a
+            # shared bot a command can be consumed by somebody else's desk
+            # and silently never arrive here, which for /kill is the
+            # difference between "sent" and "acted on".
+            "token_shared": secret.is_shared(),
+            "install_token_path": secret.install_path_hint(),
             "token_hint": mask_token(token) if token else "",
             "language": self.lang(),
             "notify_open": c.get("notify_open", True) is not False,
@@ -546,13 +566,35 @@ class TelegramBot:
             "running": bool(self._task and not self._task.done()) and self.enabled(),
             "last_error": self._last_error,
             "pair_active": bool(self._pair_code and time.time() < self._pair_until),
+            # Who this desk is. Identifies, never authenticates - pairing
+            # does that. Safe to print in a chat; meant to be read aloud.
+            "install_id": secret.install_id(),
             "version": get_version(),
         }
 
     def make_pair_code(self) -> dict[str, Any]:
+        """A one-time code that ties a Telegram account to THIS desk.
+
+        The code is carried with the install id because, on a shared bot,
+        "I sent the code" is not the same question as "which machine did it
+        reach". Showing both lets the trader check the desk that answered is
+        the desk in front of them, and gives support something to ask for.
+        """
         self._pair_code = f"{secrets.randbelow(1_000_000):06d}"
         self._pair_until = time.time() + PAIR_TTL
-        return {"ok": True, "code": self._pair_code, "ttl": PAIR_TTL}
+        if tgrelay.enabled():
+            # The relay has to be told whose code this is before the trader
+            # can send it: pairing is the one moment when a chat has no
+            # owner, so it is the one moment the relay cannot route alone.
+            self._pending_code = (self._pair_code, PAIR_TTL)
+        return {
+            "ok": True,
+            "code": self._pair_code,
+            "ttl": PAIR_TTL,
+            "install_id": secret.install_id(),
+            # What to type, so the desk and the guide cannot drift apart.
+            "send": f"/start {self._pair_code}",
+        }
 
     def _save(self, patch: dict[str, Any]) -> dict[str, Any]:
         current = self._cfg()
@@ -655,6 +697,32 @@ class TelegramBot:
         return self._client
 
     async def _call(self, method: str, payload: dict[str, Any] | None = None, token: str | None = None) -> dict[str, Any]:
+        # Through the relay when one is configured.
+        #
+        # This is the whole desk-side change. The relay is the fleet's only
+        # getUpdates caller, which is the only arrangement in which a shared
+        # bot can route messages correctly: Telegram serves one queue per
+        # bot and the first caller's offset acks a message for everybody, so
+        # N pollers means N-1 customers losing messages they were sent.
+        #
+        # An explicit `token` argument still goes direct - that path is the
+        # admin panel testing a token someone just typed in, which is about
+        # that token and not about this install's bot.
+        if token is None and tgrelay.enabled():
+            if not self._relay_registered:
+                self._relay_registered = True
+                reg = await tgrelay.register(await self._client_of())
+                if not reg.get("ok"):
+                    # Try again next call rather than running blind: an
+                    # unregistered desk is authorised for nothing.
+                    self._relay_registered = False
+                    self._last_error = f"relay: {reg.get('error') or 'register failed'}"
+                    log.warning("telegram relay registration failed: %s", self._last_error)
+                    return {"ok": False, "error": self._last_error}
+            out = await tgrelay.call(await self._client_of(), method, payload)
+            if not out.get("ok"):
+                self._last_error = str(out.get("error") or out.get("description") or "relay")
+            return out
         tok = token if token is not None else self.token()
         if not tok or is_masked_token(tok):
             return {"ok": False, "error": "no_token"}
@@ -691,6 +759,29 @@ class TelegramBot:
                 except asyncio.TimeoutError:
                     continue
                 continue
+            if self._pending_code is not None:
+                code, ttl = self._pending_code
+                self._pending_code = None
+                ann = await tgrelay.announce_code(await self._client_of(), code, ttl)
+                if not ann.get("ok"):
+                    # A code the relay does not know is a code that can
+                    # never pair. Retire it here rather than letting the
+                    # trader type it into Telegram and watch nothing happen.
+                    self._pair_code = ""
+                    self._pair_until = 0.0
+                    self._last_error = f"relay: {ann.get('error') or 'pair failed'}"
+                    log.warning("telegram relay refused the pairing code: %s", self._last_error)
+            if not self._warned_shared and secret.is_shared() and not tgrelay.enabled():
+                # Once per process, not per poll: this loop runs forever and
+                # a warning repeated every few seconds is one nobody reads.
+                self._warned_shared = True
+                log.warning(
+                    "telegram: using the bot token shipped with this build, which every "
+                    "other install of it also has. Updates are handed to one poller, so a "
+                    "command sent here can be consumed by another install and never arrive. "
+                    "Give this install its own bot: create one with BotFather and put the "
+                    "token in %s", secret.install_path_hint(),
+                )
             try:
                 await self._call("deleteWebhook", {"drop_pending_updates": False})
                 me = await self._call("getMe")
@@ -738,6 +829,15 @@ class TelegramBot:
         """
         if self.chat_ids():
             return True
+        return self._pairing_open()
+
+    def _pairing_open(self) -> bool:
+        """Is this desk, right now, expecting a stranger to say hello?
+
+        A pairing code is live only in the minutes after the trader asked
+        the desk for one. Outside that window an unknown chat has no
+        business hearing anything back from this install.
+        """
         return bool(self._pair_code and time.time() < self._pair_until)
 
     def _authorized(self, chat_id: int) -> bool:
@@ -747,7 +847,15 @@ class TelegramBot:
         if not self._pair_code or time.time() > self._pair_until:
             return False
         blob = str(text or "")
-        if self._pair_code not in blob:
+        # The code must appear as a whole number, never as a substring.
+        # (S-013, the desk half.) A six-digit code hidden anywhere in the
+        # text means one long run of digits sweeps many codes at once: on
+        # the relay that cost 111 messages to capture a stranger's pairing.
+        # Here there is only this desk's own code to hit, but the arithmetic
+        # is the same and this desk polls Telegram directly when no relay is
+        # configured. "/start 123456" still pairs; a 4096-digit blob is one
+        # run of 4096 digits and equals no six-digit code.
+        if self._pair_code not in re.findall(r"\d+", blob):
             return False
         name = ""
         username = ""
@@ -1079,10 +1187,32 @@ class TelegramBot:
             return
         from_user = msg.get("from") if isinstance(msg.get("from"), dict) else {}
         if self._try_pair(chat_id, text, from_user):
-            await self.send(chat_id, t(self.lang(), "paired") + "\n\n" + t(self.lang(), "help"), self._desk_keyboard())
+            # Name the desk in the confirmation. On a shared bot the code can
+            # only ever be redeemed by the install that issued it, but the
+            # person has no way to see that unless the reply says so - and a
+            # trader with two machines needs to know which one just answered.
+            paired = t(self.lang(), "paired") + f"\n{secret.install_id()}"
+            await self.send(chat_id, paired + "\n\n" + t(self.lang(), "help"), self._desk_keyboard())
             return
         if not self._authorized(chat_id):
-            await self.send(chat_id, t(self.lang(), "denied"))
+            # Only answer a stranger while this desk is actually waiting to
+            # be paired. The shipped build gives every customer the SAME bot
+            # token (stage.ps1 writes one config/telegram.token into every
+            # install), so every running desk polls the same bot and sees
+            # every other customer's chats. Replying "not linked" to all of
+            # them meant one stranger's /start produced a reply from every
+            # desk on earth that happened to win the getUpdates race, and
+            # told them a machine they have nothing to do with is online.
+            #
+            # Commands were never exposed - _authorized gates those - so the
+            # reply is the whole of what leaked, and this removes it. It is a
+            # stopgap, not the fix: the shared token still lets one install
+            # consume updates destined for another (getUpdates hands each
+            # update to one caller and _offset then acks it away). The fix is
+            # a per-customer bot token, which is a provisioning change in
+            # stage.ps1, not something this function can reach.
+            if self._pairing_open():
+                await self.send(chat_id, t(self.lang(), "denied"))
             return
         parts = text.split()
         cmd = parts[0].lower().split("@", 1)[0]

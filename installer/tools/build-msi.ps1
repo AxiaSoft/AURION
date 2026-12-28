@@ -74,7 +74,10 @@ param(
     [switch] $SkipWheels,
     [switch] $SkipRuntime,
     [switch] $InstallDotnet,
-    [ValidateSet("Release", "Debug")] [string] $Configuration = "Release"
+    [ValidateSet("Release", "Debug")] [string] $Configuration = "Release",
+    # Passed straight to fetch-vendor.ps1. Needed only while $NodeZipSha256
+    # in that script is empty; see "Pinning the Node hash" in installer/README.md.
+    [switch] $AllowUnpinnedNode
 )
 
 $ErrorActionPreference = "Stop"
@@ -163,6 +166,32 @@ function Install-DotnetSdk {
     Write-Host "  downloading the official .NET install script from https://dot.net ..." -ForegroundColor Gray
     [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
     Invoke-WebRequest -UseBasicParsing -Uri "https://dot.net/v1/dotnet-install.ps1" -OutFile $script
+
+    # This script was downloaded and then executed with nothing in between.
+    # TLS says the bytes arrived unaltered from whoever answered for dot.net;
+    # it does not say Microsoft wrote them. A DNS or proxy interception on a
+    # build machine, or any trusted-root certificate pushed onto a corporate
+    # image, was enough to run arbitrary code here - inside the build that
+    # produces the MSI customers install.
+    #
+    # A pinned hash is not usable: dotnet-install.ps1 is a rolling script and
+    # changes without notice, so a pin would break builds on Microsoft's
+    # schedule. The script is Authenticode-signed, which is the check that
+    # keeps working across those updates, and it needs no network of its own.
+    $sig = Get-AuthenticodeSignature -LiteralPath $script
+    if ($sig.Status -ne "Valid") {
+        Remove-Item $script -ErrorAction SilentlyContinue
+        throw ("dotnet-install.ps1 is not validly signed (status: $($sig.Status)). " +
+               "Refusing to run it. The download was tampered with, or something " +
+               "is intercepting HTTPS on this machine.")
+    }
+    $signer = $sig.SignerCertificate.Subject
+    if ($signer -notmatch "O=Microsoft Corporation") {
+        Remove-Item $script -ErrorAction SilentlyContinue
+        throw ("dotnet-install.ps1 carries a valid signature, but not Microsoft's " +
+               "(signer: $signer). Refusing to run it.")
+    }
+    Write-Host "  signature verified: $signer" -ForegroundColor Gray
 
     Write-Host "  installing .NET SDK 8.0 into $target (no admin rights needed) ..." -ForegroundColor Gray
     & $script -Channel 8.0 -InstallDir $target -NoPath
@@ -500,7 +529,7 @@ if ($NoBundle) {
     # build to a momentary refusal from nodejs.org, with 139 MB of verified
     # payload already sitting on disk, is not an acceptable trade.
     try {
-        & (Join-Path $PSScriptRoot "fetch-vendor.ps1") -SkipWheels:$SkipWheels -SkipRuntime:$SkipRuntime
+        & (Join-Path $PSScriptRoot "fetch-vendor.ps1") -SkipWheels:$SkipWheels -SkipRuntime:$SkipRuntime -AllowUnpinnedNode:$AllowUnpinnedNode
     } catch {
         $vendorDir = Join-Path $installerDir "vendor"
         $needed = @("python-3.12.7-amd64.exe", "node-v20.17.0-win-x64.zip",

@@ -1802,9 +1802,21 @@ internal sealed class AppWindow : Form
 
     private static void OpenExternally(string uri)
     {
+        // IsDesk is a containment test; this is the disposal, and it used
+        // to have no allowlist at all. UseShellExecute is ShellExecute, so
+        // "open it outside" meant file:///C:/.../x.exe, \\host\share\x.exe
+        // and every registered protocol handler were LAUNCHED rather than
+        // browsed to. Nothing in the desk currently renders an
+        // attacker-controlled href, so this closed no open hole - but it
+        // decides what a page-level injection would be worth, and the
+        // difference is "defaced panel" versus "arbitrary program".
+        //
+        // Only the three schemes a desk link can legitimately be.
+        if (!Uri.TryCreate(uri, UriKind.Absolute, out var parsed)) return;
+        if (parsed.Scheme is not ("http" or "https" or "mailto")) return;
         try
         {
-            Process.Start(new ProcessStartInfo(uri) { UseShellExecute = true });
+            Process.Start(new ProcessStartInfo(parsed.AbsoluteUri) { UseShellExecute = true });
         }
         catch
         {

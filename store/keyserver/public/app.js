@@ -53,7 +53,7 @@ const ACCOUNT_TABS = [
   ["dash","داشبورد"],["orders","سفارش‌ها"],["keys","کلیدها"],["invoices","فاکتورها"],["tickets","تیکت‌ها"],["wishlist","علاقه‌مندی"],["profile","پروفایل"],["security","امنیت"]
 ];
 const ADMIN_TABS = [
-  ["dash","داشبورد"],["orders","سفارش‌ها"],["users","کاربران"],["keys","کلیدها"],["products","محصولات"],["coupons","کوپن‌ها"],["tickets","تیکت‌ها"],["viol","نقض‌ها"],["owner","کلید مالک"],["audit","لاگ ممیزی"],["settings","تنظیمات"],["export","خروجی"]
+  ["dash","داشبورد"],["orders","سفارش‌ها"],["users","کاربران"],["keys","کلیدها"],["products","محصولات"],["coupons","کوپن‌ها"],["tickets","تیکت‌ها"],["installs","نصب‌ها"],["viol","نقض‌ها"],["owner","کلید مالک"],["audit","لاگ ممیزی"],["settings","تنظیمات"],["export","خروجی"]
 ];
 
 const state = {
@@ -787,6 +787,67 @@ async function renderAdmin(){
     body.querySelectorAll("[data-aticket]").forEach(el=>el.onclick=()=>{state.adminTicket=Number(el.dataset.aticket); renderAdmin();});
     const tq=$("t-q"); if(tq){tq.oninput=e=>state.admQ=e.target.value; tq.onkeydown=e=>{if(e.key==="Enter") renderAdmin();};}
   }
+  else if(tab==="installs"){
+    // Every desk the owner has ever seen, and the licence it holds.
+    //
+    // Built from the key rows on the server, so this table cannot drift
+    // away from what is actually enforced: a row missing here means no
+    // binding exists for it.
+    const r=await api("/api/admin/installs?q="+encodeURIComponent(state.admQ||""));
+    if(!r.ok){body.innerHTML=`<p class="err">${errText(r.error)}</p>`; return;}
+    const rows=(r.installs||[]).map(i=>`<tr>`
+      +`<td class="mono"><b>${esc(i.install_id)}</b></td>`
+      +`<td class="mono">…${esc(i.key_tail)}</td>`
+      +`<td>${esc(i.plan)}</td>`
+      +`<td>${pill(i.status)}</td>`
+      +`<td class="mono">${esc(i.machine)}</td>`
+      +`<td>${day(i.bound_at)}</td>`
+      +`<td>${day(i.last_seen)}</td>`
+      +`<td class="row"><button class="btn small ghost" data-inst-release="${esc(i.key_tail)}" title="برای تعویض سیستم مشتری">آزادسازی</button>`
+      +`<button class="btn small ghost" data-inst-bind="${esc(i.key_tail)}" title="بستن دستی به یک شناسهٔ مشخص">تثبیت</button></td>`
+      +`</tr>`).join("")||`<tr><td colspan="8" class="sub">هنوز نصبی ثبت نشده</td></tr>`;
+    const clashes=(r.conflicts||[]).map(v=>`<tr>`
+      +`<td>${esc(String(v.at||"").slice(0,19).replace("T"," "))}</td>`
+      +`<td class="mono">…${esc(v.key_tail)}</td>`
+      +`<td class="mono">${esc(v.bound_install||"")}</td>`
+      +`<td class="mono">${esc(v.seen_install||"")}</td>`
+      +`<td class="mono">${esc(v.ip||"")}</td>`
+      +`</tr>`).join("")||`<tr><td colspan="5" class="sub">چیزی نیست</td></tr>`;
+    body.innerHTML=`<div class="card">`
+      +`<p class="sub">هر نصب یک شناسهٔ یکتا دارد که در <span class="mono">data/install.id</span> ساخته می‌شود. لایسنس به همان شناسه بسته می‌شود: اگر همان کلید روی نصب دیگری بالا بیاید، رد می‌شود.</p>`
+      +`<p class="sub">«آزادسازی» برای وقتی است که سیستم مشتری عوض شده — شناسه و اثر انگشت سخت‌افزار هر دو پاک می‌شوند و اولین دسکی که بعد از آن خودش را معرفی کند، کلید را می‌گیرد. این کار در لاگ ممیزی ثبت می‌شود.</p>`
+      +`<p class="sub"><b>اگر گمان می‌کنید کلید کپی شده، به‌جای آزادسازی از «تثبیت» استفاده کنید.</b> بعد از آزادسازی هر دو قفل باز است و تا اولین تماس، هر نصبی که آن کلید را داشته باشد می‌تواند آن را بردارد — از جمله همان نسخهٔ کپی‌شده. «تثبیت» کلید را مستقیم به شناسهٔ نصب خودِ مشتری می‌بندد و این مسابقه را حذف می‌کند. شناسه در دسک مشتری، صفحهٔ تنظیمات، نمایش داده می‌شود.</p>`
+      +`<div class="row" style="margin-bottom:10px"><input id="inst-q" placeholder="جستجو شناسه یا کلید" value="${esc(state.admQ||"")}" style="max-width:260px" /></div>`
+      +`<table><thead><tr><th>شناسهٔ نصب</th><th>دم کلید</th><th>پلن</th><th>وضعیت</th><th>ماشین</th><th>بسته‌شده</th><th>آخرین تماس</th><th></th></tr></thead><tbody>${rows}</tbody></table>`
+      +`</div>`
+      +`<div class="card"><h4>تلاش برای استفاده روی نصب دیگر</h4>`
+      +`<p class="sub">این سطرها یعنی همان کلید از شناسه‌ای غیر از شناسهٔ بسته‌شده heartbeat زده — کپی شدن نصب.</p>`
+      +`<table><thead><tr><th>زمان</th><th>دم کلید</th><th>شناسهٔ اصلی</th><th>شناسهٔ غریبه</th><th>IP</th></tr></thead><tbody>${clashes}</tbody></table></div>`;
+    const iq=$("inst-q"); if(iq){iq.oninput=e=>state.admQ=e.target.value; iq.onkeydown=e=>{if(e.key==="Enter") renderAdmin();};}
+    body.querySelectorAll("[data-inst-bind]").forEach(b=>b.onclick=async()=>{
+      const full=prompt("کلید کامل این لایسنس را وارد کنید (برای تأیید):");
+      if(!full) return;
+      const iid=prompt("شناسهٔ نصب مشتری (مثل AUR-XXXX-XXXX):");
+      if(!iid) return;
+      const out=await api("/api/admin/install-bind",{method:"POST",body:{key:full,install_id:iid}});
+      if(!out.ok){
+        alert(out.error==="install_already_bound"
+          ? "این نصب از قبل به لایسنس دیگری بسته است (…"+(out.key_tail||"")+"). هر نصب فقط یک لایسنس دارد."
+          : "نشد: "+errText(out.error));
+      }
+      renderAdmin();
+    });
+    body.querySelectorAll("[data-inst-release]").forEach(b=>b.onclick=async()=>{
+      // The full key is never sent to this page, so releasing asks for it.
+      // Printing licence keys into an admin table to save one paste is not
+      // a trade worth making.
+      const full=prompt("کلید کامل این لایسنس را وارد کنید (برای تأیید):");
+      if(!full) return;
+      const out=await api("/api/admin/install-release",{method:"POST",body:{key:full}});
+      if(!out.ok) alert("نشد: "+errText(out.error));
+      renderAdmin();
+    });
+  }
   else if(tab==="viol"){
     const r=await api("/api/admin/violations"); body.innerHTML=`<div class="card"><p class="sub">heartbeat یک کلید از سیستمی غیر از بایندشده — کپی/لو رفتن.</p><table><thead><tr><th>زمان</th><th>پلن</th><th>دم کلید</th><th>اصلی</th><th>غریبه</th><th>IP</th></tr></thead><tbody>${(r.violations||[]).map(v=>`<tr><td>${esc(String(v.at||"").slice(0,19).replace("T"," "))}</td><td>${esc(v.plan)}</td><td class="mono">…${esc(v.key_tail)}</td><td class="mono">${esc((v.bound_machine||"").slice(0,10))}…</td><td class="mono">${esc((v.seen_machine||"").slice(0,10))}…</td><td class="mono">${esc(v.ip)}</td></tr>`).join("")||`<tr><td colspan="6" class="sub">چیزی نیست</td></tr>`}</tbody></table></div>`;
   }
@@ -878,7 +939,7 @@ async function adminUserFind(identity){
 }
 
 function errText(code){
-  return ({captcha_failed:"کد امنیتی اشتباه است",identity_invalid:"جیمیل یا موبایل معتبر ایران وارد کنید",identity_taken:"این حساب قبلا ساخته شده — وارد شوید",password_short:"رمز حداقل ۸ کاراکتر",bad_credentials:"نام کاربری یا رمز اشتباه است",otp_wrong:"کد تأیید اشتباه است",otp_expired:"کد منقضی شده",otp_missing:"ابتدا کد درخواست کنید",not_verified:"ابتدا حساب را تأیید کنید",session_invalid:"نشست منقضی — دوباره وارد شوید",gateway_not_configured:"درگاه پرداخت تنظیم نشده",replacement_limit:"سقف جایگزینی پر شده",key_not_found:"کلید/سفارش متعلق به شما یافت نشد",too_many_requests:"تعداد تلاش زیاد — کمی بعد",bot_detected:"درخواست نامعتبر",forbidden:"توکن ادمین نامعتبر",admin_locked:"تلاش زیاد — ۱۵ دقیقه بعد",ticket_short:"موضوع/متن خیلی کوتاه است",too_many_open:"۱۰ تیکت باز دارید",ticket_not_found:"تیکت یافت نشد",ticket_closed:"تیکت بسته شده",user_not_found:"کاربر یافت نشد",user_disabled:"حساب غیرفعال است",plan_unknown:"پلن نامعتبر",signing_not_configured:"کلید خصوصی تنظیم نشده",coupon_invalid:"کوپن نامعتبر",coupon_expired:"کوپن منقضی شده",coupon_used:"سقف استفاده کوپن پر شده",coupon_min:"مبلغ سفارش برای کوپن کافی نیست",coupon_plan:"کوپن برای این پلن نیست",empty_cart:"سبد خالی است",amount_low:"مبلغ خیلی کم است",empty:"خالی است",not_found:"یافت نشد",code_invalid:"کد کوپن نامعتبر",discount_invalid:"مقدار تخفیف نامعتبر",id_required:"شناسه لازم است"})[code]||String(code||"خطا");
+  return ({captcha_failed:"کد امنیتی اشتباه است",identity_invalid:"جیمیل یا موبایل معتبر ایران وارد کنید",identity_taken:"این حساب قبلا ساخته شده — وارد شوید",password_short:"رمز حداقل ۸ کاراکتر",bad_credentials:"نام کاربری یا رمز اشتباه است",otp_wrong:"کد تأیید اشتباه است",otp_expired:"کد منقضی شده",otp_missing:"ابتدا کد درخواست کنید",not_verified:"ابتدا حساب را تأیید کنید",session_invalid:"نشست منقضی — دوباره وارد شوید",gateway_not_configured:"درگاه پرداخت تنظیم نشده",replacement_limit:"سقف جایگزینی پر شده",key_not_found:"کلید/سفارش متعلق به شما یافت نشد",too_many_requests:"تعداد تلاش زیاد — کمی بعد",bot_detected:"درخواست نامعتبر",forbidden:"توکن ادمین نامعتبر",admin_locked:"تلاش زیاد — ۱۵ دقیقه بعد",ticket_short:"موضوع/متن خیلی کوتاه است",too_many_open:"۱۰ تیکت باز دارید",ticket_not_found:"تیکت یافت نشد",ticket_closed:"تیکت بسته شده",user_not_found:"کاربر یافت نشد",user_disabled:"حساب غیرفعال است",plan_unknown:"پلن نامعتبر",signing_not_configured:"کلید خصوصی تنظیم نشده",coupon_invalid:"کوپن نامعتبر",coupon_expired:"کوپن منقضی شده",coupon_used:"سقف استفاده کوپن پر شده",coupon_min:"مبلغ سفارش برای کوپن کافی نیست",coupon_plan:"کوپن برای این پلن نیست",empty_cart:"سبد خالی است",amount_low:"مبلغ خیلی کم است",empty:"خالی است",not_found:"یافت نشد",code_invalid:"کد کوپن نامعتبر",discount_invalid:"مقدار تخفیف نامعتبر",id_required:"شناسه لازم است",bad_install_id:"شناسهٔ نصب نامعتبر — باید مثل AUR-XXXX-XXXX باشد",install_already_bound:"این نصب از قبل به لایسنس دیگری بسته است",install_mismatch:"این کلید به نصب دیگری بسته است"})[code]||String(code||"خطا");
 }
 
 function go(view,param){

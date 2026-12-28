@@ -107,12 +107,20 @@ jobs:
 
       - name: Build the installer
         shell: pwsh
+        # ${{ ... }} is substituted into the script as TEXT before pwsh ever
+        # sees it, so a version string containing a quote and a semicolon
+        # stopped being an argument and became commands - running on the
+        # build runner with its secrets and its ability to publish releases.
+        # Passing through env: hands pwsh a variable instead, which is data
+        # no matter what it contains.
+        env:
+          INPUT_VERSION: ${{ github.event.inputs.version }}
         run: |
           # Not $args: that is one of PowerShell's automatic variables and
           # writing to it inside a script block is asking for trouble.
           $buildArgs = @()
-          if ("${{ github.event.inputs.version }}" -ne "") {
-            $buildArgs += @("-Version", "${{ github.event.inputs.version }}")
+          if ($env:INPUT_VERSION -ne "") {
+            $buildArgs += @("-Version", $env:INPUT_VERSION)
           }
           & powershell -ExecutionPolicy Bypass -File installer\tools\build-msi.ps1 @buildArgs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

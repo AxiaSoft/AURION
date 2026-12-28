@@ -4,7 +4,30 @@ const API = {
   get token() {
     if (this._memToken) return this._memToken;
     try {
-      const s = sessionStorage.getItem("aurion.token") || localStorage.getItem("aurion.token") || "";
+      let s = sessionStorage.getItem("aurion.token") || "";
+      if (!s) {
+        /* One-time migration out of localStorage.
+         *
+         * The token was written to both stores, and the note beside the
+         * writer said it was for backward compatibility and would move to
+         * the session store. It never did, so the token outlived the tab
+         * and the browser: a desk closed on Friday still had a usable
+         * bearer token in localStorage on Monday, readable by any script
+         * that ever runs on this origin.
+         *
+         * Nobody is logged out by this. A token found in the old place is
+         * moved into the session store and taken out of the old one, so a
+         * trader who is signed in right now stays signed in; only the
+         * surviving-a-browser-restart part goes away, which is the whole
+         * point of the finding.
+         */
+        const legacy = localStorage.getItem("aurion.token") || "";
+        if (legacy) {
+          s = legacy;
+          try { sessionStorage.setItem("aurion.token", legacy); } catch { /* private mode */ }
+          try { localStorage.removeItem("aurion.token"); } catch { /* nothing to undo */ }
+        }
+      }
       if (s) this._memToken = s;
       return s;
     } catch { return this._memToken; }
@@ -91,9 +114,13 @@ const API = {
     try {
       if (token) {
         sessionStorage.setItem("aurion.token", token);
-        // keep localStorage for backward compat but will migrate to session
-        localStorage.setItem("aurion.token", token);
+        // The session store only. See the getter for why the second copy
+        // is gone and how an existing one is carried across.
+        try { localStorage.removeItem("aurion.token"); } catch { /* nothing to undo */ }
       } else {
+        // Logging out still clears both, so a token left behind by an
+        // older build of the desk cannot outlive the logout that was
+        // meant to remove it.
         sessionStorage.removeItem("aurion.token");
         localStorage.removeItem("aurion.token");
       }

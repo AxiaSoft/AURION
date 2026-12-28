@@ -12,6 +12,16 @@ const FILE = path.join(DATA, "otp.json");
 const BCRYPT_COST = 12;
 const CODE_TTL_MS = 10 * 60 * 1000;
 const MAX_OTP_PER_HOUR = 5;
+/* How many wrong guesses one issued code tolerates before it is burned.
+ *
+ * Two things needed this. A six-digit code has 900 000 values and verify()
+ * had no attempt counter at all, so the only thing limiting guesses was how
+ * fast the caller could ask. And every guess costs a bcrypt comparison at
+ * cost 12 - measured at 308 ms of SYNCHRONOUS work on this machine - on a
+ * route that needs no credential, so roughly three requests a second was
+ * enough to occupy the desk's event loop completely. Capping attempts bounds
+ * both: the guessing and the work an unauthenticated caller can buy. */
+const MAX_VERIFY_ATTEMPTS = 5;
 
 function readDb() {
   if (!fs.existsSync(FILE)) return { items: {}, attempts: {} };
@@ -131,6 +141,20 @@ function verify(identity, code, purpose = "verify") {
     writeDb(db);
     return false;
   }
+  /* Count the attempt BEFORE the expensive comparison, and refuse once the
+     budget is gone. Counting afterwards would still pay for the bcrypt the
+     attacker wanted, which is half of what this is defending against. */
+  const tries = Number(row.tries || 0) + 1;
+  if (tries > MAX_VERIFY_ATTEMPTS) {
+    delete db.items[key];
+    delete db.items[idStr];
+    writeDb(db);
+    return false;
+  }
+  row.tries = tries;
+  db.items[key] = row;
+  writeDb(db);
+
   const ok = bcrypt.compareSync(codeStr, row.hash);
   if (ok) {
     delete db.items[key];

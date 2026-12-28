@@ -23,6 +23,7 @@ from ..indicators import IndicatorError, IndicatorStore
 from ..strategy.loader import BUILTIN_NAMES
 from ..util.log import RING, get as get_log
 from ..util.clock import utc_iso
+from . import localauth
 #: When this process started, so the desk can say how old the engine it
 #: is talking to actually is. A build id answers "which code"; this
 #: answers "and since when", which is what makes a surviving process
@@ -85,6 +86,42 @@ app.add_middleware(
     allow_methods=["GET", "POST", "OPTIONS"],
     allow_headers=["Content-Type", "Authorization"],
 )
+
+
+@app.middleware("http")
+async def _require_token(request: Request, call_next):
+    """Every route needs the install's token, bar the three that cannot.
+
+    Until this existed, all 82 routes answered anyone who could reach the
+    port. Loopback binding is not a substitute: the trader's own browser can
+    be made to POST to 127.0.0.1 by any page it visits, and /v1/order,
+    /v1/kill and /v1/factory-reset are all reachable that way. CORS does not
+    stop the request arriving — it only stops the page reading the answer.
+
+    OPTIONS is let through so the CORS preflight can be answered; a preflight
+    carries no credentials by definition and performs nothing.
+    """
+    path = request.url.path
+    if request.method == "OPTIONS" or localauth.path_is_open(path):
+        return await call_next(request)
+    if localauth.auth_disabled():
+        global _AUTH_OFF_WARNED
+        if not _AUTH_OFF_WARNED:
+            _AUTH_OFF_WARNED = True
+            log.warning(
+                "AURION_ENGINE_AUTH=off: the engine API is unauthenticated; "
+                "anything on this machine can place orders through it"
+            )
+        return await call_next(request)
+    if not localauth.matches(localauth.presented(request.headers, request.query_params)):
+        return JSONResponse(
+            {"ok": False, "error": "unauthorized", "detail": "engine token missing or wrong"},
+            status_code=401,
+        )
+    return await call_next(request)
+
+
+_AUTH_OFF_WARNED = False
 
 
 def ok(data: Any, status: int = 200) -> JSONResponse:
@@ -665,10 +702,23 @@ async def prop_save(body: dict[str, Any]) -> dict[str, Any]:
 @app.post("/v1/prop/unlock")
 async def prop_unlock() -> dict[str, Any]:
     trader.prop.unlock(trader.bridge.account.to_dict())
-    trader.safe_mode = False
+    # Release safe mode only if the prop rule is what set it.
+    #
+    # This used to be a bare ``trader.safe_mode = False``: unlocking a
+    # prop breach also cleared a safe mode that a crashed strategy or
+    # the trader's own hand switch had set, and auto-trade resumed with
+    # the real fault still in place and no longer visible anywhere.
+    released = trader.release_safe_mode("prop")
     metrics = trader.prop.metrics(trader.bridge.account.to_dict())
     await trader.bus.publish("prop", metrics)
-    return {"ok": True, "prop": metrics}
+    out: dict[str, Any] = {"ok": True, "prop": metrics, "safe_mode": bool(trader.safe_mode)}
+    if not released:
+        # Say so plainly, so the desk does not read "unlocked" as "ready".
+        out["safe_mode_origin"] = getattr(trader, "safe_mode_origin", "")
+        out["note"] = "prop unlocked, but the desk stays in safe mode: " + (
+            getattr(trader, "safe_mode_detail", "") or out["safe_mode_origin"] or "another fault"
+        )
+    return out
 
 
 @app.post("/v1/prop/lock")
@@ -919,6 +969,8 @@ async def telegram_admin_state(request: Request) -> dict[str, Any]:
             "token_origin": bot.token_origin(),
             "token_from_source": bot.source_token_set(),
             "source_path": secret.source_path_hint(),
+            "install_id": secret.install_id(),
+            "install_id_path": str(secret.INSTALL_ID_FILE),
             "uptime_seconds": bot.uptime(),
         }
     )
@@ -969,14 +1021,60 @@ async def persist_now() -> dict[str, Any]:
         return {"ok": False, "error": str(exc)}
 
 
-@app.post("/v1/shutdown")
-async def shutdown_now() -> dict[str, Any]:
+#: How long shutdown waits for a running replay to notice it was cancelled.
+SHUTDOWN_GRACE_S = 5.0
+
+
+async def _shutdown_sequence() -> None:
+    """Stop the work, save the result, then go.
+
+    The old sequence was: persist, wait four hundred milliseconds, call
+    os._exit. Both halves were wrong in the same way - they assumed
+    nothing else was in flight.
+
+    A replay runs in a worker thread and os._exit does not unwind
+    threads, it ends the process where it stands. So closing the desk
+    during a backtest killed the run mid-bar: no partial result, no
+    journal line, no bus message, and the state persisted a moment
+    earlier described a run that was still going. The replay already has
+    a proper way to be called off - cancel_backtest sets the flag the
+    bar loop checks, and the run then finishes through its normal path.
+    Shutdown should use it rather than pulling the plug.
+
+    And the persist ran first, before any of that, so whatever the
+    replay did in its final seconds was never written. The save belongs
+    after the work has stopped, not before.
+
+    The wait is bounded because shutdown must not become a hang: a
+    replay wedged in a broker call would otherwise keep the desk alive
+    for as long as the trader was prepared to stare at it. If the time
+    runs out we persist whatever we have and leave, which is no worse
+    than the old behaviour and is the only case that reaches it.
+    """
+    # Let the HTTP response reach the desk before the process ends.
+    await asyncio.sleep(0.4)
+    try:
+        if bool((trader.backtest_run or {}).get("running")):
+            await trader.cancel_backtest()
+            deadline = asyncio.get_running_loop().time() + SHUTDOWN_GRACE_S
+            while bool((trader.backtest_run or {}).get("running")):
+                if asyncio.get_running_loop().time() >= deadline:
+                    break
+                await asyncio.sleep(0.05)
+    except Exception:
+        # Nothing here may stop the shutdown; a desk that refuses to
+        # close is a worse bug than a replay that lost its last bar.
+        pass
     try:
         trader._persist_runtime()
     except Exception:
         pass
-    loop = asyncio.get_running_loop()
-    loop.call_later(0.4, lambda: os._exit(0))
+    os._exit(0)
+
+
+@app.post("/v1/shutdown")
+async def shutdown_now() -> dict[str, Any]:
+    asyncio.get_running_loop().create_task(_shutdown_sequence())
     return {"ok": True, "stopping": True}
 
 
@@ -1188,6 +1286,15 @@ async def stream(ws: WebSocket) -> None:
     Neither is a reason to disconnect a desk. They are logged and
     skipped.
     """
+    # HTTP middleware never sees a WebSocket scope, so the stream has to ask
+    # for itself. It is refused BEFORE accept(): an unauthenticated client
+    # must not get a socket at all, let alone the snapshot sent below, which
+    # carries the account. A browser cannot set headers on a WebSocket, so
+    # ?token= is accepted here as well.
+    if not localauth.auth_disabled():
+        if not localauth.matches(localauth.presented(ws.headers, ws.query_params)):
+            await ws.close(code=4401)
+            return
     await ws.accept()
     queue: asyncio.Queue = asyncio.Queue(maxsize=BUS_QUEUE_MAX)
     trader.bus.add_client(queue)

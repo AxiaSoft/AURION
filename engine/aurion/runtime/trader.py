@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import functools
 import json
 import shutil
 import threading
@@ -276,6 +277,49 @@ def _slice_bars(
     }
 
 
+def _one_replay_at_a_time(accept):
+    """Let one backtest through the door at a time, and mean it.
+
+    The busy check at the top of `backtest` and the moment the run
+    announces itself as running sit on opposite sides of two awaits -
+    the history pull and the strategy build. Between them a second
+    request saw an idle desk, passed the same check, cleared the
+    cancel Event the first run was listening to and overwrote the
+    state the first run would have been reported through. The first
+    replay carried on inside its worker thread: uncancellable,
+    unreportable, and charging the AI for every bar of it.
+
+    The claim is taken here, before the first await, in the same
+    synchronous step as the test - a window with no await in it cannot
+    interleave on one event loop, so nothing slips through. It is
+    released on every exit, including a raise, by which point an
+    accepted run has set `running` and guards itself the way it always
+    did.
+
+    This is a wrapper rather than an edit inside `backtest` because
+    what that function says is read verbatim by the tests that keep
+    the build fingerprint and the style-pack order honest, and because
+    a guard that can be lifted off in one line is a guard that can be
+    reasoned about.
+    """
+
+    @functools.wraps(accept)
+    async def guarded(self, body: dict[str, Any]) -> dict[str, Any]:
+        if bool((self.backtest_run or {}).get("running")) or self._backtest_claimed:
+            # `running` is stated last on purpose. A request refused
+            # while the previous one is still being accepted is busy
+            # even though `backtest_run` does not say so yet, and the
+            # desk reads that field to decide whether to offer cancel.
+            return {"ok": False, "code": "backtest_busy", "error": "backtest_busy",
+                    **(self.backtest_run or {}), "running": True}
+        self._backtest_claimed = True
+        try:
+            return await accept(self, body)
+        finally:
+            self._backtest_claimed = False
+
+    return guarded
+
 
 class Trader:
     def __init__(self) -> None:
@@ -528,6 +572,17 @@ class Trader:
         self._danger_inflight: set[int] = set()
         self.kill_switch = bool(load()["execution"].get("kill_switch_default"))
         self.safe_mode = False
+        # Why the desk is in safe mode, so that whoever clears it can be
+        # asked whether they are clearing *their own* fault.
+        #
+        # Safe mode is one flag with several unrelated causes: a prop rule
+        # tripped, a strategy crashed mid-tick, or the trader threw the
+        # switch by hand. "Unlock prop" used to clear the flag whatever had
+        # set it, so unlocking a prop breach silently re-armed a desk whose
+        # strategy had crashed thirty seconds earlier - the fault was still
+        # there, the only sign of it was gone, and auto-trade resumed.
+        self.safe_mode_origin = ""
+        self.safe_mode_detail = ""
         self.active_symbol = ""
         self.active_timeframe = "M15"
         self.last_signal: dict[str, Any] | None = None
@@ -576,6 +631,17 @@ class Trader:
         self._ai_ceiling_said = False
         # The replay runs off the request path; this is the handle to it.
         self._backtest_task: asyncio.Task | None = None
+        # Claimed between the busy check and the moment `backtest_run`
+        # actually says `running`. Those two points are separated by
+        # several awaits - the history pull and the strategy build -
+        # and `running` is the only thing the busy check looked at, so
+        # two requests that arrived inside that window both passed it.
+        # The second one then cleared the first one's cancel Event and
+        # overwrote `backtest_run`, which left a replay running in a
+        # worker thread that nothing could stop or report on. The claim
+        # closes that window: it is taken and tested in the same
+        # synchronous step, which on one event loop cannot interleave.
+        self._backtest_claimed = False
         self._ai_tick_task: asyncio.Task | None = None
         RING.subscribe(self._on_log)
 
@@ -673,6 +739,27 @@ class Trader:
             except (asyncio.CancelledError, Exception):
                 pass
             self._analysis_task = None
+        # A replay in flight is called off the same way the trader
+        # calls it off: the flag, which is the only thing the worker
+        # thread reads. Cancelling the task cannot interrupt
+        # asyncio.to_thread, so the task is awaited rather than
+        # cancelled, and awaited with a bound - the thread checks the
+        # flag once per bar and a single bar must not hold the engine
+        # open. The run ends through its own path, so a backtest
+        # interrupted by a shutdown is a short result and not a loss.
+        if getattr(self, "_backtest_task", None):
+            self._backtest_cancel.set()
+            try:
+                await asyncio.wait_for(
+                    asyncio.shield(self._backtest_task),
+                    timeout=self.BACKTEST_STOP_GRACE_S,
+                )
+            except asyncio.TimeoutError:
+                log.warning("backtest still running at stop; leaving it to the flag")
+            except (asyncio.CancelledError, Exception):
+                pass
+            else:
+                self._backtest_task = None
         self._news_stop.set()
         if self._news_task:
             self._news_task.cancel()
@@ -895,7 +982,7 @@ class Trader:
 
     async def _handle_prop_trip(self, decision: dict[str, Any]) -> None:
         action = decision.get("action") or ""
-        self.safe_mode = True
+        self.enter_safe_mode("prop", str(decision.get("code") or "prop rule"))
         await self.bus.publish("prop", decision)
         self.store.log_event("warning", str(decision.get("code")), "status.prop_block", decision)
         if "flatten" in action:
@@ -2407,11 +2494,20 @@ class Trader:
         return False
 
     def _risk_budget(self) -> float:
-        """What one trade may lose, in account money.
+        """What one trade may lose under PROP's percentage, in account money.
 
         Prop's own per-trade percentage when prop is on, because that is
-        the number the trader agreed to with the firm; otherwise the cap
-        itself, read as one lot's worth.
+        the number the trader agreed to with the firm.
+
+        Zero when prop is off, when no equity has been reported, or when
+        the profile names no percentage - and zero here means "prop adds
+        no ceiling", NOT "no rule". The per-trade money cap is a separate
+        and unconditional rule applied by _apply_money_rules() through
+        _cap(); this is only the second, tighter ceiling that prop lays on
+        top of it. The docstring used to claim this fell back to the cap
+        itself, which it has never done: reading it that way makes the
+        independent check in _apply_money_rules look redundant, and it is
+        the only thing holding the line when prop is off.
         """
         account = self.bridge.account.to_dict() if getattr(self, "bridge", None) else {}
         equity = 0.0
@@ -3582,7 +3678,7 @@ class Trader:
                 signal = inst.on_tick(ctx)
             except Exception as exc:
                 log.exception("strategy %s on_tick crashed", name)
-                self.safe_mode = True
+                self.enter_safe_mode("strategy", f"{name}: {exc}")
                 await self.bus.publish("log", {"level": "error", "message": f"strategy fault: {exc}"})
                 return
             if signal:
@@ -7087,6 +7183,8 @@ class Trader:
             "version": ver,
             "kill_switch": self.kill_switch,
             "safe_mode": self.safe_mode,
+            "safe_mode_origin": getattr(self, "safe_mode_origin", ""),
+            "safe_mode_detail": getattr(self, "safe_mode_detail", ""),
             "active_symbol": self.active_symbol,
             "active_timeframe": self.active_timeframe,
             "strategy": self.strategy_meta,
@@ -7750,6 +7848,8 @@ class Trader:
             log.exception("store recreate failed")
         self.kill_switch = False
         self.safe_mode = False
+        self.safe_mode_origin = ""
+        self.safe_mode_detail = ""
         # Take the settings back from the file that was just restored,
         # rather than restating them here.
         #
@@ -8044,10 +8144,48 @@ class Trader:
         self._publish_now("status", {"kill_switch": self.kill_switch})
         return {"ok": True, "kill_switch": self.kill_switch}
 
+    def enter_safe_mode(self, origin: str, detail: str = "") -> None:
+        """Put the desk in safe mode and remember who did it.
+
+        The first cause wins: if a strategy has already crashed, a prop
+        trip on top of it does not get to relabel the fault as its own,
+        because the strategy is the one still broken.
+        """
+        if not self.safe_mode or not self.safe_mode_origin:
+            self.safe_mode_origin = str(origin or "manual")
+            self.safe_mode_detail = str(detail or "")
+        self.safe_mode = True
+
+    def release_safe_mode(self, origin: str) -> bool:
+        """Clear safe mode only if *this* is what put the desk there.
+
+        Returns True when the flag was actually cleared. A prop unlock
+        releases a prop block; it must not release a crashed strategy,
+        which is a different fault with a different fix.
+        """
+        current = str(getattr(self, "safe_mode_origin", "") or "")
+        if self.safe_mode and current and current != str(origin):
+            log.info(
+                "safe mode kept: %s cannot clear a %s fault (%s)",
+                origin, current, getattr(self, "safe_mode_detail", ""),
+            )
+            return False
+        self.safe_mode = False
+        self.safe_mode_origin = ""
+        self.safe_mode_detail = ""
+        return True
+
     def set_safe(self, value: bool) -> dict[str, Any]:
-        self.safe_mode = bool(value)
+        # The hand switch is the trader's override: turning it off clears
+        # whatever set the flag, because a human looked at it and decided.
+        if value:
+            self.enter_safe_mode("manual", "set by the trader")
+        else:
+            self.safe_mode = False
+            self.safe_mode_origin = ""
+            self.safe_mode_detail = ""
         self._publish_now("status", {"safe_mode": self.safe_mode})
-        return {"ok": True, "safe_mode": self.safe_mode}
+        return {"ok": True, "safe_mode": self.safe_mode, "safe_mode_origin": self.safe_mode_origin}
 
     def _schedule_live_ai(self, symbol: str) -> None:
         now = time.time()
@@ -8390,6 +8528,10 @@ class Trader:
     #: back. Nothing is lost: the refusal says the download is
     #: running, and the desk asks again while it watches it.
     BACKTEST_FETCH_BUDGET_S = 17.0
+    # How long a shutdown waits for a replay to notice the flag. The
+    # worker reads it once per bar, so this is a few bars' worth and
+    # not a promise that the thread has ended.
+    BACKTEST_STOP_GRACE_S = 5.0
 
     #: And the background continuation's own ceiling. Three months of
     #: M5 over a slow link is minutes, not seconds; a loop that asks
@@ -8634,6 +8776,7 @@ class Trader:
             log.exception("chart signals failed")
             return {"ok": False, "error": readable_error(str(exc))}
 
+    @_one_replay_at_a_time
     async def backtest(self, body: dict[str, Any]) -> dict[str, Any]:
         # Every refusal from here on carries a `code` beside its English
         # `error`.

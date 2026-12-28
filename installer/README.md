@@ -153,6 +153,30 @@ proves the result by importing the engine's libraries from it in isolation
 before packaging). Both are called by `build-msi.ps1`; nothing needs to be run by
 hand.
 
+### Pinning the Node hash
+
+`fetch-vendor.ps1` checks the Node zip against `SHASUMS256.txt` — which it
+fetches from the same host, over the same connection, moments earlier.
+Whoever can serve a bad zip can serve a matching checksum for it, so that
+check catches corruption and nothing else.
+
+The real control is `$NodeZipSha256` near the top of `fetch-vendor.ps1`: a
+hash that travels with the source, through code review and git history,
+instead of over the wire next to the thing it vouches for. It is **empty on
+purpose** — it has to be filled in by a person, from a machine other than the
+build machine, or it just pins whatever was served.
+
+To fill it in: open `https://nodejs.org/dist/<version>/SHASUMS256.txt`
+somewhere other than the build machine, cross-check it against the published
+`SHASUMS256.txt.sig` or simply a second network, and paste the
+`node-<version>-win-x64.zip` hash into `$NodeZipSha256`.
+
+While it is empty **the build stops**. To build anyway and accept the weaker
+check, pass `-AllowUnpinnedNode` to `build-msi.ps1` or `fetch-vendor.ps1`.
+This used to be a warning that scrolled past in a few hundred lines of build
+output, which is not a decision anyone makes; now it is one, and it is
+recorded in the command line.
+
 Two deliberate constraints shape the rest:
 
 * **Everything that needs the network happens at build time.** A build that

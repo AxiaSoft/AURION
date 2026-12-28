@@ -205,7 +205,26 @@ function ensure(applied) {
       results.push({ what: "desk packages", ok: true, skipped: true, detail: "nothing missing" });
       ledger.backend_package = pkgDigest;
     } else {
-      const r = run(findNpm(), ["install", "--omit=dev", "--no-audit", "--no-fund"], {
+      /* --ignore-scripts, because this install is driven by an update.
+         backend/package.json became a shippable file (see INCLUDE_FILES
+         in github-update.js), so the manifest that reaches a desk now
+         decides what npm fetches here.
+
+         The two reasons originally given for this flag no longer hold:
+         the update-server manifest must now be signed (S-007) and the
+         install path comes from that signed manifest rather than a
+         response header (S-008). The flag stays anyway. It defends
+         against the case those fixes do not touch - a dependency on the
+         registry being compromised upstream - where a preinstall or
+         postinstall script would otherwise run as the trader, turning a
+         content compromise straight into code execution.
+
+         Nothing legitimate is lost: all six dependencies are pure
+         JavaScript and pinned to exact versions, so none of them has a
+         build step to skip. If a native package is ever added, this is
+         the line that has to be revisited deliberately rather than
+         discovered. */
+      const r = run(findNpm(), ["install", "--omit=dev", "--no-audit", "--no-fund", "--ignore-scripts"], {
         cwd: BACKEND_DIR, timeout: NPM_TIMEOUT_MS,
       });
       results.push({ what: "desk packages", ...r, missing });

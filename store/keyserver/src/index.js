@@ -16,6 +16,9 @@ const keys = require("./keys");
 const { ZarinPal } = require("./zarinpal");
 const captcha = require("./captcha");
 const notify = require("./notify");
+const { Relay, mount: mountRelay } = require("./telegram-relay");
+
+let relay = null;
 
 // ---------------------------------------------------------------------------
 // Config (.env manual)
@@ -160,7 +163,77 @@ app.use(express.json({ limit: "256kb" }));
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
-function clientIp(req) { return String(req.headers["x-forwarded-for"] || req.socket.remoteAddress || "").split(",")[0].trim(); }
+/* Who is calling, for rate limiting, admin lockout and the audit log.
+ *
+ * This used to be `x-forwarded-for || socket address`, taking the leftmost
+ * entry. That header is attacker-controlled: anyone can send it, and the
+ * leftmost entry is the one furthest from us and the easiest to invent. A
+ * caller rotating it got a fresh rate-limit bucket on every request, which
+ * made the limits on activate and heartbeat decorative and the admin-login
+ * lockout bypassable. It also meant the audit log recorded whatever IP the
+ * caller felt like typing.
+ *
+ * Dropping the header outright - the fix the desk uses - is wrong here. The
+ * desk is a local application with nothing in front of it; this is a public
+ * service that in practice sits behind nginx or Cloudflare. Ignoring the
+ * header there would collapse every customer in the world onto the proxy's
+ * single address and rate-limit them as one person: an outage, self
+ * inflicted, of exactly the kind this file keeps having to avoid.
+ *
+ * So the header is honoured only when the machine that actually opened the
+ * TCP connection is a proxy the operator has named, and then we take the
+ * rightmost entry that is not itself a trusted proxy. Rightmost, because the
+ * list is appended to as it travels: everything to the left of our own
+ * trusted hops was written by someone we have no reason to believe.
+ *
+ * Configure with KEYSERVER_TRUSTED_PROXIES, a comma-separated list of the
+ * addresses your proxies connect from (e.g. "127.0.0.1,::1"). Unset means
+ * no proxy, and the socket address is used - safe by default, and wrong
+ * only in a way the boot warning below points straight at.
+ */
+function normalizeIp(raw) {
+  const v = String(raw || "").trim();
+  // Node reports IPv4 peers over a dual-stack socket as ::ffff:1.2.3.4, so
+  // the same client would otherwise not match its own entry in the list.
+  const m = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(v);
+  return (m ? m[1] : v).toLowerCase();
+}
+
+const TRUSTED_PROXIES = new Set(
+  String(ENV.KEYSERVER_TRUSTED_PROXIES || "")
+    .split(",")
+    .map(normalizeIp)
+    .filter(Boolean),
+);
+
+if (TRUSTED_PROXIES.size === 0) {
+  // Not fatal: a server reached directly is correctly configured this way.
+  // But if it is behind a proxy and nobody said so, every caller looks like
+  // the proxy and the whole internet shares one rate-limit bucket, so this
+  // needs to be visible rather than discovered during an incident.
+  console.warn(
+    "[warn] KEYSERVER_TRUSTED_PROXIES empty — x-forwarded-for ignored, " +
+    "rate limits keyed on the socket address. Correct when clients reach " +
+    "this server directly; set it to your proxy's address if they do not.",
+  );
+}
+
+function clientIp(req) {
+  const peer = normalizeIp(req.socket && req.socket.remoteAddress);
+  if (!TRUSTED_PROXIES.has(peer)) {
+    // Whatever it claims, this is who is talking to us.
+    return peer;
+  }
+  const chain = String((req.headers && req.headers["x-forwarded-for"]) || "")
+    .split(",")
+    .map(normalizeIp)
+    .filter(Boolean);
+  for (let i = chain.length - 1; i >= 0; i -= 1) {
+    if (!TRUSTED_PROXIES.has(chain[i])) return chain[i];
+  }
+  // Every hop named is one of ours, so the proxy itself is the client.
+  return peer;
+}
 function guardRate(req, res, n, windowMs) {
   if (!captcha.rateLimit(clientIp(req) + ":" + req.path, n, windowMs)) {
     res.status(429).json({ ok: false, error: "too_many_requests" });
@@ -219,6 +292,38 @@ function adminRequired(req, res, next) {
   next();
 }
 function validCaptcha(body) { return captcha.checkChallenge(body.captcha_id, body.captcha_answer); }
+
+/* One place where a submitted OTP is judged. (S-012)
+ *
+ * There were two, and they had drifted: /api/auth/verify counted attempts
+ * and locked the row at five, /api/auth/reset read the SAME row and did
+ * neither. Measured against a running keyserver, 200 wrong codes against
+ * one reset code were all processed, none refused, and the real code still
+ * worked afterwards - so the five-guess cap was only ever guarding the
+ * cheaper of the two doors. Reset is the expensive one: it sets a new
+ * password and marks the identity verified, which is the whole account.
+ *
+ * The per-IP bucket is not a substitute. It makes one source slow; it does
+ * nothing about many sources, which is the shape every credential-stuffing
+ * run already has. The cap has to live on the code itself.
+ *
+ * Returns a string error or null when the code is good. Callers must treat
+ * a non-null return as fatal and must not fall through.
+ */
+const OTP_MAX_ATTEMPTS = 5;
+
+function checkOtp(otp, code) {
+  if (!otp) return "otp_missing";
+  if (otp.expires < Date.now()) return "otp_expired";
+  if (Number(otp.attempts || 0) >= OTP_MAX_ATTEMPTS) return "otp_locked";
+  // Counted before the compare, and persisted, so a crash or a flood cannot
+  // buy free guesses between the read and the write.
+  otp.attempts = Number(otp.attempts || 0) + 1;
+  store.save();
+  if (!bcrypt.compareSync(String(code || ""), otp.code_hash)) return "otp_wrong";
+  otp.attempts = 0;
+  return null;
+}
 function issueOtp(user) {
   const code = notify.genCode();
   store.doc.otps = store.doc.otps.filter(o => o.identity !== user.identity);
@@ -339,13 +444,9 @@ app.post("/api/auth/verify", (req, res) => {
   const ident = normalizeIdentity(req.body.identity);
   const user = ident && store.findIn("users", u => u.identity === ident.value);
   const otp = ident && store.findIn("otps", o => o.identity === ident.value);
-  if (!user || !otp) return res.status(400).json({ ok: false, error: "otp_missing" });
-  if (otp.expires < Date.now()) return res.status(400).json({ ok: false, error: "otp_expired" });
-  if (otp.attempts >= 5) return res.status(400).json({ ok: false, error: "otp_locked" });
-  if (!bcrypt.compareSync(String(req.body.code || ""), otp.code_hash)) {
-    otp.attempts += 1; store.save();
-    return res.status(400).json({ ok: false, error: "otp_wrong" });
-  }
+  if (!user) return res.status(400).json({ ok: false, error: "otp_missing" });
+  const bad = checkOtp(otp, req.body.code);
+  if (bad) return res.status(400).json({ ok: false, error: bad });
   store.doc.otps = store.doc.otps.filter(o => o.identity !== ident.value);
   user.verified = true;
   user.last_login = new Date().toISOString();
@@ -391,9 +492,9 @@ app.post("/api/auth/reset", (req, res) => {
   const ident = normalizeIdentity(req.body.identity);
   const user = ident && store.findIn("users", u => u.identity === ident.value);
   const otp = ident && store.findIn("otps", o => o.identity === ident.value);
-  if (!user || !otp) return res.status(400).json({ ok: false, error: "otp_missing" });
-  if (otp.expires < Date.now()) return res.status(400).json({ ok: false, error: "otp_expired" });
-  if (!bcrypt.compareSync(String(req.body.code || ""), otp.code_hash)) return res.status(400).json({ ok: false, error: "otp_wrong" });
+  if (!user) return res.status(400).json({ ok: false, error: "otp_missing" });
+  const bad = checkOtp(otp, req.body.code);
+  if (bad) return res.status(400).json({ ok: false, error: bad });
   const pass = String(req.body.password || "");
   if (pass.length < 8) return res.status(400).json({ ok: false, error: "password_short" });
   user.password_hash = bcrypt.hashSync(pass, 10);
@@ -699,11 +800,76 @@ app.post("/api/support/reply", authRequired, (req, res) => {
 // ---------------------------------------------------------------------------
 // Desk API
 // ---------------------------------------------------------------------------
+/* The desk's own name for itself, as minted in data/install.id.
+ *
+ * This is a SECOND binding, next to the machine fingerprint, not a
+ * replacement for it. They fail in opposite directions and that is the
+ * point: the machine id is derived from hardware and the install path, so
+ * it moves when a customer changes a disk; the install id is a random value
+ * that lives in the install's own data folder, so it survives hardware
+ * changes but travels if somebody copies the whole folder. Requiring both
+ * to match means neither failure mode alone hands out a free seat.
+ */
+function cleanInstall(raw) {
+  const v = String(raw || "").trim().toUpperCase();
+  return /^AUR-[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(v) ? v : "";
+}
+
+/* Adopt-on-first-sight, then enforce.
+ *
+ * Keys activated before install ids existed have none recorded, and every
+ * one of those is a paying customer. Refusing them would be a self-inflicted
+ * outage, so an unbound key can still be claimed. After that a different id
+ * is a second seat and is refused.
+ *
+ * Who is allowed to do the claiming is the whole problem. "First caller
+ * wins" is not safe here: the party most likely to be holding a copy of a
+ * legacy licence is precisely the party who copied it, and heartbeat needs
+ * nothing but the key hash. A thief could bind the key to their own install
+ * before the real customer's desk next phoned home, and the customer - who
+ * has the receipt - would be the one locked out. That turns this feature
+ * into a weapon against the person it exists to protect.
+ *
+ * So adoption requires evidence that the caller is the established holder:
+ * the machine fingerprint recorded at activation must match. Where no
+ * fingerprint was ever recorded there is nothing to impersonate and nothing
+ * to steal, so adoption proceeds.
+ *
+ * When that evidence is missing the key simply stays unbound and the call
+ * succeeds. Refusing would break the legacy desks this clause exists to
+ * protect; staying unbound costs nothing, because the legitimate desk does
+ * match its own fingerprint and binds the key on its very next heartbeat -
+ * after which the thief is refused like any other second seat.
+ */
+function installCheck(row, installId, machine) {
+  if (!installId) {
+    // An older desk that does not send one yet. Nothing to check.
+    return { ok: true, adopted: false };
+  }
+  const bound = cleanInstall(row.install_id);
+  if (!bound) {
+    const boundMachine = String(row.machine || "").trim();
+    const seenMachine = String(machine || "").trim();
+    // An empty seenMachine never satisfies this, which is the point: the
+    // machine check upstream is skipped when the caller sends no
+    // fingerprint, so this must not treat "said nothing" as "matched".
+    if (boundMachine && boundMachine !== seenMachine) {
+      return { ok: true, adopted: false, unclaimed: true };
+    }
+    row.install_id = installId;
+    row.install_bound_at = new Date().toISOString();
+    return { ok: true, adopted: true };
+  }
+  if (bound === installId) return { ok: true, adopted: false };
+  return { ok: false, error: "install_mismatch" };
+}
+
 app.post("/api/desk/activate", (req, res) => {
   if (!guardRate(req, res, 30, 60_000)) return;
   const decoded = keys.decodeKey(req.body.key, KEY_PRIV);
   if (!decoded) return res.json({ ok: false, error: "invalid_key" });
   const machine = String(req.body.machine || "").trim();
+  const installId = cleanInstall(req.body.install_id);
   if (decoded.plan === "developer") {
     const nowIso = new Date().toISOString();
     let row = store.findIn("owner_keys", k => k.key === decoded.key);
@@ -721,13 +887,21 @@ app.post("/api/desk/activate", (req, res) => {
   if (row.status === "revoked") return res.json({ ok: false, error: "key_revoked" });
   if (row.status === "replaced") return res.json({ ok: false, error: "key_replaced", recover: true });
   if (row.status === "active") {
-    if (row.machine === machine) return res.json({ ok: true, plan: row.plan, plan_label: keys.PLAN_LABEL[row.plan], activated_at: row.activated_at, expires_at: row.expires_at, machine_unchanged: true });
-    if (!row.machine) { row.machine = machine; store.save(); return res.json({ ok: true, plan: row.plan, plan_label: keys.PLAN_LABEL[row.plan], activated_at: row.activated_at, expires_at: row.expires_at, rebind: true }); }
+    // The machine is passed because the mismatch check below runs *after*
+    // this one: without it an install id would be adopted onto the row and
+    // only then refused for the wrong machine, handing the binding to the
+    // very caller being turned away.
+    const inst = installCheck(row, installId, machine);
+    if (!inst.ok) return res.json({ ok: false, error: inst.error, recover: true });
+    if (row.machine === machine) { store.save(); return res.json({ ok: true, plan: row.plan, plan_label: keys.PLAN_LABEL[row.plan], activated_at: row.activated_at, expires_at: row.expires_at, machine_unchanged: true, install_id: row.install_id || "" }); }
+    if (!row.machine) { row.machine = machine; store.save(); return res.json({ ok: true, plan: row.plan, plan_label: keys.PLAN_LABEL[row.plan], activated_at: row.activated_at, expires_at: row.expires_at, rebind: true, install_id: row.install_id || "" }); }
     return res.json({ ok: false, error: "machine_mismatch", recover: true });
   }
   const now = new Date().toISOString();
-  row.status = "active"; row.machine = machine; row.activated_at = now; row.expires_at = keys.expiresAt(now, row.plan); store.save();
-  res.json({ ok: true, plan: row.plan, plan_label: keys.PLAN_LABEL[row.plan], activated_at: now, expires_at: row.expires_at });
+  row.status = "active"; row.machine = machine; row.activated_at = now; row.expires_at = keys.expiresAt(now, row.plan);
+  if (installId) { row.install_id = installId; row.install_bound_at = now; }
+  store.save();
+  res.json({ ok: true, plan: row.plan, plan_label: keys.PLAN_LABEL[row.plan], activated_at: now, expires_at: row.expires_at, install_id: row.install_id || "" });
 });
 function keyHashOf(rawKey) { return crypto.createHash("sha256").update(keys.normalizeKey(rawKey)).digest("hex"); }
 app.post("/api/desk/heartbeat", (req, res) => {
@@ -735,6 +909,7 @@ app.post("/api/desk/heartbeat", (req, res) => {
   const kh = String(req.body.key_hash || "").toLowerCase();
   if (!/^[0-9a-f]{64}$/.test(kh)) return res.json({ ok: false, error: "invalid_key" });
   const machine = String(req.body.machine || "").trim();
+  const installHb = cleanInstall(req.body.install_id);
   const ip = clientIp(req);
   const now = new Date().toISOString();
   let row = store.findIn("keys", k => keyHashOf(k.key) === kh);
@@ -753,10 +928,28 @@ app.post("/api/desk/heartbeat", (req, res) => {
     store.save();
     return res.json({ ok: false, error: "machine_mismatch", action: "downgrade", plan });
   }
+  /* The install-id half of the binding. This is where it actually bites:
+   * activation happens once, but every desk heartbeats forever, so a key
+   * that was copied to a second install is caught here within the
+   * heartbeat interval rather than never. Owner keys are exempt - they are
+   * deliberately multi-machine and carry their own limit. */
+  if (!owner) {
+    const inst = installCheck(row, installHb, machine);
+    if (!inst.ok) {
+      store.push("violations", {
+        id: store.nextId(), plan, key_tail: String(row.key).slice(-8),
+        bound_install: cleanInstall(row.install_id), seen_install: installHb, ip, at: now,
+      });
+      store.save();
+      return res.json({ ok: false, error: "install_mismatch", action: "downgrade", plan });
+    }
+    if (installHb) row.install_last_seen = now;
+  }
   store.save();
-  res.json({ ok: true, plan, status: owner ? (revoked ? "revoked" : "active") : row.status, expires_at: owner ? null : row.expires_at || "" });
+  res.json({ ok: true, plan, status: owner ? (revoked ? "revoked" : "active") : row.status, expires_at: owner ? null : row.expires_at || "", install_id: owner ? "" : (row.install_id || "") });
 });
 app.post("/api/desk/status", (req, res) => {
+  if (!guardRate(req, res, 60, 60_000)) return;
   const decoded = keys.decodeKey(req.body.key, KEY_PRIV);
   if (!decoded) return res.json({ ok: false, error: "invalid_key" });
   if (decoded.plan === "developer") {
@@ -821,7 +1014,7 @@ app.get("/api/admin/keys", adminRequired, (req, res) => {
   let rows = store.filterIn("keys", k => !want || k.status === want);
   if (q) rows = rows.filter(k => k.key.toLowerCase().includes(q) || k.plan.includes(q));
   rows = rows.slice(-500).reverse().map(k => ({
-    key: k.key, plan: k.plan, status: k.status, order_id: k.order_id, user_id: k.user_id, machine: k.machine ? k.machine.slice(0, 12) + "…" : "", activated_at: k.activated_at || "", expires_at: k.expires_at || "", replacements: k.replacements || 0, note: k.note || "", created_at: k.created_at,
+    key: k.key, plan: k.plan, status: k.status, order_id: k.order_id, user_id: k.user_id, machine: k.machine ? k.machine.slice(0, 12) + "…" : "", install_id: k.install_id || "", activated_at: k.activated_at || "", expires_at: k.expires_at || "", replacements: k.replacements || 0, note: k.note || "", created_at: k.created_at,
   }));
   res.json({ ok: true, keys: rows });
 });
@@ -894,6 +1087,85 @@ app.post("/api/admin/grant", adminRequired, (req, res) => {
   store.save(); audit(req, "grant", notify.mask(user.identity), `${plan} · ${order.order_no}`);
   res.json({ ok: true, key: key.key, order_no: order.order_no, invoice_no: order.invoice_no });
 });
+/* Every install the owner has ever seen, with the key it holds.
+ *
+ * Built from the key rows rather than kept as a separate list, so it cannot
+ * drift out of step with what is actually enforced: if a row is not here,
+ * no binding exists for it.
+ */
+app.get("/api/admin/installs", adminRequired, (req, res) => {
+  const q = String(req.query.q || "").trim().toUpperCase();
+  const rows = store.filterIn("keys", (k) => cleanInstall(k.install_id))
+    .filter((k) => !q || cleanInstall(k.install_id).includes(q) || String(k.key).toUpperCase().includes(q))
+    .slice(-500)
+    .reverse()
+    .map((k) => ({
+      install_id: cleanInstall(k.install_id),
+      /* The key tail only. The admin panel is for recognising a seat, not
+       * for reading licence keys back out of the database. */
+      key_tail: String(k.key || "").slice(-10),
+      plan: k.plan,
+      status: k.status,
+      user_id: k.user_id || "",
+      machine: k.machine ? String(k.machine).slice(0, 12) + "\u2026" : "",
+      bound_at: k.install_bound_at || "",
+      last_seen: k.install_last_seen || k.last_seen || "",
+      expires_at: k.expires_at || "",
+    }));
+  const conflicts = store.doc.violations
+    .filter((v) => v && v.seen_install)
+    .slice(-100)
+    .reverse();
+  res.json({ ok: true, installs: rows, conflicts });
+});
+
+/* Move a licence to a new machine.
+ *
+ * The honest case this exists for: a customer's disk died, or they
+ * reinstalled Windows. Clearing the binding lets the next desk to present
+ * itself claim the key, which is the same adopt-on-first-sight rule
+ * activation uses. It is audited, because it is also exactly what somebody
+ * would ask support to do in order to run a second seat for free.
+ */
+app.post("/api/admin/install-release", adminRequired, (req, res) => {
+  if (!guardRate(req, res, 30, 60_000)) return;
+  const raw = keys.normalizeKey(req.body.key);
+  const row = store.findIn("keys", (k) => k.key === raw);
+  if (!row) return res.status(404).json({ ok: false, error: "key_not_found" });
+  const was = cleanInstall(row.install_id);
+  row.install_id = "";
+  row.install_bound_at = "";
+  /* The machine fingerprint is released with it. Releasing one and not the
+   * other leaves the customer refused by the half nobody thought about,
+   * which reads to them as "support did nothing". */
+  row.machine = "";
+  store.save();
+  audit(req, "install_release", raw.slice(-10), `was=${was || "none"}`);
+  res.json({ ok: true, released: was });
+});
+
+/* Pin a licence to one install by hand, without waiting for it to call in. */
+app.post("/api/admin/install-bind", adminRequired, (req, res) => {
+  if (!guardRate(req, res, 30, 60_000)) return;
+  const raw = keys.normalizeKey(req.body.key);
+  const want = cleanInstall(req.body.install_id);
+  if (!want) return res.status(400).json({ ok: false, error: "bad_install_id" });
+  const row = store.findIn("keys", (k) => k.key === raw);
+  if (!row) return res.status(404).json({ ok: false, error: "key_not_found" });
+  const clash = store.findIn("keys", (k) => k.key !== raw && cleanInstall(k.install_id) === want);
+  if (clash) {
+    /* One install, one licence. Allowing two would make "which key is this
+     * desk on" unanswerable, and that question is the whole reason the id
+     * exists. */
+    return res.status(409).json({ ok: false, error: "install_already_bound", key_tail: String(clash.key).slice(-10) });
+  }
+  row.install_id = want;
+  row.install_bound_at = new Date().toISOString();
+  store.save();
+  audit(req, "install_bind", raw.slice(-10), `install=${want}`);
+  res.json({ ok: true });
+});
+
 app.post("/api/admin/reset-machines", adminRequired, (req, res) => {
   if (!guardRate(req, res, 60, 60_000)) return;
   const raw = keys.normalizeKey(req.body.key);
@@ -1152,6 +1424,24 @@ if (require.main === module) {
     can_mint: Boolean(String(process.env.AURION_KEY_PRIVATE_HEX || "").trim()),
     time: new Date().toISOString(),
   }));
+
+  // The Telegram relay.
+  //
+  // Off unless AURION_TELEGRAM_TOKEN is set, because a relay with no bot is
+  // a set of endpoints that answer "relay_has_no_token" - worse than a 404,
+  // which at least tells a desk to stop asking.
+  //
+  // It lives here rather than in its own service because it needs exactly
+  // what this process already has: a persistent store, a rate limiter and a
+  // public address the desks can reach outbound.
+  const tgToken = String(process.env.AURION_TELEGRAM_TOKEN || "").trim();
+  if (tgToken) {
+    relay = new Relay({ store, token: tgToken });
+    mountRelay(app, relay, guardRate);
+    // Deliberately not awaited: this is the fleet's only poller and it runs
+    // for the life of the process.
+    relay.start().catch((err) => console.error("[tg-relay]", err && err.message));
+  }
 
   app.listen(PORT, () => {
     console.log("");

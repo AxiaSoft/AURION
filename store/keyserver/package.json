@@ -7,10 +7,17 @@
   "scripts": {
     "start": "node src/index.js",
     "dev": "node --watch src/index.js",
-    "test": "node test/key-parity.mjs && node test/api-support.mjs",
+    "test": "node test/key-parity.mjs && node test/api-support.mjs && node test/relay.test.cjs && node test/relay-codes.test.cjs",
+    "test:installs": "node test/install-binding.test.cjs",
+    "test:ratelimit": "node test/rate-limit-key.test.cjs",
+    "test:ratelimit-proxy": "node test/rate-limit-proxy.test.cjs",
+    "test:ui": "node test/admin-installs-ui.test.cjs",
     "mint": "node src/mint.js"
   },
   "engines": { "node": ">=18" },
+  "devDependencies": {
+    "jsdom": "^25.0.0"
+  },
   "dependencies": {
     "bcryptjs": "^2.4.3",
     "express": "^4.19.2",

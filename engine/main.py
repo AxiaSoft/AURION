@@ -148,7 +148,23 @@ def main() -> None:
     args = parser.parse_args()
     setup("INFO")
     cfg = load()
-    host = args.host or cfg["engine"].get("bind") or "0.0.0.0"
+    # Loopback by default, and the default matters as much as the config
+    # value: a config written before this changed, or one missing the key,
+    # used to fall through to 0.0.0.0 here.
+    #
+    # The engine API has no authentication on any of its routes - not one.
+    # It is the thing that opens and closes positions. Listening on every
+    # interface meant anyone on the same network - a guest on the office
+    # wi-fi, anything else infected on the LAN - could drive it directly,
+    # without a password, bypassing the desk and its login entirely.
+    #
+    # Nothing legitimate is lost: the only consumer is the desk backend,
+    # which connects to engine.host, already 127.0.0.1. The EA ingest is a
+    # separate socket on another port and already defaults to loopback.
+    # Set engine.bind back to 0.0.0.0 ONLY with the engine on a different
+    # machine from the desk, and firewall the port when you do - until the
+    # API has authentication, that address is an open trading terminal.
+    host = args.host or cfg["engine"].get("bind") or "127.0.0.1"
     port = args.port or int(cfg["engine"].get("port") or 18765)
 
     # ------------------------------------------------------------------

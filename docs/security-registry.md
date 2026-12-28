@@ -1,0 +1,574 @@
+# AURION — Security Finding Registry
+
+> **This file is the registry.** The previous audit kept its findings in a
+> conversation; the conversation was compacted and roughly 135 of ~275 IDs
+> now have no surviving text at all. Nobody can say what those findings
+> were, let alone whether they were fixed. That failure is the reason this
+> file exists, and the single rule that follows from it is:
+>
+> **A finding that is not in this file does not exist.** It is written here
+> when it is found, in the same change that finds it — not at the end of a
+> batch, not in a report, not in a commit message.
+>
+> Maintained by the Arena agent. Numbering restarts at **S-001** so these
+> IDs can never be confused with the old `F-nnn` space. The old roadmap,
+> `arena-remediation-roadmap.md`, is kept as a history of what was already
+> done; it is not an inventory and must not be read as one.
+
+## How to read a row
+
+| Field | Meaning |
+|---|---|
+| **ID** | `S-nnn`, allocated in order, never reused — not even if the finding is later refuted |
+| **Where** | `path:line` at the audited commit, so it can be checked |
+| **Severity** | Blast radius if exploited, not how clever the bug is |
+| **Confidence** | `CONFIRMED` = read in source · `DEMONSTRATED` = reproduced with a harness · `SUSPECTED` = needs work to confirm · `REFUTED` = looked real, is not |
+| **Status** | `OPEN` · `FIXED` (code changed, harness + control) · `BLOCKED` (needs the owner or a machine I do not have) · `REFUTED` |
+
+Severity is judged by what an attacker gets, assuming they are already
+able to reach the surface. "Needs the admin token" is a mitigation and is
+recorded in the row, not a reason to drop the severity to nil.
+
+A finding is only `FIXED` when a harness proves the new behaviour **and**
+the same harness fails against the previous commit. A green test suite is
+not evidence: every suite in this repository passed while the licence
+binding was stealable.
+
+---
+
+## Coverage map
+
+What has actually been read, so the gaps are visible instead of implied.
+"Audited" means every line of the listed files was read in this pass.
+
+| Area | Files | Lines | Status | Pass |
+|---|---|---|---|---|
+| `admin/update-server/` | 2 | 860 | **AUDITED** — 4 findings, all fixed | A1 |
+| `store/keyserver/src/` | 8 | 2 562 | not yet | — |
+| `backend/src/` | 26 | 10 032 | **partial** — `auth.js` and `otp.js` full; `index.js` route/guard table + auth routes; `updater.js` signing, download, apply, containment; `github-update.js` path filters + channel trust. `deps.js`, `db.js`, `engine-supervisor.js` reviewed for command execution; `excel.js`, `billing.js`, `totp.js` reviewed. ~3 000 lines (`config.js`, `mailer.js`, `notify.js`, `identity.js`, `owner.js`, `python.js`, `host.js`, `support-window.js`, `i18n.js`, `engine.js`, build stamps) unread. | A2 (partial) |
+| `engine/aurion/api/` | — | — | not yet | — |
+| `engine/aurion/` (rest) | — | ~66 000 | not yet — only `api/localauth.py` token gate read, in service of S-006 | — |
+| `apps/web/js/` | 35 | 55 020 | not yet | — |
+| `installer/` | 25 | 12 787 | not yet | — |
+| `scripts/` | 20 | 5 229 | not yet | — |
+
+Order of work is by blast radius per line, not by size: the update server
+ships executable code to customer machines, so it goes first despite being
+the smallest thing here.
+
+---
+
+## Findings
+
+| ID | Where | Severity | Confidence | Status | Summary |
+|---|---|---|---|---|---|
+| S-001 | `admin/update-server/src/index.js:146-199` | High | DEMONSTRATED | **FIXED** `698728f` | With `TRUST_PROXY=1`, `clientIp()` takes the **leftmost** `x-forwarded-for` entry, which the caller controls. Every request can mint a fresh rate-limit bucket. |
+| S-002 | `admin/update-server/src/index.js:258-280` | Medium | DEMONSTRATED | **FIXED** `698728f` | The multer `fileFilter` builds an `allowed` extension list, then calls `cb(null, true)` unconditionally. The "check later" its comment promises does not exist anywhere. |
+| S-003 | `admin/update-server/src/index.js:779` | High | DEMONSTRATED | **FIXED** `698728f` | The release version is interpolated raw into the **public, unauthenticated** front page. Stored XSS, and the page CSP allows `script-src 'unsafe-inline'`. |
+| S-004 | `admin/update-server/src/index.js:708-712` | Low | DEMONSTRATED | **FIXED** `698728f` | The front page reports the **oldest** published release as "latest": `store.list()` sorts newest-first, the page then reads `live[live.length - 1]`. Correctness, not security — but it masked S-003. |
+| S-005 | `backend/src/auth.js:44-110` | High | DEMONSTRATED | **FIXED** `ef552e6` | The **same** leftmost-`x-forwarded-for` bypass as S-001, in the authentication service, where `clientIp()` keys the login throttle and is written into session audit rows. Found while fixing S-001; `backend/` is not yet audited. |
+| S-006 | `backend/src/index.js:352-353` + `engine/aurion/api/localauth.py:57` | High | CONFIRMED | OPEN | `/v1/ea/ingest` and `/api/ea/ingest` take a 4 MB body from anyone, with no token on the desk and an explicit exemption from the engine's token (`OPEN_PATHS`). The desk binds `0.0.0.0` by default, so this reaches the live trading bridge (`trader.bridge.ingest_http`) from any host on the network. |
+| S-007 | `backend/src/updater.js:204-222` | **Critical** | DEMONSTRATED | **FIXED** `e41ba68` | Release signature verification was optional *and off by default*: with no `updates.public_key` configured — and none ships in `config/aurion.json` or the factory copy — `verifyManifest` returned `ok:true` and the install proceeded. A server answering the configured URL could serve an unsigned manifest and have its bytes written into the install tree. |
+| S-008 | `backend/src/updater.js:604` (was `res.headers["x-file-path"]`) | High | DEMONSTRATED | **FIXED** `b1ff8a6` | The install **destination** was taken from an unsigned response header while the hash came from the signed manifest. A server could serve the genuine bytes of a signed entry and still choose where they landed — demonstrated by overwriting `scripts/start.ps1` with a file the manifest declared as `README-note.md`. Survived the S-007 fix. |
+| S-009 | `backend/src/otp.js:121` + `backend/src/index.js:918,925` | High | DEMONSTRATED | **FIXED** `44b6fc3` | `otp.verify()` had no attempt counter and neither OTP route had a rate limit. Every wrong guess cost a **308 ms synchronous** bcrypt (cost 12), so ~3 unauthenticated requests/second occupied the desk's whole event loop. `otp.issue()` costs the same and also sends real mail/SMS to an address the caller names. |
+| S-010 | `backend/src/deps.js:176` + `engine/requirements.txt` | Medium | CONFIRMED | OPEN | An update runs `pip install -r engine/requirements.txt`. `requirements.txt` is shippable, the pins are lower bounds (`>=`) with no hashes, and pip has no `--ignore-scripts`: a source distribution's `setup.py` executes as the trader. The npm side was closed with `--ignore-scripts` (F-274); the Python side has no equivalent in place. |
+| S-011 | `backend/src/index.js:816,834` + `backend/src/auth.js:524` | **Critical** | DEMONSTRATED | **FIXED** `fc783d3` | Neither `/api/auth/login` nor `/api/auth/login/totp` was rate limited, and a wrong TOTP code did not consume the five-minute ticket. Measured against a running desk: **0/60** password attempts and **0/300** second-factor guesses refused, with the ticket still valid afterwards — a brute-forceable second factor. |
+| S-012 | `store/keyserver/src/index.js:462` (`/api/auth/reset`) | **Critical** | DEMONSTRATED | **FIXED** `afc19ad` | `/api/auth/verify` capped OTP attempts at five; `/api/auth/reset` read the **same** row and neither checked nor incremented the counter, and takes no captcha. Measured against a running keyserver: **200/200** wrong reset codes processed, none refused, then the real code redeemed — password changed, identity marked verified, session token returned. Full account takeover. |
+| S-013 | `store/keyserver/src/telegram-relay.js:239` + `engine/aurion/telegram/bot.py:850` | **Critical** | DEMONSTRATED | **FIXED** `7d4e3c6` | Pairing codes were matched with `text.includes(code)` — a substring, against **every** live code in the fleet. Codes are six digits, so one long run of digits sweeps many at once. Demonstrated: a chat never told the code captured a stranger's install after **111 messages** (~4 s at Telegram's rate), consuming the owner's code so their pairing silently failed. |
+
+### Evidence
+
+Harness: `admin/update-server/test/audit-a1.test.cjs`. Run against a server
+started with a fresh `DATA_DIR`. Each row above fails this harness on the
+commit that introduced the registry, which is what makes the row a finding
+rather than an opinion.
+
+| Commit | Harness result |
+|---|---|
+| `ee81e85` (registry, no fixes) | **1 / 6** — S-001, S-002, S-003, S-003b, S-004 all fail |
+| `698728f` (the fixes) | **6 / 6** |
+
+The harness was not edited between those two runs. A fix is only recorded
+as FIXED here when the same unchanged harness fails on the parent commit;
+a green run on its own would prove nothing.
+
+S-005 was recorded as CONFIRMED (read, not run). It has since been
+demonstrated and fixed.
+
+Harness: `backend/test/audit-a2-clientip.test.cjs`, driving the real exported
+`auth.clientIp` over a real socket.
+
+| Commit | Harness result |
+|---|---|
+| `e6cf360` (before the fix) | **1 / 5** |
+| `ef552e6` (the fix) | **5 / 5** |
+
+Measured on the login throttle, limit 5:
+
+| leftmost `x-forwarded-for` | attempts throttled |
+|---|---|
+| rotating `203.0.113.N` | **0 / 40** before · 35 / 40 after |
+| fixed `198.51.100.7` | 35 / 40 before · 40 / 40 after |
+
+The forged value also reached `access_log.ip` and the session row, so a
+caller chose the address its own activity was filed under.
+
+**Behaviour change.** `AURION_TRUST_PROXY=1` alone no longer causes
+`x-forwarded-for` to be honoured, and warns at boot. Trusting loopback is
+not safe on the desk: real users reach it over loopback and so does any
+local process, so a trusted-loopback rule would let any local caller forge
+the chain and the bypass would survive its own fix. Operators with a real
+proxy set `AURION_TRUSTED_PROXIES` to its address; S-005d proves that path
+still recovers the true client (`198.51.100.42`) past two of our own hops.
+
+S-001, measured on two arms of 100 requests each against `TRUST_PROXY=1`:
+
+| leftmost `x-forwarded-for` | requests refused (429) |
+|---|---|
+| rotating `203.0.113.N` | **0 / 100** |
+| fixed `198.51.100.7` | 40 / 100 |
+
+The limiter works; it just keys on a value the attacker supplies. This is the
+same bypass closed in `store/keyserver` as F-260 — the fix was never carried
+across, and the comment here claims the bug was avoided.
+
+S-002: a `multipart/form-data` upload of `payload.dll` is accepted and
+recorded in the update's file list, though `.dll` is not in `allowed`.
+Admin-token gated, which is why this is Medium and not High.
+
+S-003: creating a release with version `<script>x</script>` (the API stores it
+verbatim; only length is validated, at line 433) and publishing it serves
+`<dd><script>x</script></dd>` to any anonymous visitor of `/`.
+This did not reproduce on the first attempt, because S-004 meant the page was
+displaying an older release; it reproduces once the payload release is the
+only published one.
+
+### Not findings (checked, sound)
+
+Recorded so the same ground is not re-walked.
+
+- `sanitizeFilePath` (228-247) — filters characters *before* stripping `..`, and loops to a fixed point.
+- `canonicalJson` / `signManifest` (315-340) — sorted keys, `signature` excluded from its own input, unset key means unsigned rather than silently trusted.
+- Body-parser split (95-100) — 256 kb globally, 5 mb only on `/api/updates/check`.
+- `adminThrottle` (191) — applied before `safeEqual`, so the token is not an oracle for an unthrottled attacker.
+- `DELETE /api/admin/updates/:id` (473) — refuses to delete a published release; correct, and deliberate.
+- `store.js` (all 145 lines) — id and collection names sanitised, writes are tmp-then-rename at `0600`, dirs `0700`, read/write size caps, serialised through a promise queue.
+
+---
+
+## S-006 — why it is recorded OPEN and not fixed
+
+The exemption is deliberate: the MetaTrader bridge posts here and has
+nowhere obvious to keep a credential, which is presumably why the path was
+added to `OPEN_PATHS` with a comment warning against prefix rules. So this
+is not an oversight to patch quietly — the question is what the EA should
+present, and that is the owner's call about the product, not mine.
+
+What makes it worth a High: the exposure is not loopback. `backend/src/index.js:1909`
+defaults the desk to `0.0.0.0` so a trader can reach it from a phone, and the
+same bind makes this unauthenticated route reachable from every host on the
+network. `localauth.py` argues correctly that loopback binding is no defence;
+the EA path then skips the token entirely.
+
+Severity is CONFIRMED by reading, not DEMONSTRATED: showing the effect means
+running the desk and the engine together with a live bridge, which this pass
+has not done. It must not be described as proven until that exists.
+
+Options, for the owner to choose between: a shared token written to the same
+`data/engine.token` the EA can already read on that machine; binding the EA
+route to loopback only while the rest of the desk stays on `0.0.0.0`; or
+accepting the risk explicitly and writing that down here.
+
+---
+
+## S-007 — the signature that was never required
+
+`updater.js` carries a careful ed25519 scheme and a long comment explaining
+why the hash must come from the signed manifest rather than the download's
+own headers. All of that was correct and none of it was in force: no public
+key ships, and a missing key was treated as permission to continue.
+
+Demonstrated end to end against a local HTTPS update server holding a
+certificate the desk accepts — a server takeover, which is the exact threat
+the comment names, not a network attacker:
+
+| Step | Result before the fix |
+|---|---|
+| manifest served with no `signature` field | accepted, `signature_verified: false` |
+| `applyUpdate("evil-1", url)` | `ok: true`, `applied: ["backend/src/pwned.js"]` |
+| file on disk afterwards | `// attacker-controlled code` |
+
+The per-file SHA-256 check did not help: the hash came from the same
+unsigned manifest, so the party choosing the bytes also chose the number
+they were checked against.
+
+Harness: `backend/test/audit-a2-update-signature.test.cjs`.
+
+| Commit | Harness result |
+|---|---|
+| `4337647` (before the fix) | **3 / 5** — the two that fail are the ones where attacker code lands on disk |
+| `e41ba68` (the fix) | **5 / 5** |
+
+The fix fails closed: no key means no install. Two checks in the harness
+exist to stop that being a cure worse than the disease — S-007c proves a
+correctly signed manifest is still accepted and applied, and S-007e proves
+`AURION_UPDATE_ALLOW_UNSIGNED=1` still lets an operator who wants unsigned
+updates have them. **Deployments with no key configured will stop
+installing updates until they set `updates.public_key` or that variable.**
+That is the intended consequence; it is listed here so it is not a surprise.
+
+---
+
+## S-008 — signing the manifest, then letting the server pick the path
+
+S-007 made the signature mandatory. This is what was still wrong underneath
+it, and it is the more interesting of the two.
+
+`downloadUpdateFile` already took the **hash** from the signed manifest, with
+a comment explaining exactly why trusting `x-file-hash` had been a mistake:
+the party choosing the content must not also choose the number it is checked
+against. The **path** was left on the old footing — `res.headers["x-file-path"]`
+— so the same party still chose where the bytes were written.
+
+Demonstrated with a manifest correctly signed by the release key:
+
+| | |
+|---|---|
+| manifest (signed) declares | `README-note.md` |
+| response header says | `scripts/start.ps1` |
+| `applied` | `["scripts/start.ps1"]` |
+| launcher afterwards | `# harmless note, but it is now your launcher` |
+
+Signature valid, hash valid, launcher overwritten. The `path.relative`
+containment check (F-247) held — nothing was written outside the tree — but
+the whole product lives inside that tree, so containment is not the
+protection here.
+
+Harness: `backend/test/audit-a2-update-path.test.cjs`.
+
+| Commit | Harness result |
+|---|---|
+| `e41ba68` (before the fix) | **1 / 4** |
+| `b1ff8a6` (the fix) | **4 / 4** |
+
+S-008c and S-008d exist so the fix cannot pass by simply refusing
+everything: an honest server must still install, and the install must not
+depend on the header being sent at all.
+
+### A note on the GitHub channel
+
+`checkGithub()` has no signature step and never had one — `verifyManifest`
+is only reached on the server channel, so S-007's fix does not cover it.
+That is defensible: the bytes come from the repository over TLS and each
+file is hashed against the SHA the tree listed, so GitHub is the trust
+anchor instead of a release key. It is written down here because the two
+channels now have genuinely different trust models, and the default is the
+unsigned one. Deciding whether that is acceptable is an owner's call, not
+an auditor's.
+
+---
+
+## S-009 — an unauthenticated caller could buy the desk's event loop
+
+Two gaps that only matter together. `otp.verify()` counted nothing, so a
+six-digit code (900 000 values) tolerated unlimited guesses for its ten
+minute life; and `/api/auth/otp/verify` and `/api/auth/otp/request` were the
+only auth-adjacent routes in `index.js` with no `rateLimited()` call.
+
+What makes it High is not the guessing — it is the cost. Measured on this
+machine, one wrong guess costs **308 ms of synchronous bcrypt** at cost 12.
+Node runs one event loop, so roughly **three requests a second** from an
+unauthenticated caller is enough to stop the desk answering anything at all.
+`otp.issue()` hashes at the same cost, so the request route is the same
+amplifier, and it additionally sends real mail or SMS to an address the
+caller supplies.
+
+Measured contrast, 40 wrong guesses against one issued code:
+
+| | guesses reaching bcrypt | wall time |
+|---|---|---|
+| before | **40 / 40** | 12 029 ms |
+| after | 5 / 40 | 1 555 ms |
+
+What was checked before grading it: a guessed code on the bare verify route
+does **not** take over an account. The state change lives on an
+authenticated route, and signup codes sit under a different purpose key, so
+the bare route only burns a pending code. The finding is denial of service
+plus a guessing oracle, not account takeover, and is recorded as such.
+
+The attempt counter is incremented *before* the comparison. Counting
+afterwards would still pay for the bcrypt the attacker was buying.
+
+Harness: `backend/test/audit-a2-otp.test.cjs`.
+
+| Commit | Harness result |
+|---|---|
+| `b1ff8a6` (before the fix) | **2 / 5** |
+| `44b6fc3` (the fix) | **5 / 5** |
+
+S-009c and S-009d exist so the cap cannot pass by breaking the feature: a
+correct code still verifies, and a user who mistypes twice can still use
+the real one afterwards.
+
+---
+
+## S-010 — the Python half of the dependency problem
+
+`deps.js` is careful about npm: `--ignore-scripts`, with a comment
+explaining that an update deciding what gets fetched must not also be able
+to run a lifecycle script as the trader. The pip call a few lines above has
+no equivalent, and pip has no such flag — installing a source distribution
+runs its `setup.py` by design.
+
+Three facts together:
+
+| | |
+|---|---|
+| `engine/requirements.txt` shippable? | **yes** — `isShippable()` returns true |
+| version pins | lower bounds only (`fastapi>=0.116.1`, …) |
+| hashes | none |
+
+So each install resolves to whatever the index serves at that moment. The
+exposure is no longer "anyone who can answer the update URL" — S-007 and
+S-008 closed that — it is an upstream package being compromised, or a new
+name being resolved from somewhere unexpected.
+
+**Left OPEN deliberately, not patched.** The obvious hardening
+(`--only-binary=:all:`, exact pins, `--require-hashes`) collides with
+something the file has clearly already thought about: the comments in
+`requirements.txt` describe a deliberate x86 / aarch64 split around NumPy
+1.26.4 and the x86-64-v2 wheel baseline. Pinning that matrix wrongly breaks
+installs on real customer hardware, and that trade belongs to whoever owns
+the supported-platform list.
+
+Options for the owner: exact pins plus `--require-hashes` generated per
+platform; or `--only-binary=:all:` so no `setup.py` runs, accepting that a
+package without a wheel for a given platform then fails loudly instead of
+compiling; or accept the risk and record that decision here.
+
+### Checked and sound in this pass
+
+- `deps.js` npm install — `--ignore-scripts` present and still correct. Its comment cited F-246 and the `x-file-hash` header as live problems; both are now fixed, so the comment was rewritten to say what the flag actually still defends against. A stale comment that overstates a fix is how the next person skips a check.
+- `db.js` — SQL and params go to Python over **stdin** as JSON, never argv, so nothing leaks into the process list; no shell anywhere; `spawnSync` with an argument array.
+- `engine-supervisor.js` — spawns with an argument array and no shell, and binds the engine to `127.0.0.1` explicitly rather than inheriting a wildcard.
+
+---
+
+## S-011 — the second factor could be guessed
+
+The TOTP implementation itself is fine: AES-256-GCM around the stored
+secret, a timing-safe comparison, a one-step window. What was missing sat
+around it.
+
+`/api/auth/login` and `/api/auth/login/totp` were the last two
+auth-adjacent routes in `index.js` with no `rateLimited()` call, and
+`peekTotpTicket` only deleted the ticket on **success**. So a caller who
+got past the password step held a five-minute window in which wrong codes
+cost nothing.
+
+Measured against a desk actually running, not read off the source:
+
+| | before | after |
+|---|---|---|
+| password attempts refused | **0 / 60** | 42 / 60 |
+| second-factor guesses refused | **0 / 300** | 30 / 60 |
+| ticket still valid after the run | **yes** | no |
+
+Three valid codes in a million per guess is a fine margin against a handful
+of attempts and no margin at all against unlimited ones inside five
+minutes. Password login was also running bcrypt per attempt, so the same
+route was the S-009 event-loop problem a second time.
+
+Both halves were needed. A limiter alone still allows a slow grind across
+fresh tickets; an attempt counter alone leaves the route itself free.
+
+Harness: `backend/test/audit-a2-login-throttle.test.cjs` — it needs a
+running desk and a seeded user, and the desk must be **restarted between
+runs** because the buckets live in memory.
+
+| Commit | Harness result |
+|---|---|
+| `691e88e` (before the fix) | **2 / 5** |
+| `fc783d3` (the fix) | **5 / 5** |
+
+A note on the method: the first run of the fixed arm came back 2/5 and the
+cause was the isolate still holding the old `auth.js` — the fix had never
+been copied in. The arm was checked before it was believed, which is the
+only reason that run was recorded as the control it actually was rather
+than as a failed fix.
+
+### Also checked in this pass, and sound
+
+- `excel.js` — every cell is written as `inlineStr`, never `<f>`, so a value beginning with `=` stays a literal string rather than becoming a formula; XML entities escaped.
+- `/api/exports/:name` — `path.basename`, an `^[A-Za-z0-9._-]+\.xlsx$` allowlist, a containment check and `auth.middleware`.
+- `billing.js` — the gateway callback re-verifies server-to-server with the amount taken from the stored row, and is idempotent once `status === "paid"`, so a forged callback cannot grant a licence.
+- `totp.js` — GCM-wrapped secret, `timingSafeEqual`, ±1 step. One known limitation left as-is: a code can be replayed inside its own 30-second step, which the attempt cap and the limiter now bound.
+
+---
+
+## S-012 — the password-reset code had no attempt limit
+
+Two routes consume the same OTP row. `/api/auth/verify` counted attempts
+and locked at five. `/api/auth/reset` did neither, and unlike `forgot` and
+`login` it asks for no captcha. So the cheaper door was guarded and the
+expensive one was not: reset sets a new password, flips `verified` to
+true, and hands back a session token.
+
+Measured against a keyserver actually running, with a different source
+address every few guesses, which is the shape a real attempt has:
+
+| | before | after |
+|---|---|---|
+| wrong reset codes processed (of 200) | **200** | 5 |
+| the real code still redeemable afterwards | **yes** | no |
+| honest user: one typo then the right code | works | works |
+
+The per-IP bucket (`guardRate`, 10 per 10 minutes) was the only thing in
+the way, and it is not a substitute. It makes one source slow and does
+nothing about many, which is what credential-stuffing already looks like.
+A six-digit code has to be guarded on the code itself.
+
+The fix is one `checkOtp()` helper that both routes call, rather than the
+same cap written twice. The two had already drifted once; written twice,
+they drift again. It counts the attempt **before** the bcrypt compare and
+persists it, so a flood cannot buy free guesses between the read and the
+write — the same ordering S-009 needed on the desk.
+
+Harness: `store/keyserver/test/audit-a2-otp-reset.test.cjs` — needs a
+running keyserver with `DEV_OTP_FALLBACK=1` and a **throwaway** `DATA_DIR`
+(users and OTP rows persist; a reused store sends the run down the
+`identity_taken` path instead of the one under test).
+
+| Commit | Harness result |
+|---|---|
+| `691e88e` (before the fix) | **4 / 6** |
+| `afc19ad` (the fix) | **6 / 6** |
+
+Two notes on method, both the same mistake caught twice. The first "fixed"
+run came back 4/6 and the cause was not the fix: the new server had died
+with `EADDRINUSE` and a **stale control process** was still answering on
+the port, so the fixed arm was measuring the old code. `ss -lptn` and a
+pid check sorted it. It is the second time in two passes that a stale
+listener has impersonated an arm — the arm gets verified before the number
+is believed, every time.
+
+The suites `test:installs` (7/32) and `test:ratelimit` (4/5) were run on
+**both** arms and scored identically, so neither is a regression from this
+change; they depend on fixtures this environment does not supply. They are
+started by hand against a server, not self-starting, which is why a plain
+`npm run` of them reports a connection error rather than a failure.
+
+### Also checked in this keyserver pass, and sound
+
+- `ed25519.js` — RFC 8032 port, parity-tested against the Python engine; `verify` rejects `S >= l` (no signature malleability) and validates that the point is on the curve.
+- `keys.js` — owner keys carry a full Ed25519 signature verified against a public key; customer tags are compared with `timingSafeEqual` after a length check. The private seed is never in the repo.
+- `/api/pay/callback` — re-verifies with the gateway using the **stored** order amount, requires the `authority` to match the order, and is idempotent once paid; a forged callback mints nothing.
+- `/api/cart/checkout` and `/api/orders` — prices come from the product table, never from the request body; quantity is clamped to 1..10.
+- `/api/desk/activate` and `/api/desk/heartbeat` — machine and install binding, with the mismatch check deliberately ordered before the adopt so a rejected caller cannot capture the binding.
+- `adminRequired` — constant-time token compare behind a per-IP lockout; `clientIp` honours `x-forwarded-for` only from a configured trusted proxy and takes the rightmost untrusted hop.
+
+---
+
+## S-013 — a Telegram pairing code could be swept, not guessed
+
+`route()` asked, for every live pairing code, whether the incoming message
+text *contained* it. The code is six digits (`secrets.randbelow(1_000_000)`),
+and a substring test over a long run of digits checks a code per position.
+A de Bruijn sequence over all 10^6 six-digit strings is a million digits —
+about 245 Telegram messages of 4096 characters, which is a few seconds at
+the rate Telegram accepts.
+
+Driven directly against the relay:
+
+| | before | after |
+|---|---|---|
+| messages to capture a stranger's install | **111** | never (all 245 sent) |
+| victim's code afterwards | **consumed** | intact |
+| attacker's chat bound to the victim | **yes** | no |
+| honest `/start 123456`, and a bare code | pairs | pairs |
+
+The consequence is not just eavesdropping. Once the chat is bound, the
+relay hands that desk's updates to the attacker and accepts the attacker's
+commands as the owner's — the chat binding *is* the authorisation. The
+owner's own code was spent in the process, so their pairing fails with no
+explanation while the attacker's succeeds.
+
+The fix splits the text into runs of digits and requires a run to **equal**
+a code, then looks that run up directly instead of scanning every live code
+in the fleet. `/start 123456` is unaffected; a 4096-digit blob is one run
+of 4096 digits and equals no six-digit code. A message carrying a fistful
+of distinct numbers gets four tries, not one per number.
+
+The desk has the same shape at `bot.py:850` (`self._pair_code not in blob`)
+and is fixed the same way. Its blast radius is smaller — only that desk's
+own code is in reach — but it polls Telegram directly whenever no relay is
+configured, so the arithmetic is identical.
+
+Harness: `store/keyserver/test/audit-a2-pair-code.test.cjs`. No server
+needed; it drives the `Relay` class with a stub fetch.
+
+| Commit | Harness result |
+|---|---|
+| `691e88e` (before the fix) | **3 / 6** |
+| `7d4e3c6` (the fix) | **6 / 6** |
+
+The three checks that pass on both arms are the honest ones — `/start`
+pairing, a bare code, and the desk messaging its own chat. They are there
+so the attack cannot be "fixed" by breaking pairing.
+
+Regression: keyserver `npm test` 36/36 and 6/6; `engine/tests/test_fixes.py`
+and `test_telegram_isolation.py` run on **both** trees with an identical
+17-failure set (this sandbox has no MetaTrader5), and the pairing test in
+`test_fixes.py` passes on both.
+
+### Also checked in the relay, and sound
+
+- `/api/tg/call` — `sendMessage` and friends are refused unless the target chat is bound to the calling install; the method list is an allowlist; `getUpdates` is served from the install's own queue, never from Telegram directly.
+- `register` / `authorize` — secret is stored as a SHA-256 hash, compared with `timingSafeEqual` behind a length check, 32-character minimum, first claim wins.
+- `setPairCode` — refuses a code already live for another install, and refuses **before** retiring the caller's existing code, so a rejected request leaves the trader's working code alone.
+- `pollOnce` — advances the offset for every update including unrouted ones, which is correct for the single-poller design, and the loop has a 250 ms floor so a misbehaving upstream cannot spin the event loop.
+
+---
+
+## Pass A2 — `apps/web/js/` (52 511 lines): no finding
+
+Reviewed for XSS and token handling. Nothing was found that warrants an
+S-number, which is worth stating plainly rather than leaving a silence.
+
+Method, so the limits are visible: a script walked every backtick template
+in every non-test file, kept the ones containing an HTML tag, and listed
+each `${...}` interpolation not wrapped in `esc()` / `icon()` / `svg()` /
+`fmt*()` / `I18N.t()`. That produced 172 candidates; filtering to
+expressions naming data that arrives over the network (`symbol`,
+`strategy`, `message`, `name`, `detail`, `comment`, `user`, …) left about
+40, and each was read. All were internal identifiers, numbers, i18n keys,
+or already-escaped HTML fragments being composed.
+
+The boundaries most likely to carry hostile text were checked by hand and
+all escape: engine log lines (`renderLogs`, `renderRobotLogs`), strategy
+names (which a customer supplies as a filename), admin user and audit
+tables, the confirm/modal body, and backtest result fields.
+
+Not XSS but checked while here: `location.href = r.data.url` on the
+billing redirect. The URL is built server-side in `billing.js:144` as
+`https://${startHost}/pg/StartPay/${authority}`, so the scheme is fixed and
+a `javascript:` target cannot be returned. No URL-derived value reaches
+HTML; `location.search` is read only for a `paid=ok|fail` comparison.
+
+Token handling was already corrected in an earlier pass and remains so:
+`sessionStorage`, never `localStorage`, never in a query string, with a
+one-time migration that clears the legacy key.
+
+### Hardening applied (not a vulnerability)
+
+Four copies of `esc()` exist — `app.js`, `chart-tools.js`, `datetime.js`,
+`pnl-charts.js` — and only `pnl-charts.js` escaped the apostrophe. No
+template in the app uses single-quoted attributes, so nothing was
+exploitable; the three weaker copies now escape `'` as well. The reason to
+touch it at all is S-012: when the same guard is written four times, the
+copies drift, and the next person to write `attr='${esc(x)}'` should not
+have to know which copy is in scope. `app.js`'s copy also rendered
+`null` as the text "null"; it now renders empty, matching its siblings.
+
+All 13 `apps/web/js/*.test.cjs` suites pass.
+

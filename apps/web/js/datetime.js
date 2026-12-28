@@ -67,7 +67,7 @@
   function esc(s) {
     return String(s === null || s === undefined ? "" : s)
       .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
-      .replace(/"/g, "&quot;");
+      .replace(/"/g, "&quot;").replace(/'/g, "&#39;"); // see the note on esc() in app.js
   }
 
   /** "2026-10-05" -> {y,m,d}, or null. Rejects 2026-02-30 as well as junk. */

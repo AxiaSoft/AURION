@@ -190,6 +190,82 @@ const extraOrigins = envList("AURION_ALLOWED_ORIGINS");
 const originWildcard = extraOrigins.includes("*");
 const frameAncestors = envList("AURION_FRAME_ANCESTORS");
 
+/* The desk's own Content-Security-Policy.
+ *
+ * There was one for `/api/` and `/v1/` - `default-src 'none'`, which is
+ * exactly right for a JSON endpoint and protects nothing, because a JSON
+ * response is not a document. Everything that actually renders - the desk
+ * itself, with two hundred and nine innerHTML sinks in it - was served with
+ * no policy at all. The escaping work in app.js is the first line of
+ * defence; this is the second, and the one that still holds when a new sink
+ * is added without an esc().
+ *
+ * script-src is strict: 'self' plus a hash for each inline script in
+ * index.html. The hashes are computed at boot from the file that is
+ * actually served, so editing index.html cannot silently leave a policy
+ * behind that blocks the page - a restart is enough. There is no eval and
+ * no javascript: URL anywhere in apps/web, so no exception is needed.
+ *
+ * style-src carries 'unsafe-inline', and that is a real concession rather
+ * than a convenience: the desk writes 82 inline style="..." attributes from
+ * JavaScript. Removing them is a refactor of the rendering layer, not a
+ * header change. Inline style cannot execute script here - script-src is
+ * what stops that - so the concession is bounded and deliberate.
+ */
+const INLINE_SCRIPT_RE = /<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/gi;
+
+function inlineScriptHashes() {
+  try {
+    const html = fs.readFileSync(path.join(WEB, "index.html"), "utf8");
+    const out = [];
+    let m;
+    while ((m = INLINE_SCRIPT_RE.exec(html)) !== null) {
+      const digest = crypto.createHash("sha256").update(m[1], "utf8").digest("base64");
+      out.push(`'sha256-${digest}'`);
+    }
+    return out;
+  } catch {
+    // The page cannot be read, so no hash can be stated. Returning nothing
+    // yields a policy that blocks the inline scripts rather than one that
+    // allows everything: failing closed is the only safe direction here.
+    return [];
+  }
+}
+
+const INLINE_HASHES = inlineScriptHashes();
+
+// Set AURION_CSP_REPORT_ONLY=1 to publish the same policy as
+// Content-Security-Policy-Report-Only while a deployment confirms it in a
+// real browser. It is an escape hatch for a first rollout, not a setting to
+// leave on: report-only enforces nothing.
+const CSP_REPORT_ONLY = String(process.env.AURION_CSP_REPORT_ONLY || "") === "1";
+
+function deskCsp() {
+  const script = ["'self'", ...INLINE_HASHES].join(" ");
+  return [
+    "default-src 'self'",
+    `script-src ${script}`,
+    // See the note above. Bounded by a strict script-src.
+    "style-src 'self' 'unsafe-inline'",
+    // data: for the generated chart and report images, blob: for the CSV,
+    // PDF and strategy-template downloads the desk builds in the browser.
+    "img-src 'self' data: blob:",
+    "font-src 'self' data:",
+    // The desk talks to this process and nothing else. 'self' covers the
+    // same-origin WebSocket at /ws as well as the REST calls.
+    "connect-src 'self'",
+    "media-src 'self'",
+    // Nothing is embedded and nothing is spawned.
+    "object-src 'none'",
+    "frame-src 'none'",
+    "worker-src 'none'",
+    // A <base> tag injected into one of those sinks would otherwise
+    // re-point every relative script URL on the page.
+    "base-uri 'none'",
+    "form-action 'self'",
+  ];
+}
+
 // Security headers
 app.use((req, res, next) => {
   res.setHeader("X-Content-Type-Options", "nosniff");
@@ -200,11 +276,22 @@ app.use((req, res, next) => {
   res.setHeader("Referrer-Policy", "no-referrer");
   res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
   // CSP for API - very strict
+  // frame-ancestors is decided the same way for every response, so the two
+  // policies below agree about framing instead of only the API saying so.
+  const ancestors = frameAncestors.length
+    ? (frameAncestors.includes("*") ? "*" : frameAncestors.join(" "))
+    : "'none'";
   if (req.path.startsWith("/api/") || req.path.startsWith("/v1/")) {
-    res.setHeader("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'");
-  } else if (frameAncestors.length) {
-    const sources = frameAncestors.includes("*") ? "*" : frameAncestors.join(" ");
-    res.setHeader("Content-Security-Policy", `frame-ancestors ${sources}`);
+    res.setHeader(
+      "Content-Security-Policy",
+      `default-src 'none'; frame-ancestors ${ancestors}`,
+    );
+  } else {
+    const policy = [...deskCsp(), `frame-ancestors ${ancestors}`].join("; ");
+    res.setHeader(
+      CSP_REPORT_ONLY ? "Content-Security-Policy-Report-Only" : "Content-Security-Policy",
+      policy,
+    );
   }
   if (process.env.NODE_ENV === "production") {
     res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
@@ -558,8 +645,10 @@ app.get("/api/i18n/:lang", (req, res) => {
 
 const rateHits = new Map();
 function rateLimited(req, bucket, limit, windowMs) {
-  const xf = req.headers && (req.headers["x-forwarded-for"] || req.headers["x-real-ip"]);
-  const ip = String(xf ? String(xf).split(",")[0] : (req.socket && req.socket.remoteAddress) || "local").trim();
+  // Same spoofable-header problem as auth.clientIp, and this is the function
+  // the bypass was measured against. One implementation now, so the two can
+  // never drift apart again.
+  const ip = auth.clientIp(req) || "local";
   const key = `${bucket}:${ip}`;
   const now = Date.now();
   const keep = (rateHits.get(key) || []).filter((t) => now - t < windowMs);
@@ -725,6 +814,15 @@ app.post("/api/auth/setup", (req, res) => {
 });
 
 app.post("/api/auth/login", (req, res) => {
+  /* Password login is rate limited per caller. (S-011)
+   *
+   * It was not, and authenticate() runs bcrypt - 308 ms of synchronous
+   * work per attempt - so an unauthenticated caller got both unlimited
+   * password guesses and the desk's event loop for the price of a request.
+   * Measured before this: 60 wrong passwords, none refused. */
+  if (rateLimited(req, "login", 20, 15 * 60 * 1000)) {
+    return res.status(429).json({ ok: false, error: "rate" });
+  }
   const { username, password } = req.body || {};
   const lookup = String(username || "").trim();
   const user = auth.authenticate(lookup, password);
@@ -743,11 +841,21 @@ app.post("/api/auth/login", (req, res) => {
 });
 
 app.post("/api/auth/login/totp", (req, res) => {
+  /* The second factor is rate limited too, and a wrong code spends one of
+     the ticket's five attempts. Either alone is not enough: the limiter
+     without the counter still allows a slow grind across fresh tickets,
+     and the counter without the limiter leaves the route itself free. */
+  if (rateLimited(req, "login_totp", 30, 15 * 60 * 1000)) {
+    return res.status(429).json({ ok: false, error: "rate" });
+  }
   const ticket = String((req.body || {}).ticket || "");
   const code = String((req.body || {}).code || "");
   const user = auth.peekTotpTicket(ticket);
   if (!user) return res.status(401).json({ ok: false, error: "otp" });
-  if (!auth.totpCheck(user, code)) return res.status(401).json({ ok: false, error: "otp" });
+  if (!auth.totpCheck(user, code)) {
+    auth.failTotpTicket(ticket);
+    return res.status(401).json({ ok: false, error: "otp" });
+  }
   auth.consumeTotpTicket(ticket);
   const ident = identity.normalizeIdentity(user.username);
   auth.logAccess({ user, action: "login", detail: "totp", req });
@@ -768,7 +876,9 @@ app.post("/api/auth/logout", auth.middleware, (req, res) => {
 // ---------------------------------------------------------------------------
 const gateHits = new Map();
 function gateThrottle(req, limit, windowMs) {
-  const ip = String(req.headers["x-forwarded-for"] || req.socket.remoteAddress || "").split(",")[0].trim();
+  // The product-key gate is a brute-force target, so it is exactly the place
+  // a forgeable per-IP key hurts most. Shared helper, same reasoning.
+  const ip = auth.clientIp(req);
   const now = Date.now();
   let b = gateHits.get(ip + ":" + req.path);
   if (!b || b.reset < now) { b = { count: 0, reset: now + windowMs }; gateHits.set(ip + ":" + req.path, b); }
@@ -825,6 +935,18 @@ app.post("/api/auth/license-session", async (req, res) => {
 });
 
 app.post("/api/auth/otp/request", (req, res) => {
+  /* Both OTP routes are rate limited per caller. (S-009)
+   *
+   * Neither was. issue() hashes the new code with bcrypt at cost 12 and
+   * verify() compares with it - 308 ms of synchronous work each, measured -
+   * so an unauthenticated caller could buy the desk's whole event loop at
+   * about three requests a second. issue() also sends real mail or SMS, so
+   * an unlimited route is somebody else's inbox and somebody's bill.
+   * The per-identity cap inside otp.js does not help here: an attacker
+   * picks a new identity each time. This limits the caller instead. */
+  if (rateLimited(req, "otp_request", 10, 60 * 60 * 1000)) {
+    return res.status(429).json({ ok: false, error: "rate" });
+  }
   const ident = identity.normalizeIdentity((req.body || {}).identity || (req.body || {}).username);
   if (!ident) return res.status(400).json({ ok: false, error: "identity" });
   const out = otp.issue(ident.value);
@@ -832,6 +954,9 @@ app.post("/api/auth/otp/request", (req, res) => {
 });
 
 app.post("/api/auth/otp/verify", (req, res) => {
+  if (rateLimited(req, "otp_verify", 30, 60 * 60 * 1000)) {
+    return res.status(429).json({ ok: false, error: "rate" });
+  }
   const ident = identity.normalizeIdentity((req.body || {}).identity || (req.body || {}).username);
   if (!ident) return res.status(400).json({ ok: false, error: "identity" });
   if (!otp.verify(ident.value, (req.body || {}).code)) return res.status(401).json({ ok: false, error: "otp" });
@@ -1621,11 +1746,60 @@ function tokenFromRequest(req) {
   return "";
 }
 
+/* Sockets that got past the door, and the token they got past it with.
+ *
+ * The socket is authenticated once, at connect, and then trusted for as
+ * long as it stays open. Everything that ends a session - logging out,
+ * an administrator revoking it, the session expiring, the account being
+ * disabled - goes through the sessions table, which only the REST
+ * middleware ever reads. So a revoked session kept its live stream:
+ * account equity, open positions and every trade, pushed to a browser
+ * that had been logged out, for as long as the tab stayed open.
+ *
+ * Re-checking on a timer rather than wiring the revoke calls to this
+ * layer is deliberate. There are three ways a session dies and only one
+ * of them is a function call in this process; expiry is a clock and a
+ * disabled account is a column someone else may have written. One check
+ * covers all of them, and it is the same check the REST side makes.
+ */
+const liveSockets = new Set();
+
+const SESSION_RECHECK_MS = 15_000;
+const sessionSweep = setInterval(() => {
+  for (const entry of liveSockets) {
+    let ok = false;
+    try {
+      ok = Boolean(auth.tokenValid(entry.payload));
+    } catch {
+      ok = false;
+    }
+    if (ok) continue;
+    liveSockets.delete(entry);
+    try {
+      entry.socket.send(JSON.stringify({ type: "error", error: "session_revoked" }));
+    } catch { /* the close below is what matters */ }
+    // 4401 is what an unauthenticated socket is already closed with, so
+    // the desk's existing reconnect-and-reauthenticate path handles this
+    // without a new code to teach it.
+    try { entry.socket.close(4401, "session_revoked"); } catch { /* already gone */ }
+  }
+}, SESSION_RECHECK_MS);
+// Never the reason the process stays up.
+if (typeof sessionSweep.unref === "function") sessionSweep.unref();
+
 wss.on("connection", (socket, req) => {
   let authenticated = false;
   let user = null;
   let upstream = null;
   let authTimeout = null;
+  // The token this socket was let in on, kept so the sweep above can
+  // ask the same question again later.
+  let entry = null;
+
+  const watch = (payload) => {
+    entry = { socket, payload };
+    liveSockets.add(entry);
+  };
 
   const closeUnauth = () => {
     if (!authenticated) {
@@ -1643,6 +1817,7 @@ wss.on("connection", (socket, req) => {
       if (full) {
         user = auth.publicUser(full);
         authenticated = true;
+        watch(payload);
       }
     }
   } catch {}
@@ -1662,6 +1837,7 @@ wss.on("connection", (socket, req) => {
           if (full) {
             user = auth.publicUser(full);
             authenticated = true;
+            watch(payload);
             clearTimeout(authTimeout);
             socket.off("message", authHandler);
             socket.send(JSON.stringify({ type: "ready", user }));
@@ -1722,7 +1898,14 @@ wss.on("connection", (socket, req) => {
 
     const open = () => {
       if (gone || socket.readyState !== 1) return;
-      upstream = new (require("ws"))(`ws://${host}:${port}/v1/stream`);
+      /* The engine's live stream needs the install token too - it hands
+       * out a full account snapshot in its very first frame. Sent as a
+       * header, which a Node client can do; the query form exists for
+       * browsers, which cannot, and the browser never reaches the engine
+       * directly anyway - it talks to this proxy. */
+      const engineTok = engine.engineToken();
+      upstream = new (require("ws"))(`ws://${host}:${port}/v1/stream`,
+        engineTok ? { headers: { "x-aurion-token": engineTok } } : undefined);
       upstream.on("open", () => { tries = 0; tell("online"); });
       upstream.on("message", (buf) => {
         if (socket.readyState === 1) socket.send(buf.toString());
@@ -1750,6 +1933,7 @@ wss.on("connection", (socket, req) => {
       if (upstream && upstream.readyState === 1) upstream.send(buf.toString());
     });
     socket.on("close", () => {
+      if (entry) { liveSockets.delete(entry); entry = null; }
       gone = true;
       try { if (upstream) upstream.close(); } catch {}
     });

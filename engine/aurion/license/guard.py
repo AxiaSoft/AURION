@@ -58,6 +58,19 @@ FREE_BOT_WINDOW_HOURS = 5
 # Heartbeat cadence: at most one report per 12h (plus one on engine boot).
 HEARTBEAT_MIN_INTERVAL_SEC = 12 * 3600
 
+#: How long a paid install may go without reaching the key server before
+#: premium is suspended. **0 disables the check**, and 0 is the default, so
+#: nothing changes for any existing install until an owner sets a number.
+#:
+#: Why it is not simply switched on: a revoked or refunded key only stops
+#: working when a heartbeat reports it, and an install that never reaches the
+#: network never hears. But a trader on a VPS with the key server firewalled
+#: off, or an offline activation, is a legitimate customer - and how many days
+#: of that are acceptable is a commercial decision about the product, not a
+#: security constant. Set ``license.offline_grace_days`` in config, or
+#: ``AURION_LICENSE_OFFLINE_GRACE_DAYS`` in the environment.
+OFFLINE_GRACE_DAYS_DEFAULT = 0
+
 log = logging.getLogger(__name__)
 
 DIR = DATA_DIR / "license"
@@ -119,9 +132,71 @@ def _b32dec(s: str, nbytes: int) -> bytes:
     return num.to_bytes(nbytes, "big")
 
 
+#: Remembered for the life of the process.
+#:
+#: Without this, an install whose data directory cannot be written minted a
+#: *fresh* random secret on every call - so the tag written by _sign_state
+#: never matched the one _load recomputed, and a perfectly honest state.json
+#: was declared tampered on every single read.
+_SECRET_CACHE: bytes | None = None
+#: True when the secret only lives in memory, i.e. it will not survive a
+#: restart. The desk has no business claiming tamper-evidence in that state.
+_SECRET_DEGRADED = False
+_SECRET_WARNED = False
+
+
+def _derived_secret() -> bytes:
+    """The old fallback: sha256(public key + machine id).
+
+    Kept for **verification only**. Both halves are readable on the machine -
+    the public key is embedded in the shipped source and the machine id is
+    computed from the machine itself - so anything that can run code here can
+    recompute it, forge the tag, and edit state.json freely. As a secret it is
+    not one. As a way to keep reading state written by an older build that had
+    no choice but to use it, it is exactly right, which is why it is accepted
+    below and then immediately re-signed with the real key.
+    """
+    return hashlib.sha256((_pub() + machine_id().encode())).digest()
+
+
+# Why premium went away, in words a trader can act on.
+_REVOKE_REASONS = {
+    "install_mismatch": (
+        "This licence is registered to a different AURION installation. "
+        "A licence key works on one install only — if you have moved to a "
+        "new machine or reinstalled, ask support to release the key."
+    ),
+    "revoked": "This licence key has been revoked. Contact support.",
+    "expired": "This licence has expired. Renew it to restore premium.",
+    "unknown_key": "The key server does not recognise this licence key.",
+    "machine_mismatch": (
+        "This licence is registered to a different machine. Ask support to "
+        "reset the machine binding."
+    ),
+}
+
+
+def _install_id() -> str:
+    """This installation's public name, or "" if it cannot be read.
+
+    Imported lazily and defensively: the licence must keep working on an
+    install whose data folder is read-only, and a missing id simply means
+    the server has nothing extra to check rather than a refusal.
+    """
+    try:
+        from ..telegram.secret import install_id
+
+        return str(install_id() or "")
+    except Exception:
+        return ""
+
+
 def _local_secret() -> bytes:
     """Local HMAC secret for state.json - random 32 bytes, 0o600, per machine.
     Preserves Ed25519 license model, but makes state tampering require secret extraction."""
+    global _SECRET_CACHE, _SECRET_DEGRADED, _SECRET_WARNED
+    if _SECRET_CACHE is not None:
+        return _SECRET_CACHE
     try:
         DIR.mkdir(parents=True, exist_ok=True)
         try:
@@ -158,13 +233,51 @@ def _local_secret() -> bytes:
                 sec_path.write_bytes(sec)
             except Exception:
                 pass
+        if not sec_path.exists():
+            # Written nowhere. Carry on with the random key for this process
+            # rather than falling back to a value anyone here can recompute,
+            # but say plainly that the guarantee is gone.
+            _SECRET_DEGRADED = True
+            if not _SECRET_WARNED:
+                _SECRET_WARNED = True
+                log.error(
+                    "license secret could not be written to %s; state.json "
+                    "tamper-evidence lasts only until this process exits",
+                    sec_path,
+                )
+        _SECRET_CACHE = sec
         return sec
     except Exception:
-        return hashlib.sha256((_pub() + machine_id().encode())).digest()
+        # Even the directory is unreachable. Same rule: a per-process random
+        # key, never the publicly derivable one. _derived_secret() used to be
+        # returned here, and because it is computable by anything running on
+        # this machine the HMAC stopped being tamper-evidence at all - the
+        # file said "signed" while anyone could sign it.
+        _SECRET_DEGRADED = True
+        if not _SECRET_WARNED:
+            _SECRET_WARNED = True
+            log.error(
+                "license secret directory is unusable; state.json "
+                "tamper-evidence lasts only until this process exits"
+            )
+        _SECRET_CACHE = os.urandom(32)
+        return _SECRET_CACHE
+
+
+def secret_is_durable() -> bool:
+    """False when the HMAC key only lives in memory."""
+    _local_secret()
+    return not _SECRET_DEGRADED
+
 
 def _mac(msg: str) -> str:
     """Tamper-evidence tag for local license state file using local secret, not public key."""
     return hmac.new(_local_secret(), msg.encode("utf-8"), hashlib.sha256).hexdigest()
+
+
+def _mac_derived(msg: str) -> str:
+    """The tag an older build would have produced on an unwritable install."""
+    return hmac.new(_derived_secret(), msg.encode("utf-8"), hashlib.sha256).hexdigest()
 
 
 def _tag(body: str) -> str:
@@ -492,9 +605,32 @@ class Guard:
         sig = str(st.pop("signature", "") or "")
         # verify with local secret (not public)
         if sig and not hmac.compare_digest(sig, self._sign_state(st)):
-            st = self._empty()
-            st["tampered"] = True
-            st["tamper_time"] = _iso(_now())
+            # Before calling it tampered, ask whether an OLDER build wrote it.
+            #
+            # That build fell back to sha256(public key + machine id) whenever
+            # secret.key could not be written, so a genuine state.json on such
+            # an install carries that tag and nothing else. Refusing it would
+            # wipe a paid activation on upgrade. It is accepted once, here,
+            # and the write below re-signs it with the real key - after which
+            # the weak tag is never produced or accepted for that file again.
+            payload = json.dumps(
+                {k: st.get(k) for k in ("plan", "identity", "activated", "expires",
+                                        "key_hash", "machine", "bot_trades")},
+                sort_keys=True,
+                separators=(",", ":"),
+            )
+            legacy_ok = False
+            try:
+                legacy_ok = hmac.compare_digest(sig, _mac_derived(payload))
+            except Exception:
+                legacy_ok = False
+            if legacy_ok:
+                st["secret_migrated"] = True
+                log.info("license state re-signed with the per-machine secret key")
+            else:
+                st = self._empty()
+                st["tampered"] = True
+                st["tamper_time"] = _iso(_now())
         last = parse_iso(st.get("last_seen"))
         now = _now()
         if last and last - now > timedelta(hours=12):
@@ -527,6 +663,9 @@ class Guard:
     def _write(self, st: dict[str, Any]) -> None:
         blob = dict(st)
         blob.pop("machine_now", None)
+        # A note about THIS load, not a property of the licence. Persisting it
+        # would make every later read look like a fresh migration.
+        blob.pop("secret_migrated", None)
         blob["signature"] = self._sign_state(blob)
         tmp = STATE.with_suffix(".json.tmp")
         tmp.write_text(json.dumps(blob, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
@@ -582,6 +721,46 @@ class Guard:
         exp = parse_iso(self.state.get("expires"))
         return bool(exp) and exp <= _now()
 
+    def offline_grace_days(self) -> int:
+        """0 means the staleness check is off. Never negative."""
+        raw = os.environ.get("AURION_LICENSE_OFFLINE_GRACE_DAYS", "").strip()
+        if not raw:
+            try:
+                raw = str(((load() or {}).get("license") or {}).get("offline_grace_days") or "")
+            except Exception:
+                raw = ""
+        try:
+            days = int(float(raw)) if raw else OFFLINE_GRACE_DAYS_DEFAULT
+        except (TypeError, ValueError):
+            days = OFFLINE_GRACE_DAYS_DEFAULT
+        return days if days > 0 else 0
+
+    def heartbeat_age_days(self) -> float | None:
+        """Days since this install last proved itself to the key server.
+
+        Falls back to the activation date, because an install that has never
+        heartbeated at all is the case the check most needs to cover - using
+        last_heartbeat alone would make "never contacted anyone" the safest
+        state to be in. None when there is no date to measure from.
+        """
+        when = parse_iso(self.state.get("last_heartbeat")) or parse_iso(self.state.get("activated"))
+        if not when:
+            return None
+        delta = (_now() - when).total_seconds()
+        return max(0.0, delta / 86400.0)
+
+    def heartbeat_stale(self) -> bool:
+        grace = self.offline_grace_days()
+        if not grace:
+            return False
+        age = self.heartbeat_age_days()
+        if age is None:
+            # Paid, but no activation date and no heartbeat to judge by.
+            # Suspending on no evidence would punish a state we cannot read,
+            # so this is not stale.
+            return False
+        return age > grace
+
     def premium_active(self) -> bool:
         if not self._is_paid_plan():
             return False
@@ -597,6 +776,10 @@ class Guard:
             return False
         if str(self.state.get("plan")) == "developer":
             return True
+        if self.heartbeat_stale():
+            # Off unless an owner sets license.offline_grace_days. A single
+            # successful heartbeat clears it, because last_heartbeat moves.
+            return False
         return not self.expired()
 
     def feature(self, name: str) -> bool:
@@ -664,7 +847,13 @@ class Guard:
             "bot_window_hours": FREE_BOT_WINDOW_HOURS,
             "machine_ok": str(self.state.get("machine") or "") == machine_id(),
             "remote_revoked": self.state.get("remote_revoked") or "",
+            "revoked_reason": self.state.get("revoked_reason") or "",
             "last_heartbeat": self.state.get("last_heartbeat") or "",
+            # So the desk can warn a trader BEFORE the grace runs out rather
+            # than greeting them with a dead premium one morning.
+            "offline_grace_days": self.offline_grace_days(),
+            "heartbeat_age_days": self.heartbeat_age_days(),
+            "heartbeat_stale": self.heartbeat_stale(),
             "tampered": bool(self.state.get("tampered")),
             "clock_rollback": bool(self.state.get("clock_rollback")),
             "features": self.features(),
@@ -755,6 +944,15 @@ class Guard:
             {
                 "key_hash": kh,
                 "machine": machine_id(),
+                # The desk's own name for itself, sent alongside the hardware
+                # fingerprint rather than instead of it. The two fail in
+                # opposite directions: the machine id moves when a customer
+                # changes a disk, and the install id travels if somebody
+                # copies the whole folder. Requiring both means neither
+                # failure alone hands out a free seat - and this is the call
+                # that runs forever, so a copied licence is caught here
+                # within a heartbeat rather than never.
+                "install_id": _install_id(),
                 "plan": str(self.state.get("plan") or ""),
                 "product": PRODUCT,
             }
@@ -777,9 +975,15 @@ class Guard:
         self.state.pop("clock_rollback", None)
         if payload.get("ok"):
             self.state.pop("remote_revoked", None)
+            self.state.pop("revoked_reason", None)
             self._write(self.state)
             return {"ok": True}
-        self.state["remote_revoked"] = f"{payload.get('error') or 'unknown'} @ {self.state['last_heartbeat']}"
+        code = str(payload.get("error") or "unknown")
+        self.state["remote_revoked"] = f"{code} @ {self.state['last_heartbeat']}"
+        # A revoked key and a copied install are different accidents and need
+        # different answers from the trader. "install_mismatch" on its own
+        # reads like a bug report; said plainly it tells them what to do.
+        self.state["revoked_reason"] = _REVOKE_REASONS.get(code, "")
         self._write(self.state)
         return {"ok": False, "error": self.state["remote_revoked"]}
 
@@ -790,7 +994,12 @@ class Guard:
         server = self.license_urls().get("keyserver_url") or ""
         if not server:
             return None
-        body = json.dumps({"key": key, "machine": machine_id(), "product": PRODUCT}).encode("utf-8")
+        body = json.dumps({
+            "key": key,
+            "machine": machine_id(),
+            "install_id": _install_id(),
+            "product": PRODUCT,
+        }).encode("utf-8")
         req = urllib.request.Request(
             server + "/api/desk/activate",
             data=body,
