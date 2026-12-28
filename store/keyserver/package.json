@@ -11,9 +11,13 @@
     "test:installs": "node test/install-binding.test.cjs",
     "test:ratelimit": "node test/rate-limit-key.test.cjs",
     "test:ratelimit-proxy": "node test/rate-limit-proxy.test.cjs",
+    "test:ui": "node test/admin-installs-ui.test.cjs",
     "mint": "node src/mint.js"
   },
   "engines": { "node": ">=18" },
+  "devDependencies": {
+    "jsdom": "^25.0.0"
+  },
   "dependencies": {
     "bcryptjs": "^2.4.3",
     "express": "^4.19.2",

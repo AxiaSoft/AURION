@@ -2000,3 +2000,49 @@ Ten rows in §2 were out of date — F-261, F-262, F-266, F-267, F-269, F-273,
 F-250, F-251, F-242 and F-260 all described work that had already been
 done, in some cases commits earlier. Twice in two sessions that sent a
 reviewer to re-examine closed findings. They now match the code.
+
+---
+
+## W02-33 — reviewing the admin panel by actually opening it
+
+A review pass over the surfaces this session touched. The server side held
+up; the part that had never been *run* did not.
+
+**An endpoint with no button.** `install-bind` was written, documented and
+covered by tests in W02-30, and the panel never grew a control for it. The
+owner asked for installs to be controllable from the admin panel and got
+half of that: release, and nothing else.
+
+That gap is worse than cosmetic, because of how release works. Release
+deliberately clears the install id *and* the machine fingerprint, so for
+the window between support pressing the button and the customer's desk
+calling in, both gates are open and adopt-on-first-sight applies. Anyone
+holding a copy of that licence can take it — and the customer who phoned
+support may well be phoning *because* a copy already locked them out.
+Pinning is the answer to that race, and pinning was the control that did
+not exist. The tab now offers it, and says in as many words that a
+suspected copy should be pinned rather than released.
+
+Also: the tab rendered blank tables instead of an error when the call
+failed, and three of its error codes reached the owner as raw ASCII
+identifiers. Both fixed.
+
+**How the gaps were found: by rendering the page.** Every other test in
+`store/keyserver/test` talks to the HTTP API, and all of them passed
+against a panel whose tab had never once been drawn. `node --check` passed
+it too. A new test loads the real page in jsdom, logs in through the form
+(solving the arithmetic captcha), clicks the tab, and presses the buttons:
+**16/16**. Against `ef5f55f` it correctly reports the missing pin button
+while everything else passes.
+
+Two things the DOM harness taught, both recorded because they cost time:
+jsdom ships no `fetch`, so without a polyfill every call in the page takes
+its "network" branch and the result is indistinguishable from a broken
+page; and the page declares its state with `const`, so it cannot be driven
+from outside — which is a point in the page's favour and simply means the
+test has to use the DOM, like a user.
+
+**Validation.** UI 16/16 (control: pin button absent). install-binding
+32/32, relay 36/36 and 6/6, rate-limit 5/5 and 5/5, key-parity and
+api-support pass. Node sweep **30**, unchanged. The engine suite was not
+re-run: no Python file changed in this entry.
