@@ -43,31 +43,31 @@ repository.** See §6.
 | F-243 | Prop lock reason → unescaped HTML sink | High | CONFIRMED | **VALIDATED** (display side) + **W02-02** (data side) | esc() at `app.js:10686`; harness 8/8; W02-02 harness 13/13 |
 | F-255 | EA-sourced text → `table()` HTML sinks | High | CONFIRMED | **VALIDATED** | harness 8/8; suite 28/28 |
 | F-247 | Updater path containment by `startsWith` | High | CONFIRMED | **VALIDATED** | `path.relative` check; 14/14 updater tests; harness 7/7 |
-| F-250 | `/api/desk/status` unrate-limited | Medium | CONFIRMED | **PARTIALLY VALIDATED** — limiter proven to work, its key is spoofable until F-260 | W02-07: focused test 8/8, pre-change control 5/8; `api-support.mjs` now runs and PASSES |
+| F-250 | `/api/desk/status` unrate-limited | Medium | CONFIRMED | **VALIDATED** — limiter works and, since W02-32, its key is no longer spoofable | W02-07: focused test 8/8, pre-change control 5/8; `api-support.mjs` now runs and PASSES |
 | — | `_risk_budget()` docstring claimed a fallback to the money cap that has never existed | Low | CONFIRMED (documentation) | **FIXED + VALIDATED** | `trader.py:2485`; 143 money/risk/prop tests pass |
 | F-274 | Update-driven `npm install` ran without `--ignore-scripts`, so a dependency's lifecycle script executes as the trader | **High** | **CONFIRMED** | **FIXED + VALIDATED** | `backend/src/deps.js:223`; real install of all six pinned deps verified with the flag |
 | F-275 | `installer/ci/build-msi.yml:114` interpolates `github.event.inputs.version` straight into a `pwsh` block | Low | CONFIRMED | Queue C | `workflow_dispatch` only, so it needs write access already |
 | F-272 | `sanitizeFilePath()` stripped `..` *before* the character filter, so the filter put it back | Medium | **CONFIRMED — DEMONSTRATED** | **FIXED + VALIDATED** | `admin/update-server/src/index.js:139`; harness 10/10, control 7/10 |
-| F-273 | Update server's public endpoints have no rate limiting at all (`/api/updates/check` accepts 5 MB JSON unauthenticated) | Low | CONFIRMED | Queue C (deployment) | No `rateLimit`/`guardRate` anywhere in the file |
+| F-273 | Update server's public endpoints have no rate limiting at all (`/api/updates/check` accepts 5 MB JSON unauthenticated) | Low | CONFIRMED | **FIXED** (W02-18) | limiter now present in `admin/update-server/src/index.js` |
 | F-271 | Unauthenticated EA ingest grows `_specs` and `agents` without any cap, and both are broadcast in every desk snapshot | **High** | **CONFIRMED — MEASURED** | **FIXED + VALIDATED** | `SPECS_MAX=4096` + `AGENTS_MAX=512` with liveness protection; harness 13/13, control 11/13; suite 1811/25 |
 | F-270 | `OpenExternally()` hands any non-desk URI to `ShellExecute` with no scheme allowlist — `file:`/UNC/protocol handlers included | Medium | **CONFIRMED (defence-in-depth); reachability NOT ESTABLISHED** | **VALIDATION BLOCKED (Queue B)** — same file family as F-268, same Windows batch | `AppWindow.cs:1803`, reached from `NavigationStarting:1590` and `NewWindowRequested:1585` |
 | F-268 | `SignedBy()` reads the embedded certificate but never verifies the signature — the only gate before running downloaded installers on the customer's machine | **High** | **FIXED + VALIDATED (runtime, Windows)** | Closed — see W02-20 | `Prerequisites.cs:1748`; gates `:695` Python, `:1668` WebView2, `:1730` generic |
-| F-269 | `get-pip.py` downloaded and executed with no verification of any kind | Medium | CONFIRMED | Queue B | `Prerequisites.cs:1461`; non-bundled builds only |
+| F-269 | `get-pip.py` downloaded and executed with no verification of any kind | Medium | CONFIRMED | **FIXED + COMPILED** (W02-18/W02-20); runtime exercise needs a non-bundled Windows build | `Prerequisites.cs:1461` |
 | F-265 | Shared Telegram bot token: installs compete for one update queue; `/kill` can be swallowed and the victim told "denied" | **High** | **CONFIRMED** | **EXTERNAL DECISION BLOCKED (Queue C)** | W02-09: one token per build shipped to every customer; `getUpdates` at `bot.py:708` |
-| F-266 | `build-msi.ps1:165` downloads and executes `dotnet-install.ps1` with no hash or signature check | Low | CONFIRMED | Queue C (build-time) | Developer/CI machine only |
-| F-267 | Node zip verified against `SHASUMS256.txt` fetched from the same host; the published `.sig` is never checked | Low | CONFIRMED | Queue C (build-time) | `fetch-vendor.ps1:222-232` |
+| F-266 | `build-msi.ps1:165` downloads and executes `dotnet-install.ps1` with no hash or signature check | Low | CONFIRMED | **FIXED** (W02-18); signature path unexercised off Windows | Developer/CI machine only |
+| F-267 | Node zip verified against `SHASUMS256.txt` fetched from the same host; the published `.sig` is never checked | Low | CONFIRMED | **MECHANISM FIXED** (W02-27) — the pin value is an owner task, off-machine | `fetch-vendor.ps1` now throws on an empty `$NodeZipSha256` |
 | F-264 | `readZip` decompresses without a size ceiling (archive bomb) | Medium | **CONFIRMED — RUNTIME EVIDENCE** | **VALIDATED** | W02-08: 408 KB archive → 818 MB RSS; fixed with per-entry + whole-tree caps; harness 12/12, control 8/12 |
 | — | Zip Slip in the snapshot path | — | **REFUTED** | closed | zip entry names are map keys only; writes use the tree-listed `filePath` + `path.relative` containment |
-| F-260 | Rate-limit / admin-lockout key is attacker-chosen (`x-forwarded-for`) | High | **CONFIRMED — RUNTIME EVIDENCE** | **EXTERNAL DECISION BLOCKED** | W02-07: 300 requests from one socket with a rotating header, **0 limited** |
+| F-260 | Rate-limit / admin-lockout key is attacker-chosen (`x-forwarded-for`) | High | **CONFIRMED — RUNTIME EVIDENCE** | **FIXED + VALIDATED** — desk in W02-17b, key server in **W02-32** | W02-07: 300 requests with a rotating header, **0 limited**; W02-32 control 0/90 vs 90/90 |
 | F-241 | Backtest accept TOCTOU | High | CONFIRMED | **VALIDATED** | W02-01 harness 15/15, negative control 6 fail pre-batch; 1811/25 unchanged |
-| F-242 | Replay not cancelled on shutdown | Medium | CONFIRMED | **VALIDATED** (`stop()` path only) | same harness; `/v1/shutdown` `os._exit(0)` path still open |
+| F-242 | Replay not cancelled on shutdown | Medium | CONFIRMED | **FIXED + VALIDATED** — `stop()` path, and the `/v1/shutdown` path in **W02-32** | harness 11/11, control 8/11; `engine/tests/test_shutdown_stops_the_replay.py` |
 | F-254 | Revoked session keeps its live WebSocket | High | CONFIRMED | **VALIDATED** | W02-03 harness 10/10 against the shipped text; Node suite 169/19 |
-| F-251 | `premium_active()` staleness / `developer` ordering | Medium | **SPLIT** | ordering sub-claim **REFUTED**; staleness **Queue C** | see §8 |
+| F-251 | `premium_active()` staleness / `developer` ordering | Medium | **SPLIT** | ordering sub-claim **REFUTED**; staleness **FIXED + VALIDATED** (W02-27) | see §8; `/tmp/w27` harness 17/17 |
 | F-244 | Desk documents served with no CSP | High | CONFIRMED | **PARTIALLY VALIDATED** — enforced, browser evidence outstanding | W02-04 harness 18/18; HEAD scores 0 on the same checks |
 | F-245 | Bearer token duplicated into `localStorage` | Medium | CONFIRMED | **VALIDATED** | W02-04 harness 11/11 incl. migration and logout |
 | F-252 | `secret.key` beside `state.json` | Medium | CONFIRMED | **EXTERNAL DECISION BLOCKED** | no change made; see §9 |
-| **F-261** | **Prop unlock clears an unrelated `safe_mode`** | **High** | **CONFIRMED (source)** | **NOT STARTED — Queue C** | see §4 |
-| **F-262** | **`_local_secret()` falls back to a publicly derivable value** | **Medium** | **CONFIRMED (source)** | **NOT STARTED — Queue C** | see §9 |
+| **F-261** | **Prop unlock clears an unrelated `safe_mode`** | **High** | **CONFIRMED (source)** | **FIXED + VALIDATED** (W02-24, commit `4a2b0bc`) | harness 13/13; see §4 |
+| **F-262** | **`_local_secret()` falls back to a publicly derivable value** | **Medium** | **CONFIRMED (source)** | **FIXED + VALIDATED** (W02-26, commit `4a2b0bc`) | harness 16/16; see §9 |
 | **F-263** | **Ticketless close bypasses duplicate protection and double-counts the ledger** | **High** | **CONFIRMED** | **VALIDATED** | W02-05 harness 11/11; pre-batch control reports 25.00 for one 12.50 trade |
 | — | Log renderers escaped the message but not level/timestamp | Low | CONFIRMED — **NOT REACHABLE** | **VALIDATED (hardening)** | W02-06 harness 6/6 |
 
@@ -1901,3 +1901,102 @@ damage.
 The lesson worth keeping: a bootstrap clause that exists to avoid breaking
 honest users is an authentication decision, and the attacker reaches it on
 the same path they do.
+
+---
+
+## W02-32 — the key server's rate limits were never really on, and shutdown severed running work
+
+Two findings the ledger had wrong, plus the ledger itself.
+
+### F-260, the half nobody closed
+
+W02-17b fixed the attacker-chosen rate-limit key in the *desk*. The key
+server kept this:
+
+```js
+function clientIp(req) { return String(req.headers["x-forwarded-for"] || ...
+function guardRate(req, res, n, windowMs) {
+  if (!captcha.rateLimit(clientIp(req) + ":" + req.path, n, windowMs))
+```
+
+`x-forwarded-for` is a request header. Anyone can send it, and the
+*leftmost* entry — the one this took — is the one furthest away and the
+easiest to invent. Rotating it bought a fresh bucket every request, which
+made the limits on `activate` and `heartbeat` decorative, made the admin
+login lockout bypassable by brute force, and meant the audit log recorded
+whatever address the caller felt like typing. The `install_release` and
+`install_bind` rows added in W02-30 inherited that: an audit trail of
+attacker-supplied IPs.
+
+**The desk's fix does not port.** The desk is a local application with
+nothing in front of it, so ignoring the header there is free. This is a
+public service that in practice sits behind nginx or Cloudflare; ignoring
+the header would collapse every customer in the world onto the proxy's
+single address and rate-limit them as one person. That is an outage, and
+it is the same shape of self-inflicted wound as refusing legacy keys in
+W02-30.
+
+So: the header is honoured **only** when the machine that actually opened
+the TCP connection is a proxy the operator named in
+`KEYSERVER_TRUSTED_PROXIES`, and then the **rightmost** entry that is not
+itself a trusted proxy is used. Rightmost because the chain is appended to
+as it travels — everything left of our own hops was written by someone
+with no reason to be believed. Unset means no proxy and the socket address
+is used: safe by default, with a boot warning so a proxied deployment that
+forgot to configure it finds out at startup instead of during an incident.
+
+A `::ffff:` normaliser is in there because Node reports IPv4 peers on a
+dual-stack socket in that form, and without it a proxy would not match its
+own entry in the list.
+
+**Validation.** `rate-limit-key.test.cjs` **5/5** against the fix; against
+HEAD **3/5**, and the decisive numbers are an honest caller limited 30/90
+while a caller rotating the header is limited **0/90** — a total bypass.
+`rate-limit-proxy.test.cjs` **5/5** covers the half a careless fix breaks:
+behind a configured proxy, two different customers still get their own
+budgets, an exhausted customer cannot escape by prepending junk to the
+chain, and the forged prefix is never mistaken for the client.
+
+One thing this cost: the boot warning was written above the `const` it
+reads, so the server died on startup with a temporal-dead-zone
+`ReferenceError`. `node --check` passed it happily. Only booting the thing
+caught it — which is the argument for booting the thing.
+
+### F-242, the other half
+
+`stop()` was fixed long ago; `/v1/shutdown` was not. It persisted the
+runtime, waited 400 ms, and called `os._exit(0)`.
+
+`os._exit` does not unwind threads, and a replay runs inside
+`asyncio.to_thread`. Closing the desk during a backtest therefore ended the
+process mid-bar: no partial result, no journal line, no bus message — and
+the state persisted a moment earlier described a run that was still going.
+The replay has had a proper way to be called off the whole time
+(`cancel_backtest` sets the flag the bar loop checks, and the run finishes
+through its normal path). Shutdown simply never called it.
+
+The persist also ran *first*, so anything the replay did in its last
+seconds was never written. The save now happens after the work stops.
+
+The wait is bounded at 5 s, because shutdown must not become a hang: a
+replay stuck in a broker call would otherwise hold the desk open for as
+long as the trader was willing to stare at it. On timeout, or if cancelling
+raises, we persist what we have and leave. A desk that refuses to close is
+a worse bug than a replay that lost its final bar.
+
+**Validation.** Harness **11/11**, control **8/11** with exactly the three
+cancellation claims failing. Promoted to
+`engine/tests/test_shutdown_stops_the_replay.py` (5 cases), so the engine
+suite baseline moves from 1811 to 1816 passed.
+
+The control needed rewriting once: the first version reached for
+`SHUTDOWN_GRACE_S`, which does not exist on HEAD, so the harness crashed
+instead of the code — a control that measures the harness measures nothing.
+It now drives the public endpoint, which exists on both arms.
+
+### The ledger
+
+Ten rows in §2 were out of date — F-261, F-262, F-266, F-267, F-269, F-273,
+F-250, F-251, F-242 and F-260 all described work that had already been
+done, in some cases commits earlier. Twice in two sessions that sent a
+reviewer to re-examine closed findings. They now match the code.

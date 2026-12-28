@@ -1021,14 +1021,60 @@ async def persist_now() -> dict[str, Any]:
         return {"ok": False, "error": str(exc)}
 
 
-@app.post("/v1/shutdown")
-async def shutdown_now() -> dict[str, Any]:
+#: How long shutdown waits for a running replay to notice it was cancelled.
+SHUTDOWN_GRACE_S = 5.0
+
+
+async def _shutdown_sequence() -> None:
+    """Stop the work, save the result, then go.
+
+    The old sequence was: persist, wait four hundred milliseconds, call
+    os._exit. Both halves were wrong in the same way - they assumed
+    nothing else was in flight.
+
+    A replay runs in a worker thread and os._exit does not unwind
+    threads, it ends the process where it stands. So closing the desk
+    during a backtest killed the run mid-bar: no partial result, no
+    journal line, no bus message, and the state persisted a moment
+    earlier described a run that was still going. The replay already has
+    a proper way to be called off - cancel_backtest sets the flag the
+    bar loop checks, and the run then finishes through its normal path.
+    Shutdown should use it rather than pulling the plug.
+
+    And the persist ran first, before any of that, so whatever the
+    replay did in its final seconds was never written. The save belongs
+    after the work has stopped, not before.
+
+    The wait is bounded because shutdown must not become a hang: a
+    replay wedged in a broker call would otherwise keep the desk alive
+    for as long as the trader was prepared to stare at it. If the time
+    runs out we persist whatever we have and leave, which is no worse
+    than the old behaviour and is the only case that reaches it.
+    """
+    # Let the HTTP response reach the desk before the process ends.
+    await asyncio.sleep(0.4)
+    try:
+        if bool((trader.backtest_run or {}).get("running")):
+            await trader.cancel_backtest()
+            deadline = asyncio.get_running_loop().time() + SHUTDOWN_GRACE_S
+            while bool((trader.backtest_run or {}).get("running")):
+                if asyncio.get_running_loop().time() >= deadline:
+                    break
+                await asyncio.sleep(0.05)
+    except Exception:
+        # Nothing here may stop the shutdown; a desk that refuses to
+        # close is a worse bug than a replay that lost its last bar.
+        pass
     try:
         trader._persist_runtime()
     except Exception:
         pass
-    loop = asyncio.get_running_loop()
-    loop.call_later(0.4, lambda: os._exit(0))
+    os._exit(0)
+
+
+@app.post("/v1/shutdown")
+async def shutdown_now() -> dict[str, Any]:
+    asyncio.get_running_loop().create_task(_shutdown_sequence())
     return {"ok": True, "stopping": True}
 
 

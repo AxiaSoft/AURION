@@ -163,7 +163,77 @@ app.use(express.json({ limit: "256kb" }));
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
-function clientIp(req) { return String(req.headers["x-forwarded-for"] || req.socket.remoteAddress || "").split(",")[0].trim(); }
+/* Who is calling, for rate limiting, admin lockout and the audit log.
+ *
+ * This used to be `x-forwarded-for || socket address`, taking the leftmost
+ * entry. That header is attacker-controlled: anyone can send it, and the
+ * leftmost entry is the one furthest from us and the easiest to invent. A
+ * caller rotating it got a fresh rate-limit bucket on every request, which
+ * made the limits on activate and heartbeat decorative and the admin-login
+ * lockout bypassable. It also meant the audit log recorded whatever IP the
+ * caller felt like typing.
+ *
+ * Dropping the header outright - the fix the desk uses - is wrong here. The
+ * desk is a local application with nothing in front of it; this is a public
+ * service that in practice sits behind nginx or Cloudflare. Ignoring the
+ * header there would collapse every customer in the world onto the proxy's
+ * single address and rate-limit them as one person: an outage, self
+ * inflicted, of exactly the kind this file keeps having to avoid.
+ *
+ * So the header is honoured only when the machine that actually opened the
+ * TCP connection is a proxy the operator has named, and then we take the
+ * rightmost entry that is not itself a trusted proxy. Rightmost, because the
+ * list is appended to as it travels: everything to the left of our own
+ * trusted hops was written by someone we have no reason to believe.
+ *
+ * Configure with KEYSERVER_TRUSTED_PROXIES, a comma-separated list of the
+ * addresses your proxies connect from (e.g. "127.0.0.1,::1"). Unset means
+ * no proxy, and the socket address is used - safe by default, and wrong
+ * only in a way the boot warning below points straight at.
+ */
+function normalizeIp(raw) {
+  const v = String(raw || "").trim();
+  // Node reports IPv4 peers over a dual-stack socket as ::ffff:1.2.3.4, so
+  // the same client would otherwise not match its own entry in the list.
+  const m = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(v);
+  return (m ? m[1] : v).toLowerCase();
+}
+
+const TRUSTED_PROXIES = new Set(
+  String(ENV.KEYSERVER_TRUSTED_PROXIES || "")
+    .split(",")
+    .map(normalizeIp)
+    .filter(Boolean),
+);
+
+if (TRUSTED_PROXIES.size === 0) {
+  // Not fatal: a server reached directly is correctly configured this way.
+  // But if it is behind a proxy and nobody said so, every caller looks like
+  // the proxy and the whole internet shares one rate-limit bucket, so this
+  // needs to be visible rather than discovered during an incident.
+  console.warn(
+    "[warn] KEYSERVER_TRUSTED_PROXIES empty — x-forwarded-for ignored, " +
+    "rate limits keyed on the socket address. Correct when clients reach " +
+    "this server directly; set it to your proxy's address if they do not.",
+  );
+}
+
+function clientIp(req) {
+  const peer = normalizeIp(req.socket && req.socket.remoteAddress);
+  if (!TRUSTED_PROXIES.has(peer)) {
+    // Whatever it claims, this is who is talking to us.
+    return peer;
+  }
+  const chain = String((req.headers && req.headers["x-forwarded-for"]) || "")
+    .split(",")
+    .map(normalizeIp)
+    .filter(Boolean);
+  for (let i = chain.length - 1; i >= 0; i -= 1) {
+    if (!TRUSTED_PROXIES.has(chain[i])) return chain[i];
+  }
+  // Every hop named is one of ours, so the proxy itself is the client.
+  return peer;
+}
 function guardRate(req, res, n, windowMs) {
   if (!captcha.rateLimit(clientIp(req) + ":" + req.path, n, windowMs)) {
     res.status(429).json({ ok: false, error: "too_many_requests" });
