@@ -45,9 +45,9 @@ What has actually been read, so the gaps are visible instead of implied.
 |---|---|---|---|---|
 | `admin/update-server/` | 2 | 860 | **AUDITED** — 4 findings, all fixed | A1 |
 | `store/keyserver/src/` | 8 | 2 562 | not yet | — |
-| `backend/src/` | 26 | 10 032 | **partial** — only `auth.js` `clientIp` + its callers. The other ~9 900 lines are unread. | A2 (partial) |
+| `backend/src/` | 26 | 10 032 | **partial** — `auth.js` read in full (token, session, role, middleware: sound); `index.js` route/guard table reviewed. `updater.js`, `github-update.js`, `excel.js`, `billing.js` and ~7 000 other lines unread. | A2 (partial) |
 | `engine/aurion/api/` | — | — | not yet | — |
-| `engine/aurion/` (rest) | — | ~66 000 | not yet | — |
+| `engine/aurion/` (rest) | — | ~66 000 | not yet — only `api/localauth.py` token gate read, in service of S-006 | — |
 | `apps/web/js/` | 35 | 55 020 | not yet | — |
 | `installer/` | 25 | 12 787 | not yet | — |
 | `scripts/` | 20 | 5 229 | not yet | — |
@@ -67,6 +67,7 @@ the smallest thing here.
 | S-003 | `admin/update-server/src/index.js:779` | High | DEMONSTRATED | **FIXED** `698728f` | The release version is interpolated raw into the **public, unauthenticated** front page. Stored XSS, and the page CSP allows `script-src 'unsafe-inline'`. |
 | S-004 | `admin/update-server/src/index.js:708-712` | Low | DEMONSTRATED | **FIXED** `698728f` | The front page reports the **oldest** published release as "latest": `store.list()` sorts newest-first, the page then reads `live[live.length - 1]`. Correctness, not security — but it masked S-003. |
 | S-005 | `backend/src/auth.js:44-110` | High | DEMONSTRATED | **FIXED** `ef552e6` | The **same** leftmost-`x-forwarded-for` bypass as S-001, in the authentication service, where `clientIp()` keys the login throttle and is written into session audit rows. Found while fixing S-001; `backend/` is not yet audited. |
+| S-006 | `backend/src/index.js:352-353` + `engine/aurion/api/localauth.py:57` | High | CONFIRMED | OPEN | `/v1/ea/ingest` and `/api/ea/ingest` take a 4 MB body from anyone, with no token on the desk and an explicit exemption from the engine's token (`OPEN_PATHS`). The desk binds `0.0.0.0` by default, so this reaches the live trading bridge (`trader.bridge.ingest_http`) from any host on the network. |
 
 ### Evidence
 
@@ -145,3 +146,29 @@ Recorded so the same ground is not re-walked.
 - `adminThrottle` (191) — applied before `safeEqual`, so the token is not an oracle for an unthrottled attacker.
 - `DELETE /api/admin/updates/:id` (473) — refuses to delete a published release; correct, and deliberate.
 - `store.js` (all 145 lines) — id and collection names sanitised, writes are tmp-then-rename at `0600`, dirs `0700`, read/write size caps, serialised through a promise queue.
+
+---
+
+## S-006 — why it is recorded OPEN and not fixed
+
+The exemption is deliberate: the MetaTrader bridge posts here and has
+nowhere obvious to keep a credential, which is presumably why the path was
+added to `OPEN_PATHS` with a comment warning against prefix rules. So this
+is not an oversight to patch quietly — the question is what the EA should
+present, and that is the owner's call about the product, not mine.
+
+What makes it worth a High: the exposure is not loopback. `backend/src/index.js:1909`
+defaults the desk to `0.0.0.0` so a trader can reach it from a phone, and the
+same bind makes this unauthenticated route reachable from every host on the
+network. `localauth.py` argues correctly that loopback binding is no defence;
+the EA path then skips the token entirely.
+
+Severity is CONFIRMED by reading, not DEMONSTRATED: showing the effect means
+running the desk and the engine together with a live bridge, which this pass
+has not done. It must not be described as proven until that exists.
+
+Options, for the owner to choose between: a shared token written to the same
+`data/engine.token` the EA can already read on that machine; binding the EA
+route to loopback only while the rest of the desk stays on `0.0.0.0`; or
+accepting the risk explicitly and writing that down here.
+
