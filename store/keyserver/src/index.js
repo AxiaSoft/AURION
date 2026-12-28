@@ -292,6 +292,38 @@ function adminRequired(req, res, next) {
   next();
 }
 function validCaptcha(body) { return captcha.checkChallenge(body.captcha_id, body.captcha_answer); }
+
+/* One place where a submitted OTP is judged. (S-012)
+ *
+ * There were two, and they had drifted: /api/auth/verify counted attempts
+ * and locked the row at five, /api/auth/reset read the SAME row and did
+ * neither. Measured against a running keyserver, 200 wrong codes against
+ * one reset code were all processed, none refused, and the real code still
+ * worked afterwards - so the five-guess cap was only ever guarding the
+ * cheaper of the two doors. Reset is the expensive one: it sets a new
+ * password and marks the identity verified, which is the whole account.
+ *
+ * The per-IP bucket is not a substitute. It makes one source slow; it does
+ * nothing about many sources, which is the shape every credential-stuffing
+ * run already has. The cap has to live on the code itself.
+ *
+ * Returns a string error or null when the code is good. Callers must treat
+ * a non-null return as fatal and must not fall through.
+ */
+const OTP_MAX_ATTEMPTS = 5;
+
+function checkOtp(otp, code) {
+  if (!otp) return "otp_missing";
+  if (otp.expires < Date.now()) return "otp_expired";
+  if (Number(otp.attempts || 0) >= OTP_MAX_ATTEMPTS) return "otp_locked";
+  // Counted before the compare, and persisted, so a crash or a flood cannot
+  // buy free guesses between the read and the write.
+  otp.attempts = Number(otp.attempts || 0) + 1;
+  store.save();
+  if (!bcrypt.compareSync(String(code || ""), otp.code_hash)) return "otp_wrong";
+  otp.attempts = 0;
+  return null;
+}
 function issueOtp(user) {
   const code = notify.genCode();
   store.doc.otps = store.doc.otps.filter(o => o.identity !== user.identity);
@@ -412,13 +444,9 @@ app.post("/api/auth/verify", (req, res) => {
   const ident = normalizeIdentity(req.body.identity);
   const user = ident && store.findIn("users", u => u.identity === ident.value);
   const otp = ident && store.findIn("otps", o => o.identity === ident.value);
-  if (!user || !otp) return res.status(400).json({ ok: false, error: "otp_missing" });
-  if (otp.expires < Date.now()) return res.status(400).json({ ok: false, error: "otp_expired" });
-  if (otp.attempts >= 5) return res.status(400).json({ ok: false, error: "otp_locked" });
-  if (!bcrypt.compareSync(String(req.body.code || ""), otp.code_hash)) {
-    otp.attempts += 1; store.save();
-    return res.status(400).json({ ok: false, error: "otp_wrong" });
-  }
+  if (!user) return res.status(400).json({ ok: false, error: "otp_missing" });
+  const bad = checkOtp(otp, req.body.code);
+  if (bad) return res.status(400).json({ ok: false, error: bad });
   store.doc.otps = store.doc.otps.filter(o => o.identity !== ident.value);
   user.verified = true;
   user.last_login = new Date().toISOString();
@@ -464,9 +492,9 @@ app.post("/api/auth/reset", (req, res) => {
   const ident = normalizeIdentity(req.body.identity);
   const user = ident && store.findIn("users", u => u.identity === ident.value);
   const otp = ident && store.findIn("otps", o => o.identity === ident.value);
-  if (!user || !otp) return res.status(400).json({ ok: false, error: "otp_missing" });
-  if (otp.expires < Date.now()) return res.status(400).json({ ok: false, error: "otp_expired" });
-  if (!bcrypt.compareSync(String(req.body.code || ""), otp.code_hash)) return res.status(400).json({ ok: false, error: "otp_wrong" });
+  if (!user) return res.status(400).json({ ok: false, error: "otp_missing" });
+  const bad = checkOtp(otp, req.body.code);
+  if (bad) return res.status(400).json({ ok: false, error: bad });
   const pass = String(req.body.password || "");
   if (pass.length < 8) return res.status(400).json({ ok: false, error: "password_short" });
   user.password_hash = bcrypt.hashSync(pass, 10);

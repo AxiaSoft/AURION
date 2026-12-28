@@ -73,6 +73,7 @@ the smallest thing here.
 | S-009 | `backend/src/otp.js:121` + `backend/src/index.js:918,925` | High | DEMONSTRATED | **FIXED** `44b6fc3` | `otp.verify()` had no attempt counter and neither OTP route had a rate limit. Every wrong guess cost a **308 ms synchronous** bcrypt (cost 12), so ~3 unauthenticated requests/second occupied the desk's whole event loop. `otp.issue()` costs the same and also sends real mail/SMS to an address the caller names. |
 | S-010 | `backend/src/deps.js:176` + `engine/requirements.txt` | Medium | CONFIRMED | OPEN | An update runs `pip install -r engine/requirements.txt`. `requirements.txt` is shippable, the pins are lower bounds (`>=`) with no hashes, and pip has no `--ignore-scripts`: a source distribution's `setup.py` executes as the trader. The npm side was closed with `--ignore-scripts` (F-274); the Python side has no equivalent in place. |
 | S-011 | `backend/src/index.js:816,834` + `backend/src/auth.js:524` | **Critical** | DEMONSTRATED | **FIXED** `fc783d3` | Neither `/api/auth/login` nor `/api/auth/login/totp` was rate limited, and a wrong TOTP code did not consume the five-minute ticket. Measured against a running desk: **0/60** password attempts and **0/300** second-factor guesses refused, with the ticket still valid afterwards — a brute-forceable second factor. |
+| S-012 | `store/keyserver/src/index.js:462` (`/api/auth/reset`) | **Critical** | DEMONSTRATED | **FIXED** `pending` | `/api/auth/verify` capped OTP attempts at five; `/api/auth/reset` read the **same** row and neither checked nor incremented the counter, and takes no captcha. Measured against a running keyserver: **200/200** wrong reset codes processed, none refused, then the real code redeemed — password changed, identity marked verified, session token returned. Full account takeover. |
 
 ### Evidence
 
@@ -401,4 +402,67 @@ than as a failed fix.
 - `/api/exports/:name` — `path.basename`, an `^[A-Za-z0-9._-]+\.xlsx$` allowlist, a containment check and `auth.middleware`.
 - `billing.js` — the gateway callback re-verifies server-to-server with the amount taken from the stored row, and is idempotent once `status === "paid"`, so a forged callback cannot grant a licence.
 - `totp.js` — GCM-wrapped secret, `timingSafeEqual`, ±1 step. One known limitation left as-is: a code can be replayed inside its own 30-second step, which the attempt cap and the limiter now bound.
+
+---
+
+## S-012 — the password-reset code had no attempt limit
+
+Two routes consume the same OTP row. `/api/auth/verify` counted attempts
+and locked at five. `/api/auth/reset` did neither, and unlike `forgot` and
+`login` it asks for no captcha. So the cheaper door was guarded and the
+expensive one was not: reset sets a new password, flips `verified` to
+true, and hands back a session token.
+
+Measured against a keyserver actually running, with a different source
+address every few guesses, which is the shape a real attempt has:
+
+| | before | after |
+|---|---|---|
+| wrong reset codes processed (of 200) | **200** | 5 |
+| the real code still redeemable afterwards | **yes** | no |
+| honest user: one typo then the right code | works | works |
+
+The per-IP bucket (`guardRate`, 10 per 10 minutes) was the only thing in
+the way, and it is not a substitute. It makes one source slow and does
+nothing about many, which is what credential-stuffing already looks like.
+A six-digit code has to be guarded on the code itself.
+
+The fix is one `checkOtp()` helper that both routes call, rather than the
+same cap written twice. The two had already drifted once; written twice,
+they drift again. It counts the attempt **before** the bcrypt compare and
+persists it, so a flood cannot buy free guesses between the read and the
+write — the same ordering S-009 needed on the desk.
+
+Harness: `store/keyserver/test/audit-a2-otp-reset.test.cjs` — needs a
+running keyserver with `DEV_OTP_FALLBACK=1` and a **throwaway** `DATA_DIR`
+(users and OTP rows persist; a reused store sends the run down the
+`identity_taken` path instead of the one under test).
+
+| Commit | Harness result |
+|---|---|
+| `691e88e` (before the fix) | **4 / 6** |
+| `pending` (the fix) | **6 / 6** |
+
+Two notes on method, both the same mistake caught twice. The first "fixed"
+run came back 4/6 and the cause was not the fix: the new server had died
+with `EADDRINUSE` and a **stale control process** was still answering on
+the port, so the fixed arm was measuring the old code. `ss -lptn` and a
+pid check sorted it. It is the second time in two passes that a stale
+listener has impersonated an arm — the arm gets verified before the number
+is believed, every time.
+
+The suites `test:installs` (7/32) and `test:ratelimit` (4/5) were run on
+**both** arms and scored identically, so neither is a regression from this
+change; they depend on fixtures this environment does not supply. They are
+started by hand against a server, not self-starting, which is why a plain
+`npm run` of them reports a connection error rather than a failure.
+
+### Also checked in this keyserver pass, and sound
+
+- `ed25519.js` — RFC 8032 port, parity-tested against the Python engine; `verify` rejects `S >= l` (no signature malleability) and validates that the point is on the curve.
+- `keys.js` — owner keys carry a full Ed25519 signature verified against a public key; customer tags are compared with `timingSafeEqual` after a length check. The private seed is never in the repo.
+- `/api/pay/callback` — re-verifies with the gateway using the **stored** order amount, requires the `authority` to match the order, and is idempotent once paid; a forged callback mints nothing.
+- `/api/cart/checkout` and `/api/orders` — prices come from the product table, never from the request body; quantity is clamped to 1..10.
+- `/api/desk/activate` and `/api/desk/heartbeat` — machine and install binding, with the mismatch check deliberately ordered before the adopt so a rejected caller cannot capture the binding.
+- `adminRequired` — constant-time token compare behind a per-IP lockout; `clientIp` honours `x-forwarded-for` only from a configured trusted proxy and takes the rightmost untrusted hop.
 
