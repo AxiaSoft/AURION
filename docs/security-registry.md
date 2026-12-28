@@ -72,7 +72,7 @@ the smallest thing here.
 | S-008 | `backend/src/updater.js:604` (was `res.headers["x-file-path"]`) | High | DEMONSTRATED | **FIXED** `b1ff8a6` | The install **destination** was taken from an unsigned response header while the hash came from the signed manifest. A server could serve the genuine bytes of a signed entry and still choose where they landed — demonstrated by overwriting `scripts/start.ps1` with a file the manifest declared as `README-note.md`. Survived the S-007 fix. |
 | S-009 | `backend/src/otp.js:121` + `backend/src/index.js:918,925` | High | DEMONSTRATED | **FIXED** `44b6fc3` | `otp.verify()` had no attempt counter and neither OTP route had a rate limit. Every wrong guess cost a **308 ms synchronous** bcrypt (cost 12), so ~3 unauthenticated requests/second occupied the desk's whole event loop. `otp.issue()` costs the same and also sends real mail/SMS to an address the caller names. |
 | S-010 | `backend/src/deps.js:176` + `engine/requirements.txt` | Medium | CONFIRMED | OPEN | An update runs `pip install -r engine/requirements.txt`. `requirements.txt` is shippable, the pins are lower bounds (`>=`) with no hashes, and pip has no `--ignore-scripts`: a source distribution's `setup.py` executes as the trader. The npm side was closed with `--ignore-scripts` (F-274); the Python side has no equivalent in place. |
-| S-011 | `backend/src/index.js:816,834` + `backend/src/auth.js:524` | **Critical** | DEMONSTRATED | **FIXED** `pending` | Neither `/api/auth/login` nor `/api/auth/login/totp` was rate limited, and a wrong TOTP code did not consume the five-minute ticket. Measured against a running desk: **0/60** password attempts and **0/300** second-factor guesses refused, with the ticket still valid afterwards — a brute-forceable second factor. |
+| S-011 | `backend/src/index.js:816,834` + `backend/src/auth.js:524` | **Critical** | DEMONSTRATED | **FIXED** `fc783d3` | Neither `/api/auth/login` nor `/api/auth/login/totp` was rate limited, and a wrong TOTP code did not consume the five-minute ticket. Measured against a running desk: **0/60** password attempts and **0/300** second-factor guesses refused, with the ticket still valid afterwards — a brute-forceable second factor. |
 
 ### Evidence
 
@@ -387,7 +387,7 @@ runs** because the buckets live in memory.
 | Commit | Harness result |
 |---|---|
 | `691e88e` (before the fix) | **2 / 5** |
-| `pending` (the fix) | **5 / 5** |
+| `fc783d3` (the fix) | **5 / 5** |
 
 A note on the method: the first run of the fixed arm came back 2/5 and the
 cause was the isolate still holding the old `auth.js` — the fix had never
