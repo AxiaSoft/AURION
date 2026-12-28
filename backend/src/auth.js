@@ -51,15 +51,79 @@ function nowIso() {
 // trusting the header with no proxy reopens the bypass, and ignoring it behind
 // a real proxy would collapse every user onto the proxy's single address and
 // rate-limit them as one person.
+// S-005. Making the header opt-in was only half the fix.
+//
+// The previous version, once AURION_TRUST_PROXY=1 was set, returned the
+// LEFTMOST x-forwarded-for entry - the one the caller writes. So the opt-in
+// guarded *whether* the header was read, but not *which* part of it, and the
+// bypass it was meant to close was still open the moment anybody set the
+// variable. Measured against this function before the fix: 40 login attempts
+// with a rotating header, none throttled; 40 with a fixed header, 35
+// throttled. The same forged value was also what landed in access_log.ip and
+// in the session row, so an attacker chose the address their own activity was
+// recorded under.
+//
+// The chain reads [client, proxy1, proxy2...]: entries on the right were
+// appended by hops we run, entries to the left of those are hearsay. So the
+// header is read only when the socket peer really is one of our proxies, and
+// then from the right, stopping at the first hop we do not run.
+//
+// AURION_TRUSTED_PROXIES names those addresses, and nothing else is trusted.
+//
+// AURION_TRUST_PROXY=1 on its own is deliberately NOT treated as "trust
+// loopback". The desk is a local application: its real users connect over
+// loopback, and so does any malicious process on the same machine. If
+// loopback were trusted, every local caller would be indistinguishable from
+// the proxy and could forge the chain again - the bypass would survive the
+// fix. Where the two cannot be told apart, the header carries no information.
+// So the flag alone now warns and the header is ignored; an operator who
+// really does have a proxy names its address and gets it honoured.
+function normalizeIp(raw) {
+  const v = String(raw || "").trim();
+  // Node reports IPv4 peers on a dual-stack socket as ::ffff:1.2.3.4, which
+  // would otherwise never match the same address written plainly in the list.
+  const m = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(v);
+  return (m ? m[1] : v).toLowerCase();
+}
+
 const TRUST_PROXY = String(process.env.AURION_TRUST_PROXY || "").trim() === "1";
+
+const TRUSTED_PROXIES = new Set(
+  String(process.env.AURION_TRUSTED_PROXIES || "")
+    .split(",")
+    .map(normalizeIp)
+    .filter(Boolean),
+);
+
+if (TRUST_PROXY && TRUSTED_PROXIES.size === 0) {
+  // Visible at boot rather than discovered during an incident: the operator
+  // asked for forwarded headers but did not say who is allowed to send them,
+  // and on a loopback-reachable desk we cannot guess safely.
+  console.warn(
+    "[warn] AURION_TRUST_PROXY=1 but AURION_TRUSTED_PROXIES is empty — " +
+    "x-forwarded-for is ignored and rate limits are keyed on the socket " +
+    "address. Set AURION_TRUSTED_PROXIES to your proxy's address to have " +
+    "the header honoured.",
+  );
+}
 
 function clientIp(req) {
   if (!req) return "";
-  if (TRUST_PROXY) {
-    const xf = req.headers && (req.headers["x-forwarded-for"] || req.headers["x-real-ip"]);
-    if (xf) return String(xf).split(",")[0].trim();
+  const peer = normalizeIp(req.socket && req.socket.remoteAddress);
+  // Whatever the request claims, this is who is actually talking to us.
+  if (!TRUSTED_PROXIES.has(peer)) return peer;
+
+  const chain = String((req.headers && req.headers["x-forwarded-for"]) || "")
+    .split(",")
+    .map(normalizeIp)
+    .filter(Boolean);
+  for (let i = chain.length - 1; i >= 0; i -= 1) {
+    if (!TRUSTED_PROXIES.has(chain[i])) return chain[i];
   }
-  return (req.socket && req.socket.remoteAddress) || "";
+  // Every hop named is one of ours, so the proxy itself is the client.
+  // x-real-ip is deliberately not consulted: it carries one value with no
+  // chain, so there is no way to tell which hop wrote it.
+  return peer;
 }
 
 function clientUa(req) {

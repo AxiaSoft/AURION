@@ -45,7 +45,7 @@ What has actually been read, so the gaps are visible instead of implied.
 |---|---|---|---|---|
 | `admin/update-server/` | 2 | 860 | **AUDITED** — 4 findings, all fixed | A1 |
 | `store/keyserver/src/` | 8 | 2 562 | not yet | — |
-| `backend/src/` | 26 | 10 032 | not yet — but S-005 already found in `auth.js` | — |
+| `backend/src/` | 26 | 10 032 | **partial** — only `auth.js` `clientIp` + its callers. The other ~9 900 lines are unread. | A2 (partial) |
 | `engine/aurion/api/` | — | — | not yet | — |
 | `engine/aurion/` (rest) | — | ~66 000 | not yet | — |
 | `apps/web/js/` | 35 | 55 020 | not yet | — |
@@ -66,7 +66,7 @@ the smallest thing here.
 | S-002 | `admin/update-server/src/index.js:258-280` | Medium | DEMONSTRATED | **FIXED** `698728f` | The multer `fileFilter` builds an `allowed` extension list, then calls `cb(null, true)` unconditionally. The "check later" its comment promises does not exist anywhere. |
 | S-003 | `admin/update-server/src/index.js:779` | High | DEMONSTRATED | **FIXED** `698728f` | The release version is interpolated raw into the **public, unauthenticated** front page. Stored XSS, and the page CSP allows `script-src 'unsafe-inline'`. |
 | S-004 | `admin/update-server/src/index.js:708-712` | Low | DEMONSTRATED | **FIXED** `698728f` | The front page reports the **oldest** published release as "latest": `store.list()` sorts newest-first, the page then reads `live[live.length - 1]`. Correctness, not security — but it masked S-003. |
-| S-005 | `backend/src/auth.js:56-63` | High | CONFIRMED | OPEN | The **same** leftmost-`x-forwarded-for` bypass as S-001, in the authentication service, where `clientIp()` keys the login throttle and is written into session audit rows. Found while fixing S-001; `backend/` is not yet audited. |
+| S-005 | `backend/src/auth.js:44-110` | High | DEMONSTRATED | **FIXED** `pending` | The **same** leftmost-`x-forwarded-for` bypass as S-001, in the authentication service, where `clientIp()` keys the login throttle and is written into session audit rows. Found while fixing S-001; `backend/` is not yet audited. |
 
 ### Evidence
 
@@ -84,10 +84,34 @@ The harness was not edited between those two runs. A fix is only recorded
 as FIXED here when the same unchanged harness fails on the parent commit;
 a green run on its own would prove nothing.
 
-S-005 is marked CONFIRMED rather than DEMONSTRATED on purpose: the code is
-unambiguous when read, but no harness has been run against the backend yet.
-It is not FIXED and must not be treated as such. It will be demonstrated in
-the `backend/` pass.
+S-005 was recorded as CONFIRMED (read, not run). It has since been
+demonstrated and fixed.
+
+Harness: `backend/test/audit-a2-clientip.test.cjs`, driving the real exported
+`auth.clientIp` over a real socket.
+
+| Commit | Harness result |
+|---|---|
+| `e6cf360` (before the fix) | **1 / 5** |
+| `pending` (the fix) | **5 / 5** |
+
+Measured on the login throttle, limit 5:
+
+| leftmost `x-forwarded-for` | attempts throttled |
+|---|---|
+| rotating `203.0.113.N` | **0 / 40** before · 35 / 40 after |
+| fixed `198.51.100.7` | 35 / 40 before · 40 / 40 after |
+
+The forged value also reached `access_log.ip` and the session row, so a
+caller chose the address its own activity was filed under.
+
+**Behaviour change.** `AURION_TRUST_PROXY=1` alone no longer causes
+`x-forwarded-for` to be honoured, and warns at boot. Trusting loopback is
+not safe on the desk: real users reach it over loopback and so does any
+local process, so a trusted-loopback rule would let any local caller forge
+the chain and the bypass would survive its own fix. Operators with a real
+proxy set `AURION_TRUSTED_PROXIES` to its address; S-005d proves that path
+still recovers the true client (`198.51.100.42`) past two of our own hops.
 
 S-001, measured on two arms of 100 requests each against `TRUST_PROXY=1`:
 
