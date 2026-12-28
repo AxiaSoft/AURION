@@ -43,9 +43,9 @@ What has actually been read, so the gaps are visible instead of implied.
 
 | Area | Files | Lines | Status | Pass |
 |---|---|---|---|---|
-| `admin/update-server/` | 2 | 860 | **AUDITED** | A1 |
+| `admin/update-server/` | 2 | 860 | **AUDITED** — 4 findings, all fixed | A1 |
 | `store/keyserver/src/` | 8 | 2 562 | not yet | — |
-| `backend/src/` | 26 | 10 032 | not yet | — |
+| `backend/src/` | 26 | 10 032 | not yet — but S-005 already found in `auth.js` | — |
 | `engine/aurion/api/` | — | — | not yet | — |
 | `engine/aurion/` (rest) | — | ~66 000 | not yet | — |
 | `apps/web/js/` | 35 | 55 020 | not yet | — |
@@ -62,10 +62,11 @@ the smallest thing here.
 
 | ID | Where | Severity | Confidence | Status | Summary |
 |---|---|---|---|---|---|
-| S-001 | `admin/update-server/src/index.js:146-156` | High | DEMONSTRATED | OPEN | With `TRUST_PROXY=1`, `clientIp()` takes the **leftmost** `x-forwarded-for` entry, which the caller controls. Every request can mint a fresh rate-limit bucket. |
-| S-002 | `admin/update-server/src/index.js:216-224` | Medium | DEMONSTRATED | OPEN | The multer `fileFilter` builds an `allowed` extension list, then calls `cb(null, true)` unconditionally. The "check later" its comment promises does not exist anywhere. |
-| S-003 | `admin/update-server/src/index.js:675` | High | DEMONSTRATED | OPEN | The release version is interpolated raw into the **public, unauthenticated** front page. Stored XSS, and the page CSP allows `script-src 'unsafe-inline'`. |
-| S-004 | `admin/update-server/src/index.js:637-640` | Low | DEMONSTRATED | OPEN | The front page reports the **oldest** published release as "latest": `store.list()` sorts newest-first, the page then reads `live[live.length - 1]`. Correctness, not security — but it masked S-003. |
+| S-001 | `admin/update-server/src/index.js:146-199` | High | DEMONSTRATED | **FIXED** `b-a1` | With `TRUST_PROXY=1`, `clientIp()` takes the **leftmost** `x-forwarded-for` entry, which the caller controls. Every request can mint a fresh rate-limit bucket. |
+| S-002 | `admin/update-server/src/index.js:258-280` | Medium | DEMONSTRATED | **FIXED** `b-a1` | The multer `fileFilter` builds an `allowed` extension list, then calls `cb(null, true)` unconditionally. The "check later" its comment promises does not exist anywhere. |
+| S-003 | `admin/update-server/src/index.js:779` | High | DEMONSTRATED | **FIXED** `b-a1` | The release version is interpolated raw into the **public, unauthenticated** front page. Stored XSS, and the page CSP allows `script-src 'unsafe-inline'`. |
+| S-004 | `admin/update-server/src/index.js:708-712` | Low | DEMONSTRATED | **FIXED** `b-a1` | The front page reports the **oldest** published release as "latest": `store.list()` sorts newest-first, the page then reads `live[live.length - 1]`. Correctness, not security — but it masked S-003. |
+| S-005 | `backend/src/auth.js:56-63` | High | CONFIRMED | OPEN | The **same** leftmost-`x-forwarded-for` bypass as S-001, in the authentication service, where `clientIp()` keys the login throttle and is written into session audit rows. Found while fixing S-001; `backend/` is not yet audited. |
 
 ### Evidence
 
@@ -73,6 +74,20 @@ Harness: `admin/update-server/test/audit-a1.test.cjs`. Run against a server
 started with a fresh `DATA_DIR`. Each row above fails this harness on the
 commit that introduced the registry, which is what makes the row a finding
 rather than an opinion.
+
+| Commit | Harness result |
+|---|---|
+| `ee81e85` (registry, no fixes) | **1 / 6** — S-001, S-002, S-003, S-003b, S-004 all fail |
+| `b-a1` (the fixes) | **6 / 6** |
+
+The harness was not edited between those two runs. A fix is only recorded
+as FIXED here when the same unchanged harness fails on the parent commit;
+a green run on its own would prove nothing.
+
+S-005 is marked CONFIRMED rather than DEMONSTRATED on purpose: the code is
+unambiguous when read, but no harness has been run against the backend yet.
+It is not FIXED and must not be treated as such. It will be demonstrated in
+the `backend/` pass.
 
 S-001, measured on two arms of 100 requests each against `TRUST_PROXY=1`:
 

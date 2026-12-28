@@ -59,17 +59,32 @@ const PAGE_CSP = [
 
 const API_CSP = "default-src 'none'";
 
+/* The public front page contains no script of its own - only a <style>
+ * block - so it does not need script-src 'unsafe-inline' the way the admin
+ * panel does. Withholding it means a stored string that escapes the HTML
+ * escaper still cannot execute: defence in depth behind escapeHtml. (S-003)
+ */
+const PUBLIC_PAGE_CSP = [
+  "default-src 'self'",
+  "style-src 'self' 'unsafe-inline'",
+  "script-src 'none'",
+  "img-src 'self' data:",
+  "connect-src 'self'",
+  "form-action 'none'",
+  "base-uri 'none'",
+].join("; ");
+
 // Framing is refused, because a page that can be framed can be clicked
 // through. ALLOW_FRAMING=1 lifts it for showing the panel inside a
 // preview pane while developing; it is off unless asked for.
 const ALLOW_FRAMING = String(process.env.ALLOW_FRAMING || "") === "1";
 
 /** Pages call this; everything else keeps the locked-down default. */
-function pageHeaders(res) {
+function pageHeaders(res, csp) {
   res.setHeader("Content-Type", "text/html; charset=utf-8");
   res.setHeader("Cache-Control", "no-store");
   res.setHeader("Content-Security-Policy",
-    PAGE_CSP + "; frame-ancestors " + (ALLOW_FRAMING ? "*" : "'none'"));
+    (csp || PAGE_CSP) + "; frame-ancestors " + (ALLOW_FRAMING ? "*" : "'none'"));
 }
 
 app.use((req, res, next) => {
@@ -138,20 +153,59 @@ function safeEqual(a, b) {
 // instances behind a load balancer. That is the right shape for abuse
 // control, and it is NOT a substitute for authentication anywhere.
 //
-// Unlike the desk, this server plausibly does sit behind a reverse proxy, so
-// the forwarded header is honoured when TRUST_PROXY=1 and ignored otherwise.
-// Ignoring it with a proxy in front would put every client in one bucket and
-// lock them all out together; trusting it without one lets any caller mint a
-// fresh bucket per request, which is exactly the bypass found in the desk
-// backend (F-260).
+/* Who is the caller, for rate-limiting purposes? (S-001)
+ *
+ * The previous version took the LEFTMOST x-forwarded-for entry whenever
+ * TRUST_PROXY=1. That entry is written by whoever sent the request, so a
+ * caller could put a different address in it each time and get a brand new
+ * rate-limit bucket per request. Measured before this fix: 100 requests
+ * with a rotating header, none refused; 100 with a fixed header, 40 refused.
+ * The comment above it named F-260 as the bug to avoid and then reproduced
+ * it exactly.
+ *
+ * The forwarded chain reads [client, proxy1, proxy2...]: entries on the
+ * right were appended by hops we run, entries on the left are hearsay. So
+ * only honour the header when the socket peer really is one of our proxies,
+ * and then walk from the right to the first hop we do NOT run. That is the
+ * furthest address we have any reason to believe.
+ *
+ * Configure UPDATE_TRUSTED_PROXIES with the addresses your proxies connect
+ * from. TRUST_PROXY=1 is still accepted and means "a proxy on loopback",
+ * which is what existing deployments using it actually have.
+ */
+function normalizeIp(raw) {
+  const v = String(raw || "").trim();
+  // Node reports IPv4 peers on a dual-stack socket as ::ffff:1.2.3.4, which
+  // would otherwise never match the same client's entry in the list.
+  const m = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(v);
+  return (m ? m[1] : v).toLowerCase();
+}
+
 const TRUST_PROXY = String(process.env.TRUST_PROXY || "").trim() === "1";
 
+const TRUSTED_PROXIES = new Set(
+  String(process.env.UPDATE_TRUSTED_PROXIES || (TRUST_PROXY ? "127.0.0.1,::1" : ""))
+    .split(",")
+    .map(normalizeIp)
+    .filter(Boolean),
+);
+
 function clientIp(req) {
-  if (TRUST_PROXY) {
-    const xf = req.headers && (req.headers["x-forwarded-for"] || req.headers["x-real-ip"]);
-    if (xf) return String(xf).split(",")[0].trim();
+  const peer = normalizeIp(req.socket && req.socket.remoteAddress);
+  // Whatever the request claims, this is who is actually talking to us.
+  if (!TRUSTED_PROXIES.has(peer)) return peer;
+
+  const chain = String((req.headers && req.headers["x-forwarded-for"]) || "")
+    .split(",")
+    .map(normalizeIp)
+    .filter(Boolean);
+  for (let i = chain.length - 1; i >= 0; i -= 1) {
+    if (!TRUSTED_PROXIES.has(chain[i])) return chain[i];
   }
-  return (req.socket && req.socket.remoteAddress) || "";
+  // Every hop named is one of ours, so the proxy itself is the client.
+  // x-real-ip is deliberately not consulted: it carries a single value with
+  // no chain, so there is no way to tell which hop wrote it.
+  return peer;
 }
 
 const rateHits = new Map();
@@ -209,21 +263,76 @@ function requireAdminChecked(req, res, next) {
   next();
 }
 
+// Extensions an update may contain. This list is enforced in fileFilter
+// below; anything else is refused at upload time.
+const UPLOAD_ALLOWED_EXTENSIONS = [
+  ".js", ".json", ".py", ".html", ".css", ".ico",
+  ".vbs", ".cmd", ".ps1", ".md", ".txt", ".exe", ".msi", ".zip",
+];
+
 // multer secure
 const upload = multer({
   dest: path.join(DATA_DIR, "tmp"),
   limits: { fileSize: 50 * 1024 * 1024, files: 20 },
   fileFilter: (req, file, cb) => {
-    // allow only safe extensions
-    const allowed = [".js", ".json", ".py", ".html", ".css", ".ico", ".vbs", ".cmd", ".ps1", ".md", ".txt", ".exe", ".msi", ".zip"];
+    /* Enforce the allow-list. (S-002)
+     *
+     * This used to compute `allowed`, ignore the result, and call
+     * cb(null, true) under a comment promising a later check. There was no
+     * later check anywhere in this file, so the list was decorative and any
+     * extension was accepted and published to customer machines.
+     */
     const ext = path.extname(file.originalname).toLowerCase();
-    if (!allowed.includes(ext)) {
-      // still allow but we will check later
+    if (!UPLOAD_ALLOWED_EXTENSIONS.includes(ext)) {
+      const err = new Error("extension_not_allowed");
+      err.code = "EXTENSION_NOT_ALLOWED";
+      err.rejectedName = file.originalname;
+      return cb(err);
     }
-    cb(null, true);
+    return cb(null, true);
   }
 });
 ensureSecureDir(path.join(DATA_DIR, "tmp"));
+
+/* Which published release is the current one? (S-004)
+ *
+ * This existed three times: twice as a sort taking [0], and once on the
+ * public front page as `live[live.length - 1]` over the store's own
+ * newest-first order - which named the OLDEST release as the latest. The
+ * page and the API disagreed about the same question.
+ *
+ * One function now answers it, so they cannot drift apart again.
+ * Newest first; [0] is the current release, [] means nothing is published.
+ */
+function publishedNewestFirst(all) {
+  return (all || [])
+    .filter((u) => u && u.published === true)
+    .sort((a, b) => {
+      const ta = a.published_at || a.updated_at || "";
+      const tb = b.published_at || b.updated_at || "";
+      if (ta !== tb) return String(tb).localeCompare(String(ta));
+      // Same timestamp: fall back to version, descending, so the order is
+      // at least deterministic rather than whatever readdir happened to give.
+      return String(b.version || "0.0.0").localeCompare(String(a.version || "0.0.0"));
+    });
+}
+
+/* Escape text destined for HTML. (S-003)
+ *
+ * The front page is public and unauthenticated, and it printed the release
+ * version straight into the markup. The version is attacker-influenced in
+ * the sense that it is stored verbatim (only its length is checked), so
+ * publishing a release named <script>...</script> served that script to
+ * every anonymous visitor.
+ */
+function escapeHtml(value) {
+  return String(value == null ? "" : value)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
 
 // Helper: sanitize file path to prevent traversal
 function sanitizeFilePath(p) {
@@ -255,17 +364,7 @@ function computeHash(buffer) {
 app.get("/api/updates/latest", rateLimit(60, 60_000), async (req, res) => {
   try {
     const all = await store.list("updates", 1000);
-    // only published, sorted by version desc or updated_at desc
-    const published = all.filter(u => u.published === true).sort((a,b) => {
-      // semver compare simple
-      const va = String(a.version || "0.0.0");
-      const vb = String(b.version || "0.0.0");
-      // compare updated_at first
-      const ta = a.published_at || a.updated_at || "";
-      const tb = b.published_at || b.updated_at || "";
-      if (ta !== tb) return String(tb).localeCompare(String(ta));
-      return vb.localeCompare(va);
-    });
+    const published = publishedNewestFirst(all);
     if (!published.length) {
       return res.json({ ok: true, update: null });
     }
@@ -342,11 +441,7 @@ app.post("/api/updates/check", rateLimit(30, 60_000), express.json({ limit: "5mb
     const { current_version, files } = req.body || {};
     // files = [{ path, hash }]
     const all = await store.list("updates", 1000);
-    const published = all.filter(u => u.published === true).sort((a,b) => {
-      const ta = a.published_at || a.updated_at || "";
-      const tb = b.published_at || b.updated_at || "";
-      return String(tb).localeCompare(String(ta));
-    });
+    const published = publishedNewestFirst(all);
     if (!published.length) {
       return res.json({ ok: true, update_available: false });
     }
@@ -488,7 +583,28 @@ app.delete("/api/admin/updates/:id", requireAdmin, async (req, res) => {
 });
 
 // upload file to draft update
-app.post("/api/admin/updates/:id/files", requireAdmin, upload.array("files", 20), async (req, res) => {
+// Turn multer's rejections into the JSON this API speaks. Without this the
+// allow-list refusal from fileFilter reaches Express's default handler and
+// comes back as a 500 HTML page, which reads like a server fault rather
+// than a refused upload.
+function receiveFiles(req, res, next) {
+  upload.array("files", 20)(req, res, (err) => {
+    if (!err) return next();
+    if (err.code === "EXTENSION_NOT_ALLOWED") {
+      return res.status(400).json({
+        ok: false,
+        error: "extension_not_allowed",
+        file: String(err.rejectedName || ""),
+        allowed: UPLOAD_ALLOWED_EXTENSIONS,
+      });
+    }
+    if (err.code === "LIMIT_FILE_SIZE") return res.status(413).json({ ok: false, error: "file_too_large" });
+    if (err.code === "LIMIT_FILE_COUNT") return res.status(400).json({ ok: false, error: "too_many_files" });
+    return res.status(400).json({ ok: false, error: "upload_failed" });
+  });
+}
+
+app.post("/api/admin/updates/:id/files", requireAdmin, receiveFiles, async (req, res) => {
   try {
     const id = String(req.params.id || "").replace(/[^a-zA-Z0-9_\-]/g, "").slice(0,128);
     const existing = await store.get("updates", id);
@@ -631,14 +747,16 @@ app.get("/", async (req, res) => {
   let latest = "-";
   try {
     const all = await store.list("updates", 1000);
-    const live = all.filter((u) => u.published);
+    const live = publishedNewestFirst(all);
     published = live.length;
-    if (live.length) latest = live[live.length - 1].version;
+    // [0], not [length - 1]: the helper returns newest first, and this is
+    // the same list the API answers /api/updates/latest from.
+    if (live.length) latest = live[0].version;
   } catch {
     /* an empty store is not an error */
   }
 
-  pageHeaders(res);
+  pageHeaders(res, PUBLIC_PAGE_CSP);
   res.send(`<!DOCTYPE html>
 <html lang="fa" dir="rtl"><head>
 <meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" />
@@ -673,7 +791,7 @@ app.get("/", async (req, res) => {
   <dl>
     <dt>پورت</dt><dd>${PORT}</dd>
     <dt>انتشارهای منتشرشده</dt><dd>${published}</dd>
-    <dt>آخرین نسخه</dt><dd>${latest}</dd>
+    <dt>آخرین نسخه</dt><dd>${escapeHtml(latest)}</dd>
     <dt>توکن ادمین</dt><dd>${ADMIN_TOKEN ? "تنظیم شده" : "تنظیم نشده"}</dd>
   </dl>
   <div class="box">
