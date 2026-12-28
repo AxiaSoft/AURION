@@ -74,6 +74,7 @@ the smallest thing here.
 | S-010 | `backend/src/deps.js:176` + `engine/requirements.txt` | Medium | CONFIRMED | OPEN | An update runs `pip install -r engine/requirements.txt`. `requirements.txt` is shippable, the pins are lower bounds (`>=`) with no hashes, and pip has no `--ignore-scripts`: a source distribution's `setup.py` executes as the trader. The npm side was closed with `--ignore-scripts` (F-274); the Python side has no equivalent in place. |
 | S-011 | `backend/src/index.js:816,834` + `backend/src/auth.js:524` | **Critical** | DEMONSTRATED | **FIXED** `fc783d3` | Neither `/api/auth/login` nor `/api/auth/login/totp` was rate limited, and a wrong TOTP code did not consume the five-minute ticket. Measured against a running desk: **0/60** password attempts and **0/300** second-factor guesses refused, with the ticket still valid afterwards — a brute-forceable second factor. |
 | S-012 | `store/keyserver/src/index.js:462` (`/api/auth/reset`) | **Critical** | DEMONSTRATED | **FIXED** `afc19ad` | `/api/auth/verify` capped OTP attempts at five; `/api/auth/reset` read the **same** row and neither checked nor incremented the counter, and takes no captcha. Measured against a running keyserver: **200/200** wrong reset codes processed, none refused, then the real code redeemed — password changed, identity marked verified, session token returned. Full account takeover. |
+| S-013 | `store/keyserver/src/telegram-relay.js:239` + `engine/aurion/telegram/bot.py:850` | **Critical** | DEMONSTRATED | **FIXED** `pending` | Pairing codes were matched with `text.includes(code)` — a substring, against **every** live code in the fleet. Codes are six digits, so one long run of digits sweeps many at once. Demonstrated: a chat never told the code captured a stranger's install after **111 messages** (~4 s at Telegram's rate), consuming the owner's code so their pairing silently failed. |
 
 ### Evidence
 
@@ -465,4 +466,65 @@ started by hand against a server, not self-starting, which is why a plain
 - `/api/cart/checkout` and `/api/orders` — prices come from the product table, never from the request body; quantity is clamped to 1..10.
 - `/api/desk/activate` and `/api/desk/heartbeat` — machine and install binding, with the mismatch check deliberately ordered before the adopt so a rejected caller cannot capture the binding.
 - `adminRequired` — constant-time token compare behind a per-IP lockout; `clientIp` honours `x-forwarded-for` only from a configured trusted proxy and takes the rightmost untrusted hop.
+
+---
+
+## S-013 — a Telegram pairing code could be swept, not guessed
+
+`route()` asked, for every live pairing code, whether the incoming message
+text *contained* it. The code is six digits (`secrets.randbelow(1_000_000)`),
+and a substring test over a long run of digits checks a code per position.
+A de Bruijn sequence over all 10^6 six-digit strings is a million digits —
+about 245 Telegram messages of 4096 characters, which is a few seconds at
+the rate Telegram accepts.
+
+Driven directly against the relay:
+
+| | before | after |
+|---|---|---|
+| messages to capture a stranger's install | **111** | never (all 245 sent) |
+| victim's code afterwards | **consumed** | intact |
+| attacker's chat bound to the victim | **yes** | no |
+| honest `/start 123456`, and a bare code | pairs | pairs |
+
+The consequence is not just eavesdropping. Once the chat is bound, the
+relay hands that desk's updates to the attacker and accepts the attacker's
+commands as the owner's — the chat binding *is* the authorisation. The
+owner's own code was spent in the process, so their pairing fails with no
+explanation while the attacker's succeeds.
+
+The fix splits the text into runs of digits and requires a run to **equal**
+a code, then looks that run up directly instead of scanning every live code
+in the fleet. `/start 123456` is unaffected; a 4096-digit blob is one run
+of 4096 digits and equals no six-digit code. A message carrying a fistful
+of distinct numbers gets four tries, not one per number.
+
+The desk has the same shape at `bot.py:850` (`self._pair_code not in blob`)
+and is fixed the same way. Its blast radius is smaller — only that desk's
+own code is in reach — but it polls Telegram directly whenever no relay is
+configured, so the arithmetic is identical.
+
+Harness: `store/keyserver/test/audit-a2-pair-code.test.cjs`. No server
+needed; it drives the `Relay` class with a stub fetch.
+
+| Commit | Harness result |
+|---|---|
+| `691e88e` (before the fix) | **3 / 6** |
+| `pending` (the fix) | **6 / 6** |
+
+The three checks that pass on both arms are the honest ones — `/start`
+pairing, a bare code, and the desk messaging its own chat. They are there
+so the attack cannot be "fixed" by breaking pairing.
+
+Regression: keyserver `npm test` 36/36 and 6/6; `engine/tests/test_fixes.py`
+and `test_telegram_isolation.py` run on **both** trees with an identical
+17-failure set (this sandbox has no MetaTrader5), and the pairing test in
+`test_fixes.py` passes on both.
+
+### Also checked in the relay, and sound
+
+- `/api/tg/call` — `sendMessage` and friends are refused unless the target chat is bound to the calling install; the method list is an allowlist; `getUpdates` is served from the install's own queue, never from Telegram directly.
+- `register` / `authorize` — secret is stored as a SHA-256 hash, compared with `timingSafeEqual` behind a length check, 32-character minimum, first claim wins.
+- `setPairCode` — refuses a code already live for another install, and refuses **before** retiring the caller's existing code, so a rejected request leaves the trader's working code alone.
+- `pollOnce` — advances the offset for every update including unrouted ones, which is correct for the single-poller design, and the loop has a 250 ms floor so a misbehaving upstream cannot spin the event loop.
 

@@ -241,20 +241,53 @@ class Relay {
        * that no desk ever has to see a message addressed to another. */
       this._sweepCodes();
       const d = this._doc();
-      const text = textOf(update);
-      for (const [code, row] of Object.entries(d ? d.tg_codes : {})) {
-        if (row && row.expires > now() && text.includes(code)) {
-          install = row.install;
-          this.bindChat(chat, install);
-          delete d.tg_codes[code];
-          this._persist();
-          break;
-        }
-      }
+      install = this._claimByCode(chat, textOf(update), d);
     }
     if (!install) return "";
     this.deliver(install, update);
     return install;
+  }
+
+  /* Match a pairing code as a WHOLE number in the message, never as a
+   * substring. (S-013)
+   *
+   * This used to ask, for every live code, whether the message text
+   * contained it anywhere. Codes are six digits, so one message carrying a
+   * long run of digits covers a window per position: a de Bruijn sequence
+   * over all 10^6 codes is a million digits, which is about 245 Telegram
+   * messages, and a message is not rate limited in any way that matters.
+   * Demonstrated against this relay: a chat that had never been told the
+   * code was bound to a stranger's install after 111 messages - roughly
+   * four seconds - and the real desk's code was consumed in the process,
+   * so the owner's pairing silently failed while the attacker's succeeded.
+   * From there the attacker's chat receives that desk's messages and sends
+   * it commands, which is the whole desk.
+   *
+   * The pairing message is "/start 123456". Splitting the text into runs of
+   * digits and requiring a run to EQUAL a code costs nothing legitimate and
+   * removes the stuffing entirely: a 4096-digit blob is one run of 4096
+   * digits, which equals no six-digit code. Looking the run up directly
+   * also stops the scan over every live code in the fleet.
+   */
+  _claimByCode(chat, text, d) {
+    if (!d) return "";
+    const runs = String(text || "").match(/\d+/g);
+    if (!runs) return "";
+    // A pairing message carries one code. Someone sending a fistful of
+    // numbers is not pairing, and is not given a free pass per number.
+    const tried = new Set();
+    for (const run of runs) {
+      if (tried.size >= 4) break;
+      if (tried.has(run)) continue;
+      tried.add(run);
+      const row = d.tg_codes[run];
+      if (!row || row.expires <= now() || !row.install) continue;
+      this.bindChat(chat, row.install);
+      delete d.tg_codes[run];
+      this._persist();
+      return row.install;
+    }
+    return "";
   }
 
   deliver(installId, update) {

@@ -847,7 +847,15 @@ class TelegramBot:
         if not self._pair_code or time.time() > self._pair_until:
             return False
         blob = str(text or "")
-        if self._pair_code not in blob:
+        # The code must appear as a whole number, never as a substring.
+        # (S-013, the desk half.) A six-digit code hidden anywhere in the
+        # text means one long run of digits sweeps many codes at once: on
+        # the relay that cost 111 messages to capture a stranger's pairing.
+        # Here there is only this desk's own code to hit, but the arithmetic
+        # is the same and this desk polls Telegram directly when no relay is
+        # configured. "/start 123456" still pairs; a 4096-digit blob is one
+        # run of 4096 digits and equals no six-digit code.
+        if self._pair_code not in re.findall(r"\d+", blob):
             return False
         name = ""
         username = ""
