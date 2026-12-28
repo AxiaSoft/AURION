@@ -18,24 +18,30 @@ Last updated: 2026-12-28 (W02-33) · Branch `arena/24187b8b-aurion` · HEAD `c4c
 
 | | |
 |---|---|
-| Audit phase | **CLOSED** — findings F-111…F-275 issued. Do not restart. |
-| Finding registry | **Lives in conversation only.** No finding ID appears in any tracked file, so the registry cannot be recounted from this repository. See the warning below. |
-| Findings issued | ~86 active at the close of the audit |
+| Audit phase | **CLOSED** — IDs run **F-001…F-275**. Do not restart. |
+| Finding registry | **Does not exist as a file.** No finding ID appears in any tracked source file, and the list itself was only ever held in conversation. The totals below are the honest limit of what this repository can evidence. |
+| **F-001…F-145** (~135 IDs) | **Records missing / UNKNOWN** — see §4. The text of these findings was already unrecoverable when this work began. Not fixed, not refuted: *unknown*. They were never guessed at and never dropped from the schedule. |
+| **F-146…F-275** | Issued by the Arena audit; ~86 active at its close |
 | Findings tracked in §2 | **27** — only those actually worked on |
 | Of those, fixed + validated | **25** |
 | Still open in §2 | F-252 (owner decision), F-265 (owner decision), F-270 (needs Windows runtime), F-275 (needs repo write access) |
-| Never individually tracked | roughly **59** — issued during the audit, never carried into a file |
+| Issued but never individually tracked | roughly **59** |
 | ID ceiling | **F-275** · next free ID **F-276** |
 | Permanently burned | F-143, F-258 — never reusable |
 | Commits / pushes | on `arena/24187b8b-aurion`, up to `c4c0aa4` |
 
-> **The registry is the weak point of this whole effort.** The findings were
-> issued in conversation and only the ones that were worked on were ever
-> written down here. Everything else exists only in a transcript, which is
-> compacted as it grows. So "are all ~250 bugs fixed?" cannot be answered
-> from this repository, and the honest answer is no: 27 findings were
-> tracked and 25 of those closed. The remainder were never individually
-> recorded, and some of them are certainly still live.
+> **The registry is the weak point of this whole effort.** Roughly 275 IDs
+> were issued in total. About 135 of them — the F-001…F-145 block — have no
+> surviving text at all, so nobody can say what they were, let alone whether
+> they are fixed. Of the rest, only the findings actually worked on were
+> ever written down here; the others exist solely in a transcript, which is
+> compacted as it grows.
+>
+> So "are all ~250 bugs fixed?" cannot be answered from this repository, and
+> the honest answer is **no**: 27 findings are tracked here and 25 of those
+> are closed. Everything else is either unknown or untracked, and some of it
+> is certainly still live. Any count larger than 27 that anyone quotes from
+> this file is an invention.
 >
 > Twice in one session this file sent a reviewer at findings that were
 > already closed, because its own rows had gone stale. Treat it as a log of
