@@ -45,7 +45,7 @@ What has actually been read, so the gaps are visible instead of implied.
 |---|---|---|---|---|
 | `admin/update-server/` | 2 | 860 | **AUDITED** — 4 findings, all fixed | A1 |
 | `store/keyserver/src/` | 8 | 2 562 | not yet | — |
-| `backend/src/` | 26 | 10 032 | **partial** — `auth.js` full; `index.js` route/guard table; `updater.js` signing, download, apply and containment; `github-update.js` path filters + channel trust model. `excel.js`, `billing.js` and ~5 000 other lines unread. | A2 (partial) |
+| `backend/src/` | 26 | 10 032 | **partial** — `auth.js` and `otp.js` full; `index.js` route/guard table + auth routes; `updater.js` signing, download, apply, containment; `github-update.js` path filters + channel trust. `excel.js`, `billing.js`, `engine-supervisor.js`, `deps.js`, `db.js` and ~4 500 lines unread. | A2 (partial) |
 | `engine/aurion/api/` | — | — | not yet | — |
 | `engine/aurion/` (rest) | — | ~66 000 | not yet — only `api/localauth.py` token gate read, in service of S-006 | — |
 | `apps/web/js/` | 35 | 55 020 | not yet | — |
@@ -70,6 +70,7 @@ the smallest thing here.
 | S-006 | `backend/src/index.js:352-353` + `engine/aurion/api/localauth.py:57` | High | CONFIRMED | OPEN | `/v1/ea/ingest` and `/api/ea/ingest` take a 4 MB body from anyone, with no token on the desk and an explicit exemption from the engine's token (`OPEN_PATHS`). The desk binds `0.0.0.0` by default, so this reaches the live trading bridge (`trader.bridge.ingest_http`) from any host on the network. |
 | S-007 | `backend/src/updater.js:204-222` | **Critical** | DEMONSTRATED | **FIXED** `e41ba68` | Release signature verification was optional *and off by default*: with no `updates.public_key` configured — and none ships in `config/aurion.json` or the factory copy — `verifyManifest` returned `ok:true` and the install proceeded. A server answering the configured URL could serve an unsigned manifest and have its bytes written into the install tree. |
 | S-008 | `backend/src/updater.js:604` (was `res.headers["x-file-path"]`) | High | DEMONSTRATED | **FIXED** `b1ff8a6` | The install **destination** was taken from an unsigned response header while the hash came from the signed manifest. A server could serve the genuine bytes of a signed entry and still choose where they landed — demonstrated by overwriting `scripts/start.ps1` with a file the manifest declared as `README-note.md`. Survived the S-007 fix. |
+| S-009 | `backend/src/otp.js:121` + `backend/src/index.js:918,925` | High | DEMONSTRATED | **FIXED** `pending` | `otp.verify()` had no attempt counter and neither OTP route had a rate limit. Every wrong guess cost a **308 ms synchronous** bcrypt (cost 12), so ~3 unauthenticated requests/second occupied the desk's whole event loop. `otp.issue()` costs the same and also sends real mail/SMS to an address the caller names. |
 
 ### Evidence
 
@@ -260,4 +261,48 @@ anchor instead of a release key. It is written down here because the two
 channels now have genuinely different trust models, and the default is the
 unsigned one. Deciding whether that is acceptable is an owner's call, not
 an auditor's.
+
+---
+
+## S-009 — an unauthenticated caller could buy the desk's event loop
+
+Two gaps that only matter together. `otp.verify()` counted nothing, so a
+six-digit code (900 000 values) tolerated unlimited guesses for its ten
+minute life; and `/api/auth/otp/verify` and `/api/auth/otp/request` were the
+only auth-adjacent routes in `index.js` with no `rateLimited()` call.
+
+What makes it High is not the guessing — it is the cost. Measured on this
+machine, one wrong guess costs **308 ms of synchronous bcrypt** at cost 12.
+Node runs one event loop, so roughly **three requests a second** from an
+unauthenticated caller is enough to stop the desk answering anything at all.
+`otp.issue()` hashes at the same cost, so the request route is the same
+amplifier, and it additionally sends real mail or SMS to an address the
+caller supplies.
+
+Measured contrast, 40 wrong guesses against one issued code:
+
+| | guesses reaching bcrypt | wall time |
+|---|---|---|
+| before | **40 / 40** | 12 029 ms |
+| after | 5 / 40 | 1 555 ms |
+
+What was checked before grading it: a guessed code on the bare verify route
+does **not** take over an account. The state change lives on an
+authenticated route, and signup codes sit under a different purpose key, so
+the bare route only burns a pending code. The finding is denial of service
+plus a guessing oracle, not account takeover, and is recorded as such.
+
+The attempt counter is incremented *before* the comparison. Counting
+afterwards would still pay for the bcrypt the attacker was buying.
+
+Harness: `backend/test/audit-a2-otp.test.cjs`.
+
+| Commit | Harness result |
+|---|---|
+| `b1ff8a6` (before the fix) | **2 / 5** |
+| `pending` (the fix) | **5 / 5** |
+
+S-009c and S-009d exist so the cap cannot pass by breaking the feature: a
+correct code still verifies, and a user who mistypes twice can still use
+the real one afterwards.
 

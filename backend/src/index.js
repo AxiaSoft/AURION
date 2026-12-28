@@ -916,6 +916,18 @@ app.post("/api/auth/license-session", async (req, res) => {
 });
 
 app.post("/api/auth/otp/request", (req, res) => {
+  /* Both OTP routes are rate limited per caller. (S-009)
+   *
+   * Neither was. issue() hashes the new code with bcrypt at cost 12 and
+   * verify() compares with it - 308 ms of synchronous work each, measured -
+   * so an unauthenticated caller could buy the desk's whole event loop at
+   * about three requests a second. issue() also sends real mail or SMS, so
+   * an unlimited route is somebody else's inbox and somebody's bill.
+   * The per-identity cap inside otp.js does not help here: an attacker
+   * picks a new identity each time. This limits the caller instead. */
+  if (rateLimited(req, "otp_request", 10, 60 * 60 * 1000)) {
+    return res.status(429).json({ ok: false, error: "rate" });
+  }
   const ident = identity.normalizeIdentity((req.body || {}).identity || (req.body || {}).username);
   if (!ident) return res.status(400).json({ ok: false, error: "identity" });
   const out = otp.issue(ident.value);
@@ -923,6 +935,9 @@ app.post("/api/auth/otp/request", (req, res) => {
 });
 
 app.post("/api/auth/otp/verify", (req, res) => {
+  if (rateLimited(req, "otp_verify", 30, 60 * 60 * 1000)) {
+    return res.status(429).json({ ok: false, error: "rate" });
+  }
   const ident = identity.normalizeIdentity((req.body || {}).identity || (req.body || {}).username);
   if (!ident) return res.status(400).json({ ok: false, error: "identity" });
   if (!otp.verify(ident.value, (req.body || {}).code)) return res.status(401).json({ ok: false, error: "otp" });
