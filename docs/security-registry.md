@@ -62,10 +62,10 @@ the smallest thing here.
 
 | ID | Where | Severity | Confidence | Status | Summary |
 |---|---|---|---|---|---|
-| S-001 | `admin/update-server/src/index.js:146-199` | High | DEMONSTRATED | **FIXED** `b-a1` | With `TRUST_PROXY=1`, `clientIp()` takes the **leftmost** `x-forwarded-for` entry, which the caller controls. Every request can mint a fresh rate-limit bucket. |
-| S-002 | `admin/update-server/src/index.js:258-280` | Medium | DEMONSTRATED | **FIXED** `b-a1` | The multer `fileFilter` builds an `allowed` extension list, then calls `cb(null, true)` unconditionally. The "check later" its comment promises does not exist anywhere. |
-| S-003 | `admin/update-server/src/index.js:779` | High | DEMONSTRATED | **FIXED** `b-a1` | The release version is interpolated raw into the **public, unauthenticated** front page. Stored XSS, and the page CSP allows `script-src 'unsafe-inline'`. |
-| S-004 | `admin/update-server/src/index.js:708-712` | Low | DEMONSTRATED | **FIXED** `b-a1` | The front page reports the **oldest** published release as "latest": `store.list()` sorts newest-first, the page then reads `live[live.length - 1]`. Correctness, not security — but it masked S-003. |
+| S-001 | `admin/update-server/src/index.js:146-199` | High | DEMONSTRATED | **FIXED** `698728f` | With `TRUST_PROXY=1`, `clientIp()` takes the **leftmost** `x-forwarded-for` entry, which the caller controls. Every request can mint a fresh rate-limit bucket. |
+| S-002 | `admin/update-server/src/index.js:258-280` | Medium | DEMONSTRATED | **FIXED** `698728f` | The multer `fileFilter` builds an `allowed` extension list, then calls `cb(null, true)` unconditionally. The "check later" its comment promises does not exist anywhere. |
+| S-003 | `admin/update-server/src/index.js:779` | High | DEMONSTRATED | **FIXED** `698728f` | The release version is interpolated raw into the **public, unauthenticated** front page. Stored XSS, and the page CSP allows `script-src 'unsafe-inline'`. |
+| S-004 | `admin/update-server/src/index.js:708-712` | Low | DEMONSTRATED | **FIXED** `698728f` | The front page reports the **oldest** published release as "latest": `store.list()` sorts newest-first, the page then reads `live[live.length - 1]`. Correctness, not security — but it masked S-003. |
 | S-005 | `backend/src/auth.js:56-63` | High | CONFIRMED | OPEN | The **same** leftmost-`x-forwarded-for` bypass as S-001, in the authentication service, where `clientIp()` keys the login throttle and is written into session audit rows. Found while fixing S-001; `backend/` is not yet audited. |
 
 ### Evidence
@@ -78,7 +78,7 @@ rather than an opinion.
 | Commit | Harness result |
 |---|---|
 | `ee81e85` (registry, no fixes) | **1 / 6** — S-001, S-002, S-003, S-003b, S-004 all fail |
-| `b-a1` (the fixes) | **6 / 6** |
+| `698728f` (the fixes) | **6 / 6** |
 
 The harness was not edited between those two runs. A fix is only recorded
 as FIXED here when the same unchanged harness fails on the parent commit;
