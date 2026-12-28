@@ -45,7 +45,7 @@ What has actually been read, so the gaps are visible instead of implied.
 |---|---|---|---|---|
 | `admin/update-server/` | 2 | 860 | **AUDITED** — 4 findings, all fixed | A1 |
 | `store/keyserver/src/` | 8 | 2 562 | not yet | — |
-| `backend/src/` | 26 | 10 032 | **partial** — `auth.js` read in full (token, session, role, middleware: sound); `index.js` route/guard table reviewed. `updater.js`, `github-update.js`, `excel.js`, `billing.js` and ~7 000 other lines unread. | A2 (partial) |
+| `backend/src/` | 26 | 10 032 | **partial** — `auth.js` full; `index.js` route/guard table; `updater.js` signing + download + apply path. `github-update.js`, `excel.js`, `billing.js` and ~6 000 other lines unread. | A2 (partial) |
 | `engine/aurion/api/` | — | — | not yet | — |
 | `engine/aurion/` (rest) | — | ~66 000 | not yet — only `api/localauth.py` token gate read, in service of S-006 | — |
 | `apps/web/js/` | 35 | 55 020 | not yet | — |
@@ -68,6 +68,7 @@ the smallest thing here.
 | S-004 | `admin/update-server/src/index.js:708-712` | Low | DEMONSTRATED | **FIXED** `698728f` | The front page reports the **oldest** published release as "latest": `store.list()` sorts newest-first, the page then reads `live[live.length - 1]`. Correctness, not security — but it masked S-003. |
 | S-005 | `backend/src/auth.js:44-110` | High | DEMONSTRATED | **FIXED** `ef552e6` | The **same** leftmost-`x-forwarded-for` bypass as S-001, in the authentication service, where `clientIp()` keys the login throttle and is written into session audit rows. Found while fixing S-001; `backend/` is not yet audited. |
 | S-006 | `backend/src/index.js:352-353` + `engine/aurion/api/localauth.py:57` | High | CONFIRMED | OPEN | `/v1/ea/ingest` and `/api/ea/ingest` take a 4 MB body from anyone, with no token on the desk and an explicit exemption from the engine's token (`OPEN_PATHS`). The desk binds `0.0.0.0` by default, so this reaches the live trading bridge (`trader.bridge.ingest_http`) from any host on the network. |
+| S-007 | `backend/src/updater.js:204-222` | **Critical** | DEMONSTRATED | **FIXED** `pending` | Release signature verification was optional *and off by default*: with no `updates.public_key` configured — and none ships in `config/aurion.json` or the factory copy — `verifyManifest` returned `ok:true` and the install proceeded. A server answering the configured URL could serve an unsigned manifest and have its bytes written into the install tree. |
 
 ### Evidence
 
@@ -171,4 +172,42 @@ Options, for the owner to choose between: a shared token written to the same
 `data/engine.token` the EA can already read on that machine; binding the EA
 route to loopback only while the rest of the desk stays on `0.0.0.0`; or
 accepting the risk explicitly and writing that down here.
+
+---
+
+## S-007 — the signature that was never required
+
+`updater.js` carries a careful ed25519 scheme and a long comment explaining
+why the hash must come from the signed manifest rather than the download's
+own headers. All of that was correct and none of it was in force: no public
+key ships, and a missing key was treated as permission to continue.
+
+Demonstrated end to end against a local HTTPS update server holding a
+certificate the desk accepts — a server takeover, which is the exact threat
+the comment names, not a network attacker:
+
+| Step | Result before the fix |
+|---|---|
+| manifest served with no `signature` field | accepted, `signature_verified: false` |
+| `applyUpdate("evil-1", url)` | `ok: true`, `applied: ["backend/src/pwned.js"]` |
+| file on disk afterwards | `// attacker-controlled code` |
+
+The per-file SHA-256 check did not help: the hash came from the same
+unsigned manifest, so the party choosing the bytes also chose the number
+they were checked against.
+
+Harness: `backend/test/audit-a2-update-signature.test.cjs`.
+
+| Commit | Harness result |
+|---|---|
+| `4337647` (before the fix) | **3 / 5** — the two that fail are the ones where attacker code lands on disk |
+| `pending` (the fix) | **5 / 5** |
+
+The fix fails closed: no key means no install. Two checks in the harness
+exist to stop that being a cure worse than the disease — S-007c proves a
+correctly signed manifest is still accepted and applied, and S-007e proves
+`AURION_UPDATE_ALLOW_UNSIGNED=1` still lets an operator who wants unsigned
+updates have them. **Deployments with no key configured will stop
+installing updates until they set `updates.public_key` or that variable.**
+That is the intended consequence; it is listed here so it is not a surprise.
 

@@ -201,9 +201,31 @@ function canonicalJson(value) {
  * same event. The first is a deployment that has not been finished; the
  * second is an attack or a broken release.
  */
+/* Is an unsigned update allowed through? (S-007)
+ *
+ * It used to be, silently and by default: with no public key configured,
+ * verifyManifest returned ok:true and the install went ahead. No key ships
+ * in config/aurion.json or in the factory copy, so every default install
+ * had the signature machinery present and inert. Demonstrated end to end:
+ * a server answering the configured URL served a manifest with no
+ * `signature` field at all, and applyUpdate wrote its bytes into the
+ * install tree. Hashes came from that same manifest, so they confirmed
+ * nothing - the one party choosing the content also chose the checksum.
+ *
+ * Fail closed instead. An operator who genuinely wants unsigned updates
+ * says so out loud with AURION_UPDATE_ALLOW_UNSIGNED=1, which keeps the
+ * escape hatch without making it the default nobody chose.
+ */
+const ALLOW_UNSIGNED = String(process.env.AURION_UPDATE_ALLOW_UNSIGNED || "").trim() === "1";
+
 function verifyManifest(manifest) {
   const pub = updatePublicKey();
-  if (!pub) return { ok: true, verified: false, reason: "no_public_key_configured" };
+  if (!pub) {
+    if (ALLOW_UNSIGNED) {
+      return { ok: true, verified: false, reason: "unsigned_allowed_by_operator" };
+    }
+    return { ok: false, verified: false, reason: "no_public_key_configured" };
+  }
   const sig = manifest && manifest.signature;
   if (!sig) return { ok: false, verified: false, reason: "manifest_not_signed" };
   try {
