@@ -81,6 +81,7 @@ the smallest thing here.
 | S-017 | `scripts/relaunch-aurion.{cmd,sh}`, `scripts/restart-aurion.{cmd,sh}`, `scripts/update-installed-desk.ps1` | Low | DEMONSTRATED | **FIXED** `7362e9a` | Every one of these POSTs `/v1/persist` then `/v1/shutdown` "so a restart never loses what the trader applied", and none of them sent the engine token. The token is created on first boot whether or not anyone configures one, and only `/`, `/health` and `/v1/ea/ingest` are open — so both calls answered **401** and the scripts went straight on to killing the processes, on a machine that may be holding open positions. |
 | S-018 | `installer/tools/fetch-vendor.ps1` + `scripts/provision.ps1` | Medium | CONFIRMED | **FIXED (the gap)** `dc071b5` | The Node zip is matched against nodejs.org's `SHASUMS256.txt` **and** a hash pinned in the source, and the build refuses to run unpinned without `-AllowUnpinnedNode`. The Python **.exe** must be Authenticode-signed by the Python Software Foundation. The embeddable Python **zip** — no signature, unpacked on the customer's machine, and it becomes the interpreter every line of the engine runs inside — was checked for being larger than 5 MB, and nothing else. |
 | S-019 | `installer/window/Prerequisites.cs:1685,1691`, `installer/tools/stage.ps1:124`, `scripts/provision.ps1`, `start.ps1`, `start.sh`, `start-termux.sh`, `setup.sh`, `fix-npm.ps1` | Medium | CONFIRMED | **FIXED** `9e0493a` | `backend/src/deps.js` installs the desk's packages with `--ignore-scripts` and argues the case in a 20-line comment. The **other eight** installs of the same `backend/package.json` — including the MSI's first-run setup, which is the path every customer takes — did not pass it, so any of the 89 packages in the resolved tree could run a `preinstall`/`postinstall` script as the trader. |
+| S-020 | `.github/ci-workflow.yml` | Medium | CONFIRMED | **FIXED** `pending` | The CI pipeline declared **no** `permissions:` block, so every job took the repository's default `GITHUB_TOKEN` — read **and** write for a repository created before GitHub changed the default — while running the repository's own test code and three `npm install`s with dependency lifecycle scripts enabled. The sibling workflow `installer/ci/build-msi.yml` already declares `contents: read`. |
 
 ### Evidence
 
@@ -978,3 +979,41 @@ unchanged: `powershell-syntax` 48/48, `shell-syntax` 33/33,
 `demo-not-shipped` 9/9, `update-and-stop-faults` 0 failed of 40,
 `engine-start` 21/21, `msi-build-python` 15/15, `endpoints` all passed;
 `installer-prereqs` 263/264, identical on the control.
+
+
+## S-020 — the pipeline that runs on every push took the default token
+
+Two workflows are parked in this repository (neither is under
+`.github/workflows/`, because the pushing credential has no `workflows`
+permission — the READMEs beside them explain it and the owner installs
+them by hand):
+
+| File | `permissions` before | npm installs | Runs on |
+|---|---|---|---|
+| `installer/ci/build-msi.yml` | `contents: read` | — | push to installer paths, manual |
+| `.github/ci-workflow.yml` | **none** | three, scripts enabled | **every push, every pull request** |
+
+With no block the job inherits the repository default. The jobs need to
+read a checkout and nothing else: they publish nothing and comment on
+nothing. What they *do* is execute the repository's test suites and
+whatever npm resolves for `package.json`, `backend/package.json` and
+`store/keyserver/package.json` — with `GITHUB_TOKEN` in the
+environment. A token that cannot write is the difference between a bad
+dependency spoiling a run and a bad dependency pushing a commit.
+
+**Fixed:** top-level `permissions: contents: read`, and
+`--ignore-scripts` on all three installs (S-019's reasoning: none of
+these manifests has a dependency with a build step). Parsed back with a
+YAML loader to confirm both files now resolve to
+`{'contents': 'read'}` rather than merely containing the text.
+
+**Not in scope, noted:** neither workflow pins its actions to a commit
+SHA (`actions/checkout@v4`, not `@<sha>`). That is a real supply-chain
+consideration and a deliberate trade against unreadable diffs on every
+bump; it is the owner's call, and it is recorded here rather than
+changed.
+
+Regression: `tests/audit-ci-workflow.test.cjs`, 19 checks,
+**15/19 on the pre-fix tree and 19/19 after**. The honest-path checks
+(both workflows still check out, still run steps, and the CI file still
+has its four jobs, its installs and its suites) pass both ways.

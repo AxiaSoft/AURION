@@ -6,6 +6,19 @@ on:
   pull_request:
   workflow_dispatch:
 
+# Least privilege, as installer/ci/build-msi.yml already does.
+#
+# With no permissions block the jobs get whatever the repository's default
+# is, which for a repository created before 2023 is read AND write on
+# contents, packages, issues and more. These jobs only ever need to read
+# the checkout - they build nothing that is published and comment on
+# nothing - and they run the repository's own test code plus whatever npm
+# resolves, with GITHUB_TOKEN in the environment. A token that cannot
+# write is the difference between a bad dependency spoiling a run and a
+# bad dependency pushing a commit.
+permissions:
+  contents: read
+
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
@@ -27,8 +40,11 @@ jobs:
 
       - name: Install desk dependencies
         run: |
-          npm install --no-audit --no-fund
-          npm --prefix backend install --no-audit --no-fund
+          # --ignore-scripts: see backend/src/deps.js. Neither manifest has a
+          # dependency with a build step, and a lifecycle script here would
+          # run on a runner that holds GITHUB_TOKEN.
+          npm install --no-audit --no-fund --ignore-scripts
+          npm --prefix backend install --no-audit --no-fund --ignore-scripts
 
       # Syntax check, chart/theme/strategy unit tests, the static "did a
       # refactor delete a view / call something that does not exist" guards,
@@ -109,7 +125,7 @@ jobs:
       - name: Install
         run: |
           pip install -r engine/requirements.txt
-          npm --prefix store/keyserver install --no-audit --no-fund
+          npm --prefix store/keyserver install --no-audit --no-fund --ignore-scripts
 
       - name: Tests
         working-directory: store/keyserver
