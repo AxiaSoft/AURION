@@ -538,6 +538,37 @@ cannot satisfy this file by breaking the hardware the split protects.
 
 ---
 
+## Recon — the WebView2 message dispatch (closed, no finding)
+
+`AppWindow.cs:1598` `WebMessageReceived` dispatches on **substrings of the raw
+JSON**, and its own comments show the author knew that was sharp: two of them
+explain that `"shutdown"` is a substring of `"ask-shutdown-shown"`, so the
+acknowledgements have to be tested first or they would quit the application.
+
+The question this pass asked is the one those comments do not: the `news`
+message carries `body`, which embeds an economic release title, and those
+titles come off a **remote third-party feed** — `news_feed.py:37`,
+`https://nfs.faireconomy.media/ff_calendar_thisweek.json` — by way of
+`/api/news`, `calendar.js:994`. A headline containing the quoted word
+`"shutdown"` is not hypothetical; a US government shutdown produces exactly
+that. If it matched, feed text would terminate the desk.
+
+It does not. `JSON.stringify` escapes the inner quotes, so the posted string
+contains `\"shutdown\"` — backslash, quote, `shutdown`, backslash, quote —
+and the C# test `raw.Contains("\"shutdown\"")` needs a quote *immediately*
+after the final `n`, which is a backslash. Checked against the real strings,
+in dispatch order: the headline above matches only `"news"`, which is the
+correct branch.
+
+Not a finding, but the reason is worth writing down, because it is nowhere in
+the file: what holds this up is **not** the ordering the comments describe —
+it is that every poster serialises with `JSON.stringify`. All three
+(`app.js:3125`, `app.js:3546`, `app.js:3846`, `calendar.js:994`) do. A future
+caller that hand-builds a message string, or posts one field unescaped, would
+hand remote headline text a route to `Close()`. The ordering comments would
+still read as if the problem were handled.
+
+---
 ## S-011 — the second factor could be guessed
 
 The TOTP implementation itself is fine: AES-256-GCM around the stored
