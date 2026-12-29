@@ -4,7 +4,7 @@ cd /d "%~dp0.."
 
 REM Flush settings before anything is stopped, so a restart never loses
 REM dashboard changes (engine writes config + runtime-state + settings-backup).
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$p=18765; $f=Join-Path '%~dp0..' 'data\engine-port.txt'; try { if(Test-Path $f){ $v=[int]((Get-Content $f -Raw).Trim()); if($v -gt 0){$p=$v} } } catch {}; foreach($u in ('http://127.0.0.1:' + $p + '/v1/persist'),('http://127.0.0.1:' + $p + '/v1/shutdown')){ try { Invoke-WebRequest -UseBasicParsing -Method POST $u -TimeoutSec 5 | Out-Null } catch {} }" >nul 2>nul
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$p=18765; $f=Join-Path '%~dp0..' 'data\engine-port.txt'; try { if(Test-Path $f){ $v=[int]((Get-Content $f -Raw).Trim()); if($v -gt 0){$p=$v} } } catch {}; $h=@{}; $tf=Join-Path '%~dp0..' 'data\engine.token'; try { if(Test-Path $tf){ $t=((Get-Content $tf -Raw).Trim()); if($t){ $h=@{'x-aurion-token'=$t} } } } catch {}; foreach($u in ('http://127.0.0.1:' + $p + '/v1/persist'),('http://127.0.0.1:' + $p + '/v1/shutdown')){ try { Invoke-WebRequest -UseBasicParsing -Method POST $u -Headers $h -TimeoutSec 5 | Out-Null } catch {} }" >nul 2>nul
 
 timeout /t 2 /nobreak >nul
 

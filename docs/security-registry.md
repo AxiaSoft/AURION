@@ -78,6 +78,7 @@ the smallest thing here.
 | S-014 | `README.md:54` + `engine/aurion/strategy/loader.py:116` | Medium | DEMONSTRATED | **FIXED (the claim)** `a0f634c` | The README advertised "a sandboxed loader". `validate_source` is an AST denylist and three one-line bypasses were demonstrated executing code on import. The product's own roadmap already said sandboxing was unbuilt (F-232/F-233/F-173). The false assurance is the risk: it invites a trader to run a strategy a stranger sent them. |
 | S-015 | `scripts/set-endpoints.mjs` + `engine/aurion/telegram/relay.py:49` | High | CONFIRMED | **FIXED (the gap)** `f28c0a3` | The fleet ships **one** bot token to every customer (`stage.ps1` copies `config/telegram.token` into each package, deliberately). `telegram-relay.js` exists to make that safe and is finished and tested — but `telegram.relay_url` was set by **no** config, installer, launcher or provisioning script, so `tgrelay.enabled()` was always false in a shipped install and every desk polled the one bot directly. |
 | S-016 | `engine/aurion/strategy/loader.py` (`load_path`, `build`, `forget`) + `engine/aurion/runtime/trader.py:5609` | Medium | DEMONSTRATED | **FIXED** `f8b33b3` | Three desk endpoints chose which file the importer opened, with no check of **where** it was. `POST /v1/strategy/toggle` joined the request's `name` onto the strategies folder — an absolute name is adopted whole by `Path` join and `../` walks out — and imported the result, which runs it. `POST /v1/strategy/apply` and the backtester pass the request's own `{"path": ...}` into `build()`, which honours it verbatim. `POST /v1/strategy/delete` joined the same `name` in `forget()` and **unlinked** it: arbitrary `.py` deletion. |
+| S-017 | `scripts/relaunch-aurion.{cmd,sh}`, `scripts/restart-aurion.{cmd,sh}`, `scripts/update-installed-desk.ps1` | Low | DEMONSTRATED | **FIXED** `pending` | Every one of these POSTs `/v1/persist` then `/v1/shutdown` "so a restart never loses what the trader applied", and none of them sent the engine token. The token is created on first boot whether or not anyone configures one, and only `/`, `/health` and `/v1/ea/ingest` are open — so both calls answered **401** and the scripts went straight on to killing the processes, on a machine that may be holding open positions. |
 
 ### Evidence
 
@@ -828,3 +829,40 @@ explicit in-folder path still wins, a real delete still removes both
 copies), so the containment cannot pass by breaking the feature.
 Full engine run unchanged against the pre-fix control: **132 vs 132**
 `FAILED`/`ERROR` lines, zero diff.
+
+
+## S-017 — the save-before-restart step was answering 401
+
+Measured against the real application (`fastapi.testclient` over
+`aurion.api.server:app`, no stubs):
+
+```
+/v1/persist    no token -> 401 {"ok":false,"error":"unauthorized", ...}
+/v1/shutdown   no token -> 401
+/v1/persist  with token -> 200
+```
+
+The token is not optional and not opt-in: `localauth.token()` generates
+and persists one on first use, so **every** install has auth on. Each of
+the five scripts carefully reads `data\engine-port.txt` so it talks to
+the port the engine really took — and then sends no credential at all,
+so the request it worked that hard to address was refused. The failure
+is silent by construction (`catch {}` / `|| true`), which is why it
+survived: the next lines kill the ports, and the only symptom is
+settings that quietly revert after a restart.
+
+This is **not** an exposure — it is the mirror image of S-010 and S-015,
+the recurring defect in this repo: a control that works, and a caller
+that was never told about it.
+
+**Fixed** by reading `data/engine.token` next to the port file and
+presenting it as `x-aurion-token`, in all five scripts, still
+best-effort (absent token ⇒ no header, same as before).
+
+Regression: `tests/audit-launcher-token.test.cjs`, 25 checks,
+**15/25 on the pre-fix tree and 25/25 after**. The ten honest-path
+checks (the persist call, the shutdown call and the recorded-port read,
+per file) pass both ways, so a "fix" that deleted the calls could not
+pass. Existing suites unchanged: `powershell-syntax` 48/48,
+`shell-syntax` 33/33, `update-relaunch` 33/33,
+`update-recovery-and-relaunch` 26/26.
