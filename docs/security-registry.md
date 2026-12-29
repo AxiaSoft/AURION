@@ -84,6 +84,7 @@ the smallest thing here.
 | S-020 | `.github/ci-workflow.yml` | Medium | CONFIRMED | **FIXED** `f3715c1` | The CI pipeline declared **no** `permissions:` block, so every job took the repository's default `GITHUB_TOKEN` — read **and** write for a repository created before GitHub changed the default — while running the repository's own test code and three `npm install`s with dependency lifecycle scripts enabled. The sibling workflow `installer/ci/build-msi.yml` already declares `contents: read`. |
 | S-021 | `scripts/capture-demo-fixtures.mjs` → `apps/web/demo/fixtures.js` | Medium | CONFIRMED (not leaked) | **FIXED** `4a9d4a1` | The GitHub Pages demo is a committed dump of **23 authenticated endpoints** taken from whatever desk the operator runs the tool against, written unexamined. The set includes `/api/users` (gmail, phone, timezone), `/api/access` (usernames + IPs), `/api/license` (the identity a licence was issued to) and `/api/host-logs`. The file in the repository today is clean — because it was captured on an empty dev desk, not because anything checked. |
 | S-022 | `installer/shell/shared/Msi.cs:62` | Medium | DEMONSTRATED (mechanism) | **FIXED** `dc6ded5` | Both installers ran `msiexec.exe` as a **bare file name** with `UseShellExecute = false`. CreateProcess then searches the calling executable's directory and the current directory before System32 — for `AURION-Setup.exe` both are the folder the customer downloaded it into. An `msiexec.exe` planted beside the setup is run by the signed installer the user double-clicked. The only unqualified launch in the installer tree. |
+| S-023 | `scripts/fix-numpy.ps1:251` | Medium | CONFIRMED | **FIXED** `f555cd9` | The repair script downloaded `get-pip.py` from `bootstrap.pypa.io` and executed it, unverified, as the second thing it tried — remote code run as the trader. It now prefers the `pip-*.whl` that `fetch-vendor.ps1` already bundles; the download survives as a last resort that announces itself, prints and logs the SHA-256 of what arrived, and accepts `-GetPipSha256`. Not pinned by default: the URL is a rolling file. |
 
 ### Evidence
 
@@ -516,6 +517,43 @@ opt-in, reported in the update result, and deliberately **not** an automatic
 retry on failure: a fallback that fires whenever the wheel install fails is
 no boundary, because withdrawing the wheels is within reach of whoever
 compromised the package.
+
+**Reopened and finished in `f555cd9`.** Closing this on `deps.js` alone was
+the repository's own recurring defect — the hardened caller is usually the
+rare one. Searching for the *operation* instead of the file found five more
+installs of the engine's requirements with no flag, all on a customer's or a
+build machine:
+
+| Where | Why it matters |
+|---|---|
+| `scripts/start.ps1` | the launcher. Its **numpy line already had the flag** and the requirements line directly below it did not — asymmetry inside one file. MetaTrader5 on the next line too. |
+| `scripts/fix-numpy.ps1` | the worst of them: it accepts `-IndexUrl` / `AURION_PIP_INDEX_URL`, so the index is not necessarily PyPI. |
+| `scripts/provision.ps1` | both branches. |
+| `installer/tools/prepare-runtime.ps1` | both offline calls — a build machine should fail closed. |
+
+The harness now enumerates call sites by searching every
+`.ps1/.cs/.js/.sh/.cmd` for the operation rather than reading a hard-coded
+file list; the list is exactly what let these hide. It needed a
+false-positive pass of its own first — the pattern matched an
+`Invoke-Python -What` label, an `Assert-Ok` message, an `echo`, and a regex
+literal inside a test, none of which are calls.
+
+**Deliberate exception, recorded not overlooked:** `scripts/start.sh`,
+`setup.sh` and `start-termux.sh` still permit source archives. Termux on
+Android, musl and 32-bit ARM have no wheels for this stack, so the flag
+would turn a slow install into an impossible one on the machines those
+scripts exist for, and they are not the shipped installer path.
+
+**A test pinned the argv and had to be widened.**
+`tests/installer-prereqs.test.js` asserted the exact
+`"-m", "pip", "install", "-r", $Requirements` string and failed on the
+change. A test that pins an argument list forbids adding a security flag to
+it; both assertions now match the operation with a gap, and assert the flag
+separately. 263/264 again, the one failure being the port-8080 message that
+fails identically on the control.
+
+Evidence after the sweep: **13/15 on the control, 15/15 after** — the control
+names all six sites.
 
 **Still open for the owner, and not closed by this:** exact pins plus
 `--require-hashes` per platform. `--only-binary` stops `setup.py` running; it
