@@ -83,6 +83,7 @@ the smallest thing here.
 | S-019 | `installer/window/Prerequisites.cs:1685,1691`, `installer/tools/stage.ps1:124`, `scripts/provision.ps1`, `start.ps1`, `start.sh`, `start-termux.sh`, `setup.sh`, `fix-npm.ps1` | Medium | CONFIRMED | **FIXED** `9e0493a` | `backend/src/deps.js` installs the desk's packages with `--ignore-scripts` and argues the case in a 20-line comment. The **other eight** installs of the same `backend/package.json` — including the MSI's first-run setup, which is the path every customer takes — did not pass it, so any of the 89 packages in the resolved tree could run a `preinstall`/`postinstall` script as the trader. |
 | S-020 | `.github/ci-workflow.yml` | Medium | CONFIRMED | **FIXED** `f3715c1` | The CI pipeline declared **no** `permissions:` block, so every job took the repository's default `GITHUB_TOKEN` — read **and** write for a repository created before GitHub changed the default — while running the repository's own test code and three `npm install`s with dependency lifecycle scripts enabled. The sibling workflow `installer/ci/build-msi.yml` already declares `contents: read`. |
 | S-021 | `scripts/capture-demo-fixtures.mjs` → `apps/web/demo/fixtures.js` | Medium | CONFIRMED (not leaked) | **FIXED** `4a9d4a1` | The GitHub Pages demo is a committed dump of **23 authenticated endpoints** taken from whatever desk the operator runs the tool against, written unexamined. The set includes `/api/users` (gmail, phone, timezone), `/api/access` (usernames + IPs), `/api/license` (the identity a licence was issued to) and `/api/host-logs`. The file in the repository today is clean — because it was captured on an empty dev desk, not because anything checked. |
+| S-022 | `installer/shell/shared/Msi.cs:62` | Medium | DEMONSTRATED (mechanism) | **FIXED** `dc6ded5` | Both installers ran `msiexec.exe` as a **bare file name** with `UseShellExecute = false`. CreateProcess then searches the calling executable's directory and the current directory before System32 — for `AURION-Setup.exe` both are the folder the customer downloaded it into. An `msiexec.exe` planted beside the setup is run by the signed installer the user double-clicked. The only unqualified launch in the installer tree. |
 
 ### Evidence
 
@@ -567,6 +568,63 @@ it is that every poster serialises with `JSON.stringify`. All three
 caller that hand-builds a message string, or posts one field unescaped, would
 hand remote headline text a route to `Close()`. The ordering comments would
 still read as if the problem were handled.
+
+---
+## S-022 — the installer's one unqualified launch
+
+`Msi.cs` builds a `ProcessStartInfo` with `FileName = "msiexec.exe"` and
+`UseShellExecute = false`. .NET hands that to CreateProcess as a command line
+with **no application name**, and CreateProcess then searches, in order: the
+directory of the calling executable, **the current directory**, the system
+directory, the Windows directory, then `PATH`.
+
+The first two are the interesting ones. `AURION-Setup.exe` is a standalone
+wizard a customer downloads and runs — so both its own directory and its
+working directory are typically `Downloads`. Anything that can drop a file
+called `msiexec.exe` there gets that file executed by the signed installer
+the user deliberately double-clicked. The usual deliveries are a zip
+containing setup and the plant side by side, or simply a second download into
+a folder that already holds one. The user does nothing unusual; the trust
+they extend is to AURION's installer, and it is AURION's installer that
+spends it.
+
+It is the **only** unqualified launch in the installer tree. Every other
+`ProcessStartInfo` — `uninstall/Program.cs`, `AppWindow.cs` ×2,
+`Prerequisites.cs` — builds its `FileName` with `Path.Combine`.
+
+**Fix.** `GetFolderPath(SpecialFolder.System)`, which is not user-writable,
+then `%SystemRoot%\System32` as a second absolute attempt, `File.Exists` on
+each so an absolute path that is not there does not turn into a failed
+install. The bare name survives only as the last fallback, after both, since
+a machine where those calls return nothing should still install rather than
+crash. `WorkingDirectory` is set to the system directory too, so nothing
+msiexec itself starts inherits the download folder.
+
+**Evidence.** There is no dotnet and no Windows in this sandbox, so the C#
+cannot be run. Two things stand in for it, and neither is a grep for the fix:
+
+1. the search-order claim is demonstrated for real, in the one language
+   available — a child launched by bare name with a planted copy earlier in
+   the search runs the plant; the same child launched by absolute path runs
+   the real one with the plant still sitting there. The mechanism is the
+   finding, and the OS it is shown on is not;
+2. the C# side **enumerates** every `ProcessStartInfo` in the installer tree
+   and requires that none launches by bare name, rather than checking the one
+   call this commit changed. A hard-coded file list is how the next
+   unqualified launch gets in.
+
+`tests/audit-msiexec-path.test.cjs` (`npm run test:msiexec`): **9/14 on the
+control, 14/14 after.**
+
+**The enumeration needed a false-positive pass before it was worth
+anything.** Its first version read the nearest `var <name> =` and flagged
+`Prerequisites.cs` twice over
+`known.Length > 0 ? known : FindNode(installDir)`. That is not the
+declaration — `exe` there is a *parameter* of `RunAsync`, and the regex had
+matched an unrelated line. Both routes are absolute in fact, which the test
+now asserts directly: `FindNode` returns `Path.Combine` results or the empty
+string, never a bare name. Loosening the pattern until it went green would
+have thrown the check away.
 
 ---
 ## S-011 — the second factor could be guessed
