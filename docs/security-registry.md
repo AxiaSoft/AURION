@@ -79,6 +79,7 @@ the smallest thing here.
 | S-015 | `scripts/set-endpoints.mjs` + `engine/aurion/telegram/relay.py:49` | High | CONFIRMED | **FIXED (the gap)** `f28c0a3` | The fleet ships **one** bot token to every customer (`stage.ps1` copies `config/telegram.token` into each package, deliberately). `telegram-relay.js` exists to make that safe and is finished and tested — but `telegram.relay_url` was set by **no** config, installer, launcher or provisioning script, so `tgrelay.enabled()` was always false in a shipped install and every desk polled the one bot directly. |
 | S-016 | `engine/aurion/strategy/loader.py` (`load_path`, `build`, `forget`) + `engine/aurion/runtime/trader.py:5609` | Medium | DEMONSTRATED | **FIXED** `f8b33b3` | Three desk endpoints chose which file the importer opened, with no check of **where** it was. `POST /v1/strategy/toggle` joined the request's `name` onto the strategies folder — an absolute name is adopted whole by `Path` join and `../` walks out — and imported the result, which runs it. `POST /v1/strategy/apply` and the backtester pass the request's own `{"path": ...}` into `build()`, which honours it verbatim. `POST /v1/strategy/delete` joined the same `name` in `forget()` and **unlinked** it: arbitrary `.py` deletion. |
 | S-017 | `scripts/relaunch-aurion.{cmd,sh}`, `scripts/restart-aurion.{cmd,sh}`, `scripts/update-installed-desk.ps1` | Low | DEMONSTRATED | **FIXED** `7362e9a` | Every one of these POSTs `/v1/persist` then `/v1/shutdown` "so a restart never loses what the trader applied", and none of them sent the engine token. The token is created on first boot whether or not anyone configures one, and only `/`, `/health` and `/v1/ea/ingest` are open — so both calls answered **401** and the scripts went straight on to killing the processes, on a machine that may be holding open positions. |
+| S-018 | `installer/tools/fetch-vendor.ps1` + `scripts/provision.ps1` | Medium | CONFIRMED | **FIXED (the gap)** `pending` | The Node zip is matched against nodejs.org's `SHASUMS256.txt` **and** a hash pinned in the source, and the build refuses to run unpinned without `-AllowUnpinnedNode`. The Python **.exe** must be Authenticode-signed by the Python Software Foundation. The embeddable Python **zip** — no signature, unpacked on the customer's machine, and it becomes the interpreter every line of the engine runs inside — was checked for being larger than 5 MB, and nothing else. |
 
 ### Evidence
 
@@ -866,3 +867,61 @@ per file) pass both ways, so a "fix" that deleted the calls could not
 pass. Existing suites unchanged: `powershell-syntax` 48/48,
 `shell-syntax` 33/33, `update-relaunch` 33/33,
 `update-recovery-and-relaunch` 26/26.
+
+
+## S-018 — the one runtime that was never verified
+
+Everything else in the same two scripts is verified, which is what makes
+this a finding rather than a preference:
+
+| Artefact | Build machine (`fetch-vendor.ps1`) | Customer machine (`provision.ps1`) |
+|---|---|---|
+| `python-3.12.7-amd64.exe` | Authenticode = Python Software Foundation | Authenticode = Python Software Foundation |
+| `node-v20.17.0-win-x64.zip` | vendor `SHASUMS256.txt` **+** pinned hash, build stops unless `-AllowUnpinnedNode` | bundled `SHASUMS256.txt`, or the published one |
+| WebView2 bootstrapper | Authenticode = Microsoft Corporation | — |
+| **`python-3.12.7-embed-amd64.zip`** | **`Length -lt 5MB`** | **`Length -lt 100000`** |
+| `get-pip.py` | `Length -lt 100KB` | same, then **executed by the interpreter** |
+
+`provision.ps1` argued the case for the zip in a comment: it "arrived over
+https, is the size of a Python, and unpacks into an interpreter that
+runs - which Find-Python and the pip step below both do, and would fail
+loudly if it did not." A substituted interpreter also runs. That is the
+same reasoning the Node path in the same repository explicitly rejects —
+"whoever can serve a bad zip can serve a matching checksum for it".
+
+**Fixed, without inventing a value.** Both scripts now carry
+`$PythonZipSha256`, **empty on purpose**, with the identical instruction
+the Node pin already carries: fill it from python.org's published
+checksum for this exact file, read on a machine other than the build
+machine, never copied from this build's own download. On the build
+machine the behaviour mirrors Node exactly — stop, with an explanation
+and an `-AllowUnpinnedPython` opt-out recorded on the command line. On
+the customer's machine it does **not** fail closed: an install that stops
+dead because nobody filled in a hash is worse than the risk it guards
+(the lesson from S-012's fail-closed review). It verifies when a pin is
+present, and writes "was NOT verified against a checksum" into setup.log
+when it is not. The misleading comment is replaced with what is
+actually true.
+
+`get-pip.py` is deliberately **not** pinned, and now says so:
+bootstrap.pypa.io serves an unversioned file, so a pin would break at the
+next upstream rebuild and the "fix" would be to paste in whatever was
+just served. Its SHA-256 is printed at bundle time so two builds can be
+compared. The real control there is that the bundled copy is what ships;
+the network fetch is only a fallback.
+
+**Still open for the owner:** nothing in the tree fills either pin. Until
+`$NodeZipSha256` and `$PythonZipSha256` hold real values, the build must
+be run with `-AllowUnpinnedNode -AllowUnpinnedPython`, which is the
+point — it is now a decision on the command line instead of a silent
+default.
+
+Regression: `tests/audit-vendor-pinning.test.cjs`, 16 checks,
+**5/16 on the pre-fix tree and 16/16 after**. The five that pass both
+ways are the honest-path checks (Node's checksum file, Node's pin and
+opt-out, both Authenticode checks, the downloads themselves, the size
+checks), so the pinning cannot pass by removing what already worked.
+Existing suites unchanged: `powershell-syntax` 48/48, `endpoints`,
+`engine-start` 21/21, `msi-build-python` 15/15, `live-signalling` all ok;
+`installer-prereqs` 263/264 — the one failure is identical on the
+pre-fix control and is about port 8080, not this change.

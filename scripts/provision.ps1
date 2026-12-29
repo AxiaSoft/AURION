@@ -147,6 +147,19 @@ $PythonPublisher = "Python Software Foundation"
 # The PSF's own bootstrap, for a build that did not bundle get-pip.py. It
 # carries pip inside it, so it needs nothing from PyPI to run.
 $GetPipUrl       = "https://bootstrap.pypa.io/get-pip.py"
+
+# The SHA-256 of $PythonZipName, pinned the same way installer\tools\
+# fetch-vendor.ps1 pins Node's: the value has to reach this machine through
+# the source, not over the same connection as the zip. EMPTY ON PURPOSE -
+# fill it from python.org's published checksum for this exact file, read
+# somewhere other than a build machine. While it is empty the install still
+# works and says, in setup.log, that the zip was not verified.
+#
+# Unlike the build script this does NOT refuse to continue when the pin is
+# missing: this runs on a customer's machine, and an install that stops dead
+# because a hash was never filled in is a worse outcome than the one it is
+# guarding against.
+$PythonZipSha256 = ""
 $NodeVersion     = "v20.17.0"
 $NodeZipName     = "node-$NodeVersion-win-x64.zip"
 $NodeZipUrl      = "https://nodejs.org/dist/$NodeVersion/$NodeZipName"
@@ -583,14 +596,24 @@ function Install-PythonFromZip {
     } else {
         # Nothing bundled - a build made with -NoBundle, or an older MSI.
         # The same embeddable build is on python.org, and it is a zip, so
-        # there is no Authenticode signature to check. What can be checked is
-        # that it arrived over https, is the size of a Python, and unpacks
-        # into an interpreter that runs - which Find-Python and the pip step
-        # below both do, and would fail loudly if it did not.
+        # there is no Authenticode signature to check.
+        #
+        # What used to be written here was that https, the file size, and
+        # "it unpacks into an interpreter that runs" were enough. They are
+        # not the same question: a substituted interpreter also runs. The
+        # pinned hash below is the check that distinguishes them, and when
+        # it is empty this says so in setup.log rather than implying the
+        # file was verified.
         $zip = Join-Path $Work $PythonZipName
         Say "downloading the embeddable Python from python.org ..."
         Get-File -Url $PythonZipUrl -Target $zip -Label "Python"
     }
+
+    # Both paths: a zip that came out of the MSI gets the same check as one
+    # that came off the network. The bundled copy is never deleted - it lives
+    # in the installation, and removing it turns a verification failure into
+    # an install that needs repairing.
+    Assert-PinnedHash -Path $zip -Expected $PythonZipSha256 -Name $PythonZipName
 
     if (Test-Path -LiteralPath $target) { Remove-Item -LiteralPath $target -Recurse -Force }
     New-Item -ItemType Directory -Path $target -Force | Out-Null
@@ -893,6 +916,33 @@ function Assert-LocalChecksum {
         throw "The bundled $Name does not match its checksum. It was not used."
     }
     Say "$Name checksum verified against the bundled list"
+}
+
+<#
+    The embeddable Python zip, against the hash pinned in this script.
+
+    There is no Authenticode signature on a zip and python.org publishes no
+    checksum FILE next to it, so this is the only check available that does
+    not come down the same wire as the download. Silent when nothing is
+    pinned - see $PythonZipSha256.
+#>
+function Assert-PinnedHash {
+    param([string] $Path, [string] $Expected, [string] $Name, [switch] $Delete)
+
+    if (-not $Expected) {
+        Say "$Name was NOT verified against a checksum (no hash is pinned in this script)"
+        return
+    }
+    $want = $Expected.Trim().ToUpperInvariant()
+    $have = (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash
+    if ($have -ne $want) {
+        if ($Delete) { Remove-Item -LiteralPath $Path -Force -ErrorAction SilentlyContinue }
+        throw ("$Name does not match the SHA-256 pinned for it.`n" +
+               "  pinned:   $want`n" +
+               "  this file: $have`n" +
+               "  It was not used.")
+    }
+    Say "$Name checksum verified against the pinned value"
 }
 
 function Assert-PublishedChecksum {

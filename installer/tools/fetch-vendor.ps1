@@ -76,7 +76,12 @@ param(
     # connection, as the thing it vouches for - was the silent default, and
     # a warning in a few hundred lines of build output is not a decision
     # anybody makes. Now it is one, and it is recorded in the command line.
-    [switch] $AllowUnpinnedNode
+    [switch] $AllowUnpinnedNode,
+    # The same decision for the embeddable Python zip, which until now was
+    # checked only for being larger than 5 MB. It is unpacked and RUN on the
+    # customer's machine; the .exe beside it has its Authenticode signature
+    # verified, and the zip - which carries none - had nothing at all.
+    [switch] $AllowUnpinnedPython
 )
 
 Set-StrictMode -Version Latest
@@ -117,6 +122,14 @@ $PythonZipUrl  = "https://www.python.org/ftp/python/$PythonVersion/$PythonZipNam
 # its own copy of pip inside it, so this works with no network.
 $GetPipName = "get-pip.py"
 $GetPipUrl  = "https://bootstrap.pypa.io/get-pip.py"
+
+# EMPTY ON PURPOSE, exactly as $NodeZipSha256 below, and filled in the same
+# way: from python.org's published checksum for this exact file, read on a
+# machine other than the build machine, never copied from this build's own
+# download. python.org publishes the SHA-256 for every Windows file on the
+# release page for $PythonVersion, and ships a sigstore bundle beside it.
+# While it is empty the build stops unless -AllowUnpinnedPython is passed.
+$PythonZipSha256 = ""
 
 $NodeVersion = "v20.17.0"
 $NodeZipName = "node-$NodeVersion-win-x64.zip"
@@ -228,11 +241,59 @@ if ((Get-Item -LiteralPath $zip).Length -lt 5MB) {
     throw "$PythonZipName is too small to be the embeddable Python. It was deleted, not bundled."
 }
 
+# Size was the ONLY check this file ever had, and it is the file that becomes
+# the interpreter every line of the engine runs inside. The .exe above is
+# refused unless Authenticode says Python Software Foundation signed it; a zip
+# carries no signature, so the pinned hash is the equivalent - and the whole
+# point of pinning is that the value travelled here through git, not over the
+# same connection as the download.
+$pyActual = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash
+if ($PythonZipSha256) {
+    $pyPin = $PythonZipSha256.Trim().ToUpperInvariant()
+    if ($pyActual -ne $pyPin) {
+        Remove-Item -LiteralPath $zip -Force -ErrorAction SilentlyContinue
+        throw ("$PythonZipName does not match the hash pinned in this script.`n" +
+               "  pinned:   $pyPin`n" +
+               "  download: $pyActual`n" +
+               "  The download was deleted. Either python.org served something else, " +
+               "or `$PythonZipSha256 is stale after a version bump.")
+    }
+    Say "matches the hash pinned in this script"
+} elseif ($AllowUnpinnedPython) {
+    Write-Warning ("`$PythonZipSha256 is not set and -AllowUnpinnedPython was passed, so " +
+          "$PythonZipName is verified by its size and nothing else. Its SHA-256 is " +
+          "$pyActual - do not paste that into the script from here; read it from " +
+          "python.org on another machine.")
+} else {
+    Remove-Item -LiteralPath $zip -Force -ErrorAction SilentlyContinue
+    throw ("`$PythonZipSha256 is empty, so there is nothing to verify $PythonZipName " +
+           "against except its size - and this zip becomes the interpreter the engine " +
+           "runs inside on every customer machine.`n" +
+           "  Fix it: read the SHA-256 python.org publishes for $PythonZipName on the " +
+           "release page for $PythonVersion, from a machine other than this one, and " +
+           "paste it into `$PythonZipSha256 near the top of this script.`n" +
+           "  Or, to build anyway and accept that: re-run with -AllowUnpinnedPython.`n" +
+           "  The download was deleted.")
+}
+
 $getPip = Get-Vendor -Url $GetPipUrl -Name $GetPipName
 if ((Get-Item -LiteralPath $getPip).Length -lt 100KB) {
     Remove-Item -LiteralPath $getPip -Force -ErrorAction SilentlyContinue
     throw "$GetPipName is too small to contain pip. It was deleted, not bundled."
 }
+
+# Deliberately NOT pinned, and said out loud rather than left to be assumed.
+#
+# get-pip.py is not versioned: bootstrap.pypa.io serves whatever is current,
+# so a pinned hash here would fail the next time upstream rebuilds it and the
+# fix would be to paste in whatever was just served - which verifies nothing.
+# What makes this defensible is that the file is bundled HERE, once, by a
+# person running this script, and then reviewed and shipped; the customer's
+# machine runs the bundled copy and only falls back to the network when the
+# bundle is missing. Its hash is printed so a build can be compared against
+# another build, or against pypa's published value.
+Say ("$GetPipName sha256: " + (Get-FileHash -LiteralPath $getPip -Algorithm SHA256).Hash)
+Say "  (not pinned: bootstrap.pypa.io serves an unversioned file - see the comment in this script)"
 
 # ---------------------------------------------------------------------------
 # Node
