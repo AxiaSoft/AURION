@@ -121,7 +121,11 @@ if ($SkipNpm) {
     $previousEap = $ErrorActionPreference
     $ErrorActionPreference = "Continue"
     try {
-        & npm ci --omit=dev --no-audit --no-fund 2>&1 | ForEach-Object { Write-Verbose "$_" }
+        # --ignore-scripts: the staged node_modules is what ships, so a
+        # lifecycle script here runs on the build machine AND decides what
+        # goes in the package. backend/src/deps.js makes the same call for
+        # the same six pure-JavaScript dependencies.
+        & npm ci --omit=dev --no-audit --no-fund --ignore-scripts 2>&1 | ForEach-Object { Write-Verbose "$_" }
         if ($LASTEXITCODE -ne 0) {
             throw "npm ci failed with exit code $LASTEXITCODE. Run it by hand in $((Get-Location).Path) to see why."
         }

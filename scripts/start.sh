@@ -23,7 +23,8 @@ if [[ "$(uname -s)" == "MINGW"* || "$(uname -s)" == "CYGWIN"* || "$(uname -s)" =
   python3 -m pip install -q "MetaTrader5>=5.0.4874" || true
 fi
 
-( cd backend && npm install --omit=dev )
+# --ignore-scripts: see backend/src/deps.js.
+( cd backend && npm install --omit=dev --ignore-scripts )
 
 echo "[aurion] starting engine on :${ENGINE_PORT}"
 python3 engine/main.py --host 127.0.0.1 --port "$ENGINE_PORT" >"$ENGINE_LOG" 2>&1 &

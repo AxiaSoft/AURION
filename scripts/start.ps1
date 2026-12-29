@@ -112,7 +112,9 @@ Assert-Ok "Python stack import failed"
 if (-not (Test-Path (Join-Path $Root "backend\node_modules\express"))) {
   Write-Host "AURION: installing desk packages..."
   Push-Location (Join-Path $Root "backend")
-  npm install --no-audit --no-fund --no-optional --omit=dev
+  # --ignore-scripts: see backend/src/deps.js. Six pure-JavaScript
+  # dependencies pinned exactly, so no build step is lost.
+  npm install --no-audit --no-fund --no-optional --omit=dev --ignore-scripts
   $npmOk = $LASTEXITCODE
   Pop-Location
   if ($npmOk -ne 0) {

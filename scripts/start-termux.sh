@@ -318,12 +318,12 @@ if [ "$REINSTALL" -eq 1 ] || [ "$want" != "$have" ] || [ ! -x "$VENV/bin/python"
   # ordinary install; when the repository is on shared storage it is
   # the parent directory, which node searches anyway.
   if [ "$NPM_PREFIX" = "$ROOT/backend" ]; then
-    ( cd backend && npm install --omit=dev --no-audit --no-fund )
+    ( cd backend && npm install --omit=dev --no-audit --no-fund --ignore-scripts )
   else
     say "npm: installing into $NPM_PREFIX (shared storage cannot hold node_modules)"
     cp backend/package.json "$NPM_PREFIX/package.json"
     [ -f backend/package-lock.json ] && cp backend/package-lock.json "$NPM_PREFIX/package-lock.json"
-    ( cd "$NPM_PREFIX" && npm install --omit=dev --no-audit --no-fund )
+    ( cd "$NPM_PREFIX" && npm install --omit=dev --no-audit --no-fund --ignore-scripts )
   fi
 
   printf '%s' "$want" > "$STAMP"

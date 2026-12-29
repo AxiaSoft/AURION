@@ -1169,9 +1169,9 @@ if ($node) {
         # of a failure ends up in setup.log instead of nowhere.
         $cli = Join-Path (Split-Path -Parent $node) "node_modules\npm\bin\npm-cli.js"
         $npm = if (Test-Path -LiteralPath $cli) {
-            Invoke-Program -Program $node -Arguments @($cli, "install", "--omit=dev", "--no-audit", "--no-fund") -WorkingDirectory $backend
+            Invoke-Program -Program $node -Arguments @($cli, "install", "--omit=dev", "--no-audit", "--no-fund", "--ignore-scripts") -WorkingDirectory $backend
         } else {
-            Invoke-Program -Program "cmd.exe" -Arguments @("/c", "npm", "install", "--omit=dev", "--no-audit", "--no-fund") -WorkingDirectory $backend
+            Invoke-Program -Program "cmd.exe" -Arguments @("/c", "npm", "install", "--omit=dev", "--no-audit", "--no-fund", "--ignore-scripts") -WorkingDirectory $backend
         }
 
         if ($npm.ExitCode -ne 0) {

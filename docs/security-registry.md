@@ -80,6 +80,7 @@ the smallest thing here.
 | S-016 | `engine/aurion/strategy/loader.py` (`load_path`, `build`, `forget`) + `engine/aurion/runtime/trader.py:5609` | Medium | DEMONSTRATED | **FIXED** `f8b33b3` | Three desk endpoints chose which file the importer opened, with no check of **where** it was. `POST /v1/strategy/toggle` joined the request's `name` onto the strategies folder — an absolute name is adopted whole by `Path` join and `../` walks out — and imported the result, which runs it. `POST /v1/strategy/apply` and the backtester pass the request's own `{"path": ...}` into `build()`, which honours it verbatim. `POST /v1/strategy/delete` joined the same `name` in `forget()` and **unlinked** it: arbitrary `.py` deletion. |
 | S-017 | `scripts/relaunch-aurion.{cmd,sh}`, `scripts/restart-aurion.{cmd,sh}`, `scripts/update-installed-desk.ps1` | Low | DEMONSTRATED | **FIXED** `7362e9a` | Every one of these POSTs `/v1/persist` then `/v1/shutdown` "so a restart never loses what the trader applied", and none of them sent the engine token. The token is created on first boot whether or not anyone configures one, and only `/`, `/health` and `/v1/ea/ingest` are open — so both calls answered **401** and the scripts went straight on to killing the processes, on a machine that may be holding open positions. |
 | S-018 | `installer/tools/fetch-vendor.ps1` + `scripts/provision.ps1` | Medium | CONFIRMED | **FIXED (the gap)** `dc071b5` | The Node zip is matched against nodejs.org's `SHASUMS256.txt` **and** a hash pinned in the source, and the build refuses to run unpinned without `-AllowUnpinnedNode`. The Python **.exe** must be Authenticode-signed by the Python Software Foundation. The embeddable Python **zip** — no signature, unpacked on the customer's machine, and it becomes the interpreter every line of the engine runs inside — was checked for being larger than 5 MB, and nothing else. |
+| S-019 | `installer/window/Prerequisites.cs:1685,1691`, `installer/tools/stage.ps1:124`, `scripts/provision.ps1`, `start.ps1`, `start.sh`, `start-termux.sh`, `setup.sh`, `fix-npm.ps1` | Medium | CONFIRMED | **FIXED** `pending` | `backend/src/deps.js` installs the desk's packages with `--ignore-scripts` and argues the case in a 20-line comment. The **other eight** installs of the same `backend/package.json` — including the MSI's first-run setup, which is the path every customer takes — did not pass it, so any of the 89 packages in the resolved tree could run a `preinstall`/`postinstall` script as the trader. |
 
 ### Evidence
 
@@ -925,3 +926,55 @@ Existing suites unchanged: `powershell-syntax` 48/48, `endpoints`,
 `engine-start` 21/21, `msi-build-python` 15/15, `live-signalling` all ok;
 `installer-prereqs` 263/264 — the one failure is identical on the
 pre-fix control and is about port 8080, not this change.
+
+
+## S-019 — the armoured install was the one nobody takes
+
+`backend/src/deps.js:227` is explicit:
+
+> `--ignore-scripts` ... defends against the case those fixes do not
+> touch - a dependency on the registry being compromised upstream -
+> where a preinstall or postinstall script would otherwise run as the
+> trader ... Nothing legitimate is lost: all six dependencies are pure
+> JavaScript and pinned to exact versions, so none of them has a build
+> step to skip.
+
+That reasoning is about `backend/package.json`, not about the update
+channel. Every other caller installs the same manifest:
+
+| Where | What it is | Flag before |
+|---|---|---|
+| `installer/window/Prerequisites.cs` (×2) | the MSI's first-run setup — **every customer** | no |
+| `installer/tools/stage.ps1` | `npm ci` on the build machine; the staged `node_modules` is what ships | no |
+| `scripts/provision.ps1` (×2) | the scripted install | no |
+| `scripts/start.ps1`, `start.sh`, `start-termux.sh` | launchers, which install when packages are missing | no |
+| `scripts/setup.sh`, `fix-npm.ps1` | developer setup and the npm repair tool | no |
+| `backend/src/deps.js` | the update-driven install | **yes** |
+
+Six dependencies are pinned exactly, but `backend/package-lock.json`
+resolves to **89** packages: the lifecycle scripts that matter belong to
+the 83 nobody pinned by hand. The build-machine case is the sharpest of
+them — a script there runs during `npm ci` **and** decides what goes into
+the package every customer then installs.
+
+**Fixed** by passing `--ignore-scripts` at all eight sites, each
+pointing at the reasoning in `deps.js` rather than restating it. Nothing
+else changed: the installs stay `--omit=dev`, the build machine still
+uses `npm ci`, and the lockfile still governs.
+
+**Relation to S-010.** S-010 is the *pip* half of the same question
+(`engine/requirements.txt` is installed with no `--require-hashes` and
+version ranges) and stays OPEN as the owner's decision. This row is only
+the npm half, where the project had already decided — and then applied
+the decision in one place out of nine.
+
+Regression: `tests/audit-npm-ignore-scripts.test.cjs`, 23 checks,
+**14/23 on the pre-fix tree and 23/23 after**. The checks that pass both
+ways are the honest-path ones (production-only installs, `npm ci` on the
+build machine, the lockfile present, six dependencies), so the flag
+cannot have been bought by breaking the install. Existing suites
+unchanged: `powershell-syntax` 48/48, `shell-syntax` 33/33,
+`csharp-sanity` 37/37, `build-stamp` 20, `build-tree-update` 16/16,
+`demo-not-shipped` 9/9, `update-and-stop-faults` 0 failed of 40,
+`engine-start` 21/21, `msi-build-python` 15/15, `endpoints` all passed;
+`installer-prereqs` 263/264, identical on the control.

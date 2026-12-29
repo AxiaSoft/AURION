@@ -1682,13 +1682,20 @@ internal static class Prerequisites
             "node_modules", "npm", "bin", "npm-cli.js");
         if (File.Exists(cli))
         {
-            await RunAsync(NodeCommand, $"\"{cli}\" install --omit=dev --no-audit --no-fund",
+            // --ignore-scripts, for the reason backend/src/deps.js gives at the
+            // update-driven install of this same folder: all six dependencies
+            // are pure JavaScript pinned to exact versions, so nothing
+            // legitimate is skipped, and without it any of the 89 packages in
+            // the resolved tree could run a preinstall/postinstall script on
+            // the customer's machine during setup. Hardening one of the two
+            // installs of the same manifest is not hardening it.
+            await RunAsync(NodeCommand, $"\"{cli}\" install --omit=dev --no-audit --no-fund --ignore-scripts",
                 elevate: false, ct, backend, say);
         }
         else
         {
             // A system-wide Node installed by the MSI keeps npm on PATH.
-            await RunAsync("cmd.exe", "/c npm install --omit=dev --no-audit --no-fund",
+            await RunAsync("cmd.exe", "/c npm install --omit=dev --no-audit --no-fund --ignore-scripts",
                 elevate: false, ct, backend, say);
         }
     }
