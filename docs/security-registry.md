@@ -44,7 +44,7 @@ What has actually been read, so the gaps are visible instead of implied.
 | Area | Files | Lines | Status | Pass |
 |---|---|---|---|---|
 | `admin/update-server/` | 2 | 860 | **AUDITED** — 4 findings, all fixed | A1 |
-| `store/keyserver/src/` | 8 | 2 562 | not yet | — |
+| `store/keyserver/src/` | 8 | 2 623 | **partial** — route/guard table for all 63 routes; `/api/keys/recover` (S-025), support tickets, `/api/desk/status`, `normalizeIdentity`, `notify.js`, `captcha.js`, `store.js` read. `zarinpal.js` and most admin handlers still unread. | S-025 |
 | `backend/src/` | 26 | 10 032 | **partial** — `auth.js` and `otp.js` full; `index.js` route/guard table + auth routes; `updater.js` signing, download, apply, containment; `github-update.js` path filters + channel trust. `deps.js`, `db.js`, `engine-supervisor.js` reviewed for command execution; `excel.js`, `billing.js`, `totp.js` reviewed. ~3 000 lines (`config.js`, `mailer.js`, `notify.js`, `identity.js`, `owner.js`, `python.js`, `host.js`, `support-window.js`, `i18n.js`, `engine.js`, build stamps) unread. | A2 (partial) |
 | `engine/aurion/api/` | — | — | not yet | — |
 | `engine/aurion/` (rest) | — | ~66 000 | not yet — only `api/localauth.py` token gate read, in service of S-006 | — |
@@ -86,6 +86,7 @@ the smallest thing here.
 | S-022 | `installer/shell/shared/Msi.cs:62` | Medium | DEMONSTRATED (mechanism) | **FIXED** `dc6ded5` | Both installers ran `msiexec.exe` as a **bare file name** with `UseShellExecute = false`. CreateProcess then searches the calling executable's directory and the current directory before System32 — for `AURION-Setup.exe` both are the folder the customer downloaded it into. An `msiexec.exe` planted beside the setup is run by the signed installer the user double-clicked. The only unqualified launch in the installer tree. |
 | S-023 | `scripts/fix-numpy.ps1:251` | Medium | CONFIRMED | **FIXED** `f555cd9` | The repair script downloaded `get-pip.py` from `bootstrap.pypa.io` and executed it, unverified, as the second thing it tried — remote code run as the trader. It now prefers the `pip-*.whl` that `fetch-vendor.ps1` already bundles; the download survives as a last resort that announces itself, prints and logs the SHA-256 of what arrived, and accepts `-GetPipSha256`. Not pinned by default: the URL is a rolling file. |
 | S-024 | `installer/window/AppWindow.cs:1799` `IsDesk()` | Medium (depth) | DEMONSTRATED (from the .NET source) | **FIXED** `291829c` | The containment test read `u.IsLoopback || scheme is data/blob/about`, and `Uri.IsLoopback` is **true for a local `file:` URI** — an empty host counts as loopback in the runtime. So `file:///C:/Windows/System32/calc.exe` was "the desk" and `NavigationStarting` did not cancel it. The disposal half (`OpenExternally`) had an allowlist; the containment half had none. |
+| S-025 | `store/keyserver/src/index.js:733` `/api/keys/recover` | **High** | DEMONSTRATED | **FIXED** `20bc9f3` | The free-replacement cap was read from `row.replacements` and the incremented count written only onto the **new** row. `store.findIn` is `Array.find`, so replaying the original key matched the same original row for ever and its counter stayed 0. One paid order yielded **unlimited activatable licence keys**, every response reporting `replacements_left: 2`. Intermediate keys were left `unused`, so the lineage forked as well. |
 
 ### Evidence
 
@@ -731,6 +732,81 @@ behaviour it rests on is quoted from the runtime rather than guessed. The
 model needed fixing before it could be trusted — the first version kept the
 port on the host, so `http://127.0.0.1:8080/` looked non-loopback. The model
 was wrong and the assertion was right.
+
+---
+## S-025 — one purchase, unlimited licence keys
+
+`/api/keys/recover` gives a customer a free replacement key when they lose
+one, capped at `MAX_REPLACEMENTS` (3, and the product page sells it as
+"بازیابی رایگان تا ۳ بار"). The cap did not exist.
+
+```js
+const row = store.findIn("keys", k => k.user_id === req.user.id && (k.key === raw || ...));
+if ((row.replacements || 0) >= MAX_REPLACEMENTS) return ...replacement_limit
+row.status = "replaced";
+const fresh = store.push("keys", { ..., replacements: (row.replacements || 0) + 1, ... });
+```
+
+The incremented count goes onto the **new** row. The original's
+`replacements` is never written. And `store.findIn` is `Array.find`, so
+replaying the original key matches that same original row every time —
+`status` is set to `"replaced"` again, and the counter it is checked against
+is still 0.
+
+**Demonstrated against a running key server** as an ordinary verified
+customer holding one paid order (seeded with `/api/admin/grant`):
+
+```
+ attempt 1: MINTED AXIA-M1-FAA9-...  replacements_left=2
+ attempt 2: MINTED AXIA-M1-0102-...  replacements_left=2
+ attempt 3: MINTED AXIA-M1-0381-...  replacements_left=2
+ attempt 4: MINTED AXIA-M1-CE45-...  replacements_left=2
+ attempt 5: MINTED AXIA-M1-BA40-...  replacements_left=2
+ attempt 6: MINTED AXIA-M1-C34A-...  replacements_left=2
+ ==> 6 fresh licence keys from ONE purchase   (cap says 3)
+```
+
+`/api/desk/status` reports each of them `unused` — fully activatable. The
+only brake is the endpoint's own 6-per-hour throttle, which bounds the rate
+and not the total.
+
+The control arm of the test turned up a second half of the same bug: because
+only the row the caller *typed* was marked replaced, every intermediate key
+stayed `unused` too. The lineage forked rather than advancing.
+
+**Fix.** The cap is counted over the order's whole key lineage —
+`filterIn("keys", k => k.order_id === row.order_id && k.user_id === row.user_id)`
+— so it is derived from the rows that exist instead of a stored tally that
+can drift from them. The row retired is whichever key of that order is still
+live, not the one the caller quoted: someone who lost the newest key only
+has an older one to hand, so refusing those would lock out the very case the
+endpoint exists for, while acting on the old row is what let the lineage
+fork. A `revoked` key is now refused outright rather than laundered into a
+fresh one.
+
+**Evidence.** `store/keyserver/test/audit-key-recovery-cap.test.cjs`:
+**7/11 on the control, 11/11 after.** It keeps honest-path checks — recovery
+must still work, and the newest key must still be live for the desk — so a
+cap cannot pass by breaking the feature.
+
+Two harness traps are recorded in the file because both bit while writing
+it: the endpoint is throttled to 6/hour per address, so a loop longer than
+`MAX + 2` measures the throttle instead of the cap; and that limiter is in
+memory, so each arm needs a freshly started server on a clean `DATA_DIR`.
+The suite now exits with a *harness error* rather than a finding when the
+throttle fires, because a throttled run proves nothing either way.
+
+### Checked and sound in the same pass
+
+- Ticket ownership — `/api/support/ticket`, `/api/support/reply` and
+  `/api/support/tickets` all scope by `x.user_id === req.user.id`; no IDOR.
+- `notify.js` — OTPs are bcrypt-hashed before storage and the dev fallback
+  is behind `DEV_OTP_FALLBACK`; `mask()` is applied on every identity echoed
+  back.
+- `/api/desk/status` is unauthenticated but answers only about a key the
+  caller already holds, and leaks no identity.
+- `normalizeIdentity` — gmail/googlemail and Iranian mobile only, normalised
+  before lookup, so two spellings cannot become two accounts.
 
 ---
 ## S-011 — the second factor could be guessed
