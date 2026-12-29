@@ -203,6 +203,45 @@ so a code-only change settles nothing). Patching this blind would either
 break every EA in the field or silently drop a topology somebody is using.
 What changed here is the price of the decision, not the decision.
 
+## S-006 — it is three channels, not one
+
+Worth writing down before anyone designs the fix, because closing the HTTP
+route alone would look like closing the hole and would not be. The same
+unauthenticated pipeline is reachable three ways, and all three end in
+`_on_ea_message`:
+
+| channel | where it listens | default exposure |
+|---|---|---|
+| `POST /v1/ea/ingest` | desk, proxied to the engine | **network** — `backend.host` is `0.0.0.0` |
+| TCP EA socket | `mt5.ea_listen_host`, port 18766 | loopback, and the comment says plainly it is unauthenticated |
+| file inbox | `aurion_in*.jsonl` in the inbox folders | **any program running as that user** |
+
+The file route is the one that is easy to miss. `_inbox_dirs()` sweeps
+`DATA_DIR/ea-inbox` and then every MetaQuotes terminal's `MQL5\Files` and
+`Common\Files`. `Common\Files` is MetaTrader's shared drop box: it is
+shared between *all* terminals belonging to that user, and any code running
+with the trader's rights can write it. A trader's machine typically has
+other experts, scripts and indicators on it, often from strangers — that is
+the normal state of an MT5 install. Any of them can drop a file and feed
+`tick` and `candle` frames to the engine, with no network access at all.
+`_accept_file` hands those frames to the same `ingest_http`, so the
+demonstration recorded above applies unchanged.
+
+The same folder carries traffic the other way. `_write_cmd_file` appends
+AURION's outgoing commands to `aurion_cmd_<chart>.json` in **every** inbox
+directory, `Common\Files` included, so the trader's pending commands are
+readable by anything else on the machine that cares to look.
+
+To be precise about what this is and is not: these folders live under the
+user's own `APPDATA`, so this is not an exposure to other user accounts or
+to the network. It is an exposure to other code running as the trader,
+which is exactly the population an MT5 desktop is full of.
+
+A fix that only adds a token to the HTTP route leaves the other two open.
+A fix that only locks the folder breaks the documented fallback the engine
+relies on when port 18766 is busy. That is part of why this is recorded
+rather than patched.
+
 ## S-006 — why it is recorded OPEN and not fixed
 
 The exemption is deliberate: the MetaTrader bridge posts here and has
