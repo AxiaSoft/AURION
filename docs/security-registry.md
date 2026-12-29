@@ -67,7 +67,7 @@ the smallest thing here.
 | S-003 | `admin/update-server/src/index.js:779` | High | DEMONSTRATED | **FIXED** `698728f` | The release version is interpolated raw into the **public, unauthenticated** front page. Stored XSS, and the page CSP allows `script-src 'unsafe-inline'`. |
 | S-004 | `admin/update-server/src/index.js:708-712` | Low | DEMONSTRATED | **FIXED** `698728f` | The front page reports the **oldest** published release as "latest": `store.list()` sorts newest-first, the page then reads `live[live.length - 1]`. Correctness, not security — but it masked S-003. |
 | S-005 | `backend/src/auth.js:44-110` | High | DEMONSTRATED | **FIXED** `ef552e6` | The **same** leftmost-`x-forwarded-for` bypass as S-001, in the authentication service, where `clientIp()` keys the login throttle and is written into session audit rows. Found while fixing S-001; `backend/` is not yet audited. |
-| S-006 | `backend/src/index.js:352-353` + `engine/aurion/api/localauth.py:57` | **Critical** (was High) | **DEMONSTRATED** | OPEN | `/v1/ea/ingest` and `/api/ea/ingest` take a 4 MB body from anyone, with no token on the desk and an explicit exemption from the engine's token (`OPEN_PATHS`). The desk binds `0.0.0.0` by default. Severity raised after reading `ingest_http`: this is not a size-limit problem — an unauthenticated caller injects `tick` and `candle` messages straight into the live bridge (**price injection**) and `_pop_http_cmd` hands it commands queued for the real EA (**command theft**). |
+| S-006 | `backend/src/index.js:352-353` + `engine/aurion/api/localauth.py:57` | **Critical** (was High) | **DEMONSTRATED** | FIXED `68f89de` | `/v1/ea/ingest` and `/api/ea/ingest` took a 4 MB body from anyone, with no token on the desk and an explicit exemption from the engine's token (`OPEN_PATHS`). The desk binds `0.0.0.0` by default. An unauthenticated caller injected `tick` and `candle` messages straight into the live bridge (**price injection**) and `_pop_http_cmd` handed it commands queued for the real EA (**command theft**). Fixed with a second token, `data/ea.token`, dropped into the inbox folders the expert can read, because MQL5 is sandboxed away from `data/engine.token`. **Closes the network channel only** — the loopback socket and the file inbox stay trusted. 4/20 → 20/20. |
 | S-007 | `backend/src/updater.js:204-222` | **Critical** | DEMONSTRATED | **FIXED** `e41ba68` | Release signature verification was optional *and off by default*: with no `updates.public_key` configured — and none ships in `config/aurion.json` or the factory copy — `verifyManifest` returned `ok:true` and the install proceeded. A server answering the configured URL could serve an unsigned manifest and have its bytes written into the install tree. |
 | S-008 | `backend/src/updater.js:604` (was `res.headers["x-file-path"]`) | High | DEMONSTRATED | **FIXED** `b1ff8a6` | The install **destination** was taken from an unsigned response header while the hash came from the signed manifest. A server could serve the genuine bytes of a signed entry and still choose where they landed — demonstrated by overwriting `scripts/start.ps1` with a file the manifest declared as `README-note.md`. Survived the S-007 fix. |
 | S-009 | `backend/src/otp.js:121` + `backend/src/index.js:918,925` | High | DEMONSTRATED | **FIXED** `44b6fc3` | `otp.verify()` had no attempt counter and neither OTP route had a rate limit. Every wrong guess cost a **308 ms synchronous** bcrypt (cost 12), so ~3 unauthenticated requests/second occupied the desk's whole event loop. `otp.issue()` costs the same and also sends real mail/SMS to an address the caller names. |
@@ -249,7 +249,54 @@ A fix that only locks the folder breaks the documented fallback the engine
 relies on when port 18766 is busy. That is part of why this is recorded
 rather than patched.
 
-## S-006 — why it is recorded OPEN and not fixed
+## S-006 — FIXED in `68f89de`: a second token, and what it does not cover
+
+The network channel now requires a credential. The engine mints
+`data/ea.token` (`engine/aurion/api/eatoken.py`, `secrets.token_urlsafe`,
+chmod 600) and `MT5Bridge.publish_ea_token()` drops a copy as
+`aurion_token.txt` into every folder in `_inbox_dirs()` — the same folders the
+bridge already writes command files into, and the only place the expert can
+read from. `AurionBridge.mq5` reads it (local `Files`, then `FILE_COMMON`),
+caches it, and sends `X-Aurion-EA-Token`; because the 5-argument `WebRequest`
+overload sends no headers at all, that call path appends `?ea_token=` instead.
+The engine accepts the EA token **or** `localauth`'s engine token, since the
+desk proxies with the latter. The desk returns **401 before proxying**,
+comparing with `crypto.timingSafeEqual`.
+
+The option list below was written before the handler was understood and the
+first item in it is **wrong**: the EA cannot read `data/engine.token`. MQL5
+file access is sandboxed to the terminal's own `MQL5\Files` and
+`Common\Files`, which is the real reason the path was exempted. Requiring the
+engine token would have been a fix that cannot be installed. It is left here
+because the correction is the useful part of the record.
+
+**Scope — this closes one of the three channels.** The loopback TCP socket
+(`18766`) and the file inbox remain trusted-because-the-account-is-trusted. A
+secret cannot defend a channel it must be stored beside: anything able to read
+`aurion_token.txt` can equally drop a file in the inbox or connect to the
+socket. Calling S-006 closed outright would be the same error as fixing half a
+trust boundary and reporting the boundary fixed.
+
+**Upgrade path.** A fail-closed check on a live price feed can strand a
+working install, so: `AURION_EA_AUTH=off|0|false|no` disables the check on
+both sides for an expert compiled before this change; the desk **allows** when
+no token file exists at all (an engine that has never booted, where the engine
+re-checks anyway); and the 401 body names the file to reinstall rather than
+failing mutely.
+
+**Evidence.** `backend/test/audit-ea-ingest-token.test.cjs`, unedited across
+both arms: **4/20 on the pre-fix control, 20/20 after.** The four control
+passes are the honest-path checks (a correctly tokened post, and the
+query-string form, must still reach the engine), which pass on both arms by
+design — they are there so a future change cannot satisfy the cap by breaking
+the feed. The live half boots the real desk against a deliberately dead engine
+port, so `503 engine_offline` means *accepted and forwarded* and `401` means
+*refused before the proxy*: on the control an anonymous post is forwarded, on
+the fix it is refused. Against the engine directly (`TestClient`): no token
+and a wrong token are refused; the EA token, the query form and the engine
+token are accepted.
+
+### The original reasoning, kept for the record
 
 The exemption is deliberate: the MetaTrader bridge posts here and has
 nowhere obvious to keep a credential, which is presumably why the path was
