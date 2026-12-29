@@ -71,7 +71,7 @@ the smallest thing here.
 | S-007 | `backend/src/updater.js:204-222` | **Critical** | DEMONSTRATED | **FIXED** `e41ba68` | Release signature verification was optional *and off by default*: with no `updates.public_key` configured — and none ships in `config/aurion.json` or the factory copy — `verifyManifest` returned `ok:true` and the install proceeded. A server answering the configured URL could serve an unsigned manifest and have its bytes written into the install tree. |
 | S-008 | `backend/src/updater.js:604` (was `res.headers["x-file-path"]`) | High | DEMONSTRATED | **FIXED** `b1ff8a6` | The install **destination** was taken from an unsigned response header while the hash came from the signed manifest. A server could serve the genuine bytes of a signed entry and still choose where they landed — demonstrated by overwriting `scripts/start.ps1` with a file the manifest declared as `README-note.md`. Survived the S-007 fix. |
 | S-009 | `backend/src/otp.js:121` + `backend/src/index.js:918,925` | High | DEMONSTRATED | **FIXED** `44b6fc3` | `otp.verify()` had no attempt counter and neither OTP route had a rate limit. Every wrong guess cost a **308 ms synchronous** bcrypt (cost 12), so ~3 unauthenticated requests/second occupied the desk's whole event loop. `otp.issue()` costs the same and also sends real mail/SMS to an address the caller names. |
-| S-010 | `backend/src/deps.js:176` + `engine/requirements.txt` | Medium | CONFIRMED | OPEN | An update runs `pip install -r engine/requirements.txt`. `requirements.txt` is shippable, the pins are lower bounds (`>=`) with no hashes, and pip has no `--ignore-scripts`: a source distribution's `setup.py` executes as the trader. The npm side was closed with `--ignore-scripts` (F-274); the Python side has no equivalent in place. |
+| S-010 | `backend/src/deps.js:176` + `engine/requirements.txt` | Medium | CONFIRMED | **FIXED** `35f4930` | An update runs `pip install -r engine/requirements.txt`. `requirements.txt` is shippable, the pins are lower bounds (`>=`) with no hashes, and pip has no `--ignore-scripts`: a source distribution's `setup.py` executes as the trader. The npm call four lines below was closed with `--ignore-scripts` (F-274); the pip call had no equivalent. Closed with `--only-binary=:all:`, which the installer already used — **not** with exact pins, since that is the trade the platform matrix forbids and it stays recorded below. |
 | S-011 | `backend/src/index.js:816,834` + `backend/src/auth.js:524` | **Critical** | DEMONSTRATED | **FIXED** `fc783d3` | Neither `/api/auth/login` nor `/api/auth/login/totp` was rate limited, and a wrong TOTP code did not consume the five-minute ticket. Measured against a running desk: **0/60** password attempts and **0/300** second-factor guesses refused, with the ticket still valid afterwards — a brute-forceable second factor. |
 | S-012 | `store/keyserver/src/index.js:462` (`/api/auth/reset`) | **Critical** | DEMONSTRATED | **FIXED** `afc19ad` | `/api/auth/verify` capped OTP attempts at five; `/api/auth/reset` read the **same** row and neither checked nor incremented the counter, and takes no captcha. Measured against a running keyserver: **200/200** wrong reset codes processed, none refused, then the real code redeemed — password changed, identity marked verified, session token returned. Full account takeover. |
 | S-013 | `store/keyserver/src/telegram-relay.js:239` + `engine/aurion/telegram/bot.py:850` | **Critical** | DEMONSTRATED | **FIXED** `7d4e3c6` | Pairing codes were matched with `text.includes(code)` — a substring, against **every** live code in the fleet. Codes are six digits, so one long run of digits sweeps many at once. Demonstrated: a chat never told the code captured a stranger's install after **111 messages** (~4 s at Telegram's rate), consuming the owner's code so their pairing silently failed. |
@@ -473,18 +473,62 @@ exposure is no longer "anyone who can answer the update URL" — S-007 and
 S-008 closed that — it is an upstream package being compromised, or a new
 name being resolved from somewhere unexpected.
 
-**Left OPEN deliberately, not patched.** The obvious hardening
-(`--only-binary=:all:`, exact pins, `--require-hashes`) collides with
-something the file has clearly already thought about: the comments in
-`requirements.txt` describe a deliberate x86 / aarch64 split around NumPy
-1.26.4 and the x86-64-v2 wheel baseline. Pinning that matrix wrongly breaks
-installs on real customer hardware, and that trade belongs to whoever owns
-the supported-platform list.
+**FIXED in `35f4930` with `--only-binary=:all:`, and the pinning trade is
+still refused.** This was left open on the grounds that hardening collides
+with the x86 / aarch64 split around NumPy 1.26.4 and the x86-64-v2 wheel
+baseline, where a wrong pin crashes an old x86 chip with an illegal
+instruction. That objection was correct about **exact pins and
+`--require-hashes`**, and it was wrong to let it block the third option:
+`--only-binary` changes which *artefact* is acceptable, never which version
+is chosen.
 
-Options for the owner: exact pins plus `--require-hashes` generated per
-platform; or `--only-binary=:all:` so no `setup.py` runs, accepting that a
-package without a wheel for a given platform then fails loudly instead of
-compiling; or accept the risk and record that decision here.
+Verified rather than argued. `pip install --dry-run -r engine/requirements.txt`
+with and without the flag resolves to a byte-identical install set on this
+machine, `numpy-1.26.4` included — the marker split survives untouched:
+
+```
+Would install et_xmlfile-2.0.0 numpy-1.26.4 openpyxl-3.1.5 pandas-2.2.3
+  python-multipart-0.0.37 pytz-2026.6 scikit-learn-1.5.2 scipy-1.14.1
+  websockets-17.4
+```
+
+Nor was it a new trade for the product. `installer/window/Prerequisites.cs`
+already passed `--only-binary=:all:` on both of its network-facing attempts,
+and `fetch-vendor.ps1` collects the bundle with `pip download
+--only-binary=:all:`. The update path was the one pip caller that never got
+it — the asymmetry was the finding. The installer's *offline* attempt
+(`--no-index --find-links vendor\wheels`) is brought into line in the same
+commit: that folder should hold only wheels, but it lives inside the install
+directory, and an sdist appearing there would have run its `setup.py` during
+a repair.
+
+**Demonstrated, not assumed.** A local sdist whose `setup.py` writes a marker
+file: installed the way the update path installs today, pip ran `setup.py`
+and the marker appeared; with the flag, `No matching distribution found` and
+`setup.py` never executed.
+
+**The cost, and why the hatch is shaped the way it is.** A platform with no
+wheel now fails loudly instead of quietly compiling — intended on a
+customer's machine, which has no compiler anyway. `AURION_PIP_ALLOW_SDIST=1`
+exists for someone who knowingly runs on such a platform. It is an explicit
+opt-in, reported in the update result, and deliberately **not** an automatic
+retry on failure: a fallback that fires whenever the wheel install fails is
+no boundary, because withdrawing the wheels is within reach of whoever
+compromised the package.
+
+**Still open for the owner, and not closed by this:** exact pins plus
+`--require-hashes` per platform. `--only-binary` stops `setup.py` running; it
+does not stop a *compromised wheel* of a version the range already allows.
+Hashes are the answer to that, and they are the thing the platform matrix
+makes expensive. Recorded as an accepted risk, not as solved.
+
+Evidence: `backend/test/audit-pip-only-binary.test.cjs`, unedited across both
+arms — **5/12 on the control, 12/12 after.** The live half drives the real
+`deps.ensure(["engine/requirements.txt"])` with `AURION_PY` pointed at a
+recorder that logs its argv, so what is asserted is the command line the
+module builds, not a flag found by grepping a source file. One check asserts
+the NumPy marker split is still present, so a later "just pin everything"
+cannot satisfy this file by breaking the hardware the split protects.
 
 ### Checked and sound in this pass
 
