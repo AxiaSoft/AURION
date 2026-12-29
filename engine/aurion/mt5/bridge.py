@@ -4,6 +4,7 @@ import asyncio
 import contextlib
 import json
 import os
+import stat
 import re
 import socket
 import time
@@ -2066,6 +2067,13 @@ class MT5Bridge:
             self._http_task = asyncio.create_task(self._http_sweep_loop(), name="aurion-ea-http")
         if self._file_task is None or self._file_task.done():
             self._file_task = asyncio.create_task(self._file_sweep_loop(), name="aurion-ea-file")
+        # Before anything is accepted: the expert needs its credential in
+        # place, or its first post is refused and the trader sees a feed
+        # that will not start.
+        try:
+            self.publish_ea_token()
+        except Exception:
+            log.exception("could not publish the EA token")
         inbox = ", ".join(str(p) for p in self._inbox_dirs()[:3])
         if self._server is not None:
             log.info("EA socket listening on %s:%s (HTTP /v1/ea/ingest + file inbox %s)", host, port, inbox)
@@ -3319,6 +3327,55 @@ class MT5Bridge:
             except Exception:
                 continue
         return files
+
+    def publish_ea_token(self) -> int:
+        """Put the expert's credential where the expert can read it.
+
+        MQL5 cannot open a file outside the terminal's own Files folders,
+        which is the whole reason /v1/ea/ingest had no credential and was
+        exempted from the engine's token gate (S-006). The bridge already
+        writes commands into exactly those folders, so the token goes the
+        same way: one short text file the expert reads once at start and
+        sends with every post.
+
+        This is the NETWORK channel's defence and nothing more. Anything
+        able to read this file is already running as the trader, and so
+        can use the TCP socket and the file inbox regardless - see the
+        module docstring in api/eatoken.py, which says so rather than
+        letting the next reader assume three channels got locked.
+        """
+        from ..api import eatoken
+
+        try:
+            value = eatoken.token()
+        except Exception:
+            log.exception("could not resolve the EA token")
+            return 0
+        if not value:
+            return 0
+        blob = (value + "\n").encode("utf-8")
+        written = 0
+        for folder in self._inbox_dirs():
+            try:
+                folder.mkdir(parents=True, exist_ok=True)
+                path = folder / eatoken.DROP_NAME
+                # Only when it changed: this runs at every start and the
+                # file sits in a folder MetaTrader watches.
+                try:
+                    if path.read_bytes() == blob:
+                        written += 1
+                        continue
+                except Exception:
+                    pass
+                path.write_bytes(blob)
+                try:
+                    path.chmod(stat.S_IRUSR | stat.S_IWUSR)
+                except Exception:
+                    pass
+                written += 1
+            except Exception:
+                continue
+        return written
 
     def _write_cmd_file(self, chart_id: int, message: dict[str, Any]) -> None:
         """Queue one command for a chart. APPENDED, never overwritten.

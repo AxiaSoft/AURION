@@ -23,7 +23,7 @@ from ..indicators import IndicatorError, IndicatorStore
 from ..strategy.loader import BUILTIN_NAMES
 from ..util.log import RING, get as get_log
 from ..util.clock import utc_iso
-from . import localauth
+from . import eatoken, localauth
 #: When this process started, so the desk can say how old the engine it
 #: is talking to actually is. A build id answers "which code"; this
 #: answers "and since when", which is what makes a surviving process
@@ -321,6 +321,31 @@ async def ea_ingest_probe() -> dict[str, Any]:
 
 @app.post("/v1/ea/ingest")
 async def ea_ingest(request: Request) -> dict[str, Any]:
+    # The one route the desk's token gate lets past (OPEN_PATHS), because
+    # the expert cannot read data/engine.token - MQL5 file access is
+    # sandboxed to the terminal's own folders. So the credential is
+    # checked HERE instead, against the token the bridge drops into those
+    # folders for it (see api/eatoken.py and MT5Bridge._write_token_files).
+    #
+    # Until this existed, anything that could reach the port could inject
+    # ticks and candles into the live bridge and collect the commands
+    # queued for the real expert (S-006). "Loopback only" was never the
+    # situation: engine.bind defaults to 0.0.0.0, and the desk proxies
+    # this route from a 0.0.0.0 listener as well.
+    #
+    # The desk itself is let through on the engine token, which it
+    # already attaches to every proxied call.
+    if not eatoken.auth_disabled():
+        offered = eatoken.presented(request.headers, request.query_params)
+        if not (eatoken.matches(offered) or localauth.matches(offered)):
+            log.warning(
+                "EA ingest refused: no valid token from %s",
+                getattr(getattr(request, "client", None), "host", "?"),
+            )
+            return {"ok": False, "error": "unauthorized", "has_cmd": False,
+                    "detail": "this post carried no valid EA token - "
+                              "reinstall AurionBridge.mq5, which reads "
+                              "aurion_token.txt from its own Files folder"}
     raw = await request.body()
     if not raw or not bytes(raw).strip().strip(b"\x00"):
         return {"ok": False, "error": "empty", "has_cmd": False}

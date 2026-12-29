@@ -843,6 +843,59 @@ bool PollCommands()
    return did;
   }
 
+
+//+------------------------------------------------------------------+
+//| The credential the desk now asks for.                            |
+//|                                                                  |
+//| /v1/ea/ingest used to take a post from anyone, and the desk       |
+//| listens on 0.0.0.0 so a trader can reach it from a phone - which  |
+//| put price injection and command theft in front of every host on   |
+//| the network. MQL5 cannot read AURION's own data folder, so the    |
+//| engine drops the token into this terminal's Files folder (and     |
+//| Common\Files) beside the command file, and it is sent with every  |
+//| post.                                                             |
+//|                                                                   |
+//| Read once and cached: it changes only when the engine's data      |
+//| folder is reset, and re-reading it on every tick would be a file  |
+//| open per tick.                                                    |
+//+------------------------------------------------------------------+
+string g_ea_token = "";
+bool   g_ea_token_read = false;
+
+string ReadTokenFlags(const int common_flag)
+  {
+   int flags = FILE_READ | FILE_BIN | FILE_SHARE_READ | FILE_SHARE_WRITE;
+   if(common_flag != 0)
+      flags |= FILE_COMMON;
+   int h = FileOpen("aurion_token.txt", flags);
+   if(h == INVALID_HANDLE)
+      return "";
+   uchar bytes[];
+   int n = (int)FileReadArray(h, bytes, 0, (int)FileSize(h));
+   FileClose(h);
+   if(n <= 0)
+      return "";
+   string value = CharArrayToString(bytes, 0, n, CP_UTF8);
+   StringTrimLeft(value);
+   StringTrimRight(value);
+   return value;
+  }
+
+string EaToken()
+  {
+   if(g_ea_token_read)
+      return g_ea_token;
+   g_ea_token = ReadTokenFlags(0);
+   if(g_ea_token == "")
+      g_ea_token = ReadTokenFlags(FILE_COMMON);
+   g_ea_token_read = true;
+   if(g_ea_token == "")
+      Print("AURION: no aurion_token.txt in this terminal's Files folder - ",
+            "HTTP posts will be refused. Start AURION once with the terminal open; ",
+            "the file inbox keeps working meanwhile.");
+   return g_ea_token;
+  }
+
 bool PostJson(const string json, const int port)
   {
    uchar data[];
@@ -858,11 +911,22 @@ bool PostJson(const string json, const int port)
       payload[i] = (char)data[i];
    string url = HttpUrlAt(port);
    ResetLastError();
-   int code = WebRequest("POST", url, "Content-Type: application/json\r\n", 4000, payload, result, result_headers);
+   string headers = "Content-Type: application/json\r\n";
+   string tok = EaToken();
+   if(tok != "")
+      headers += "X-Aurion-EA-Token: " + tok + "\r\n";
+   int code = WebRequest("POST", url, headers, 4000, payload, result, result_headers);
    if(code == -1)
      {
+      // The five-argument overload takes no headers at all, so the
+      // token rides in the query string instead. Without this the
+      // fallback that exists for builds which refuse a custom header
+      // would post anonymously and simply be refused.
       ResetLastError();
-      code = WebRequest("POST", url, "", "", 4000, payload, n, result, result_headers);
+      string url2 = url;
+      if(tok != "")
+         url2 = url + (StringFind(url, "?") >= 0 ? "&" : "?") + "ea_token=" + tok;
+      code = WebRequest("POST", url2, "", "", 4000, payload, n, result, result_headers);
      }
    if(code == -1)
      {
