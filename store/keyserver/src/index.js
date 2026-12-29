@@ -738,11 +738,35 @@ app.post("/api/keys/recover", authRequired, (req, res) => {
   if (!row) return res.status(404).json({ ok: false, error: "key_not_found" });
   const order = store.findIn("orders", o => o.id === row.order_id);
   if (!order || order.status !== "paid") return res.status(400).json({ ok: false, error: "order_unpaid" });
-  if ((row.replacements || 0) >= MAX_REPLACEMENTS) return res.status(400).json({ ok: false, error: "replacement_limit", max: MAX_REPLACEMENTS });
-  row.status = "replaced"; row.replaced_at = new Date().toISOString();
+
+  /* The cap is counted over the ORDER's whole key lineage, not off the row
+     the caller happened to match.
+
+     It used to read `row.replacements` and then never increment it. The
+     counter only ever went onto the NEW row, while `store.findIn` is
+     Array.find - so replaying the original key matched that same original
+     row every time, whose `replacements` stayed 0 for ever. Demonstrated
+     against a running server: six fresh, activatable keys from one paid
+     order, each response cheerfully reporting `replacements_left: 2`.
+     Counting the rows that exist cannot drift from reality the way a
+     stored tally can. */
+  const lineage = store.filterIn("keys", k => k.order_id === row.order_id && k.user_id === row.user_id);
+  const issued = Math.max(0, lineage.length - 1);
+  if (issued >= MAX_REPLACEMENTS) return res.status(400).json({ ok: false, error: "replacement_limit", max: MAX_REPLACEMENTS });
+
+  /* Replace whichever key of this order is still live, not the one the
+     caller typed. Someone who lost the newest key only has an older one to
+     quote, so refusing those would lock out the very case this endpoint
+     exists for - but acting on the old row is what let the lineage fork. */
+  const current = lineage.find(k => k.status !== "replaced") || row;
+  if (current.status === "revoked") return res.status(400).json({ ok: false, error: "key_revoked" });
+
+  const now = new Date().toISOString();
+  current.status = "replaced"; current.replaced_at = now;
   const fresh = store.push("keys", {
-    id: store.nextId(), key: keys.mint(row.plan, KEY_PRIV), plan: row.plan, order_id: row.order_id, user_id: row.user_id,
-    status: "unused", machine: "", replacements: (row.replacements || 0) + 1, replacement_of: row.key, note: "free recovery", created_at: new Date().toISOString(),
+    id: store.nextId(), key: keys.mint(current.plan || row.plan, KEY_PRIV), plan: current.plan || row.plan,
+    order_id: row.order_id, user_id: row.user_id,
+    status: "unused", machine: "", replacements: issued + 1, replacement_of: current.key, note: "free recovery", created_at: now,
   });
   store.save();
   res.json({ ok: true, key: fresh.key, plan: fresh.plan, replacements_left: MAX_REPLACEMENTS - fresh.replacements });
