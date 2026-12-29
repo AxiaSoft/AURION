@@ -1138,8 +1138,13 @@ internal static class Prerequisites
         var attempts = new List<(string Label, string Args)>();
         if (offline)
         {
+            // --only-binary here as well as on the PyPI attempts below.
+            // fetch-vendor.ps1 collects this folder with --only-binary, so
+            // it should hold nothing but wheels - but it sits inside the
+            // install directory, and an sdist that appeared in it would
+            // otherwise run its setup.py during a first-run repair.
             attempts.Add(("the copies that ship with AURION",
-                $" -m pip install --no-index --find-links \"{wheels}\" -r \"{requirements}\""));
+                $" -m pip install --no-index --find-links \"{wheels}\" -r \"{requirements}\" --only-binary=:all:"));
         }
         // --only-binary, because a machine with no compiler cannot do
         // anything with the source archive PyPI offers when a wheel is
