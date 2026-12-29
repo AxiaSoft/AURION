@@ -67,7 +67,7 @@ the smallest thing here.
 | S-003 | `admin/update-server/src/index.js:779` | High | DEMONSTRATED | **FIXED** `698728f` | The release version is interpolated raw into the **public, unauthenticated** front page. Stored XSS, and the page CSP allows `script-src 'unsafe-inline'`. |
 | S-004 | `admin/update-server/src/index.js:708-712` | Low | DEMONSTRATED | **FIXED** `698728f` | The front page reports the **oldest** published release as "latest": `store.list()` sorts newest-first, the page then reads `live[live.length - 1]`. Correctness, not security — but it masked S-003. |
 | S-005 | `backend/src/auth.js:44-110` | High | DEMONSTRATED | **FIXED** `ef552e6` | The **same** leftmost-`x-forwarded-for` bypass as S-001, in the authentication service, where `clientIp()` keys the login throttle and is written into session audit rows. Found while fixing S-001; `backend/` is not yet audited. |
-| S-006 | `backend/src/index.js:352-353` + `engine/aurion/api/localauth.py:57` | High | CONFIRMED | OPEN | `/v1/ea/ingest` and `/api/ea/ingest` take a 4 MB body from anyone, with no token on the desk and an explicit exemption from the engine's token (`OPEN_PATHS`). The desk binds `0.0.0.0` by default, so this reaches the live trading bridge (`trader.bridge.ingest_http`) from any host on the network. |
+| S-006 | `backend/src/index.js:352-353` + `engine/aurion/api/localauth.py:57` | **Critical** (was High) | **DEMONSTRATED** | OPEN | `/v1/ea/ingest` and `/api/ea/ingest` take a 4 MB body from anyone, with no token on the desk and an explicit exemption from the engine's token (`OPEN_PATHS`). The desk binds `0.0.0.0` by default. Severity raised after reading `ingest_http`: this is not a size-limit problem — an unauthenticated caller injects `tick` and `candle` messages straight into the live bridge (**price injection**) and `_pop_http_cmd` hands it commands queued for the real EA (**command theft**). |
 | S-007 | `backend/src/updater.js:204-222` | **Critical** | DEMONSTRATED | **FIXED** `e41ba68` | Release signature verification was optional *and off by default*: with no `updates.public_key` configured — and none ships in `config/aurion.json` or the factory copy — `verifyManifest` returned `ok:true` and the install proceeded. A server answering the configured URL could serve an unsigned manifest and have its bytes written into the install tree. |
 | S-008 | `backend/src/updater.js:604` (was `res.headers["x-file-path"]`) | High | DEMONSTRATED | **FIXED** `b1ff8a6` | The install **destination** was taken from an unsigned response header while the hash came from the signed manifest. A server could serve the genuine bytes of a signed entry and still choose where they landed — demonstrated by overwriting `scripts/start.ps1` with a file the manifest declared as `README-note.md`. Survived the S-007 fix. |
 | S-009 | `backend/src/otp.js:121` + `backend/src/index.js:918,925` | High | DEMONSTRATED | **FIXED** `44b6fc3` | `otp.verify()` had no attempt counter and neither OTP route had a rate limit. Every wrong guess cost a **308 ms synchronous** bcrypt (cost 12), so ~3 unauthenticated requests/second occupied the desk's whole event loop. `otp.issue()` costs the same and also sends real mail/SMS to an address the caller names. |
@@ -156,6 +156,52 @@ Recorded so the same ground is not re-walked.
 - `store.js` (all 145 lines) — id and collection names sanitised, writes are tmp-then-rename at `0600`, dirs `0700`, read/write size caps, serialised through a promise queue.
 
 ---
+
+## S-006 — severity raised to Critical after reading the handler
+
+The original entry graded this on the size of the body. That was wrong, and
+reading `mt5/bridge.py:3488` is what corrected it. The payload does not sit
+in a buffer; it goes to `_on_ea_message`, which dispatches on `type`:
+
+| type | what an unauthenticated poster gets |
+|---|---|
+| `tick` | a bid/ask for any symbol, fed to the live bridge |
+| `candle` | a complete OHLC bar, including the close |
+| `hello` | registers a chart agent and marks it online |
+| `spec` / `bye` | alters and ends that agent |
+
+Prices are what the strategies and the prop-risk engine read. Feeding them
+is not noise — it is the input the trading decisions are made from.
+
+Demonstrated against the real `MT5Bridge.ingest_http`, with only the message
+sink stubbed so the messages could be counted:
+
+```
+engine accepted the post: {'ok': True, 'has_cmd': False}
+messages that reached the engine: ['hello', 'tick', 'candle']
+injected close price: [99999]
+```
+
+There is a second half. After processing, `ingest_http` calls
+`_pop_http_cmd(chart_id)` and returns the result **to the poster**. Commands
+are queued for a chart and handed to whoever posts for that chart id next,
+which is the same shape as S-013: the identifier is the authorisation. An
+unauthenticated caller that polls with a guessed `chart_id` drains commands
+intended for the trader's real EA, and the EA never sees them.
+
+Reachability is unchanged and confirmed in config, not assumed:
+`config/aurion.json` has `backend.host = "0.0.0.0"` and
+`engine.bind = "127.0.0.1"`, so the engine itself is loopback-only and the
+desk is the bridge to the network.
+
+**Still not patched, and deliberately.** The exemption exists because the
+MetaTrader expert posts over `WebRequest` and cannot read `data/engine.token`
+from the install, and because whether a remote EA is a supported topology at
+all is an open product question (roadmap F-253 / F-257, "Remote EA deployment
+model", which also notes `"bind": "0.0.0.0"` is written in three config files
+so a code-only change settles nothing). Patching this blind would either
+break every EA in the field or silently drop a topology somebody is using.
+What changed here is the price of the decision, not the decision.
 
 ## S-006 — why it is recorded OPEN and not fixed
 
