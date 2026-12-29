@@ -85,6 +85,7 @@ the smallest thing here.
 | S-021 | `scripts/capture-demo-fixtures.mjs` → `apps/web/demo/fixtures.js` | Medium | CONFIRMED (not leaked) | **FIXED** `4a9d4a1` | The GitHub Pages demo is a committed dump of **23 authenticated endpoints** taken from whatever desk the operator runs the tool against, written unexamined. The set includes `/api/users` (gmail, phone, timezone), `/api/access` (usernames + IPs), `/api/license` (the identity a licence was issued to) and `/api/host-logs`. The file in the repository today is clean — because it was captured on an empty dev desk, not because anything checked. |
 | S-022 | `installer/shell/shared/Msi.cs:62` | Medium | DEMONSTRATED (mechanism) | **FIXED** `dc6ded5` | Both installers ran `msiexec.exe` as a **bare file name** with `UseShellExecute = false`. CreateProcess then searches the calling executable's directory and the current directory before System32 — for `AURION-Setup.exe` both are the folder the customer downloaded it into. An `msiexec.exe` planted beside the setup is run by the signed installer the user double-clicked. The only unqualified launch in the installer tree. |
 | S-023 | `scripts/fix-numpy.ps1:251` | Medium | CONFIRMED | **FIXED** `f555cd9` | The repair script downloaded `get-pip.py` from `bootstrap.pypa.io` and executed it, unverified, as the second thing it tried — remote code run as the trader. It now prefers the `pip-*.whl` that `fetch-vendor.ps1` already bundles; the download survives as a last resort that announces itself, prints and logs the SHA-256 of what arrived, and accepts `-GetPipSha256`. Not pinned by default: the URL is a rolling file. |
+| S-024 | `installer/window/AppWindow.cs:1799` `IsDesk()` | Medium (depth) | DEMONSTRATED (from the .NET source) | **FIXED** `291829c` | The containment test read `u.IsLoopback || scheme is data/blob/about`, and `Uri.IsLoopback` is **true for a local `file:` URI** — an empty host counts as loopback in the runtime. So `file:///C:/Windows/System32/calc.exe` was "the desk" and `NavigationStarting` did not cancel it. The disposal half (`OpenExternally`) had an allowlist; the containment half had none. |
 
 ### Evidence
 
@@ -663,6 +664,73 @@ matched an unrelated line. Both routes are absolute in fact, which the test
 now asserts directly: `FindNode` returns `Path.Combine` results or the empty
 string, never a bare name. Loosening the pattern until it went green would
 have thrown the check away.
+
+---
+## S-024 — half a boundary, again: `IsDesk` vs `OpenExternally`
+
+`AppWindow.cs` holds two halves of one boundary:
+
+| | |
+|---|---|
+| `IsDesk(uri)` | containment — may this stay in the WebView? |
+| `OpenExternally(uri)` | disposal — hand it to `ShellExecute` |
+
+The disposal half has an allowlist (`http`, `https`, `mailto`) and a comment
+explaining that without it `file:///C:/.../x.exe` and every registered
+protocol handler were *launched* rather than browsed to. The containment
+half had no allowlist at all:
+
+```csharp
+u.IsLoopback || u.Scheme is "data" or "blob" or "about"
+```
+
+**`Uri.IsLoopback` does not mean what it reads like.** Taken from the
+runtime source rather than assumed — `System.Private.Uri/src/System/Uri.cs`,
+`CreateHostStringHelper`, `case Flags.BasicHostType`: a `file:` URI with a
+drive letter is `BasicHostType | DosPath`, so `host = string.Empty`, and the
+next branch is, verbatim, `// A empty host would count for a loopback` →
+`loopback = true` → `Flags.LoopbackHost` → `IsLoopback`.
+
+So `file:///C:/Windows/System32/calc.exe` satisfied `IsDesk`, and
+`NavigationStarting` therefore did **not** cancel it. The whole `file:`
+scheme was inside the containment boundary while the disposal half was busy
+refusing it. Remote UNC (`file://host/share`) was never loopback and already
+fell through to `OpenExternally`, which refuses it.
+
+Reaching this still needs a page-level injection, so it is depth rather than
+an open hole — but it is the line that decides what such an injection is
+worth: a local file rendered in the desk's own window instead of a cancelled
+navigation. The same shape as the bug `OpenExternally`'s own comment
+describes, one function above it.
+
+**Fix.** Loopback is required **and** the scheme named, so an empty host
+cannot stand in for `127.0.0.1`.
+
+### F-270 and F-275 were already fixed — the roadmap rows are stale
+
+This finding came out of going back for the two items left in
+`docs/arena-remediation-roadmap.md` that were **not** owner decisions.
+Neither is open:
+
+- **F-270** — `OpenExternally` already carries the scheme allowlist.
+- **F-275** — `installer/ci/build-msi.yml` already passes the dispatch input
+  through `env: INPUT_VERSION` and reads `$env:INPUT_VERSION`, so nothing is
+  substituted into the script as text.
+
+Both are now pinned by the test so they cannot quietly regress, the workflow
+one by **parsing** each workflow job by job and asserting no `${{ }}`
+expression reaches a `run:` block — in either file, not just the one F-275
+named.
+
+**Evidence.** `tests/audit-desk-containment.test.cjs`
+(`npm run test:deskcontain`): **10/12 on the control, 12/12 after.** There is
+no .NET in this sandbox, so the predicate is re-implemented from the C# and
+exercised against both the old and the new shape. That is weaker than
+running the real thing and is labelled as such in the file; the .NET
+behaviour it rests on is quoted from the runtime rather than guessed. The
+model needed fixing before it could be trusted — the first version kept the
+port on the host, so `http://127.0.0.1:8080/` looked non-loopback. The model
+was wrong and the assertion was right.
 
 ---
 ## S-011 — the second factor could be guessed

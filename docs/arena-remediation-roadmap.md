@@ -68,10 +68,16 @@ repository.** See §6.
 | — | `_risk_budget()` docstring claimed a fallback to the money cap that has never existed | Low | CONFIRMED (documentation) | **FIXED + VALIDATED** | `trader.py:2485`; 143 money/risk/prop tests pass |
 | F-274 | Update-driven `npm install` ran without `--ignore-scripts`, so a dependency's lifecycle script executes as the trader | **High** | **CONFIRMED** | **FIXED + VALIDATED** | `backend/src/deps.js:223`; real install of all six pinned deps verified with the flag |
 | F-275 | `installer/ci/build-msi.yml:114` interpolates `github.event.inputs.version` straight into a `pwsh` block | Low | CONFIRMED | Queue C | `workflow_dispatch` only, so it needs write access already |
+
+> **CLOSED — already fixed.** `build-msi.yml` passes the dispatch input through `env: INPUT_VERSION`; nothing is substituted into the pwsh script as text. Pinned by `tests/audit-desk-containment.test.cjs`. Verified while closing S-024.
+
 | F-272 | `sanitizeFilePath()` stripped `..` *before* the character filter, so the filter put it back | Medium | **CONFIRMED — DEMONSTRATED** | **FIXED + VALIDATED** | `admin/update-server/src/index.js:139`; harness 10/10, control 7/10 |
 | F-273 | Update server's public endpoints have no rate limiting at all (`/api/updates/check` accepts 5 MB JSON unauthenticated) | Low | CONFIRMED | **FIXED** (W02-18) | limiter now present in `admin/update-server/src/index.js` |
 | F-271 | Unauthenticated EA ingest grows `_specs` and `agents` without any cap, and both are broadcast in every desk snapshot | **High** | **CONFIRMED — MEASURED** | **FIXED + VALIDATED** | `SPECS_MAX=4096` + `AGENTS_MAX=512` with liveness protection; harness 13/13, control 11/13; suite 1811/25 |
 | F-270 | `OpenExternally()` hands any non-desk URI to `ShellExecute` with no scheme allowlist — `file:`/UNC/protocol handlers included | Medium | **CONFIRMED (defence-in-depth); reachability NOT ESTABLISHED** | **VALIDATION BLOCKED (Queue B)** — same file family as F-268, same Windows batch | `AppWindow.cs:1803`, reached from `NavigationStarting:1590` and `NewWindowRequested:1585` |
+
+> **CLOSED — already fixed.** `OpenExternally()` carries the `http`/`https`/`mailto` allowlist. Checking it exposed S-024: the *containment* half, `IsDesk()`, had none, and `Uri.IsLoopback` is true for local `file:` URIs. Fixed in `291829c`.
+
 | F-268 | `SignedBy()` reads the embedded certificate but never verifies the signature — the only gate before running downloaded installers on the customer's machine | **High** | **FIXED + VALIDATED (runtime, Windows)** | Closed — see W02-20 | `Prerequisites.cs:1748`; gates `:695` Python, `:1668` WebView2, `:1730` generic |
 | F-269 | `get-pip.py` downloaded and executed with no verification of any kind | Medium | CONFIRMED | **FIXED + COMPILED** (W02-18/W02-20); runtime exercise needs a non-bundled Windows build | `Prerequisites.cs:1461` |
 | F-265 | Shared Telegram bot token: installs compete for one update queue; `/kill` can be swallowed and the victim told "denied" | **High** | **CONFIRMED** | **EXTERNAL DECISION BLOCKED (Queue C)** | W02-09: one token per build shipped to every customer; `getUpdates` at `bot.py:708` |
