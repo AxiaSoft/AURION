@@ -77,6 +77,7 @@ the smallest thing here.
 | S-013 | `store/keyserver/src/telegram-relay.js:239` + `engine/aurion/telegram/bot.py:850` | **Critical** | DEMONSTRATED | **FIXED** `7d4e3c6` | Pairing codes were matched with `text.includes(code)` — a substring, against **every** live code in the fleet. Codes are six digits, so one long run of digits sweeps many at once. Demonstrated: a chat never told the code captured a stranger's install after **111 messages** (~4 s at Telegram's rate), consuming the owner's code so their pairing silently failed. |
 | S-014 | `README.md:54` + `engine/aurion/strategy/loader.py:116` | Medium | DEMONSTRATED | **FIXED (the claim)** `a0f634c` | The README advertised "a sandboxed loader". `validate_source` is an AST denylist and three one-line bypasses were demonstrated executing code on import. The product's own roadmap already said sandboxing was unbuilt (F-232/F-233/F-173). The false assurance is the risk: it invites a trader to run a strategy a stranger sent them. |
 | S-015 | `scripts/set-endpoints.mjs` + `engine/aurion/telegram/relay.py:49` | High | CONFIRMED | **FIXED (the gap)** `f28c0a3` | The fleet ships **one** bot token to every customer (`stage.ps1` copies `config/telegram.token` into each package, deliberately). `telegram-relay.js` exists to make that safe and is finished and tested — but `telegram.relay_url` was set by **no** config, installer, launcher or provisioning script, so `tgrelay.enabled()` was always false in a shipped install and every desk polled the one bot directly. |
+| S-016 | `engine/aurion/strategy/loader.py` (`load_path`, `build`, `forget`) + `engine/aurion/runtime/trader.py:5609` | Medium | DEMONSTRATED | **FIXED** `pending` | Three desk endpoints chose which file the importer opened, with no check of **where** it was. `POST /v1/strategy/toggle` joined the request's `name` onto the strategies folder — an absolute name is adopted whole by `Path` join and `../` walks out — and imported the result, which runs it. `POST /v1/strategy/apply` and the backtester pass the request's own `{"path": ...}` into `build()`, which honours it verbatim. `POST /v1/strategy/delete` joined the same `name` in `forget()` and **unlinked** it: arbitrary `.py` deletion. |
 
 ### Evidence
 
@@ -778,3 +779,52 @@ afterwards and `git status config/` is clean.
 this only fixes builds made from now on. Whether to push one through the
 update channel is the owner's call.
 
+
+## S-016 — the loader never asked where the file was
+
+S-014 said the loader is not a sandbox. This is the other half: it also
+did not care which file it was given.
+
+| Entry point | What it hands the importer | Pre-fix result |
+|---|---|---|
+| `POST /v1/strategy/toggle` | `loader.dir / f"{name}.py"` with `name` straight off the wire (`trader.py:5609`) | `"name": "/tmp/x"` resolves to `/tmp/x.py` (`Path` join adopts an absolute operand); `"../../../../../tmp/x"` walks out. Both **imported**, i.e. executed. |
+| `POST /v1/strategy/apply`, `POST /v1/backtest` | `loader.build(spec)` with `spec["path"]` from the body (`loader.py:593` → `load_path(Path(explicit))`) | Any `.py` on the machine, imported. |
+| `POST /v1/strategy/delete` | `forget(name)` → `(base / f"{name}.py").unlink()` for **both** the folder and the vault | Any `.py` on the machine, deleted. |
+
+**Demonstrated** against the real `StrategyLoader`, with a strategy file
+placed outside every strategies folder: both the absolute and the
+traversal form reported `LOADED: Evil` and left the side-effect file the
+module wrote at import time; `forget()` with the traversal form removed a
+file outside the folder. Re-run after the fix: both refused with
+*"'evil.py' is outside the strategies folder"*, no side effect, victim
+file intact, and the shipped example still loads.
+
+**Scoped honestly.** These are token-gated loopback endpoints, and a
+trader who can reach them can already upload code that runs with their
+own rights (S-014). So this is **not** privilege escalation for that
+user, and it is graded Medium rather than Critical. It matters because
+(a) the delete primitive destroys files the product never created,
+(b) the import primitive runs a file **nobody uploaded** — a path chosen
+by the request, not by the trader, which is exactly what a CSRF-ish or
+confused-deputy caller would need, and (c) the folder is the boundary the
+product describes, so every future caller inherited the hole.
+
+**Fixed** by putting the check where every route converges rather than in
+each caller: `StrategyLoader.contain()` resolves the path and requires it
+to be under `self.dir`, `self.vault`, or the installation's own
+`engine/strategies` (the shipped examples); `load_path` calls it, which
+covers `build()` and all three endpoints. `forget()` now takes
+`Path(name).name` — the same sanitiser `file_for()` already used, so the
+two agree. `trader.py` no longer joins the raw name at all; it asks
+`loader.file_for(name)`.
+
+**This is still not a sandbox.** A strategy inside the folder runs with
+the user's rights. S-014 stands.
+
+Regression: `engine/tests/test_audit_strategy_path_containment.py`,
+8 checks, **3/8 on the pre-fix tree and 8/8 after** — the three that pass
+both ways are the honest-path checks (a real upload still loads, an
+explicit in-folder path still wins, a real delete still removes both
+copies), so the containment cannot pass by breaking the feature.
+Full engine run unchanged against the pre-fix control: **132 vs 132**
+`FAILED`/`ERROR` lines, zero diff.
