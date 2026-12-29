@@ -25,6 +25,7 @@
  *   --store    <url>    key/licence server -> license.keyserver_url
  *                                             license.store_url
  *   --telegram <token>  bot token          -> config/telegram.token
+ *   --telegram-relay <url>  relay for that bot -> telegram.relay_url
  *   --auto-check        let the desk check for updates by itself
  *   --local             allow 127.0.0.1 addresses (development only)
  *   --show              print what is set and change nothing
@@ -63,6 +64,7 @@ const want = {
   updates: value("updates"),
   store: value("store"),
   telegram: value("telegram"),
+  telegramRelay: value("telegram-relay"),
   autoCheck: flag("auto-check"),
   allowLocal: flag("local"),
   show: flag("show"),
@@ -141,6 +143,21 @@ function apply(cfg) {
     cfg.license.store_url = want.store;
   }
   if (want.telegram) cfg.telegram.enabled = true;
+  /* Without this the fleet bot runs unrelayed. (S-015)
+   *
+   * --telegram ships ONE bot token to every copy of the build, which is a
+   * deliberate choice and the only way the feature can work without asking
+   * the trader for a credential. The consequence is that every desk polls
+   * the same bot, and getUpdates serves one queue per bot: an update goes
+   * to whichever desk asks first and the offset then acknowledges it for
+   * everybody. So one customer's message can be read by another customer's
+   * desk, and their own desk never sees it.
+   *
+   * store/keyserver/src/telegram-relay.js exists to fix exactly that, and
+   * it is finished and tested - but nothing ever set telegram.relay_url,
+   * so no shipped install could reach it. This flag is the missing half.
+   */
+  if (want.telegramRelay) cfg.telegram.relay_url = want.telegramRelay;
   return cfg;
 }
 
@@ -181,14 +198,31 @@ if (want.show || argv.length === 0) {
   console.log("");
   report(factory);
   console.log("");
-  console.log(C.dim("  set them with:  node scripts/set-endpoints.mjs --updates <url> --store <url> --telegram <token>"));
+  console.log(C.dim("  set them with:  node scripts/set-endpoints.mjs --updates <url> --store <url> --telegram <token> --telegram-relay <url>"));
   console.log("");
   process.exit(0);
 }
 
 want.updates = checkUrl("--updates", want.updates);
 want.store = checkUrl("--store", want.store);
+want.telegramRelay = checkUrl("--telegram-relay", want.telegramRelay);
 want.telegram = checkToken(want.telegram);
+
+/* A shipped fleet token with no relay is the degraded mode, so say so at
+   the moment the operator is in a position to do something about it. */
+if (want.telegram && !want.telegramRelay) {
+  const factoryRelay = String((readJson(FACTORY)?.telegram || {}).relay_url || "");
+  if (!factoryRelay) {
+    notes.push(
+      "this build ships one bot token to every customer and no relay. Every "
+      + "desk will poll that one bot, and Telegram hands each update to "
+      + "whichever desk asks first - so a message meant for one customer can "
+      + "be consumed by another's desk, and the intended desk never sees it. "
+      + "Point --telegram-relay at your key server (it already serves the "
+      + "relay at /api/tg/*) to give each install its own queue."
+    );
+  }
+}
 
 if (problems.length) {
   console.log("");

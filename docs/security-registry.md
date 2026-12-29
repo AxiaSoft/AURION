@@ -76,6 +76,7 @@ the smallest thing here.
 | S-012 | `store/keyserver/src/index.js:462` (`/api/auth/reset`) | **Critical** | DEMONSTRATED | **FIXED** `afc19ad` | `/api/auth/verify` capped OTP attempts at five; `/api/auth/reset` read the **same** row and neither checked nor incremented the counter, and takes no captcha. Measured against a running keyserver: **200/200** wrong reset codes processed, none refused, then the real code redeemed — password changed, identity marked verified, session token returned. Full account takeover. |
 | S-013 | `store/keyserver/src/telegram-relay.js:239` + `engine/aurion/telegram/bot.py:850` | **Critical** | DEMONSTRATED | **FIXED** `7d4e3c6` | Pairing codes were matched with `text.includes(code)` — a substring, against **every** live code in the fleet. Codes are six digits, so one long run of digits sweeps many at once. Demonstrated: a chat never told the code captured a stranger's install after **111 messages** (~4 s at Telegram's rate), consuming the owner's code so their pairing silently failed. |
 | S-014 | `README.md:54` + `engine/aurion/strategy/loader.py:116` | Medium | DEMONSTRATED | **FIXED (the claim)** `a0f634c` | The README advertised "a sandboxed loader". `validate_source` is an AST denylist and three one-line bypasses were demonstrated executing code on import. The product's own roadmap already said sandboxing was unbuilt (F-232/F-233/F-173). The false assurance is the risk: it invites a trader to run a strategy a stranger sent them. |
+| S-015 | `scripts/set-endpoints.mjs` + `engine/aurion/telegram/relay.py:49` | High | CONFIRMED | **FIXED (the gap)** `pending` | The fleet ships **one** bot token to every customer (`stage.ps1` copies `config/telegram.token` into each package, deliberately). `telegram-relay.js` exists to make that safe and is finished and tested — but `telegram.relay_url` was set by **no** config, installer, launcher or provisioning script, so `tgrelay.enabled()` was always false in a shipped install and every desk polled the one bot directly. |
 
 ### Evidence
 
@@ -722,4 +723,58 @@ separator on Windows and an ordinary character on POSIX.
 
 - `localauth.py` — token from `data/engine.token` (0600, excluded from packaging and fenced by the updater's `isProtected`), `hmac.compare_digest`, accepted via header, bearer or query for the WebSocket; `OPEN_PATHS` is an exact-match frozenset, deliberately not a prefix rule.
 - `sanitize_stem` — basename, strict `[A-Za-z_][A-Za-z0-9_]*`, leading underscore refused, reserved names refused. No traversal reaches the strategies folder.
+
+---
+
+## S-015 — the relay was built, tested, and unreachable
+
+`store/keyserver/src/telegram-relay.js` is 498 lines with its own passing
+suites, and its header explains precisely why it has to exist: `getUpdates`
+serves **one queue per bot**, Telegram hands each update to whichever caller
+asks first, and the offset that caller sends acknowledges it for everybody.
+So when many desks share a bot, one customer's message can be consumed by
+another customer's desk — and the desk it was meant for never sees it. The
+header's own example is a `/kill` going missing.
+
+Sharing a bot is deliberate: `installer/tools/stage.ps1:208` copies
+`config/telegram.token` into every package and prints "every copy of this
+build talks to that bot". That is a reasonable commercial choice, and the
+relay is what makes it safe.
+
+The relay was never switched on. `tgrelay.enabled()` is just
+`bool(relay_url())`, and `relay_url()` reads `AURION_TELEGRAM_RELAY` or
+`telegram.relay_url`. Searching the whole tree for either name outside the
+Python client and the keyserver's own implementation returns **nothing** —
+not in `config/aurion.json`, not in `config/aurion.factory.json`, not in
+`stage.ps1`, not in the launchers, and not in `set-endpoints.mjs`, which is
+the documented way every other address is provisioned. There was no
+supported way for an operator to turn it on, so no shipped install had it
+on, and `bot.py:774` even warns about the shared token at runtime — a
+warning with nowhere to go.
+
+What was fixed is the missing half, not the relay:
+
+- `set-endpoints.mjs` gains `--telegram-relay <url>`, writing
+  `telegram.relay_url` into the **factory** file (the only copy the MSI
+  ships — editing the live file changes nothing for a customer, which that
+  script's own header is at pains to explain);
+- the URL goes through the same `checkUrl` as the others, so a `127.0.0.1`
+  relay is refused with the reason rather than shipping an address that
+  points at the customer's own machine;
+- provisioning `--telegram` **without** a relay now prints what that means:
+  one bot, every desk, messages landing on the wrong one.
+
+No URL was invented. The operator supplies it, exactly as for `--store` and
+`--updates`; guessing an endpoint here would be the same mistake the script
+warns about.
+
+Verified by running it: `--telegram-relay https://keys.example.com` wrote
+`relay_url` into both the factory and live files;
+`--telegram-relay http://127.0.0.1:8099` was refused and wrote nothing;
+`--telegram` alone produced the warning. The real configs were restored
+afterwards and `git status config/` is clean.
+
+**Not closed by this.** Existing installs in the field have no relay URL and
+this only fixes builds made from now on. Whether to push one through the
+update channel is the owner's call.
 
