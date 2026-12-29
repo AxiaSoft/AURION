@@ -317,7 +317,7 @@ function Repair-Libraries {
     Say "the engine's libraries, again, from vendor\wheels"
     try {
         $null = Invoke-Python -What "pip install -r engine\requirements.txt" -Arguments @(
-            "-m", "pip", "install", "-r", $requirements,
+            "-m", "pip", "install", "--only-binary=:all:", "-r", $requirements,
             "--no-index", "--find-links", $wheelDir,
             "--no-cache-dir", "--no-warn-script-location", "--disable-pip-version-check")
     } catch {
@@ -755,7 +755,7 @@ if ($damaged.Count -gt 0) {
 # and would hide a wheel that fetch-vendor.ps1 failed to collect.
 Say "this is the slow one: pip unpacking the engine's libraries into the runtime"
 $null = Invoke-Python -What "pip install -r engine\requirements.txt" -Arguments @(
-    "-m", "pip", "install", "-r", $requirements,
+    "-m", "pip", "install", "--only-binary=:all:", "-r", $requirements,
     "--no-index", "--find-links", $wheelDir,
     "--no-cache-dir", "--no-warn-script-location", "--disable-pip-version-check")
 

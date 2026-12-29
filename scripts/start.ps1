@@ -99,9 +99,14 @@ if ($npBad) {
 }
 
 Write-Host "AURION: installing engine packages..."
-& $Py -m pip install --disable-pip-version-check --no-cache-dir @fromBundle -r (Join-Path $Root "engine\requirements.txt")
+# --only-binary=:all:, the same flag the numpy line above already uses. pip
+# has no --ignore-scripts, so a source distribution's setup.py runs as the
+# trader; this is the one call that fetches the whole requirements file from
+# a network index, and it was the one without the flag. The asymmetry inside
+# this file was the finding, not the absence in general.
+& $Py -m pip install --disable-pip-version-check --no-cache-dir --only-binary=:all: @fromBundle -r (Join-Path $Root "engine\requirements.txt")
 Assert-Ok "pip install -r engine\requirements.txt failed"
-& $Py -m pip install --disable-pip-version-check --no-cache-dir @fromBundle "MetaTrader5>=5.0.4874"
+& $Py -m pip install --disable-pip-version-check --no-cache-dir --only-binary=:all: @fromBundle "MetaTrader5>=5.0.4874"
 if ($LASTEXITCODE -ne 0) {
   Write-Host "MetaTrader5 package skipped (install it later on the MT5 machine)."
 }

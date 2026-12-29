@@ -64,12 +64,92 @@ check("the x86 NumPy 1.26.4 baseline split is still in place",
   /numpy>=2\.1;.*platform_machine not in/.test(req),
   "--only-binary must not have been 'simplified' into exact pins");
 
-/* The product already made this trade everywhere except the update path. */
+/* EVERY pip call site, found by searching for the operation rather than by
+ * checking the files this fix happened to touch. The first version of this
+ * test looked only at Prerequisites.cs and deps.js, and it passed while
+ * start.ps1, fix-numpy.ps1 and provision.ps1 still installed the whole
+ * requirements file from a network index with no flag - start.ps1 even used
+ * --only-binary on the numpy line immediately above. A hard-coded file list
+ * is how the next one gets in.
+ */
+function sweep(dir, out) {
+  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (/^(node_modules|\.git|bin|obj|dist|build|vendor)$/i.test(e.name)) continue;
+    const p = path.join(dir, e.name);
+    if (e.isDirectory()) sweep(p, out);
+    else if (/\.(ps1|cs|js|cjs|mjs|sh|cmd|bat)$/i.test(e.name)) out.push(p);
+  }
+  return out;
+}
+
+/* Installing the engine's requirements from an index is the operation that
+   matters. A pip call that upgrades pip itself, downloads rather than
+   installs, or uninstalls, is not it. */
+const REQUIREMENTS_INSTALL =
+  /(?:-m["',\s]+pip["',\s]+install|pip\s+install)(?![^\n]*\b(?:download|uninstall|--upgrade["',\s]+pip))[^\n]*requirements/i;
+
+/* False-positive pass, done before any of this was believed. The pattern
+   above matched four lines that are not calls at all: an Invoke-Python
+   -What label, an Assert-Ok failure message, an echo in start-aurion.cmd
+   and a string inside a test. Every one of them is the operation written
+   out for a human to read. The operation as ARGV always carries an
+   interpreter or an argument array; prose carries a reporting verb. */
+const PROSE = /-What\s|\b(?:Assert-Ok|echo\s|Write-Host|Say\s|console\.log|assert|throw|Bad\s|Log\s)/i;
+
+const offenders = [];
+const sites = [];
+for (const file of sweep(REPO, [])) {
+  const rel = path.relative(REPO, file);
+  /* Test files are skipped, and not as a convenience: a regex literal that
+     asserts something ABOUT a pip call is not a pip call, and leaving them
+     in made this check fail on its own sibling assertions in
+     tests/installer-prereqs.test.js. Skipping them is only safe because
+     nothing under these paths installs anything on a user's machine. */
+  if (/(^|[\\/])tests?[\\/]/.test(rel) || /^docs[\\/]/.test(rel)) continue;
+  const text = fs.readFileSync(file, "utf8");
+  for (const line of text.split("\n")) {
+    if (!REQUIREMENTS_INSTALL.test(line)) continue;
+    if (/^\s*(#|\/\/|\*)/.test(line)) continue;   // a comment is not a call
+    if (PROSE.test(line)) continue;                 // nor is a message about one
+    sites.push(`${rel}: ${line.trim().slice(0, 90)}`);
+    if (!/--only-binary=:all:/.test(line)) offenders.push(`${rel}: ${line.trim().slice(0, 90)}`);
+  }
+}
+
+check("the sweep actually found the known call sites",
+  sites.length >= 3, `only found: ${sites.join(" | ").slice(0, 300)}`);
+
+/* POSIX developer paths are a deliberate exception, and the reason is
+   recorded rather than left as an oversight: Termux on Android, musl and
+   32-bit ARM genuinely have no wheels for this stack, so the flag would
+   turn "slow install" into "cannot install" on the machines those scripts
+   exist for. They are not the shipped Windows installer path. */
+const EXEMPT = /^scripts[\\/](start-termux\.sh|start\.sh|setup\.sh)$/;
+const unexcused = offenders.filter((o) => !EXEMPT.test(o.split(":")[0]));
+check("every non-exempt pip requirements install refuses source archives",
+  unexcused.length === 0, unexcused.join(" | ").slice(0, 400));
+
 const prereq = fs.existsSync(PREREQ) ? fs.readFileSync(PREREQ, "utf8") : "";
 const pipLines = prereq.split("\n").filter((l) => /-m pip install/.test(l));
 check("every pip install in the installer window refuses source archives",
   pipLines.length > 0 && pipLines.every((l) => /--only-binary=:all:/.test(l)),
   pipLines.filter((l) => !/--only-binary=:all:/.test(l)).join(" | ").slice(0, 200));
+
+/* start.ps1 is called out by name because its asymmetry was the tell: the
+   numpy line had the flag and the requirements line did not. */
+const startPs1 = fs.readFileSync(path.join(REPO, "scripts", "start.ps1"), "utf8");
+/* Counting flagged lines against unflagged ones was the first shape of this
+   check and it was wrong: `pip install --upgrade pip` legitimately has no
+   flag, so the arithmetic failed on a correct file. The property is per
+   line - every pip line that installs something OTHER than pip itself
+   carries it. */
+const startPip = startPs1.split("\n")
+  .filter((l) => /pip install/.test(l) && !/^\s*#/.test(l))
+  .filter((l) => !/--upgrade\s+pip\s*$/.test(l.trim()) && !/pip\s+cache\s+purge/.test(l))
+  .filter((l) => !PROSE.test(l));
+check("every package-installing pip line in start.ps1 refuses source archives",
+  startPip.length > 0 && startPip.every((l) => /--only-binary=:all:/.test(l)),
+  startPip.filter((l) => !/--only-binary=:all:/.test(l)).join(" | ").slice(0, 300));
 const fetch = fs.existsSync(FETCH) ? fs.readFileSync(FETCH, "utf8") : "";
 check("the bundle is collected as wheels only, so vendor\\wheels holds no sdists",
   /pip download[\s\S]{0,200}--only-binary=:all:/.test(fetch));

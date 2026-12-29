@@ -502,8 +502,11 @@ function Install-EngineLibraries {
     $arguments = @()
     if ($bundled) {
         Say "installing from the copies that ship with AURION - no download"
+        # --only-binary even here: fetch-vendor.ps1 collects this folder
+        # with it, so it should hold nothing but wheels, but an sdist that
+        # appeared in it would otherwise run its setup.py.
         $arguments = @(
-            "-m", "pip", "install",
+            "-m", "pip", "install", "--only-binary=:all:",
             "--no-index", "--find-links", $wheels,
             "-r", $Requirements,
             "--no-input", "--disable-pip-version-check"
@@ -520,7 +523,7 @@ function Install-EngineLibraries {
 
         Say "this is the long one - NumPy and scikit-learn are around 90 MB"
         $arguments = @(
-            "-m", "pip", "install", "-r", $Requirements,
+            "-m", "pip", "install", "--only-binary=:all:", "-r", $Requirements,
             "--no-input", "--disable-pip-version-check",
             "--retries", "3", "--timeout", "60"
         )

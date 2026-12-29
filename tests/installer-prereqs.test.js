@@ -933,7 +933,12 @@ check("setup writes down why it stopped, and exits non-zero",
 check("the engine's libraries are installed, not merely noticed",
   /function Install-EngineLibraries/.test(provisionPs1) &&
   /Install-EngineLibraries -Python \$python -Requirements \$requirements/.test(provisionPs1) &&
-  /"-m", "pip", "install", "-r", \$Requirements/.test(provisionPs1) &&
+  // The flag between "install" and "-r" is S-010: pip has no
+  // --ignore-scripts, so a source distribution's setup.py would run as the
+  // trader. Matched loosely so adding another pip option here is not a
+  // failure, but the operation still has to be the real one.
+  /"-m", "pip", "install",[^\n]*"-r", \$Requirements/.test(provisionPs1) &&
+  /"-m", "pip", "install", "--only-binary=:all:"/.test(provisionPs1) &&
   /function Test-EngineImports/.test(provisionPs1));
 
 check("and are proven by importing them afterwards",
@@ -1490,7 +1495,11 @@ check("...from the bundle, never from PyPI",
   /Say "the engine's libraries, again, from vendor\\wheels"/.test(prepareRuntime) &&
   // its own command, not a count: three other --no-index calls in this file
   // keep a count satisfied while the repair quietly reaches for an index
-  /Say "the engine's libraries, again[\s\S]{0,400}?"-m", "pip", "install", "-r", \$requirements,\s*\n\s*"--no-index", "--find-links", \$wheelDir,/.test(prepareRuntime),
+  // "--only-binary=:all:" sits between install and -r since S-010; the gap
+  // is matched rather than the exact argv so a further pip option is not a
+  // failure, while --no-index on the next line still has to be the repair's
+  // own command and not one of the three others in this file.
+  /Say "the engine's libraries, again[\s\S]{0,400}?"-m", "pip", "install",[^\n]*"-r", \$requirements,\s*\n\s*"--no-index", "--find-links", \$wheelDir,/.test(prepareRuntime),
   "a repair that downloads is not a repair of an offline bundle");
 
 check("...and pip is reinstalled with it, because pip lives in site-packages",
