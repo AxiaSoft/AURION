@@ -21,6 +21,7 @@
     "test:icons": "node tests/icons-are-icons.test.js",
     "test:csharp": "node tests/csharp-sanity.test.cjs",
     "test:msiexec": "node tests/audit-msiexec-path.test.cjs",
+    "test:deskcontain": "node tests/audit-desk-containment.test.cjs",
     "test:ps": "node tests/powershell-syntax.test.cjs",
     "test:sh": "node tests/shell-syntax.test.cjs",
     "test:guide": "node tests/guide-settings.test.js",
