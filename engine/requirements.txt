@@ -50,6 +50,11 @@ scipy>=1.14.1; python_version >= "3.13" or platform_machine not in "i386 i686 x8
 joblib>=1.4.2
 openpyxl>=3.1.5
 python-multipart>=0.0.20
+# Required by engine/aurion_seal.py in a protected Windows release. The
+# loader is generic plumbing; source is encrypted at rest in that package and
+# Fernet is provided by this maintained dependency rather than a home-grown
+# cipher. A bundled release contains its wheel before first launch.
+cryptography>=43.0.0
 # Windows ships no IANA time zone database, so zoneinfo cannot resolve
 # "Asia/Tehran" there at all - it raises, and every city the trader picks
 # would quietly fall back to UTC. This is the database, as a wheel.

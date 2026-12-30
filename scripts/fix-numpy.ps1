@@ -399,7 +399,7 @@ if ($run.ExitCode -ne 0) {
 # ---------------------------------------------------------------------------
 Head "Checking"
 $check = Invoke-Python -Python $python -Arguments @(
-    "-c", "import fastapi, numpy, sklearn, pandas, scipy, uvicorn; print('numpy', numpy.__version__)")
+    "-c", "import fastapi, numpy, sklearn, cryptography, pandas, scipy, uvicorn; print('numpy', numpy.__version__)")
 if ($check.ExitCode -ne 0) {
     Bad "the libraries were installed but do not import"
     Log $check.Text

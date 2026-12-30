@@ -29,6 +29,7 @@ const buildId = require("./build-id");
 const buildSeq_ = require("./build-seq");
 const buildStamp = require("./build-stamp");
 const pythonInfo = require("./python");
+const releaseSeal = require("./seal");
 
 ensureDirs();
 
@@ -1701,6 +1702,19 @@ app.use("/api", (req, res) => {
 });
 
 app.use("/lang", express.static(LANG, { fallthrough: false }));
+
+// A protected release keeps its browser code encrypted on disk as
+// `*.js.sealed`. The generic CommonJS boot loader gives releaseSeal its key,
+// and this route decrypts only the script the local desk is asking to execute.
+// In a checkout there is no release key, so it falls through to express.static
+// and development continues to serve ordinary source files.
+app.use("/js", (req, res, next) =>
+  releaseSeal.sendSealedJavaScript(req, res, next, path.join(WEB, "js"))
+);
+app.get("/sw.js", (req, res, next) =>
+  releaseSeal.sendSealedJavaScript(req, res, next, WEB)
+);
+
 app.use(express.static(WEB, {
   extensions: ["html"],
   setHeaders(res, filePath) {

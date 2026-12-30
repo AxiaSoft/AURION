@@ -10,28 +10,45 @@
 # the Expert Advisors card. Without the receipt the user has no way to tell
 # "the new file is waiting for you" from "nothing happened".
 $Root = Split-Path -Parent $PSScriptRoot
-$src = Join-Path $Root "engine\ea\AurionBridge.mq5"
+$eaDir = Join-Path $Root "engine\ea"
+
+# Protected releases ship compiled MetaEditor bytecode (.ex5), not readable
+# .mq5 source. A checkout deliberately has only the source, so it remains a
+# useful developer experience and keeps the existing F7 workflow. Prefer the
+# protected artifact whenever it exists.
+$src = Join-Path $eaDir "AurionBridge.ex5"
+if (-not (Test-Path $src)) { $src = Join-Path $eaDir "AurionBridge.mq5" }
 if (-not (Test-Path $src)) { exit 0 }
 if (-not $env:APPDATA) { exit 0 }
 $mq = Join-Path $env:APPDATA "MetaQuotes\Terminal"
 if (-not (Test-Path $mq)) { exit 0 }
 
-# The version is read out of the file itself, never typed here: a number
-# repeated in a second place is a number that goes stale.
 $version = ""
-$match = Select-String -Path $src -Pattern '#property\s+version\s+"([0-9][0-9.]*)"' -ErrorAction SilentlyContinue | Select-Object -First 1
-if ($match) { $version = $match.Matches[0].Groups[1].Value }
+if ([IO.Path]::GetExtension($src).ToLowerInvariant() -eq ".mq5") {
+  # The development copy has source, so the source remains authoritative.
+  $match = Select-String -Path $src -Pattern '#property\s+version\s+"([0-9][0-9.]*)"' -ErrorAction SilentlyContinue | Select-Object -First 1
+  if ($match) { $version = $match.Matches[0].Groups[1].Value }
+} else {
+  # `.ex5` is binary. The staging step writes this small metadata file from
+  # the source it compiled, so the desk can still compare chart and shipped
+  # versions without reintroducing source into the product payload.
+  try {
+    $manifest = Get-Content (Join-Path $eaDir "manifest.json") -Raw | ConvertFrom-Json
+    $bridge = @($manifest.experts | Where-Object { $_.id -eq "bridge" }) | Select-Object -First 1
+    if ($bridge) { $version = "$($bridge.version)" }
+  } catch { }
+}
 
 $copied = New-Object System.Collections.ArrayList
-$alias = Join-Path $Root "engine\ea\AurionChartAgent.mq5"
+$alias = Join-Path $eaDir ("AurionChartAgent" + [IO.Path]::GetExtension($src))
 
 Get-ChildItem $mq -Directory -ErrorAction SilentlyContinue | ForEach-Object {
   $experts = Join-Path $_.FullName "MQL5\Experts"
   if (-not (Test-Path $experts)) { return }
   $destDir = Join-Path $experts "Aurion"
   New-Item -ItemType Directory -Force -Path $destDir | Out-Null
-  Copy-Item $src (Join-Path $destDir "AurionBridge.mq5") -Force
-  if (Test-Path $alias) { Copy-Item $alias (Join-Path $destDir "AurionChartAgent.mq5") -Force }
+  Copy-Item $src (Join-Path $destDir ([IO.Path]::GetFileName($src))) -Force
+  if (Test-Path $alias) { Copy-Item $alias (Join-Path $destDir ([IO.Path]::GetFileName($alias))) -Force }
   [void]$copied.Add($destDir)
 }
 

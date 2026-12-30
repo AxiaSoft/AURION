@@ -8,6 +8,11 @@ installer/obj/
 *.binlog
 *.wixpdb
 
+# MetaEditor compiles these locally for a protected Windows MSI. The stage
+# gate requires them but they are generated binary release artifacts, not
+# reviewable source.
+engine/ea/*.ex5
+
 # ---------------------------------------------------------------------------
 # Runtime / build junk
 # ---------------------------------------------------------------------------

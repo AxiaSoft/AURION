@@ -240,8 +240,8 @@ check("an early launcher exit is fatal, a late one is not",
 check("the failure box quotes this run only",
   /MarkLogs\(\)/.test(appWindow) && /_logMarks/.test(appWindow) &&
   /stream\.Position = from/.test(appWindow));
-check("and says what no log can: who else holds port 8080",
-  /WhoHasPort8080/.test(appWindow) && /GetActiveTcpListeners/.test(appWindow));
+check("and says what no log can: who holds the desk port",
+  /WhoHasDeskPort/.test(appWindow) && /GetActiveTcpListeners/.test(appWindow));
 check("and which interpreters were actually used",
   /private string Runtimes\(\)/.test(appWindow) && /runtime\.env/.test(appWindow));
 
@@ -567,11 +567,17 @@ check("both installers share one visual language",
 check("there is an uninstaller with AURION's own interface",
   /class UninstallWindow : BrandForm/.test(uninstallWindow) &&
   /AssemblyName>AURION-Uninstall</.test(uninstallProj));
-check("it asks whether the trading data goes too, and keeps it by default",
-  /Keep my trading data/.test(uninstallWindow) &&
+check("it asks whether the licence goes too, and keeps only it by default",
+  /Keep my licence/.test(uninstallWindow) &&
+  /KeepOnlyLicence\(\)/.test(uninstallWindow) &&
+  /data\\\\license/.test(uninstallWindow) &&
   /AURION_REMOVE_DATA=all/.test(uninstallWindow) &&
   /_keep\.Selected = true/.test(uninstallWindow) &&
   /AURION_REMOVE_DATA/.test(actions));
+check("a full removal owns the entire install root after component removal",
+  /AurionRemoveInstallRoot/.test(actions) &&
+  /Directory="System64Folder"/.test(actions) &&
+  /rmdir \/s \/q/.test(actions));
 
 // Rewriting Windows Installer's own UninstallString with a custom action
 // lost the race: Control Panel went on calling msiexec and the
@@ -1010,7 +1016,7 @@ check("and refuses the Microsoft Store alias, like everything else",
   /\$recorded -notlike/.test(fixNumpy));
 
 check("and proves the result instead of claiming it",
-  /import fastapi, numpy, sklearn, pandas, scipy, uvicorn/.test(fixNumpy) &&
+  /import fastapi, numpy, sklearn, cryptography, pandas, scipy, uvicorn/.test(fixNumpy) &&
   /exit 1/.test(fixNumpy));
 
 // ------------------------------------------------- a bundle that is actually whole

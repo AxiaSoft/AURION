@@ -59,7 +59,7 @@ if (quoted) {
 }
 
 check("stage.ps1 excludes the demo directory and script",
-  /-ExcludeDirs @\("demo"\)/.test(stage) && /-ExcludeFiles @\("demo\.js"\)/.test(stage));
+  /-ExcludeDirs @\("demo"\)/.test(stage) && /-ExcludeFiles @\("demo\.js"(?:,|\))/.test(stage));
 
 check("stage.ps1 excludes the fixture capture tool",
   /capture-demo-fixtures\.mjs/.test(stage));

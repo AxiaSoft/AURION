@@ -75,6 +75,10 @@ param(
     [switch] $SkipRuntime,
     [switch] $InstallDotnet,
     [ValidateSet("Release", "Debug")] [string] $Configuration = "Release",
+    # A Release build seals AURION-owned source by default. This opt-out exists
+    # only for diagnosing a staging/runtime issue; it prints a warning and must
+    # never be used for a customer package.
+    [switch] $UnprotectedDevelopmentBuild,
     # Passed straight to fetch-vendor.ps1. Needed only while $NodeZipSha256
     # in that script is empty; see "Pinning the Node hash" in installer/README.md.
     [switch] $AllowUnpinnedNode
@@ -96,7 +100,7 @@ function Step([string] $text) {
 
 # Bumped whenever this script changes, so a stale copy is obvious at a glance
 # instead of failing with a confusing parameter error.
-$ScriptRevision = "33"
+$ScriptRevision = "34"
 
 Write-Host ""
 Write-Host "  AURION installer build" -ForegroundColor White
@@ -569,6 +573,21 @@ Step "Staging payload"
 # a terminating error here, so there is nothing extra to check. ($LASTEXITCODE
 # is deliberately not read: it may not exist yet, which StrictMode rejects.)
 #
+# A Release MSI must not put raw AURION sources on the customer's disk. The
+# transform needs a fully bundled Python (its generic loader depends on the
+# wheel set being present before first boot) and MetaEditor-produced .ex5
+# files. An explicit diagnostic opt-out is named loudly and deliberately does
+# not make an accidentally unprotected release look ordinary.
+$protectSources = ($Configuration -eq "Release" -and -not $UnprotectedDevelopmentBuild)
+if ($protectSources) {
+    if ($NoBundle -or $SkipWheels -or $SkipRuntime) {
+        throw "A protected Release needs the complete bundled runtime. Remove -NoBundle/-SkipWheels/-SkipRuntime, or use -UnprotectedDevelopmentBuild only for local diagnostics."
+    }
+    Write-Host "  release source protection: ON" -ForegroundColor Green
+} elseif ($Configuration -eq "Release") {
+    Write-Host "  WARNING: source protection is OFF (UnprotectedDevelopmentBuild)" -ForegroundColor Yellow
+}
+#
 # -SkipRuntime belongs in the list below too. It was added to the fetch and
 # to the completeness guard and not to this one, so a -SkipRuntime build got
 # all the way to staging and then threw on the very file it had just been
@@ -581,7 +600,8 @@ Step "Staging payload"
 # argument on the next line is silently never passed. That is how the fix for
 # the staging guard shipped looking correct and changed nothing at all.
 & (Join-Path $PSScriptRoot "stage.ps1") -Root $repoRoot -SkipNpm:$SkipNpm `
-    -AllowIncompleteVendor:($SkipWheels -or $SkipRuntime -or $NoBundle)
+    -AllowIncompleteVendor:($SkipWheels -or $SkipRuntime -or $NoBundle) `
+    -ProtectSources:$protectSources
 
 # ---------------------------------------------------------------------------
 # 3b. The desk window

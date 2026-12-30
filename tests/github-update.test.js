@@ -609,7 +609,11 @@ console.log("\n=== the rescue scripts point somewhere that exists ===");
     .join("\n")
     .replace(/(Say|Warn|Head)\s+"[^"]*"/g, "")
     .replace(/<#[\s\S]*?#>/g, "");
-  say(!/github_token|access token|personal access|Authorization|credential|-Headers/i.test(rescueCode),
+  // -Headers is intentionally not a credential signal: this repair script
+  // sends the machine's existing local engine header while polling its own
+  // engine. The requirement is that it neither requests nor sends a GitHub
+  // credential to the update service.
+  say(!/github_token|access token|personal access|Authorization|credential/i.test(rescueCode),
     "nothing in it asks anybody for a credential");
   say(!/\btoken\b/i.test(rescue) || /build tag/.test(rescue),
     "and it does not use the word 'token' for the cache tag, which reads as a demand for one");
