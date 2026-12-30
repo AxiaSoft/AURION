@@ -200,7 +200,10 @@
     "test:chartpanes": "node tests/chart-panes-and-rail.test.cjs",
     "test:moneydash": "node tests/money-rewrite-and-dashes.test.cjs",
     "test:btlevels": "node tests/backtest-chart-levels.test.cjs",
-    "test:pdfpanels": "node tests/pdf-panels-and-history.test.cjs"
+    "test:pdfpanels": "node tests/pdf-panels-and-history.test.cjs",
+    "test:audit-billing": "node tests/audit-billing-callback.test.cjs",
+    "test:audit-engine-auth": "node tests/audit-engine-auth-transport.test.cjs",
+    "test:audit-engine-ingest": "node tests/audit-engine-ingest-limits.test.cjs"
   },
   "devDependencies": {
     "acorn": "^8.12.1",

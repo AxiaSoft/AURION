@@ -14,6 +14,52 @@ function nowIso() {
   return new Date().toISOString();
 }
 
+const PAYMENT_PENDING = "pending";
+const PAYMENT_FULFILLING = "fulfilling";
+const PAYMENT_PAID = "paid";
+
+/**
+ * Move a payment only if it is still in the state the caller observed.
+ *
+ * A payment-provider callback is public and can be delivered more than once
+ * (or opened twice by the payer). Issuing a licence is not idempotent: two
+ * concurrent callbacks must never both get past the pending state and mint
+ * two valid keys for one authority. The database, rather than a process-local
+ * flag, is the arbiter because a restart or a second desk process must obey
+ * the same one-winner rule.
+ */
+function transitionPayment(id, from, to, fields = {}) {
+  const now = nowIso();
+  const sets = ["status = ?", "updated = ?"];
+  const params = [String(to), now];
+  if (Object.prototype.hasOwnProperty.call(fields, "ref_id")) {
+    sets.push("ref_id = ?");
+    params.push(String(fields.ref_id || ""));
+  }
+  if (Object.prototype.hasOwnProperty.call(fields, "key_prefix")) {
+    sets.push("key_prefix = ?");
+    params.push(String(fields.key_prefix || ""));
+  }
+  if (Object.prototype.hasOwnProperty.call(fields, "paid_at")) {
+    sets.push("paid_at = ?");
+    params.push(String(fields.paid_at || now));
+  }
+  if (Object.prototype.hasOwnProperty.call(fields, "fail_reason")) {
+    sets.push("fail_reason = ?");
+    params.push(String(fields.fail_reason || "").slice(0, 200));
+  }
+  params.push(String(id), String(from));
+  const out = db.exec(
+    `UPDATE payments SET ${sets.join(", ")} WHERE id = ? AND status = ?`,
+    params,
+  );
+  return Number(out && out.changes) === 1;
+}
+
+function claimPayment(id) {
+  return transitionPayment(id, PAYMENT_PENDING, PAYMENT_FULFILLING);
+}
+
 function billingCfg() {
   const cfg = load();
   return cfg.billing || {};
@@ -105,7 +151,10 @@ function publicPay(row) {
     plan: row.plan,
     amount: row.amount,
     currency: row.currency,
-    status: row.status,
+    // The internal claim state is deliberately boring to callers. It means a
+    // verified callback is being finalised by one request; another callback
+    // must wait rather than attempting a second licence issue.
+    status: row.status === PAYMENT_FULFILLING ? "processing" : row.status,
     created: row.created,
     paid_at: row.paid_at || null,
     fail_reason: row.fail_reason || "",
@@ -181,10 +230,15 @@ async function fulfill(row, user) {
     return { ok: false, error: "activate_failed", detail: act && act.error, key };
   }
   const prefix = String(key).slice(0, 12) + "…";
-  db.exec(
-    "UPDATE payments SET status = ?, paid_at = ?, updated = ?, key_prefix = ? WHERE id = ?",
-    ["paid", nowIso(), nowIso(), prefix, row.id]
-  );
+  // Only the callback that claimed this payment may complete it. A stale or
+  // replayed callback must not turn an already-finalised row into a second
+  // entitlement after the engine has issued the first key.
+  if (!transitionPayment(row.id, PAYMENT_FULFILLING, PAYMENT_PAID, {
+    paid_at: nowIso(),
+    key_prefix: prefix,
+  })) {
+    return { ok: false, error: "payment_state_lost" };
+  }
   const text = `AURION plan ${row.plan} is active.\nActivation key: ${key}\nKeep this key. It cannot be reused after activation.`;
   await mailer.deliver({
     gmail: user.gmail_verified ? user.gmail : (String(user.username || "").includes("@") ? user.username : ""),
@@ -201,12 +255,15 @@ async function fulfill(row, user) {
   return { ok: true, key, prefix, license: act.license || act.data };
 }
 
-async function failPayment(row, reason, user) {
-  db.exec(
-    "UPDATE payments SET status = ?, fail_reason = ?, updated = ? WHERE id = ?",
-    ["failed", String(reason || "failed").slice(0, 200), nowIso(), row.id]
-  );
-  if (user) {
+async function failPayment(row, reason, user, expectedStatus = PAYMENT_PENDING) {
+  // A cancellation/replay must never overwrite a completed payment, and a
+  // losing callback must never cancel the request which is already issuing
+  // the one permitted key. The conditional transition is also what makes a
+  // provider retry harmless after a process restart.
+  const changed = transitionPayment(row.id, expectedStatus, "failed", {
+    fail_reason: reason || "failed",
+  });
+  if (changed && user) {
     notify.push(user.id, {
       kind: "payment_fail",
       title: "Payment failed",
@@ -217,22 +274,68 @@ async function failPayment(row, reason, user) {
   return { ok: false, error: "payment_failed", refund_hours: 72, support: support() };
 }
 
+function processingResult(row) {
+  return {
+    ok: true,
+    processing: true,
+    html: processingHtml(),
+    payment: publicPay(row),
+  };
+}
+
+function terminalResult(row) {
+  if (row && row.status === PAYMENT_PAID) {
+    return { ok: true, already: true, html: okHtml(row.plan, row.key_prefix), payment: publicPay(row) };
+  }
+  if (row && row.status === PAYMENT_FULFILLING) return processingResult(row);
+  return null;
+}
+
 async function handleCallback(query) {
-  const authority = String(query.Authority || query.authority || "");
-  const status = String(query.Status || query.status || "");
-  const row = findByAuthority(authority);
+  const authority = String(query.Authority || query.authority || "").trim();
+  const status = String(query.Status || query.status || "").trim().toUpperCase();
+  let row = findByAuthority(authority);
   if (!row) return { ok: false, error: "missing", html: failHtml("missing") };
   const users = db.query("SELECT * FROM users WHERE id = ?", [row.user_id]);
   const user = users[0] || { id: row.user_id, username: "" };
+
+  // A gateway may retry a callback, or the user can refresh its return page.
+  // Always honour the database state first: an old `Status=NOK` must not
+  // cancel a payment that a concurrent verified callback already completed.
+  const terminal = terminalResult(row);
+  if (terminal) return terminal;
   if (status !== "OK") {
     await failPayment(row, "gateway_cancel", user);
-    return { ok: false, error: "payment_failed", html: failHtml("cancel"), payment: publicPay(findById(row.id)) };
+    row = findById(row.id) || row;
+    return terminalResult(row) || {
+      ok: false,
+      error: "payment_failed",
+      html: failHtml("cancel"),
+      payment: publicPay(row),
+    };
   }
-  if (row.status === "paid") {
-    return { ok: true, already: true, html: okHtml(row.plan, row.key_prefix), payment: publicPay(row) };
-  }
+
   const z = billingCfg().zarinpal || {};
   const merchant = String(z.merchant_id || "").trim();
+  if (!merchant) {
+    return { ok: false, error: "gateway_unconfigured", html: failHtml("configuration"), payment: publicPay(row) };
+  }
+
+  // Claim BEFORE doing remote work. The conditional UPDATE is an atomic
+  // compare-and-set in SQLite/PostgreSQL, so only one callback can reach
+  // `fulfill` and therefore only one licence can be minted for this payment.
+  // A loser reads the row again and returns the real final/processing state.
+  if (!claimPayment(row.id)) {
+    row = findById(row.id) || row;
+    return terminalResult(row) || {
+      ok: false,
+      error: "payment_not_pending",
+      html: failHtml("payment_state"),
+      payment: publicPay(row),
+    };
+  }
+  row = findById(row.id) || row;
+
   const sandbox = z.sandbox !== false;
   const host = sandbox ? "sandbox.zarinpal.com" : "api.zarinpal.com";
   try {
@@ -244,29 +347,76 @@ async function handleCallback(query) {
     const data = res && res.data;
     const code = data && data.code;
     if (code !== 100 && code !== 101) {
-      await failPayment(row, "verify_" + String(code || "fail"), user);
-      return { ok: false, error: "payment_failed", html: failHtml("verify"), payment: publicPay(findById(row.id)) };
+      await failPayment(row, "verify_" + String(code || "fail"), user, PAYMENT_FULFILLING);
+      row = findById(row.id) || row;
+      return {
+        ok: false,
+        error: "payment_failed",
+        html: failHtml("verify"),
+        payment: publicPay(row),
+      };
     }
-    db.exec("UPDATE payments SET ref_id = ?, updated = ? WHERE id = ?", [String(data.ref_id || ""), nowIso(), row.id]);
-    const done = await fulfill(findById(row.id), user);
+    const refId = String(data.ref_id || "");
+    if (refId) {
+      db.exec(
+        "UPDATE payments SET ref_id = ?, updated = ? WHERE id = ? AND status = ?",
+        [refId, nowIso(), row.id, PAYMENT_FULFILLING],
+      );
+    }
+    const done = await fulfill(findById(row.id) || row, user);
+    row = findById(row.id) || row;
     if (!done.ok) {
-      await failPayment(row, done.error, user);
-      return { ok: false, error: done.error, html: failHtml("issue"), payment: publicPay(findById(row.id)) };
+      // `license/issue` can have completed immediately before a network
+      // error. Do not mark a verified/claimed payment failed and invite a
+      // retry that could mint another key; retain it for reconciliation.
+      if (row.status === PAYMENT_PAID) return terminalResult(row);
+      return {
+        ok: false,
+        processing: true,
+        error: done.error || "issuance_pending",
+        html: processingHtml(),
+        payment: publicPay(row),
+      };
     }
-    const fresh = findById(row.id);
-    return { ok: true, key: done.key, html: okHtml(row.plan, done.prefix, done.key), payment: publicPay(fresh) };
+    // The payer sees the key only on the successful first return. It is not
+    // added to the callback URL, persisted in the payment row, or returned
+    // for later/replayed callbacks; verified delivery remains a second copy.
+    return { ok: true, html: okHtml(row.plan, done.prefix, done.key), payment: publicPay(row) };
   } catch (err) {
-    await failPayment(row, err.message, user);
-    return { ok: false, error: "gateway", html: failHtml("gateway"), payment: publicPay(findById(row.id)) };
+    console.error("[billing] verify failed", err && err.message);
+    // A transport failure is not proof that a gateway verification failed;
+    // keep the claim for reconciliation rather than changing a paid attempt
+    // to `failed` or running a second issue flow on a retry. Delivery/notify
+    // work can also throw after the paid transition, in which case report the
+    // durable result rather than telling a paid customer it is still pending.
+    row = findById(row.id) || row;
+    const terminalAfterError = terminalResult(row);
+    if (terminalAfterError) return terminalAfterError;
+    return {
+      ok: false,
+      processing: true,
+      error: "gateway_pending",
+      html: processingHtml(),
+      payment: publicPay(row),
+    };
   }
 }
 
 function okHtml(plan, prefix, key) {
+  // A key is shown only in the successful return document. Replays use the
+  // stored prefix and never recover the credential from the payment record.
   const shown = key || prefix || "";
   return `<!doctype html><meta charset="utf-8"><title>AURION paid</title>
 <body style="font-family:system-ui;background:#06070b;color:#e8edf7;display:grid;place-items:center;min-height:100vh">
 <script>location.replace("/?paid=ok&plan=${encodeURIComponent(plan)}&v="+Date.now());</script>
 <p>Payment successful. Plan ${plan}. ${shown}</p></body>`;
+}
+
+function processingHtml() {
+  return `<!doctype html><meta charset="utf-8"><title>AURION payment</title>
+<body style="font-family:system-ui;background:#06070b;color:#e8edf7;display:grid;place-items:center;min-height:100vh">
+<script>location.replace("/?paid=processing&v="+Date.now());</script>
+<p>Payment is being confirmed. You may return to AURION shortly.</p></body>`;
 }
 
 function failHtml(why) {

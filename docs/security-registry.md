@@ -45,9 +45,9 @@ What has actually been read, so the gaps are visible instead of implied.
 |---|---|---|---|---|
 | `admin/update-server/` | 2 | 860 | **AUDITED** — 4 findings, all fixed | A1 |
 | `store/keyserver/src/` | 8 | 2 623 | **partial** — route/guard table for all 63 routes; `/api/keys/recover` (S-025), support tickets, `/api/desk/status`, `normalizeIdentity`, `notify.js`, `captcha.js`, `store.js` read. `zarinpal.js` and most admin handlers still unread. | S-025 |
-| `backend/src/` | 26 | 10 032 | **partial** — `auth.js` and `otp.js` full; `index.js` route/guard table + auth routes; `updater.js` signing, download, apply, containment; `github-update.js` path filters + channel trust. `deps.js`, `db.js`, `engine-supervisor.js` reviewed for command execution; `excel.js`, `billing.js`, `totp.js` reviewed. ~3 000 lines (`config.js`, `mailer.js`, `notify.js`, `identity.js`, `owner.js`, `python.js`, `host.js`, `support-window.js`, `i18n.js`, `engine.js`, build stamps) unread. | A2 (partial) |
-| `engine/aurion/api/` | — | — | not yet | — |
-| `engine/aurion/` (rest) | — | ~66 000 | not yet — only `api/localauth.py` token gate read, in service of S-006 | — |
+| `backend/src/` | 26 | 10 032 | **partial** — `auth.js` and `otp.js` full; `index.js` route/guard table + auth routes; `updater.js` signing, download, apply, containment; `github-update.js` path filters + channel trust. `deps.js`, `db.js`, `engine-supervisor.js` reviewed for command execution; `billing.js` and its `access_db.py` bridge are now regression-tested for provider-callback state transitions. `excel.js`, `totp.js`, `mailer.js`, `notify.js`, `i18n.js`, `paths.js`, `support-window.js`, `config.js`, `identity.js`, `python.js`, `host.js`, and build stamps have been read; **owner/admin-only flows remain intentionally deferred**. | A2 (partial) |
+| `engine/aurion/api/` | 3 | 1 650 | **partial** — `server.py`, `localauth.py`, and `eatoken.py` reviewed for non-admin routes and transports. HTTP local-token URLs (S-026) and direct EA body aggregation were fixed/tested. Telegram/admin-only sections are explicitly deferred. | S-026 |
+| `engine/aurion/` (rest) | — | ~66 000 | **partial** — bridge ingest, history store bounds, indicator store, strategy loader, runtime chart/backtest callers inspected in support of API review; no claim of full-engine coverage. | S-026 |
 | `apps/web/js/` | 35 | 55 020 | not yet | — |
 | `installer/` | 25 | 12 787 | not yet | — |
 | `scripts/` | 20 | 5 229 | not yet | — |
@@ -87,8 +87,61 @@ the smallest thing here.
 | S-023 | `scripts/fix-numpy.ps1:251` | Medium | CONFIRMED | **FIXED** `f555cd9` | The repair script downloaded `get-pip.py` from `bootstrap.pypa.io` and executed it, unverified, as the second thing it tried — remote code run as the trader. It now prefers the `pip-*.whl` that `fetch-vendor.ps1` already bundles; the download survives as a last resort that announces itself, prints and logs the SHA-256 of what arrived, and accepts `-GetPipSha256`. Not pinned by default: the URL is a rolling file. |
 | S-024 | `installer/window/AppWindow.cs:1799` `IsDesk()` | Medium (depth) | DEMONSTRATED (from the .NET source) | **FIXED** `291829c` | The containment test read `u.IsLoopback || scheme is data/blob/about`, and `Uri.IsLoopback` is **true for a local `file:` URI** — an empty host counts as loopback in the runtime. So `file:///C:/Windows/System32/calc.exe` was "the desk" and `NavigationStarting` did not cancel it. The disposal half (`OpenExternally`) had an allowlist; the containment half had none. |
 | S-025 | `store/keyserver/src/index.js:733` `/api/keys/recover` | **High** | DEMONSTRATED | **FIXED** `20bc9f3` | The free-replacement cap was read from `row.replacements` and the incremented count written only onto the **new** row. `store.findIn` is `Array.find`, so replaying the original key matched the same original row for ever and its counter stayed 0. One paid order yielded **unlimited activatable licence keys**, every response reporting `replacements_left: 2`. Intermediate keys were left `unused`, so the lineage forked as well. |
+| S-026 | `engine/aurion/api/localauth.py:133-147`, `server.py:116-124,1360-1369` | High | DEMONSTRATED | **FIXED** (this branch) | The engine’s shared local-control token was accepted from `?token=` on **every HTTP API route**. URLs are routinely retained in history, diagnostics, proxy logs and copied links; any recipient able to reach the engine could replay that bearer secret to place orders, reset data, or change configuration. The browser WebSocket stream cannot set headers, so query transport remains only as an explicit WebSocket exception. |
 
 ### Evidence
+
+#### S-026 — engine-token HTTP transport
+
+Harness: `tests/audit-engine-auth-transport.test.cjs`.
+
+It executes `localauth.presented` without importing the engine runtime and
+asserts that a query-only token is refused by default, a header token remains
+accepted, and query transport succeeds only when the WebSocket caller names
+`allow_query=True`. It also pins the two server call sites: HTTP passes only
+headers, the WebSocket opts in, and EA ingest does not accidentally use a
+query-presented engine token.
+
+| Control | Result |
+|---|---|
+| `HEAD` before this branch’s change | **1 / 2** — default HTTP parser returns `url-secret` from `?token=` |
+| this branch | **2 / 2** |
+
+The EA credential’s separately documented `?ea_token=` fallback is unchanged;
+MQL5 WebRequest needs it on some terminal versions. It is never treated as the
+desk/engine token.
+
+#### Billing callback safety control
+
+`billing.handleCallback` existed but was not routed at `/api/billing/callback`,
+so the checkout return URL could not complete a purchase. That is a product
+failure, not a pre-existing reachable security finding, and therefore has no
+S-ID. The route was restored only together with a one-winner state transition:
+otherwise two concurrent `Status=OK` returns would both traverse its latent
+issue flow.
+
+Harness: `tests/audit-billing-callback.test.cjs` runs two overlapping callbacks
+over a stateful payment store and a delayed provider-verification double. The
+legacy handler reaches `/v1/license/issue` **twice**; the current handler
+claims the row once, issues once, and reports the loser as `processing`. It
+also runs the real `access_db.py` SQLite adapter and proves a conditional
+update with no matching row reports `changes: 0` rather than a manufactured
+success.
+
+`/api/billing/callback` is deliberately public because it is where the gateway
+returns the payer’s browser. It is placed before the session router, limited
+per caller, returns only no-store HTML, and does not fulfil on a query value:
+the pending authority, amount, and merchant verification still decide it.
+
+#### EA direct-body control (defence in depth)
+
+Harness: `tests/audit-engine-ingest-limits.test.cjs` extracts and executes the
+streaming request reader. It accepts exactly four MiB-or-less chunks and stops
+before appending a larger body; the route returns `413 payload_too_large`.
+The prior source has no limiter and the unchanged harness fails to find one.
+This is recorded as a control rather than a numbered finding: engine-token/EA
+authentication happens before the body is read, so the confirmed security
+finding in this pass is S-026.
 
 Harness: `admin/update-server/test/audit-a1.test.cjs`. Run against a server
 started with a fresh `DATA_DIR`. Each row above fails this harness on the

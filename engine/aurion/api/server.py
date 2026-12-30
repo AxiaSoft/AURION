@@ -113,7 +113,11 @@ async def _require_token(request: Request, call_next):
                 "anything on this machine can place orders through it"
             )
         return await call_next(request)
-    if not localauth.matches(localauth.presented(request.headers, request.query_params)):
+    # HTTP credentials belong in headers. Apart from leaking into browser
+    # history and proxy logs, accepting `?token=` here would let a link become
+    # authority over every order and reset route. The WebSocket handler below
+    # is the only browser transport that opts into query authentication.
+    if not localauth.matches(localauth.presented(request.headers)):
         return JSONResponse(
             {"ok": False, "error": "unauthorized", "detail": "engine token missing or wrong"},
             status_code=401,
@@ -122,6 +126,28 @@ async def _require_token(request: Request, call_next):
 
 
 _AUTH_OFF_WARNED = False
+
+# The desk's EA proxy has the same ceiling. Keep the direct engine route at
+# that boundary too: FastAPI's `Request.body()` otherwise aggregates every
+# byte accepted after the EA gate before the JSON parser can reject it.
+MAX_EA_INGEST_BYTES = 4 * 1024 * 1024
+
+
+async def _limited_body(request: Request, maximum: int) -> bytes | None:
+    """Read an ASGI body without ever accumulating more than ``maximum``.
+
+    `await request.body()` is convenient but unbounded. EA ingest is exposed
+    to a terminal/desk boundary, so a malformed large POST must cost one 413,
+    not an allocation proportional to the sender's chosen length.
+    """
+    total = 0
+    chunks: list[bytes] = []
+    async for chunk in request.stream():
+        total += len(chunk)
+        if total > maximum:
+            return None
+        chunks.append(chunk)
+    return b"".join(chunks)
 
 
 def ok(data: Any, status: int = 200) -> JSONResponse:
@@ -320,7 +346,7 @@ async def ea_ingest_probe() -> dict[str, Any]:
 
 
 @app.post("/v1/ea/ingest")
-async def ea_ingest(request: Request) -> dict[str, Any]:
+async def ea_ingest(request: Request) -> Any:
     # The one route the desk's token gate lets past (OPEN_PATHS), because
     # the expert cannot read data/engine.token - MQL5 file access is
     # sandboxed to the terminal's own folders. So the credential is
@@ -336,8 +362,13 @@ async def ea_ingest(request: Request) -> dict[str, Any]:
     # The desk itself is let through on the engine token, which it
     # already attaches to every proxied call.
     if not eatoken.auth_disabled():
-        offered = eatoken.presented(request.headers, request.query_params)
-        if not (eatoken.matches(offered) or localauth.matches(offered)):
+        # The EA has a narrowly documented query-string fallback for its own
+        # credential. The desk's engine token does not: accepting `token=`
+        # here would quietly reintroduce HTTP query-token auth on this open
+        # route, despite the global HTTP gate rejecting it everywhere else.
+        ea_offered = eatoken.presented(request.headers, request.query_params)
+        desk_offered = localauth.presented(request.headers)
+        if not (eatoken.matches(ea_offered) or localauth.matches(desk_offered)):
             log.warning(
                 "EA ingest refused: no valid token from %s",
                 getattr(getattr(request, "client", None), "host", "?"),
@@ -346,8 +377,13 @@ async def ea_ingest(request: Request) -> dict[str, Any]:
                     "detail": "this post carried no valid EA token - "
                               "reinstall AurionBridge.mq5, which reads "
                               "aurion_token.txt from its own Files folder"}
-    raw = await request.body()
-    if not raw or not bytes(raw).strip().strip(b"\x00"):
+    raw = await _limited_body(request, MAX_EA_INGEST_BYTES)
+    if raw is None:
+        return JSONResponse(
+            {"ok": False, "error": "payload_too_large", "has_cmd": False},
+            status_code=413,
+        )
+    if not raw or not raw.strip().strip(b"\x00"):
         return {"ok": False, "error": "empty", "has_cmd": False}
     payload = parse_ea_json(raw)
     if payload is None:
@@ -1326,7 +1362,9 @@ async def stream(ws: WebSocket) -> None:
     # carries the account. A browser cannot set headers on a WebSocket, so
     # ?token= is accepted here as well.
     if not localauth.auth_disabled():
-        if not localauth.matches(localauth.presented(ws.headers, ws.query_params)):
+        if not localauth.matches(
+            localauth.presented(ws.headers, ws.query_params, allow_query=True)
+        ):
             await ws.close(code=4401)
             return
     await ws.accept()
