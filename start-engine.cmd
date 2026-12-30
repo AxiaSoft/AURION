@@ -50,7 +50,7 @@ if defined AURION_HOLDER goto :HELD
 REM The engine's libraries, named one by one rather than as a single
 REM "install the requirements" - the usual case after an interrupted
 REM update is that exactly one of them is half-written.
-%AURION_PYCMD% -c "import fastapi,numpy,sklearn" >nul 2>nul
+%AURION_PYCMD% -c "import fastapi,numpy,sklearn,cryptography" >nul 2>nul
 if errorlevel 1 goto :NOLIBS
 
 %AURION_PYCMD% engine\main.py --host 127.0.0.1 --port %AURION_PORT%
@@ -92,7 +92,7 @@ exit /b 1
 :NOLIBS
 echo.
 echo   The engine's Python libraries are not all installed.
-for /f "delims=" %%M in ('%AURION_PYCMD% -c "import importlib.util as u; print(', '.join(m for m in ('fastapi','numpy','sklearn') if u.find_spec(m) is None))" 2^>nul') do echo     missing: %%M
+for /f "delims=" %%M in ('%AURION_PYCMD% -c "import importlib.util as u; print(', '.join(m for m in ('fastapi','numpy','sklearn','cryptography') if u.find_spec(m) is None))" 2^>nul') do echo     missing: %%M
 echo.
 echo   Repair them:
 echo     powershell -ExecutionPolicy Bypass -File scripts\provision.ps1

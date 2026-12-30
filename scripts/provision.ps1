@@ -383,7 +383,7 @@ function Invoke-PythonStep {
 #>
 function Test-EngineImports {
     param([string[]] $Python)
-    return (Invoke-PythonCaptured -Python $Python -Arguments @("-c", "import fastapi, numpy, sklearn"))
+    return (Invoke-PythonCaptured -Python $Python -Arguments @("-c", "import fastapi, numpy, sklearn, cryptography"))
 }
 
 function Test-Pip {

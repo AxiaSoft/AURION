@@ -39,15 +39,16 @@
     <!-- ================================================================
          2. Opt-in removal of user data on uninstall
          ================================================================
-         Default is KEEP. The uninstall wizard's checkbox sets
-         AURION_REMOVE_DATA="all", and only then is anything below removed.
-         Anything else - including the default "keep" - leaves the trader's
-         licence, settings and history exactly where they are.
+         A direct/silent MSI uninstall defaults to KEEP unless the caller sets
+         AURION_REMOVE_DATA="all". The branded AURION-Uninstall.exe offers the
+         narrower interactive "Keep licence" choice and completes that cleanup
+         after msiexec exits from its temporary copy. Anything other than
+         "all" here therefore leaves data for that outer program to decide.
 
-         The paths are enumerated one by one on purpose. There is deliberately
-         no recursive delete of INSTALLFOLDER itself: the user may have chosen
-         a folder that holds other things, and an installer must never widen
-         its own blast radius.                                                -->
+         These paths are still enumerated before RemoveFiles so the silent
+         full-wipe path also works when no branded uninstaller is involved.
+         AurionRemoveInstallRoot below is separately gated by the explicit
+         "all" choice.                                                       -->
     <CustomAction Id="AurionRemoveUserData"
                   Directory="INSTALLFOLDER"
                   ExeCommand="&quot;[System64Folder]cmd.exe&quot; /c (if exist &quot;[INSTALLFOLDER]data&quot; rmdir /s /q &quot;[INSTALLFOLDER]data&quot;) &amp; (if exist &quot;[INSTALLFOLDER]config\aurion.json&quot; del /f /q &quot;[INSTALLFOLDER]config\aurion.json&quot;) &amp; (if exist &quot;[INSTALLFOLDER]engine\models&quot; rmdir /s /q &quot;[INSTALLFOLDER]engine\models&quot;)"
@@ -104,6 +105,22 @@
     <CustomAction Id="AurionCleanWindowProfile"
                   Directory="INSTALLFOLDER"
                   ExeCommand="&quot;[System64Folder]cmd.exe&quot; /c if exist &quot;[LocalAppDataFolder]AxiaSoft\AURION\Window&quot; rmdir /s /q &quot;[LocalAppDataFolder]AxiaSoft\AURION\Window&quot;"
+                  Execute="deferred"
+                  Impersonate="yes"
+                  Return="ignore" />
+
+    <!-- A full removal means the product root too. RemoveFiles only knows
+         components owned by the current MSI; a failed old update, an older
+         installer, or a generated file can leave an unregistered child behind
+         and prevent Windows from removing INSTALLFOLDER. The user explicitly
+         selected "Remove everything", so this action intentionally owns that
+         whole root. Its working directory is System32, never the directory it
+         is deleting. The branded uninstaller repeats the cleanup after
+         msiexec exits (from %TEMP%) as the recovery path for a locked file;
+         this action keeps silent /qn removal equally complete. -->
+    <CustomAction Id="AurionRemoveInstallRoot"
+                  Directory="System64Folder"
+                  ExeCommand="&quot;[System64Folder]cmd.exe&quot; /c if exist &quot;[INSTALLFOLDER]&quot; rmdir /s /q &quot;[INSTALLFOLDER]&quot;"
                   Execute="deferred"
                   Impersonate="yes"
                   Return="ignore" />
@@ -176,6 +193,13 @@
       <Custom Action="AurionCleanWindowProfile"
               After="AurionCleanGenerated"
               Condition="REMOVE=&quot;ALL&quot;" />
+
+      <!-- Last: only the explicit full-wipe choice owns the entire root.
+           Keep-licence removal is completed by AURION-Uninstall.exe after
+           msiexec has released its component handles. -->
+      <Custom Action="AurionRemoveInstallRoot"
+              After="AurionCleanWindowProfile"
+              Condition="(REMOVE=&quot;ALL&quot;) AND (AURION_REMOVE_DATA = &quot;all&quot;)" />
 
       <!-- Provisioning, for every install that has no finish page to drive it.
            With the full wizard (UILevel 5) the Finish button publishes this

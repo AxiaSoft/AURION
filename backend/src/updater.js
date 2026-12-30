@@ -16,6 +16,20 @@ const deps = require("./deps");
 const UPDATE_SETTINGS_FILE = path.join(DATA, "update-settings.json");
 const UPDATE_STATE_FILE = path.join(DATA, "update-state.json");
 const MANIFEST_FILE = path.join(DATA, "local-manifest.json");
+const RELEASE_PROTECTION_FILE = path.join(ROOT, "protection.json");
+
+/**
+ * A sealed MSI has no raw sources on disk. The legacy in-app updater fetches
+ * raw Git files, so applying one of those to a sealed tree would immediately
+ * undo the release protection. Code updates for this format are therefore
+ * delivered by the next signed MSI major upgrade, whose staging step seals
+ * its payload before Windows Installer writes it. This is a format boundary,
+ * not a client-side suggestion.
+ */
+function sealedRelease() {
+  const manifest = readJsonSecure(RELEASE_PROTECTION_FILE, {});
+  return manifest && manifest.format === "aurion-sealed-v1";
+}
 
 function ensureDirSecure(dir) {
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -979,6 +993,13 @@ function purgeCaches(root) {
 }
 
 async function applyUpdate(updateId, serverUrl, opts = {}) {
+  if (sealedRelease()) {
+    return {
+      ok: false,
+      error: "protected_build_requires_msi",
+      detail: "This protected release accepts program updates only through a new signed AURION installer.",
+    };
+  }
   const kind = getSourceKind();
   /* No publication test here, and there never was one that worked:
      what is installed is the target the last check agreed on, matched
@@ -1495,6 +1516,7 @@ module.exports = {
   copyExpertsToTerminals,
   purgeStoredToken,
   getSourceKind,
+  sealedRelease,
   getSettings,
   saveSettings,
   checkForUpdates,

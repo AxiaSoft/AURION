@@ -79,6 +79,13 @@ Useful switches:
 | `-Version 1.1.0` | build a version without editing `Version.props` (CI) |
 | `-CertThumbprint <hash>` | Authenticode-sign the finished MSI |
 | `-SkipNpm` | reuse the staged `node_modules` (local iteration only) |
+| `-UnprotectedDevelopmentBuild` | disable release source protection for a local diagnostic only — **never distribute that MSI** |
+
+A Release build protects AURION-owned source in the staged payload by default.
+It requires the completed vendor runtime and the two compiled MetaTrader
+artifacts (`engine\\ea\\AurionBridge.ex5` and `AurionChartAgent.ex5`). See
+[`docs/release-source-protection.md`](../docs/release-source-protection.md)
+for the exact process, update rule and the important client-side limits.
 
 Before a build — or from Linux/macOS/CI where WiX cannot run — lint the authoring:
 
@@ -91,8 +98,13 @@ python installer/tools/check-authoring.py
 ## What ends up inside
 
 **Installed:** the Python engine, the Node.js desk API and its production
-`node_modules`, the web desk, translations, helper scripts, the MetaTrader 5
-bridge sources, factory configuration, and (optionally) the offline docs.
+`node_modules`, the web desk, translations, helper scripts, factory
+configuration, and (optionally) the offline docs. In a normal **Release** MSI,
+AURION-owned Python, backend JavaScript and browser JavaScript are protected at
+rest rather than copied as raw source; the MetaTrader bridge is compiled `.ex5`
+bytecode rather than `.mq5` source. The development checkout is intentionally
+not transformed. See
+[`docs/release-source-protection.md`](../docs/release-source-protection.md).
 
 **Never installed:** `store/` (key server), `admin/` (update server + Telegram
 panel), `data/` (databases, logs, exports, `jwt.secret`, licence state) and
@@ -297,10 +309,13 @@ deferred action runs the product's own `stop-aurion.cmd` and waits for it.
 Anything still holding a file falls through to the branded **Files in use** /
 Restart Manager pages rather than a sharing-violation error.
 
-**User data on uninstall.** Kept by default. The removal page has one clearly
-worded checkbox that deletes `data\`, `config\aurion.json` and `engine\models\`
-— and only those paths, enumerated explicitly. There is deliberately no recursive
-delete of the install folder.
+**User data on uninstall.** The branded uninstaller asks an explicit either/or:
+**Keep my licence** leaves only `data\license` and removes settings, history,
+exports, strategies, runtimes and all program files; **Remove everything**
+removes the entire install root including the licence. The full-wipe custom
+action runs from `System32` after Windows Installer's component removal, and the
+temporary branded uninstaller repeats the root sweep after `msiexec` exits, so
+an unregistered generated file cannot leave the root behind.
 
 ---
 
@@ -326,8 +341,8 @@ msiexec /i AURION-1.0.0-x64.msi /qn INSTALLFOLDER="D:\aurion" AURION_WANT_DESKTO
 # silent uninstall, keep the trader's data (default)
 msiexec /x AURION-1.0.0-x64.msi /qn
 
-# silent uninstall, remove data too
-msiexec /x AURION-1.0.0-x64.msi /qn AURION_REMOVE_DATA=yes
+# silent uninstall, remove the entire installation including the licence
+msiexec /x AURION-1.0.0-x64.msi /qn AURION_REMOVE_DATA=all
 
 # administrative install (extract the payload to a share)
 msiexec /a AURION-1.0.0-x64.msi TARGETDIR=\\server\software\aurion
@@ -339,7 +354,7 @@ msiexec /a AURION-1.0.0-x64.msi TARGETDIR=\\server\software\aurion
 | `AURION_WANT_STARTMENU` | `yes` / omit | `yes` |
 | `AURION_WANT_DESKTOP` | `yes` / omit | off |
 | `AURION_LAUNCH_AFTER` | `yes` / omit | `yes` (finish page only; silent installs never launch) |
-| `AURION_REMOVE_DATA` | `yes` / omit | off — data is kept |
+| `AURION_REMOVE_DATA` | `all` / omit | off — direct silent uninstall keeps user data; the branded interactive uninstaller offers **Keep licence only** |
 | `AURION_SKIP_PROVISION` | `1` / omit | off — missing runtimes are installed |
 
 > Conditions treat *any* non-empty string as true, which is why these are `yes`

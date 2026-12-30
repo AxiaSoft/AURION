@@ -25785,6 +25785,7 @@ async function checkForUpdate() {
  */
 function updateErrorText(res) {
   if (!res || res.ok) return "";
+  if (res.error === "protected_build_requires_msi") return I18N.t("upd.protected_build");
   if (res.error !== "github_rate_limited") return res.error || I18N.t("upd.error");
   let text = I18N.t("upd.rate_limited");
   if (res.reset_at) {
@@ -25849,6 +25850,10 @@ const UPDATE_BLOCKED_ERRORS = new Set([
   "update_not_found",
   "repair_needs_github",
   "repair_no_files",
+  // A protected MSI must not accept the legacy Git raw-source updater.
+  // The sentence tells the trader the actual supported path: the next
+  // signed installer, not a retry that can never produce sealed files.
+  "protected_build_requires_msi",
 ]);
 
 function updateFailureKind(res) {

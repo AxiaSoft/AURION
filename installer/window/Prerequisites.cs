@@ -518,7 +518,7 @@ internal static class Prerequisites
     {
         var (exe, args) = Split(python);
         return await Task.Run(() =>
-            RunQuiet(exe, (args + " -c \"import fastapi, numpy, sklearn\"").Trim(),
+            RunQuiet(exe, (args + " -c \"import fastapi, numpy, sklearn, cryptography\"").Trim(),
                 timeoutMs: 240_000), ct);
     }
 

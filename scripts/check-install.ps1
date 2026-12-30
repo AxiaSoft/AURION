@@ -171,7 +171,7 @@ $version = Get-Quiet -Program $python -Arguments @("-V")
 if ($version.Text) { Say "version   $($version.Text)" } else { Bad "that interpreter does not answer -V" }
 
 $imports = Get-Quiet -Program $python -Arguments @(
-    "-c", "import fastapi, numpy, sklearn, pandas, scipy, uvicorn")
+    "-c", "import fastapi, numpy, sklearn, cryptography, pandas, scipy, uvicorn")
 if ($imports.Ok) {
     Good "the engine's libraries import"
 } else {

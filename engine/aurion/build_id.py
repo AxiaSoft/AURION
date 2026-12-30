@@ -44,15 +44,21 @@ from .config import ROOT
 #: The tree an update replaces. Everything else in the installation is
 #: either data (which must not be fingerprinted) or not Python.
 SOURCE_DIR = ROOT / "engine" / "aurion"
+# In a protected release the generic importer reads encrypted source from this
+# tree. The fingerprint must describe those actual bytes, not return "I do not
+# know" merely because there is no raw `.py` file left to read.
+SEALED_SOURCE_DIR = ROOT / "engine" / ".sealed" / "aurion"
 
 SKIP_DIRS = {"__pycache__", ".pytest_cache", ".mypy_cache", "models"}
 
 
 def _iter_sources(root: Path):
-    """Every shipped .py under `root`, in a stable order."""
+    """Every shipped source representation under `root`, in stable order."""
     if not root.is_dir():
         return
-    for path in sorted(root.rglob("*.py")):
+    sealed = root == SEALED_SOURCE_DIR
+    suffix = "*.py.fernet" if sealed else "*.py"
+    for path in sorted(root.rglob(suffix)):
         if any(part in SKIP_DIRS for part in path.relative_to(root).parts[:-1]):
             continue
         yield path
@@ -66,7 +72,7 @@ def compute(root: Path | None = None) -> str:
     taken must never be reported as a mismatch, because "I do not know"
     and "they differ" lead to opposite actions.
     """
-    base = Path(root) if root else SOURCE_DIR
+    base = Path(root) if root else (SEALED_SOURCE_DIR if SEALED_SOURCE_DIR.is_dir() else SOURCE_DIR)
     try:
         digest = hashlib.sha256()
         found = False
