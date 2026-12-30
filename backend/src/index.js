@@ -1672,6 +1672,25 @@ app.get("/api/exports/:name", auth.middleware, (req, res) => {
   });
 });
 
+/* Payment providers return the payer's browser here, so this is the one
+ * billing route that cannot carry the desk session. It is not a fulfilment
+ * credential: billing.handleCallback finds the pending authority and verifies
+ * its amount with the provider before issuing anything. Keep it ahead of the
+ * authenticated /api router, and send only a no-store HTML transition. */
+app.get("/api/billing/callback", async (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  res.setHeader("Pragma", "no-cache");
+  // This is intentionally public, but it still performs a database lookup
+  // and (for a valid pending authority) a provider verification. Keep a
+  // noisy network peer from turning the return URL into an unbounded work
+  // queue without making ordinary provider retries brittle.
+  if (rateLimited(req, "billing_callback", 120, 60 * 1000)) {
+    return res.status(429).type("html").send("<!doctype html><title>AURION payment</title>");
+  }
+  const out = await billing.handleCallback(req.query || {});
+  res.type("html").status(200).send(out.html || "<!doctype html><title>AURION payment</title>");
+});
+
 app.use("/api", guarded);
 
 /* An /api path nobody claimed, answered in JSON.

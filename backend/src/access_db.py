@@ -454,7 +454,18 @@ def run_sql(path: str, sql: str, params: list, many: bool) -> dict:
             return {"ok": True, "driver": kind, "rows": rows}
         con.commit()
         last_id = getattr(cur, "lastrowid", None)
-        return {"ok": True, "driver": kind, "changes": 1, "last_id": last_id}
+        # `changes: 1` for every statement made a conditional UPDATE look
+        # successful even when its WHERE clause matched no row. Callers use
+        # this for one-winner state transitions (for example payment
+        # fulfilment), so report the driver's real affected-row count.
+        # SQLite/PostgreSQL use -1 only for statements where that number is
+        # undefined; expose that as zero rather than claiming a write.
+        changed = getattr(cur, "rowcount", 0)
+        try:
+            changed = max(0, int(changed))
+        except (TypeError, ValueError):
+            changed = 0
+        return {"ok": True, "driver": kind, "changes": changed, "last_id": last_id}
     finally:
         con.close()
 
