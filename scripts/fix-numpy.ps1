@@ -52,7 +52,12 @@ param(
     [string] $InstallFolder = "",
     [switch] $Offline,
     [string] $Wheels = "",
-    [string] $IndexUrl = ""
+    [string] $IndexUrl = "",
+    # Only consulted on the last-resort get-pip.py download below. Empty by
+    # default because bootstrap.pypa.io/get-pip.py is a rolling file and a
+    # constant here would start failing on a date nobody chose; the hash of
+    # whatever arrives is printed and logged either way.
+    [string] $GetPipSha256 = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -243,12 +248,59 @@ if (-not $hasPip) {
     }
 }
 
+# pip's own wheel, if the bundle has one. fetch-vendor.ps1 collects
+# pip-*.whl alongside the rest, and a wheel is a zip with the package at its
+# root, so the interpreter can install pip from it with no index and no
+# network. Tried before get-pip.py because it is a file that shipped with
+# AURION and was checked when the bundle was built, rather than a script
+# fetched from the internet and executed unread.
+if (-not $hasPip) {
+    $pipWheelDir = Join-Path $InstallFolder "vendor\wheels"
+    $pipWheel = @(Get-ChildItem -LiteralPath $pipWheelDir -Filter "pip-*.whl" -File -ErrorAction SilentlyContinue |
+                  Where-Object { $_.Name -match "^pip-[0-9]" })
+    if ($pipWheel.Count -gt 0) {
+        Say "setting up pip from the copy that ships with AURION ($($pipWheel[0].Name))"
+        $null = Invoke-Python -Python $python -Arguments @(
+            $pipWheel[0].FullName, "install", $pipWheel[0].FullName,
+            "--no-index", "--no-warn-script-location", "--no-input", "--disable-pip-version-check")
+        $probe = Invoke-Python -Python $python -Arguments @("-m", "pip", "--version")
+        if ($probe.ExitCode -eq 0) {
+            Say $probe.Text.Trim()
+            $hasPip = $true
+        }
+    }
+}
+
 if (-not $hasPip) {
     $getPip = Join-Path $InstallFolder "vendor\get-pip.py"
     if (-not (Test-Path -LiteralPath $getPip)) {
+        # Last resort, and the only step in this script that downloads code
+        # and then runs it. It is left in because a machine whose
+        # interpreter has no pip and no bundle has no other way forward -
+        # but it is no longer the first thing tried, and what it is must be
+        # said out loud rather than narrated as a routine download.
+        #
+        # It cannot be pinned by hash: bootstrap.pypa.io/get-pip.py is a
+        # rolling file that changes whenever pip is released, so a constant
+        # here would start failing on a date nobody chose. Same conclusion
+        # as the unpinnable inputs in fetch-vendor.ps1 - recorded rather
+        # than faked. -GetPipSha256 is there for an operator who has
+        # verified a specific copy and wants that exact one or nothing.
         $getPip = Join-Path $env:TEMP "get-pip.py"
-        Say "downloading get-pip.py from bootstrap.pypa.io"
+        Say "no bundled pip - downloading get-pip.py from bootstrap.pypa.io and running it"
+        if (Test-Path -LiteralPath $getPip) { Remove-Item -LiteralPath $getPip -Force -ErrorAction SilentlyContinue }
         Invoke-WebRequest -Uri "https://bootstrap.pypa.io/get-pip.py" -OutFile $getPip -UseBasicParsing
+        if (-not (Test-Path -LiteralPath $getPip)) { throw "get-pip.py did not download." }
+        $actual = (Get-FileHash -LiteralPath $getPip -Algorithm SHA256).Hash.ToLowerInvariant()
+        Log "get-pip.py sha256 $actual"
+        Say "  sha256 $actual"
+        if ($GetPipSha256) {
+            if ($actual -ne $GetPipSha256.Trim().ToLowerInvariant()) {
+                Remove-Item -LiteralPath $getPip -Force -ErrorAction SilentlyContinue
+                throw "get-pip.py does not match -GetPipSha256. Expected $GetPipSha256, got $actual."
+            }
+            Say "  matches -GetPipSha256"
+        }
     }
     $null = Invoke-Python -Python $python -Arguments @($getPip, "--no-warn-script-location", "--no-input")
     $probe = Invoke-Python -Python $python -Arguments @("-m", "pip", "--version")
@@ -288,7 +340,12 @@ if (Test-Path -LiteralPath $wheels) {
 
 if (-not $IndexUrl -and $env:AURION_PIP_INDEX_URL) { $IndexUrl = $env:AURION_PIP_INDEX_URL }
 
-$arguments = @("-m", "pip", "install")
+# --only-binary=:all: on every route. pip has no --ignore-scripts, so a
+# source distribution's setup.py executes as the trader - and this script
+# accepts -IndexUrl / AURION_PIP_INDEX_URL, so the index it installs from is
+# not even necessarily PyPI. Set on the arguments common to both branches so
+# the offline route cannot drift away from the online one.
+$arguments = @("-m", "pip", "install", "--only-binary=:all:")
 if ($Offline -or $bundled) {
     if (-not $bundled) {
         Bad "there are no wheels in $wheels, so -Offline cannot be honoured"
@@ -342,7 +399,7 @@ if ($run.ExitCode -ne 0) {
 # ---------------------------------------------------------------------------
 Head "Checking"
 $check = Invoke-Python -Python $python -Arguments @(
-    "-c", "import fastapi, numpy, sklearn, pandas, scipy, uvicorn; print('numpy', numpy.__version__)")
+    "-c", "import fastapi, numpy, sklearn, cryptography, pandas, scipy, uvicorn; print('numpy', numpy.__version__)")
 if ($check.ExitCode -ne 0) {
     Bad "the libraries were installed but do not import"
     Log $check.Text

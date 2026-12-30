@@ -172,10 +172,45 @@ function ensure(applied) {
       ledger.requirements = reqDigest;
       results.push({ what: "python packages", ok: true, skipped: true, detail: "already satisfied" });
     } else {
+      /* --only-binary=:all:, for the reason --ignore-scripts is on the npm
+         call below: engine/requirements.txt is a shippable file, so the
+         manifest that reaches a desk decides what pip fetches here. pip has
+         no --ignore-scripts, and a source distribution's setup.py runs as
+         the trader at install time - so a package compromised upstream, or
+         a version range resolved to a release that only ships an sdist,
+         turns a content compromise straight into code execution on every
+         desk that takes the update. Refusing source archives is the only
+         switch pip offers that closes it.
+
+         This is not a new trade for the product. installer/window/
+         Prerequisites.cs already passes --only-binary=:all: on both of its
+         network-facing attempts, and fetch-vendor.ps1 collects the bundle
+         with it too, so vendor\wheels holds no sdists either. The update
+         path was simply the one pip caller that never got the flag.
+
+         It also costs nothing in version terms: --only-binary changes which
+         ARTEFACT is acceptable, never which version is chosen, so the
+         python_version / platform_machine markers in requirements.txt - the
+         NumPy 1.26.4 x86 baseline split - resolve exactly as before.
+
+         What it does change: a platform with no wheel for some package now
+         fails loudly instead of quietly building from source. That is the
+         intended behaviour on a customer's machine, which has no compiler
+         anyway, and AURION_PIP_ALLOW_SDIST=1 is there for the person who
+         knowingly runs on such a platform. It is an explicit opt-in, not an
+         automatic fallback: a fallback that triggers whenever the wheel
+         install fails is no boundary at all, because yanking the wheels is
+         within reach of whoever compromised the package. */
+      const allowSdist = /^(1|true|yes|on)$/i.test(String(process.env.AURION_PIP_ALLOW_SDIST || "").trim());
       const r = run(py.cmd, [
         ...(py.args || []), "-m", "pip", "install", "--disable-pip-version-check",
-        "--no-warn-script-location", "-r", REQUIREMENTS,
+        "--no-warn-script-location",
+        ...(allowSdist ? [] : ["--only-binary=:all:"]),
+        "-r", REQUIREMENTS,
       ], { timeout: PIP_TIMEOUT_MS });
+      if (allowSdist) {
+        r.detail = `AURION_PIP_ALLOW_SDIST is set: source archives were allowed to build.\n${r.detail || ""}`.trim();
+      }
       results.push({ what: "python packages", ...r });
       if (r.ok) { ledger.requirements = reqDigest; }
     }

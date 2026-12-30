@@ -18,11 +18,16 @@ Where it lives: ``data/engine.token``.  ``data/`` is the install's own folder �
 it — so the secret survives an update and is never shipped to anyone. It is
 written ``0600`` where the platform supports it.
 
-How it is presented, any one of:
+How it is presented:
 
-* ``X-Aurion-Token: <token>``
-* ``Authorization: Bearer <token>``
-* ``?token=<token>`` — for the WebSocket, which cannot set headers in a browser
+* HTTP: ``X-Aurion-Token: <token>`` or ``Authorization: Bearer <token>``
+* WebSocket only: ``?token=<token>`` — browsers cannot set WebSocket headers
+
+The token must not be accepted from an HTTP URL. Query strings are routinely
+saved in browser history, copied into diagnostics and reverse-proxy logs, and
+can be forwarded in a Referer header. The stream is the narrow exception:
+the browser WebSocket API has no way to attach a request header, so its route
+opts in explicitly below.
 
 What is deliberately left open:
 
@@ -125,14 +130,19 @@ def token() -> str:
     return _cached
 
 
-def presented(headers, query) -> str:
-    """Pull the token out of a request, whichever way it was presented."""
+def presented(headers, query=None, *, allow_query: bool = False) -> str:
+    """Return an HTTP header credential, plus an explicit WebSocket escape.
+
+    ``allow_query`` defaults to false deliberately. Callers cannot accidentally
+    make every HTTP route authenticate from a URL merely by passing a query
+    object; the one browser WebSocket route must name its exception.
+    """
     raw = (headers.get("x-aurion-token") or "").strip()
     if not raw:
         auth = (headers.get("authorization") or "").strip()
         if auth[:7].lower() == "bearer ":
             raw = auth[7:].strip()
-    if not raw and query is not None:
+    if not raw and allow_query and query is not None:
         raw = (query.get("token") or "").strip()
     return raw
 

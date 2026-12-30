@@ -20,6 +20,9 @@
     "test:layout": "node tests/desk-layout.test.js",
     "test:icons": "node tests/icons-are-icons.test.js",
     "test:csharp": "node tests/csharp-sanity.test.cjs",
+    "test:msiexec": "node tests/audit-msiexec-path.test.cjs",
+    "test:deskcontain": "node tests/audit-desk-containment.test.cjs",
+    "test:seal": "node tests/release-source-protection.test.cjs",
     "test:ps": "node tests/powershell-syntax.test.cjs",
     "test:sh": "node tests/shell-syntax.test.cjs",
     "test:guide": "node tests/guide-settings.test.js",
@@ -197,7 +200,10 @@
     "test:chartpanes": "node tests/chart-panes-and-rail.test.cjs",
     "test:moneydash": "node tests/money-rewrite-and-dashes.test.cjs",
     "test:btlevels": "node tests/backtest-chart-levels.test.cjs",
-    "test:pdfpanels": "node tests/pdf-panels-and-history.test.cjs"
+    "test:pdfpanels": "node tests/pdf-panels-and-history.test.cjs",
+    "test:audit-billing": "node tests/audit-billing-callback.test.cjs",
+    "test:audit-engine-auth": "node tests/audit-engine-auth-transport.test.cjs",
+    "test:audit-engine-ingest": "node tests/audit-engine-ingest-limits.test.cjs"
   },
   "devDependencies": {
     "acorn": "^8.12.1",

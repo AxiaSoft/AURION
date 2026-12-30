@@ -31,7 +31,10 @@ param(
     [string] $Root  = (Resolve-Path (Join-Path $PSScriptRoot "../..")).Path,
     [string] $Stage = (Join-Path (Resolve-Path (Join-Path $PSScriptRoot "..")).Path "stage"),
     [switch] $SkipNpm,
-    [switch] $AllowIncompleteVendor
+    [switch] $AllowIncompleteVendor,
+    # Release-only transform: no raw AURION Node/Python/browser source in the
+    # staged app. It needs the bundled Python runtime and compiled MT5 experts.
+    [switch] $ProtectSources
 )
 
 $ErrorActionPreference = "Stop"
@@ -97,9 +100,16 @@ $noPy = @("__pycache__", ".pytest_cache", ".mypy_cache")
 # 1. Python engine
 # ---------------------------------------------------------------------------
 Say "engine\"
+$engineExcludeFiles = @("*.pyc", "*.pyo", "a.txt")
+if ($ProtectSources) {
+    # The protected release is allowed to contain MetaEditor bytecode only.
+    # Stage writes a manifest for the two .ex5 files below; a raw .mq5 in a
+    # customer installation would defeat the entire source-protection mode.
+    $engineExcludeFiles += "*.mq5"
+}
 Copy-Tree -From (Join-Path $Root "engine") -To (Join-Path $appDir "engine") `
           -ExcludeDirs ($noPy + @("models", "tests")) `
-          -ExcludeFiles @("*.pyc", "*.pyo", "a.txt")
+          -ExcludeFiles $engineExcludeFiles
 
 # ---------------------------------------------------------------------------
 # 2. Node.js desk API  (+ production dependencies)
@@ -121,7 +131,11 @@ if ($SkipNpm) {
     $previousEap = $ErrorActionPreference
     $ErrorActionPreference = "Continue"
     try {
-        & npm ci --omit=dev --no-audit --no-fund 2>&1 | ForEach-Object { Write-Verbose "$_" }
+        # --ignore-scripts: the staged node_modules is what ships, so a
+        # lifecycle script here runs on the build machine AND decides what
+        # goes in the package. backend/src/deps.js makes the same call for
+        # the same six pure-JavaScript dependencies.
+        & npm ci --omit=dev --no-audit --no-fund --ignore-scripts 2>&1 | ForEach-Object { Write-Verbose "$_" }
         if ($LASTEXITCODE -ne 0) {
             throw "npm ci failed with exit code $LASTEXITCODE. Run it by hand in $((Get-Location).Path) to see why."
         }
@@ -149,7 +163,7 @@ Say "apps\web\  (without the GitHub Pages demo)"
 # An installed copy has both services for real, so shipping them would mean
 # putting a fake tape next to a live one on a trader's machine. They stay out.
 Copy-Tree -From (Join-Path $Root "apps/web") -To (Join-Path $appDir "apps/web") `
-          -ExcludeDirs @("demo") -ExcludeFiles @("demo.js")
+          -ExcludeDirs @("demo") -ExcludeFiles @("demo.js", "*.test.js", "*.test.cjs", "*.test.mjs", "check-*.mjs")
 
 # ...and the tag that loads it, so the installed desk does not ask for a file
 # that is deliberately absent. Matched on the src attribute rather than the
@@ -323,7 +337,82 @@ Say "launcher helpers"
 Copy-Item (Join-Path $PSScriptRoot "../launcher/*.vbs") $launcherDir -Force
 
 # ---------------------------------------------------------------------------
-# 8. Safety net: refuse to ship a payload that contains secrets or the
+# 8. Release source protection
+# ---------------------------------------------------------------------------
+# A desktop program must eventually decrypt its own code to execute it, so
+# this is deliberately described as *source protection at rest*, never DRM.
+# It prevents a customer from opening an installed .py/.js file as source;
+# it cannot make a machine the customer controls a place for server secrets.
+# Those stay on the server. The release transform is deliberately performed
+# only after staging: the repository remains reviewable and testable source.
+if ($ProtectSources) {
+    Say "protecting release sources (encrypted Node/browser/Python; compiled MT5 experts)"
+
+    # aurion_seal.py uses cryptography and the supplied runtime must contain
+    # it. An unbundled installer could start a system interpreter before it
+    # has installed that dependency, producing an unrecoverable first-run
+    # failure. A source-protected release is therefore always a full bundle.
+    if (-not (Test-Path (Join-Path $appDir "vendor/runtime-python.zip"))) {
+        throw "Source protection requires the bundled runtime-python.zip. Do not use -NoBundle, -SkipWheels or -SkipRuntime for a protected release."
+    }
+
+    # The EA source is the one language the Node/Python sealing tool cannot
+    # execute. MetaEditor must compile it on the release machine; then .ex5
+    # is what customers receive. Refuse a superficially protected MSI that
+    # quietly falls back to shipping .mq5 files.
+    $eaOut = Join-Path $appDir "engine/ea"
+    $eaIn  = Join-Path $Root "engine/ea"
+    $eaRows = @()
+    foreach ($spec in @(
+        @{ Id = "bridge"; Source = "AurionBridge.mq5"; Binary = "AurionBridge.ex5" },
+        @{ Id = "chart_agent"; Source = "AurionChartAgent.mq5"; Binary = "AurionChartAgent.ex5" }
+    )) {
+        $source = Join-Path $eaIn $spec.Source
+        $binary = Join-Path $eaOut $spec.Binary
+        if (-not (Test-Path -LiteralPath $binary)) {
+            throw ("Protected MSI needs $($spec.Binary), compiled from engine\\ea\\$($spec.Source) by MetaEditor on the release machine. " +
+                   "The .mq5 source is deliberately excluded from this package.")
+        }
+        $text = Get-Content -LiteralPath $source -Raw
+        $match = [regex]::Match($text, '#property\s+version\s+"([0-9][0-9.]*)"')
+        if (-not $match.Success) { throw "Cannot read the version from $source for the protected EA manifest." }
+        $eaRows += [ordered]@{ id = $spec.Id; file = $spec.Binary; version = $match.Groups[1].Value }
+    }
+    @{ format = "aurion-ea-release-v1"; experts = @($eaRows) } |
+        ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $eaOut "manifest.json") -Encoding UTF8
+
+    # The installed launchers must enter the generic Node boot loader. Keep
+    # their existence checks against src\\index.js: that path still exists as
+    # ciphertext, which means a damaged install is caught before Node starts.
+    foreach ($cmd in @("start-aurion.cmd", "start-desk.cmd")) {
+        $path = Join-Path $appDir $cmd
+        $text = Get-Content -LiteralPath $path -Raw
+        $text = $text.Replace("%NODECMD% src\index.js", "%NODECMD% boot.js")
+        Set-Content -LiteralPath $path -Value $text -NoNewline
+    }
+
+    & node (Join-Path $PSScriptRoot "seal-payload.mjs") $appDir
+    if ($LASTEXITCODE -ne 0) { throw "seal-payload.mjs failed with exit code $LASTEXITCODE" }
+
+    # Postconditions are a release gate, not a best-effort cleanup. The two
+    # small Python bootstraps are generic decrypt/import plumbing; every piece
+    # of AURION engine logic belongs below engine\\.sealed instead.
+    $rawEngine = @(Get-ChildItem (Join-Path $appDir "engine/aurion") -Recurse -File -Filter "*.py" -ErrorAction SilentlyContinue)
+    if ($rawEngine.Count -gt 0) { throw "Source protection failed: raw engine Python remains in the stage." }
+    # A trader's own strategies live under data\\strategies and remain
+    # deliberately editable. The staged engine\\strategies directory however
+    # starts with AURION's template/examples, so those vendor .py files must
+    # also be sealed rather than escaping through an editable-looking folder.
+    $rawVendorStrategies = @(Get-ChildItem (Join-Path $appDir "engine/strategies") -Recurse -File -Filter "*.py" -ErrorAction SilentlyContinue)
+    if ($rawVendorStrategies.Count -gt 0) { throw "Source protection failed: raw vendor strategy Python remains in the stage." }
+    $rawWeb = @(Get-ChildItem (Join-Path $appDir "apps/web/js") -Recurse -File -Filter "*.js" -ErrorAction SilentlyContinue)
+    if ($rawWeb.Count -gt 0) { throw "Source protection failed: raw browser JavaScript remains in the stage." }
+    $rawMql = @(Get-ChildItem (Join-Path $appDir "engine/ea") -Recurse -File -Filter "*.mq5" -ErrorAction SilentlyContinue)
+    if ($rawMql.Count -gt 0) { throw "Source protection failed: raw MetaTrader source remains in the stage." }
+}
+
+# ---------------------------------------------------------------------------
+# 9. Safety net: refuse to ship a payload that contains secrets or the
 #    separately hosted services. Cheap to run, and it turns a catastrophic
 #    mistake into a build error.
 # ---------------------------------------------------------------------------

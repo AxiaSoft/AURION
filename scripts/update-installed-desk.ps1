@@ -149,9 +149,22 @@ if (Test-Path $pf) {
         if ($v -gt 0) { $enginePort = $v }
     } catch { }
 }
+# With the token, or the save never happens. Every /v1 route except /,
+# /health and the EA ingest requires it (engine/aurion/api/localauth.py
+# OPEN_PATHS), so these two POSTs answered 401 and the script went
+# straight on to killing processes - exactly the "loses whatever the
+# engine had not yet flushed" case the comment above says it avoids.
+$engineHeaders = @{}
+$tokenFile = Join-Path $InstallFolder "data\engine.token"
+if (Test-Path -LiteralPath $tokenFile) {
+    try {
+        $t = ((Get-Content -Raw -LiteralPath $tokenFile).Trim())
+        if ($t) { $engineHeaders = @{ "x-aurion-token" = $t } }
+    } catch { }
+}
 foreach ($u in @("persist", "shutdown")) {
     try {
-        Invoke-WebRequest -UseBasicParsing -Method POST -TimeoutSec 6 `
+        Invoke-WebRequest -UseBasicParsing -Method POST -TimeoutSec 6 -Headers $engineHeaders `
             ("http://127.0.0.1:" + $enginePort + "/v1/" + $u) | Out-Null
     } catch { }
 }

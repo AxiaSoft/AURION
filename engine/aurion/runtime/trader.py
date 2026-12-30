@@ -5604,10 +5604,14 @@ class Trader:
             except StrategyValidationError:
                 inst = None
             if inst is None:
-                from pathlib import Path as _P
-
-                cand = _P(self.loader.dir / f"{name}.py")
-                if not cand.exists():
+                # Through the loader's own resolver, which takes the bare
+                # file name off whatever was asked for. The join that was
+                # here took the request's `name` verbatim, so
+                # {"name": "../../../../tmp/x"} - or an absolute path,
+                # which Path join simply adopts - named any .py on the
+                # machine and the next line imported it.
+                cand = self.loader.file_for(name)
+                if cand is None:
                     return {"ok": False, "error": f"unknown strategy {name}"}
                 try:
                     inst = self.loader.load_path(cand, params or {})

@@ -1796,9 +1796,32 @@ internal sealed class AppWindow : Form
         }
     }
 
+    // What counts as "still the desk" and may therefore stay in the window.
+    //
+    // This used to be `u.IsLoopback || scheme is data/blob/about`, and
+    // Uri.IsLoopback does not mean what it reads like. In the .NET runtime
+    // (Uri.cs, CreateHostStringHelper) a file: URI with a drive letter is
+    // BasicHostType + DosPath, which sets host = string.Empty, and the next
+    // branch is "A empty host would count for a loopback" -> loopback = true.
+    // So file:///C:/Windows/System32/calc.exe was IsLoopback, was IsDesk,
+    // and NavigationStarting therefore did NOT cancel it: the whole file:
+    // scheme was inside the containment boundary.
+    //
+    // OpenExternally below already refuses anything that is not http, https
+    // or mailto. That is the disposal; this is the containment test, and it
+    // had no allowlist of its own - the same half-a-boundary shape as the
+    // bug its own comment describes. A page-level injection is still needed
+    // to reach it, so this is depth rather than an open hole, but it is the
+    // line that decides what such an injection is worth.
+    //
+    // Loopback is now required AND the scheme named, so an empty host
+    // cannot stand in for 127.0.0.1. Remote UNC (file://host/share) was
+    // never loopback and already fell through to OpenExternally, which
+    // refuses it.
     private static bool IsDesk(string uri) =>
         Uri.TryCreate(uri, UriKind.Absolute, out var u) &&
-        (u.IsLoopback || u.Scheme is "data" or "blob" or "about");
+        ((u.IsLoopback && u.Scheme is "http" or "https")
+         || u.Scheme is "data" or "blob" or "about");
 
     private static void OpenExternally(string uri)
     {

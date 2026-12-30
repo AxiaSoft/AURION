@@ -29,6 +29,7 @@ const buildId = require("./build-id");
 const buildSeq_ = require("./build-seq");
 const buildStamp = require("./build-stamp");
 const pythonInfo = require("./python");
+const releaseSeal = require("./seal");
 
 ensureDirs();
 
@@ -313,9 +314,72 @@ app.use(cors({
   maxAge: 86400,
 }));
 
+/* The expert's credential, read from disk each time it changes.
+ *
+ * This route is the one unauthenticated thing the desk serves, and the
+ * desk listens on 0.0.0.0 by default so a trader can reach it from a
+ * phone. engine.js attaches the ENGINE token to everything it proxies -
+ * so before this check existed, an anonymous post from anywhere on the
+ * network was laundered into an authenticated call that injected ticks
+ * and candles into the live bridge and collected the commands queued
+ * for the real expert (S-006).
+ *
+ * The engine writes data/ea.token and drops a copy into the terminal's
+ * own Files folders, which is the only place MQL5 can read from. See
+ * engine/aurion/api/eatoken.py.
+ */
+let _eaTokenCache = { mtime: 0, value: "" };
+function eaToken() {
+  const fromEnv = String(process.env.AURION_EA_TOKEN || "").trim();
+  if (fromEnv) return fromEnv;
+  const file = path.join(DATA, "ea.token");
+  try {
+    const st = fs.statSync(file);
+    if (st.mtimeMs === _eaTokenCache.mtime && _eaTokenCache.value) return _eaTokenCache.value;
+    const value = fs.readFileSync(file, "utf8").trim();
+    _eaTokenCache = { mtime: st.mtimeMs, value };
+    return value;
+  } catch {
+    /* Absent until an engine has booted once. */
+    _eaTokenCache = { mtime: 0, value: "" };
+    return "";
+  }
+}
+
+function eaAuthDisabled() {
+  return ["off", "0", "false", "no"].includes(
+    String(process.env.AURION_EA_AUTH || "").trim().toLowerCase());
+}
+
+function eaTokenOk(req) {
+  if (eaAuthDisabled()) return true;
+  const want = eaToken();
+  /* No token on disk means no engine has ever started here; refusing
+     every post in that state would be a desk that cannot be set up. The
+     engine applies the same check again on its own side. */
+  if (!want) return true;
+  const got = String(
+    req.headers["x-aurion-ea-token"] ||
+    req.headers["x-aurion-token"] ||
+    (req.query && (req.query.ea_token || req.query.token)) || "").trim();
+  if (!got) return false;
+  const a = Buffer.from(got);
+  const b = Buffer.from(want);
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
 // AurionBridge WebRequest often sends no Content-Type. Parse raw JSON
 // before express.json() so hello is never dropped as an empty body.
 async function eaIngestProxy(req, res) {
+  if (!eaTokenOk(req)) {
+    return res.status(401).json({
+      ok: false,
+      error: "unauthorized",
+      has_cmd: false,
+      detail: "this post carried no valid EA token - reinstall AurionBridge.mq5, " +
+              "which reads aurion_token.txt from its own Files folder",
+    });
+  }
   let payload = {};
   try {
     const strip = (s) => String(s || "").replace(/\u0000/g, "").replace(/^\uFEFF/, "").trim();
@@ -1608,6 +1672,25 @@ app.get("/api/exports/:name", auth.middleware, (req, res) => {
   });
 });
 
+/* Payment providers return the payer's browser here, so this is the one
+ * billing route that cannot carry the desk session. It is not a fulfilment
+ * credential: billing.handleCallback finds the pending authority and verifies
+ * its amount with the provider before issuing anything. Keep it ahead of the
+ * authenticated /api router, and send only a no-store HTML transition. */
+app.get("/api/billing/callback", async (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  res.setHeader("Pragma", "no-cache");
+  // This is intentionally public, but it still performs a database lookup
+  // and (for a valid pending authority) a provider verification. Keep a
+  // noisy network peer from turning the return URL into an unbounded work
+  // queue without making ordinary provider retries brittle.
+  if (rateLimited(req, "billing_callback", 120, 60 * 1000)) {
+    return res.status(429).type("html").send("<!doctype html><title>AURION payment</title>");
+  }
+  const out = await billing.handleCallback(req.query || {});
+  res.type("html").status(200).send(out.html || "<!doctype html><title>AURION payment</title>");
+});
+
 app.use("/api", guarded);
 
 /* An /api path nobody claimed, answered in JSON.
@@ -1638,6 +1721,19 @@ app.use("/api", (req, res) => {
 });
 
 app.use("/lang", express.static(LANG, { fallthrough: false }));
+
+// A protected release keeps its browser code encrypted on disk as
+// `*.js.sealed`. The generic CommonJS boot loader gives releaseSeal its key,
+// and this route decrypts only the script the local desk is asking to execute.
+// In a checkout there is no release key, so it falls through to express.static
+// and development continues to serve ordinary source files.
+app.use("/js", (req, res, next) =>
+  releaseSeal.sendSealedJavaScript(req, res, next, path.join(WEB, "js"))
+);
+app.get("/sw.js", (req, res, next) =>
+  releaseSeal.sendSealedJavaScript(req, res, next, WEB)
+);
+
 app.use(express.static(WEB, {
   extensions: ["html"],
   setHeaders(res, filePath) {

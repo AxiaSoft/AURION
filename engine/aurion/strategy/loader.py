@@ -114,6 +114,33 @@ def sanitize_stem(filename: str) -> str:
 
 
 def validate_source(source: str) -> dict[str, Any]:
+    """Catch the obvious mistakes in an uploaded strategy. NOT a sandbox.
+
+    This is a denylist over the AST, and a denylist cannot contain Python.
+    It stops the things a confused or careless author writes by accident -
+    ``import os``, a stray ``eval`` - and it does not stop anybody who is
+    trying. Demonstrated bypasses, all currently accepted and all of which
+    execute as soon as the file is imported:
+
+    * ``importlib.import_module('o'+'s')`` - ``importlib`` is not a
+      forbidden module and the name is built at runtime, so no ``ast.Name``
+      ever reads ``os``.
+    * ``getattr(builtins, 'ev'+'al')`` - same trick against the builtins.
+    * ``().__class__.__bases__[0].__subclasses__()`` - reaches the whole
+      class hierarchy with no import at all.
+
+    Closing those three changes nothing: the next one is another string
+    concatenation away. A real boundary means a separate interpreter with
+    dropped privileges, which the roadmap tracks as its own project
+    (F-232 / F-233 / F-173).
+
+    The consequence to keep in mind when touching this: a strategy file
+    runs with the rights of the user running the engine, so it can read the
+    MT5 credentials, ``data/engine.token`` and everything else in the
+    install. That is acceptable for code the trader wrote. It is not
+    acceptable for code a stranger sent them, which is why the README no
+    longer calls this a sandbox (S-014).
+    """
     try:
         tree = ast.parse(source)
     except SyntaxError as exc:
@@ -271,7 +298,12 @@ class StrategyLoader:
         the next startup, which is the vault turning from a safety net
         into a bug.
         """
-        name = str(stem or "").strip()
+        # Only ever a bare file name. This used to join whatever it was
+        # given onto both folders and unlink the result, so a delete
+        # request naming "../../../x" removed a .py the trader never
+        # uploaded. Path(...).name is the same sanitiser file_for()
+        # already uses; the two now agree.
+        name = Path(str(stem or "").strip()).name
         if name.endswith(".py"):
             name = name[:-3]
         if not name:
@@ -395,6 +427,51 @@ class StrategyLoader:
                 f"{cls.__name__}.__init__ failed: {type(exc).__name__}: {exc}"
             ) from exc
 
+    def contain(self, path: Path) -> Path:
+        """Refuse a strategy path that is not in a strategies folder.
+
+        Every way into the loader ends at load_path, and until this
+        existed none of them checked WHERE the file was. Three callers
+        handed it a path straight off the wire:
+
+          * toggle_strategy joined the request's `name` onto the
+            strategies folder, so "name": "/tmp/x" or "../../x" named
+            any .py on the machine - and imported it, which runs it;
+          * apply_strategy and the backtester pass the request's own
+            {"path": ...} through build(), which honours it verbatim;
+          * forget() joined the same `name` and unlinked the result,
+            deleting any .py on the machine.
+
+        The folder is the boundary the product describes - uploads live
+        in engine/strategies and the user's vault - so this says so in
+        one place rather than trusting each caller to.
+
+        This is NOT the missing sandbox: a strategy still runs with the
+        user's own rights once it is inside the folder (see S-014). It
+        only stops a request naming a file nobody uploaded.
+        """
+        p = Path(path)
+        try:
+            resolved = p.resolve()
+        except OSError:
+            raise StrategyValidationError(f"'{p.name}' is not a usable path") from None
+        # The installation's own strategies folder is always a root, not
+        # only whatever self.dir currently points at: the shipped
+        # examples under engine/strategies/examples are loaded by name
+        # from callers (and tests) that run with a scratch folder set.
+        shipped = ROOT / "engine" / "strategies"
+        for base in (self.dir, self.vault, shipped):
+            try:
+                root = Path(base).resolve()
+            except OSError:
+                continue
+            if resolved == root or root in resolved.parents:
+                return resolved
+        raise StrategyValidationError(
+            f"'{p.name}' is outside the strategies folder - a strategy can only be "
+            f"loaded from {self.dir} (upload it there first)"
+        )
+
     def load_path(self, path: Path, params: dict[str, Any] | None = None) -> BaseStrategy:
         """Import one strategy file, remembering why it would not import.
 
@@ -407,6 +484,7 @@ class StrategyLoader:
         stem = Path(path).stem
         failures = self._failures()
         try:
+            path = self.contain(path)
             inst = self._load_path(path, params)
         except StrategyValidationError as exc:
             failures[stem] = str(exc)

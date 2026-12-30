@@ -34,6 +34,12 @@ internal sealed class UninstallWindow : BrandForm
     private bool _busy;
     private bool _done;
     private bool _wiped;
+    // Empty means the post-MSI sweep reached its promised final state. A
+    // non-empty sentence is shown in the goodbye screen: Windows Installer
+    // may have removed the registered product while antivirus or Explorer
+    // still holds a stray file, and claiming "nothing left behind" then
+    // would turn a real cleanup problem into a silent lie.
+    private string _cleanupNote = "";
 
     public UninstallWindow(string productCode, string installFolder)
         : base("Remove AURION", 620, 480)
@@ -42,12 +48,12 @@ internal sealed class UninstallWindow : BrandForm
         _installFolder = installFolder;
 
         _keep = new ChoiceCard(
-            "Keep my trading data",
-            "Settings, trade history, exports and licence stay in place. "
-            + "Installing AURION again picks up exactly where this left off.");
+            "Keep my licence",
+            "Only the activation licence remains. Settings, trade history, exports "
+            + "and custom strategies are permanently removed with the app.");
         _wipe = new ChoiceCard(
             "Remove everything",
-            "Deletes the database, logs, exports and licence as well. "
+            "Deletes the app, licence and every AURION file in this folder. "
             + "This cannot be undone.");
 
         Build();
@@ -214,7 +220,16 @@ internal sealed class UninstallWindow : BrandForm
 
             _bar.Stop();
 
-            if (Msi.Succeeded(code)) { Farewell(); return; }
+            if (Msi.Succeeded(code)) {
+                // msiexec removes the components it owns, but it is purposely
+                // conservative about files it did not install. This program is
+                // running from a temporary copy (see Program.RelaunchFromTemp),
+                // so it can now finish the choice the customer made without
+                // deleting itself out from under its own process.
+                _cleanupNote = _wiped ? RemoveEveryTrace() : KeepOnlyLicence();
+                Farewell();
+                return;
+            }
 
             Failed(Msi.Explain(code), log);
         }
@@ -223,6 +238,104 @@ internal sealed class UninstallWindow : BrandForm
             _bar.Stop();
             Failed(ex.Message, log);
         }
+    }
+
+    /// <summary>
+    /// Delete every remaining product file after Windows Installer has done
+    /// its component-aware work. This is deliberately in the temporary
+    /// uninstaller rather than an MSI action: by now msiexec has released its
+    /// file handles and this executable is not inside the directory it removes.
+    /// </summary>
+    private string RemoveEveryTrace()
+    {
+        var root = SafeInstallRoot();
+        if (root.Length == 0 || !Directory.Exists(root)) return "";
+        try
+        {
+            Directory.Delete(root, recursive: true);
+            return Directory.Exists(root)
+                ? "Windows removed AURION, but the install folder still exists. Close anything using it and remove it manually."
+                : "";
+        }
+        catch (Exception ex)
+        {
+            return "Windows removed AURION, but a remaining file could not be deleted: "
+                + ex.Message + "\n\nClose File Explorer or antivirus scans using the install folder, then delete it manually.";
+        }
+    }
+
+    /// <summary>
+    /// Leave only data\\license. The requested "Keep licence" contract is
+    /// intentionally narrower than the old "keep my trading data" wording:
+    /// no settings, trading history, exports, strategies, runtimes or old
+    /// executable files survive an uninstall. The next install discovers the
+    /// licence in data\\license and starts with a clean profile.
+    /// </summary>
+    private string KeepOnlyLicence()
+    {
+        var root = SafeInstallRoot();
+        if (root.Length == 0 || !Directory.Exists(root)) return "";
+        try
+        {
+            var data = Path.Combine(root, "data");
+
+            foreach (var entry in Directory.EnumerateFileSystemEntries(root))
+            {
+                if (string.Equals(Path.GetFullPath(entry), Path.GetFullPath(data),
+                    StringComparison.OrdinalIgnoreCase)) continue;
+                DeleteEntry(entry);
+            }
+
+            var licence = Path.Combine(data, "license");
+            if (Directory.Exists(data))
+            {
+                foreach (var entry in Directory.EnumerateFileSystemEntries(data))
+                {
+                    if (string.Equals(Path.GetFullPath(entry), Path.GetFullPath(licence),
+                        StringComparison.OrdinalIgnoreCase)) continue;
+                    DeleteEntry(entry);
+                }
+            }
+
+            // No licence is not a reason to retain an empty AURION tree. The
+            // promise is *only* data\\license; if that item did not exist,
+            // there is nothing to preserve and the empty data/root directories
+            // are removed as well.
+            if (!Directory.Exists(licence) && !File.Exists(licence))
+            {
+                if (Directory.Exists(data)) Directory.Delete(data, recursive: false);
+                if (Directory.Exists(root)) Directory.Delete(root, recursive: false);
+            }
+            return "";
+        }
+        catch (Exception ex)
+        {
+            return "AURION itself was removed, but some non-licence files could not be deleted: "
+                + ex.Message + "\n\nClose anything using the install folder and remove every item except data\\license.";
+        }
+    }
+
+    private string SafeInstallRoot()
+    {
+        try
+        {
+            if (string.IsNullOrWhiteSpace(_installFolder)) return "";
+            var root = Path.GetFullPath(_installFolder)
+                .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            // Never turn an absent or malformed folder argument into a request
+            // to delete a drive root. A registered per-user installation always
+            // has a non-root folder, so refusing this cannot lose a real one.
+            var volume = Path.GetPathRoot(root) ?? "";
+            return root.Length == 0 || string.Equals(root + Path.DirectorySeparatorChar, volume,
+                StringComparison.OrdinalIgnoreCase) ? "" : root;
+        }
+        catch { return ""; }
+    }
+
+    private static void DeleteEntry(string entry)
+    {
+        if (Directory.Exists(entry)) Directory.Delete(entry, recursive: true);
+        else if (File.Exists(entry)) File.Delete(entry);
     }
 
     /// <summary>
@@ -251,13 +364,16 @@ internal sealed class UninstallWindow : BrandForm
         _lead.Text = _wiped
             ? "AURION and everything it held are gone from this computer. "
               + "No settings, no history, no licence - nothing left behind."
-            : "AURION is gone, but your trading data is not. Settings, history, "
-              + "exports and licence are still in place, and installing AURION "
-              + "again will pick up exactly where this left off.";
+            : "AURION is gone. Only your activation licence remains, so a "
+              + "new installation will unlock without asking for the key again.";
 
-        _status.Text = _wiped
-            ? ""
-            : _installFolder.Length > 0 ? "Your data is in  " + _installFolder + "data" : "";
+        _status.Text = _cleanupNote.Length > 0
+            ? _cleanupNote
+            : _wiped
+                ? ""
+                : _installFolder.Length > 0
+                    ? "Only your licence remains in  " + _installFolder + "data\\license"
+                    : "Only your licence remains.";
 
         _cancel.Text = "Close";
         _cancel.Primary = true;
@@ -265,7 +381,7 @@ internal sealed class UninstallWindow : BrandForm
         _cancel.Enabled = true;
 
         _lead.Fit(4);
-        _status.Fit(2);
+        _status.Fit(_cleanupNote.Length > 0 ? 4 : 2);
         LayOutActions();
         Invalidate();
     }

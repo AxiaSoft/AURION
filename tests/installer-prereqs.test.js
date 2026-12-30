@@ -240,8 +240,8 @@ check("an early launcher exit is fatal, a late one is not",
 check("the failure box quotes this run only",
   /MarkLogs\(\)/.test(appWindow) && /_logMarks/.test(appWindow) &&
   /stream\.Position = from/.test(appWindow));
-check("and says what no log can: who else holds port 8080",
-  /WhoHasPort8080/.test(appWindow) && /GetActiveTcpListeners/.test(appWindow));
+check("and says what no log can: who holds the desk port",
+  /WhoHasDeskPort/.test(appWindow) && /GetActiveTcpListeners/.test(appWindow));
 check("and which interpreters were actually used",
   /private string Runtimes\(\)/.test(appWindow) && /runtime\.env/.test(appWindow));
 
@@ -567,11 +567,17 @@ check("both installers share one visual language",
 check("there is an uninstaller with AURION's own interface",
   /class UninstallWindow : BrandForm/.test(uninstallWindow) &&
   /AssemblyName>AURION-Uninstall</.test(uninstallProj));
-check("it asks whether the trading data goes too, and keeps it by default",
-  /Keep my trading data/.test(uninstallWindow) &&
+check("it asks whether the licence goes too, and keeps only it by default",
+  /Keep my licence/.test(uninstallWindow) &&
+  /KeepOnlyLicence\(\)/.test(uninstallWindow) &&
+  /data\\\\license/.test(uninstallWindow) &&
   /AURION_REMOVE_DATA=all/.test(uninstallWindow) &&
   /_keep\.Selected = true/.test(uninstallWindow) &&
   /AURION_REMOVE_DATA/.test(actions));
+check("a full removal owns the entire install root after component removal",
+  /AurionRemoveInstallRoot/.test(actions) &&
+  /Directory="System64Folder"/.test(actions) &&
+  /rmdir \/s \/q/.test(actions));
 
 // Rewriting Windows Installer's own UninstallString with a custom action
 // lost the race: Control Panel went on calling msiexec and the
@@ -933,7 +939,12 @@ check("setup writes down why it stopped, and exits non-zero",
 check("the engine's libraries are installed, not merely noticed",
   /function Install-EngineLibraries/.test(provisionPs1) &&
   /Install-EngineLibraries -Python \$python -Requirements \$requirements/.test(provisionPs1) &&
-  /"-m", "pip", "install", "-r", \$Requirements/.test(provisionPs1) &&
+  // The flag between "install" and "-r" is S-010: pip has no
+  // --ignore-scripts, so a source distribution's setup.py would run as the
+  // trader. Matched loosely so adding another pip option here is not a
+  // failure, but the operation still has to be the real one.
+  /"-m", "pip", "install",[^\n]*"-r", \$Requirements/.test(provisionPs1) &&
+  /"-m", "pip", "install", "--only-binary=:all:"/.test(provisionPs1) &&
   /function Test-EngineImports/.test(provisionPs1));
 
 check("and are proven by importing them afterwards",
@@ -1005,7 +1016,7 @@ check("and refuses the Microsoft Store alias, like everything else",
   /\$recorded -notlike/.test(fixNumpy));
 
 check("and proves the result instead of claiming it",
-  /import fastapi, numpy, sklearn, pandas, scipy, uvicorn/.test(fixNumpy) &&
+  /import fastapi, numpy, sklearn, cryptography, pandas, scipy, uvicorn/.test(fixNumpy) &&
   /exit 1/.test(fixNumpy));
 
 // ------------------------------------------------- a bundle that is actually whole
@@ -1490,7 +1501,11 @@ check("...from the bundle, never from PyPI",
   /Say "the engine's libraries, again, from vendor\\wheels"/.test(prepareRuntime) &&
   // its own command, not a count: three other --no-index calls in this file
   // keep a count satisfied while the repair quietly reaches for an index
-  /Say "the engine's libraries, again[\s\S]{0,400}?"-m", "pip", "install", "-r", \$requirements,\s*\n\s*"--no-index", "--find-links", \$wheelDir,/.test(prepareRuntime),
+  // "--only-binary=:all:" sits between install and -r since S-010; the gap
+  // is matched rather than the exact argv so a further pip option is not a
+  // failure, while --no-index on the next line still has to be the repair's
+  // own command and not one of the three others in this file.
+  /Say "the engine's libraries, again[\s\S]{0,400}?"-m", "pip", "install",[^\n]*"-r", \$requirements,\s*\n\s*"--no-index", "--find-links", \$wheelDir,/.test(prepareRuntime),
   "a repair that downloads is not a repair of an offline bundle");
 
 check("...and pip is reinstalled with it, because pip lives in site-packages",

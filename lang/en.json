@@ -1438,6 +1438,7 @@
     "updated_from": "Updated from {old}",
     "rate_limited": "GitHub is rate limiting this connection.",
     "rate_retry": "It clears at about {time}.",
+    "protected_build": "This protected release can only be updated with a new signed AURION installer.",
     "inst_title": "Installing the update",
     "inst_note": "Leave this window open. The desk restarts by itself and comes back when it is ready.",
     "inst_download": "Fetching the changed files",

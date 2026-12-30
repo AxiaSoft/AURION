@@ -23,7 +23,7 @@ from ..indicators import IndicatorError, IndicatorStore
 from ..strategy.loader import BUILTIN_NAMES
 from ..util.log import RING, get as get_log
 from ..util.clock import utc_iso
-from . import localauth
+from . import eatoken, localauth
 #: When this process started, so the desk can say how old the engine it
 #: is talking to actually is. A build id answers "which code"; this
 #: answers "and since when", which is what makes a surviving process
@@ -113,7 +113,11 @@ async def _require_token(request: Request, call_next):
                 "anything on this machine can place orders through it"
             )
         return await call_next(request)
-    if not localauth.matches(localauth.presented(request.headers, request.query_params)):
+    # HTTP credentials belong in headers. Apart from leaking into browser
+    # history and proxy logs, accepting `?token=` here would let a link become
+    # authority over every order and reset route. The WebSocket handler below
+    # is the only browser transport that opts into query authentication.
+    if not localauth.matches(localauth.presented(request.headers)):
         return JSONResponse(
             {"ok": False, "error": "unauthorized", "detail": "engine token missing or wrong"},
             status_code=401,
@@ -122,6 +126,28 @@ async def _require_token(request: Request, call_next):
 
 
 _AUTH_OFF_WARNED = False
+
+# The desk's EA proxy has the same ceiling. Keep the direct engine route at
+# that boundary too: FastAPI's `Request.body()` otherwise aggregates every
+# byte accepted after the EA gate before the JSON parser can reject it.
+MAX_EA_INGEST_BYTES = 4 * 1024 * 1024
+
+
+async def _limited_body(request: Request, maximum: int) -> bytes | None:
+    """Read an ASGI body without ever accumulating more than ``maximum``.
+
+    `await request.body()` is convenient but unbounded. EA ingest is exposed
+    to a terminal/desk boundary, so a malformed large POST must cost one 413,
+    not an allocation proportional to the sender's chosen length.
+    """
+    total = 0
+    chunks: list[bytes] = []
+    async for chunk in request.stream():
+        total += len(chunk)
+        if total > maximum:
+            return None
+        chunks.append(chunk)
+    return b"".join(chunks)
 
 
 def ok(data: Any, status: int = 200) -> JSONResponse:
@@ -320,9 +346,44 @@ async def ea_ingest_probe() -> dict[str, Any]:
 
 
 @app.post("/v1/ea/ingest")
-async def ea_ingest(request: Request) -> dict[str, Any]:
-    raw = await request.body()
-    if not raw or not bytes(raw).strip().strip(b"\x00"):
+async def ea_ingest(request: Request) -> Any:
+    # The one route the desk's token gate lets past (OPEN_PATHS), because
+    # the expert cannot read data/engine.token - MQL5 file access is
+    # sandboxed to the terminal's own folders. So the credential is
+    # checked HERE instead, against the token the bridge drops into those
+    # folders for it (see api/eatoken.py and MT5Bridge._write_token_files).
+    #
+    # Until this existed, anything that could reach the port could inject
+    # ticks and candles into the live bridge and collect the commands
+    # queued for the real expert (S-006). "Loopback only" was never the
+    # situation: engine.bind defaults to 0.0.0.0, and the desk proxies
+    # this route from a 0.0.0.0 listener as well.
+    #
+    # The desk itself is let through on the engine token, which it
+    # already attaches to every proxied call.
+    if not eatoken.auth_disabled():
+        # The EA has a narrowly documented query-string fallback for its own
+        # credential. The desk's engine token does not: accepting `token=`
+        # here would quietly reintroduce HTTP query-token auth on this open
+        # route, despite the global HTTP gate rejecting it everywhere else.
+        ea_offered = eatoken.presented(request.headers, request.query_params)
+        desk_offered = localauth.presented(request.headers)
+        if not (eatoken.matches(ea_offered) or localauth.matches(desk_offered)):
+            log.warning(
+                "EA ingest refused: no valid token from %s",
+                getattr(getattr(request, "client", None), "host", "?"),
+            )
+            return {"ok": False, "error": "unauthorized", "has_cmd": False,
+                    "detail": "this post carried no valid EA token - "
+                              "reinstall AurionBridge.mq5, which reads "
+                              "aurion_token.txt from its own Files folder"}
+    raw = await _limited_body(request, MAX_EA_INGEST_BYTES)
+    if raw is None:
+        return JSONResponse(
+            {"ok": False, "error": "payload_too_large", "has_cmd": False},
+            status_code=413,
+        )
+    if not raw or not raw.strip().strip(b"\x00"):
         return {"ok": False, "error": "empty", "has_cmd": False}
     payload = parse_ea_json(raw)
     if payload is None:
@@ -574,7 +635,16 @@ async def strategy_template() -> dict[str, Any]:
     from ..config import ROOT
 
     path = ROOT / "engine" / "strategies" / "template.py"
-    return {"ok": True, "data": path.read_text(encoding="utf-8"), "filename": "template.py"}
+    if path.is_file():
+        # Development trees intentionally keep the reviewed template editable.
+        text = path.read_text(encoding="utf-8")
+    else:
+        # A protected MSI does not leave vendor examples/templates as raw Python
+        # in its install tree. The generic importer holds this resource sealed
+        # until a trader explicitly asks for a copy to start their own strategy.
+        from aurion_seal import read_resource
+        text = read_resource("resources/strategies/template.py.fernet")
+    return {"ok": True, "data": text, "filename": "template.py"}
 
 
 # ---------------------------------------------------------------- indicators
@@ -1292,7 +1362,9 @@ async def stream(ws: WebSocket) -> None:
     # carries the account. A browser cannot set headers on a WebSocket, so
     # ?token= is accepted here as well.
     if not localauth.auth_disabled():
-        if not localauth.matches(localauth.presented(ws.headers, ws.query_params)):
+        if not localauth.matches(
+            localauth.presented(ws.headers, ws.query_params, allow_query=True)
+        ):
             await ws.close(code=4401)
             return
     await ws.accept()

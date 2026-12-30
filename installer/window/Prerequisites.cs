@@ -518,7 +518,7 @@ internal static class Prerequisites
     {
         var (exe, args) = Split(python);
         return await Task.Run(() =>
-            RunQuiet(exe, (args + " -c \"import fastapi, numpy, sklearn\"").Trim(),
+            RunQuiet(exe, (args + " -c \"import fastapi, numpy, sklearn, cryptography\"").Trim(),
                 timeoutMs: 240_000), ct);
     }
 
@@ -1138,8 +1138,13 @@ internal static class Prerequisites
         var attempts = new List<(string Label, string Args)>();
         if (offline)
         {
+            // --only-binary here as well as on the PyPI attempts below.
+            // fetch-vendor.ps1 collects this folder with --only-binary, so
+            // it should hold nothing but wheels - but it sits inside the
+            // install directory, and an sdist that appeared in it would
+            // otherwise run its setup.py during a first-run repair.
             attempts.Add(("the copies that ship with AURION",
-                $" -m pip install --no-index --find-links \"{wheels}\" -r \"{requirements}\""));
+                $" -m pip install --no-index --find-links \"{wheels}\" -r \"{requirements}\" --only-binary=:all:"));
         }
         // --only-binary, because a machine with no compiler cannot do
         // anything with the source archive PyPI offers when a wheel is
@@ -1682,13 +1687,20 @@ internal static class Prerequisites
             "node_modules", "npm", "bin", "npm-cli.js");
         if (File.Exists(cli))
         {
-            await RunAsync(NodeCommand, $"\"{cli}\" install --omit=dev --no-audit --no-fund",
+            // --ignore-scripts, for the reason backend/src/deps.js gives at the
+            // update-driven install of this same folder: all six dependencies
+            // are pure JavaScript pinned to exact versions, so nothing
+            // legitimate is skipped, and without it any of the 89 packages in
+            // the resolved tree could run a preinstall/postinstall script on
+            // the customer's machine during setup. Hardening one of the two
+            // installs of the same manifest is not hardening it.
+            await RunAsync(NodeCommand, $"\"{cli}\" install --omit=dev --no-audit --no-fund --ignore-scripts",
                 elevate: false, ct, backend, say);
         }
         else
         {
             // A system-wide Node installed by the MSI keeps npm on PATH.
-            await RunAsync("cmd.exe", "/c npm install --omit=dev --no-audit --no-fund",
+            await RunAsync("cmd.exe", "/c npm install --omit=dev --no-audit --no-fund --ignore-scripts",
                 elevate: false, ct, backend, say);
         }
     }

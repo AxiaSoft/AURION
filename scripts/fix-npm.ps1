@@ -28,7 +28,10 @@ $env:NPM_CONFIG_FETCH_RETRIES = "5"
 $env:NPM_CONFIG_FETCH_RETRY_MINTIMEOUT = "20000"
 $env:NPM_CONFIG_FETCH_RETRY_MAXTIMEOUT = "120000"
 
-npm install --no-audit --no-fund --no-optional --omit=dev
+# --ignore-scripts: see backend/src/deps.js. None of the six pinned
+# dependencies has a build step, so this costs nothing and stops a
+# compromised package in the tree running code during a repair.
+npm install --no-audit --no-fund --no-optional --omit=dev --ignore-scripts
 if ($LASTEXITCODE -ne 0) {
   Write-Host ""
   Write-Host "npm still failed. If the error is ERR_SSL_CIPHER_OPERATION_FAILED,"

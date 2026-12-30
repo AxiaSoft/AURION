@@ -23,8 +23,19 @@ if [ -r data/engine-port.txt ]; then
   _p=$(tr -dc '0-9' < data/engine-port.txt)
   [ -n "$_p" ] && ENGINE_PORT="$_p"
 fi
-curl -fsS -m 5 -X POST "http://127.0.0.1:${ENGINE_PORT}/v1/persist" >/dev/null 2>&1 || true
-curl -fsS -m 5 -X POST "http://127.0.0.1:${ENGINE_PORT}/v1/shutdown" >/dev/null 2>&1 || true
+# With the engine's own token. Every /v1 route except /, /health and
+# the EA ingest needs it (engine/aurion/api/localauth.py), so these two
+# POSTs answered 401 and the save they exist for never happened - the
+# ports were then killed underneath an engine that had not flushed.
+ENGINE_TOKEN=""
+if [ -r data/engine.token ]; then
+  ENGINE_TOKEN=$(tr -d '\r\n' < data/engine.token)
+fi
+for _u in persist shutdown; do
+  curl -fsS -m 5 -X POST \
+    ${ENGINE_TOKEN:+-H "x-aurion-token: ${ENGINE_TOKEN}"} \
+    "http://127.0.0.1:${ENGINE_PORT}/v1/${_u}" >/dev/null 2>&1 || true
+done
 sleep 1
 
 # The desk's own port (8080) is in this list, which is the one

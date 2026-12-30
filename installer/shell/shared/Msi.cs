@@ -41,6 +41,55 @@ internal static class Msi
     public static bool Succeeded(int code) => code == 0 || code == 3010;
 
     /// <summary>
+    /// The real Windows Installer, by absolute path.
+    ///
+    /// This used to be the bare string "msiexec.exe". With
+    /// UseShellExecute = false that is handed to CreateProcess as a command
+    /// line with no application name, and CreateProcess searches the
+    /// directory of the CALLING EXECUTABLE and then the CURRENT DIRECTORY
+    /// before it ever looks in System32.
+    ///
+    /// For AURION-Setup.exe both of those are the folder the customer
+    /// downloaded it into - usually Downloads, and usually alongside
+    /// whatever else is in there. Anything that can put a file called
+    /// msiexec.exe next to the setup gets it run by the signed installer
+    /// the user deliberately double-clicked, which is the whole point of
+    /// planting it: a zip holding setup.exe and msiexec.exe side by side,
+    /// or a second download into a folder that already has one.
+    ///
+    /// GetFolderPath(System) is %SystemRoot%\System32 and is not
+    /// user-writable, so naming it outright ends the search. The fallbacks
+    /// only matter on a machine where that call returns nothing, and the
+    /// last of them is the old behaviour rather than a crash during an
+    /// install - but it is reached after two absolute paths have been
+    /// tested, not before.
+    /// </summary>
+    private static string MsiexecPath()
+    {
+        var system = SystemDirectory();
+        if (system.Length > 0)
+        {
+            var candidate = Path.Combine(system, "msiexec.exe");
+            if (File.Exists(candidate)) return candidate;
+        }
+
+        var root = Environment.GetEnvironmentVariable("SystemRoot") ?? "";
+        if (root.Length > 0)
+        {
+            var candidate = Path.Combine(root, "System32", "msiexec.exe");
+            if (File.Exists(candidate)) return candidate;
+        }
+
+        return "msiexec.exe";
+    }
+
+    private static string SystemDirectory()
+    {
+        try { return Environment.GetFolderPath(Environment.SpecialFolder.System) ?? ""; }
+        catch { return ""; }
+    }
+
+    /// <summary>
     /// Run msiexec to completion, reporting each action as it starts.
     /// </summary>
     /// <param name="arguments">Everything after msiexec.exe, without /qn or /l.</param>
@@ -59,10 +108,16 @@ internal static class Msi
 
         var psi = new ProcessStartInfo
         {
-            FileName = "msiexec.exe",
+            FileName = MsiexecPath(),
             Arguments = $"{arguments} /qn /norestart /l*v \"{logPath}\"",
             UseShellExecute = false,
             CreateNoWindow = true,
+            // Not cosmetic. With a bare file name this was also the second
+            // directory CreateProcess searched; the absolute path above
+            // removes that, and pointing the child at the system directory
+            // means nothing msiexec itself starts inherits the folder the
+            // setup was downloaded into either.
+            WorkingDirectory = SystemDirectory(),
             WindowStyle = ProcessWindowStyle.Hidden,
         };
 

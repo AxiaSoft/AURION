@@ -32,7 +32,7 @@ if not exist "%~dp0..\data\logs" mkdir "%~dp0..\data\logs" >nul 2>nul
 
 REM Settings first, before anything is stopped, or a shutdown loses
 REM whatever the trader applied in the last few seconds.
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$p=18765; $f=Join-Path '%~dp0..' 'data\engine-port.txt'; try { if(Test-Path $f){ $v=[int]((Get-Content $f -Raw).Trim()); if($v -gt 0){$p=$v} } } catch {}; foreach($u in ('http://127.0.0.1:' + $p + '/v1/persist'),('http://127.0.0.1:' + $p + '/v1/shutdown')){ try { Invoke-WebRequest -UseBasicParsing -Method POST $u -TimeoutSec 5 | Out-Null } catch {} }" >nul 2>nul
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$p=18765; $f=Join-Path '%~dp0..' 'data\engine-port.txt'; try { if(Test-Path $f){ $v=[int]((Get-Content $f -Raw).Trim()); if($v -gt 0){$p=$v} } } catch {}; $h=@{}; $tf=Join-Path '%~dp0..' 'data\engine.token'; try { if(Test-Path $tf){ $t=((Get-Content $tf -Raw).Trim()); if($t){ $h=@{'x-aurion-token'=$t} } } } catch {}; foreach($u in ('http://127.0.0.1:' + $p + '/v1/persist'),('http://127.0.0.1:' + $p + '/v1/shutdown')){ try { Invoke-WebRequest -UseBasicParsing -Method POST $u -Headers $h -TimeoutSec 5 | Out-Null } catch {} }" >nul 2>nul
 
 timeout /t 2 /nobreak >nul
 
