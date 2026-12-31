@@ -68,6 +68,8 @@ check("the build stamp is written AURION-YY<M>DD<NN>", () => {
   if (!buildTag) throw new Error("buildTag is missing");
   const got = buildTag("2026-11-23", 1);
   if (got !== "AURION-26N2301") throw new Error("2026-11-23 became " + got + ", expected AURION-26N2301");
+  const newYear = buildTag("2027-01-01", 1);
+  if (newYear !== "AURION-27J0101") throw new Error("2027-01-01 remained " + newYear + ", expected AURION-27J0101");
   /* The product, not the desk process, is what a customer reads back. */
   if (/DSK-/.test(got)) throw new Error("the old DSK- prefix is still there");
 });
@@ -151,11 +153,14 @@ check("a missing or malformed date is never stamped with today", () => {
 });
 
 check("the wire format is left alone", () => {
-  /* Only the display changes. ISO sorts and is unambiguous, and the
-     backend derives it from a file mtime. */
+  /* Only the display changes. ISO sorts and is unambiguous; the backend
+     uses the local build clock rather than a settings file's mtime. */
   const api = fs.readFileSync(path.join(ROOT, "backend", "src", "index.js"), "utf8");
-  if (!/buildDate = stat\.mtime\.toISOString\(\)\.slice\(0,10\)/.test(api)) {
-    throw new Error("the backend no longer sends an ISO build date");
+  if (!/buildStamp\.stampNow\(/.test(api) || !/localDay\(\)/.test(api)) {
+    throw new Error("the backend no longer has an ISO local-build-date fallback");
+  }
+  if (/stat\.mtime\.toISOString/.test(api)) {
+    throw new Error("a config mtime can still become the build date");
   }
   if (/DSK-|AURION-\d/.test(api)) throw new Error("the display format leaked into the API");
 });

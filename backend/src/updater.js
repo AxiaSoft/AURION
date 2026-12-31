@@ -578,35 +578,14 @@ async function checkGithub() {
     };
     writeSecure(UPDATE_STATE_FILE, state);
     saveSettings({ last_check: state.last_check, last_check_result: state });
-    /* Nothing to install means this machine IS the target - which is
-       also the only moment a fresh install from the MSI can learn
-       which build it is. Without it the installer's copy of the sixth
-       build would keep calling itself the first one, because nothing
-       local can tell the difference. The stamp is tied to the files on
-       disk, so it cannot outlive them. */
+    /* A fresh, unassembled source tree needs one identity, but a clean
+       check must never copy an old GitHub commit/release date into it.
+       An MSI's build.json already wins; otherwise stamp this local tree
+       once from the clock that is actually assembling/running it. */
     if (!behind && res.update) {
       try {
-        /* ...but only when this tree was never stamped by its builder.
-         *
-         * Reported: "I am installing build 26D1301 for the first time
-         * and it counted the version as 26D2001." This line was how.
-         * "No shipped file differs" is not "these are the same build":
-         * a build cut on the 13th and a head on the 20th whose
-         * differences all sit in paths an update does not ship compare
-         * as equal, and the machine was then stamped with the date and
-         * sequence of main's head - a fact about when it looked, not
-         * about what it is running.
-         *
-         * A build.json written at build time is the better answer and
-         * is not overwritten by a check. Only an update that actually
-         * installs may move the number, because only then is the
-         * remote build the software on this disk. */
-        if (!buildStamp.fromBuild()) {
-          buildStamp.record({
-            date: res.update.build_date || "",
-            seq: res.update.build_seq || "",
-            version: res.update.version || "",
-          });
+        if (!buildStamp.current()) {
+          buildStamp.stampNow({ version: res.update.version || "" });
         }
       } catch { /* a check must not fail over a stamp */ }
     }
@@ -1295,18 +1274,11 @@ async function applyUpdate(updateId, serverUrl, opts = {}) {
        them describes the installation that existed a second ago. */
     try { buildId.invalidate(); } catch { /* */ }
 
-    /* And this installation is now a different build, so it is now a
-       different build NUMBER - taken from the release that was just
-       written rather than counted from how many updates this machine
-       happens to have watched. That local count was the reported
-       fault: the same build read 06 here and 01 on a machine freshly
-       installed from the MSI. See backend/src/build-stamp.js. */
+    /* The files are now a newly assembled local build. GitHub's commit or
+       release timestamp can be old, so record the real local assembly time
+       and its matching local-day sequence instead. */
     try {
-      buildStamp.record({
-        date: state.latest.build_date || "",
-        seq: state.latest.build_seq || "",
-        version: state.latest.version || "",
-      });
+      buildStamp.stampNow({ version: state.latest.version || "" });
     } catch { /* a stamp is never worth failing an install over */ }
 
     /* And now actually finish the job.

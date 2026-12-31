@@ -28,6 +28,7 @@ const support = require("./support-window");
 const buildId = require("./build-id");
 const buildSeq_ = require("./build-seq");
 const buildStamp = require("./build-stamp");
+const { localDay } = require("./build-clock");
 const pythonInfo = require("./python");
 
 ensureDirs();
@@ -675,13 +676,12 @@ app.get("/api/meta", async (req, res) => {
    * the same answer on every installation of the same build, which is
    * the whole point of an identifier a trader reads back to support.
    *
-   * Everything below it is a local guess, kept for the case where
-   * there is no stamp yet - an installation that has never reached
-   * GitHub. The date is this machine's config mtime and the number is
-   * counted off the fingerprints this machine has seen today, so two
-   * desks on the same build can disagree. That disagreement was the
-   * reported fault; it now only survives where there is no better
-   * answer at all. See build-stamp.js. */
+   * Everything below it is a fallback for an unassembled source tree. A
+   * config mtime is not a build date: saving a setting could make a desk
+   * claim it was built today, while UTC conversion could leave an actual
+   * after-midnight build labelled yesterday. Stamp this local construction
+   * once from the local build clock instead. If that cannot be persisted,
+   * answer from the same local-day key for both date and sequence. */
   let buildDate = "";
   let buildSeq = "01";
   let stamped = null;
@@ -690,13 +690,14 @@ app.get("/api/meta", async (req, res) => {
     buildDate = stamped.date;
     buildSeq = stamped.seq;
   } else {
-    try {
-      const fs = require("fs");
-      const path = require("path");
-      const stat = fs.statSync(path.join(__dirname, "..", "..", "config", "aurion.json"));
-      buildDate = stat.mtime.toISOString().slice(0,10);
-    } catch { buildDate = new Date().toISOString().slice(0,10); }
-    try { buildSeq = buildSeq_.seqFor(buildDate, buildId.diskBuildId()); } catch { /* 01 */ }
+    try { stamped = buildStamp.stampNow({ version: cfg.version || "" }); } catch { stamped = null; }
+    if (stamped) {
+      buildDate = stamped.date;
+      buildSeq = stamped.seq;
+    } else {
+      buildDate = localDay();
+      try { buildSeq = buildSeq_.seqFor(buildDate, buildId.diskBuildId()); } catch { /* 01 */ }
+    }
   }
   res.json({
     ok: true,

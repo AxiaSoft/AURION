@@ -33,6 +33,8 @@
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
+const { execFileSync } = require("child_process");
+const { pathToFileURL } = require("url");
 
 const ROOT = path.join(__dirname, "..");
 const read = (...p) => fs.readFileSync(path.join(ROOT, ...p), "utf8");
@@ -56,11 +58,27 @@ function check(name, fn) {
   try {
     const note = fn();
     pass++;
-    console.log("PASS  " + name + (note ? "  — " + note : ""));
+    console.log("PASS  " + name + (note ? " — " + note : ""));
   } catch (e) {
     fails.push(name);
     console.log("FAIL  " + name + "\n      " + e.message);
   }
+}
+
+/** Run the ESM builder under a chosen local time zone without needing a
+ * historical commit in this checkout. `stampFor` receives an old revision
+ * identity explicitly, exactly modelling a later rebuild of that revision. */
+function stampFromBuildClock({ now, tz, commit, sequenceFile }) {
+  const script = pathToFileURL(path.join(ROOT, "scripts", "stamp-build.mjs")).href;
+  const code = [
+    `import { stampFor } from ${JSON.stringify(script)};`,
+    `console.log(JSON.stringify(stampFor(${JSON.stringify({ now, commit, sequenceFile })})));`,
+  ].join("\n");
+  return JSON.parse(execFileSync(process.execPath, ["--input-type=module", "--eval", code], {
+    cwd: ROOT,
+    encoding: "utf8",
+    env: { ...process.env, TZ: tz },
+  }));
 }
 
 /* ── 1. the record itself ──────────────────────────────────────────── */
@@ -156,26 +174,84 @@ check("a stale record falls back to the build file, not to a guess", () => {
   return "the builder's answer survives a stale record";
 });
 
-check("a check that finds nothing may not overwrite the builder's number", () => {
-  const u = read("backend", "src", "updater.js");
-  const at = u.indexOf("if (!behind && res.update)");
-  if (at < 0) throw new Error("the recording on a clean check is gone entirely");
-  const block = u.slice(at, at + 1600);
-  if (!/buildStamp\.fromBuild\(\)/.test(block)) {
-    throw new Error("a fresh MSI install is still stamped with the head of main");
+check("a newer builder stamp beats a retained record from an older build", () => {
+  stamp.reset();
+  stamp.record({ date: "2026-12-31", seq: "04", version: "1.0.0" });
+  const saved = JSON.parse(fs.readFileSync(stamp.FILE, "utf8"));
+  fs.writeFileSync(stamp.FILE, JSON.stringify({ ...saved, at: "2026-12-31T23:00:00.000Z" }), "utf8");
+  fs.writeFileSync(BUILD_FILE, JSON.stringify({
+    date: "2027-01-01", seq: "01", version: "1.0.1", at: "2027-01-01T00:15:00.000Z",
+  }), "utf8");
+  const now = stamp.current();
+  if (!now || now.date !== "2027-01-01" || now.from !== "build") {
+    throw new Error("a retained record hid the new build: " + JSON.stringify(now));
   }
-  return "only an install moves it";
+  stamp.reset();
+  fs.unlinkSync(BUILD_FILE);
+  return "new MSI/source stamp is not hidden by old data";
 });
 
-check("the builder writes it from the commit being built", () => {
-  const src = fs.readFileSync(path.join(ROOT, "scripts", "stamp-build.mjs"), "utf8");
-  if (!/rev-list/.test(src) || !/--first-parent/.test(src)) {
-    throw new Error("the sequence is not counted the way the updater counts it");
+check("a clean check may not overwrite a builder stamp", () => {
+  const u = read("backend", "src", "updater.js");
+  const at = u.indexOf("if (!behind && res.update)");
+  if (at < 0) throw new Error("the local fallback on a clean check is gone entirely");
+  const block = u.slice(at, at + 1200);
+  if (!/!buildStamp\.current\(\)/.test(block) || !/buildStamp\.stampNow\(/.test(block)) {
+    throw new Error("a clean check no longer preserves an existing builder stamp");
   }
-  if (!/%cI/.test(src)) throw new Error("the date is not the commit's own");
+  if (/res\.update\.build_date|res\.update\.build_seq/.test(block)) {
+    throw new Error("a fresh MSI can still be stamped with the head of main");
+  }
+  return "only an unstamped local tree gets a fallback";
+});
+
+check("a 2027 build of an old commit uses the build clock, not the commit date", () => {
+  const sequenceFile = path.join(TMP, "builder-sequence.json");
+  /* 00:15 in a +01 build zone is still 23:15 UTC on the preceding day.
+     This is both the year-boundary regression and the local-midnight one:
+     toISOString().slice(0, 10) would print 2026-12-31 here. */
+  const got = stampFromBuildClock({
+    now: "2027-01-01T00:15:00+01:00",
+    tz: "Europe/Paris",
+    commit: "revision-created-in-2026",
+    sequenceFile,
+  });
+  if (got.date !== "2027-01-01") throw new Error("dated " + got.date + ", not the local 2027 build day");
+  if (got.seq !== "01") throw new Error("first 2027 build is " + got.seq);
+  if (got.commit !== "revision-created-in-2026") throw new Error("the old source identity was lost");
+  return "2027-01-01 / 01";
+});
+
+check("the builder's daily sequence uses that same local day key", () => {
+  const sequenceFile = path.join(TMP, "builder-sequence.json");
+  const first = stampFromBuildClock({
+    now: "2027-01-01T10:00:00+01:00", tz: "Europe/Paris",
+    commit: "second-revision-built-in-2027", sequenceFile,
+  });
+  const nextDay = stampFromBuildClock({
+    now: "2027-01-02T00:05:00+01:00", tz: "Europe/Paris",
+    commit: "third-revision-built-in-2027", sequenceFile,
+  });
+  if (first.date !== "2027-01-01" || first.seq !== "02") {
+    throw new Error("same-day build became " + first.date + "/" + first.seq);
+  }
+  if (nextDay.date !== "2027-01-02" || nextDay.seq !== "01") {
+    throw new Error("midnight did not reset the local sequence: " + nextDay.date + "/" + nextDay.seq);
+  }
+  return "01/02 on 1 January, then 01 on 2 January";
+});
+
+check("the MSI still carries the builder's clock stamp", () => {
+  const src = fs.readFileSync(path.join(ROOT, "scripts", "stamp-build.mjs"), "utf8");
+  if (/%cI|toISOString\(\)\.slice\(0, 10\)/.test(src)) {
+    throw new Error("a commit or UTC calendar day still controls the build stamp");
+  }
+  if (!/localDay/.test(src) || !/sequenceFor\(date/.test(src)) {
+    throw new Error("the build date and sequence do not share the local day key");
+  }
   const stage = fs.readFileSync(path.join(ROOT, "installer", "tools", "stage.ps1"), "utf8");
   if (!/stamp-build\.mjs/.test(stage)) throw new Error("the MSI payload carries no stamp");
-  return "written once, at the source";
+  return "written once, at local build time";
 });
 
 /* ── 2. where the number comes from ────────────────────────────────── */
@@ -185,171 +261,86 @@ const UPDATER = read("backend", "src", "updater.js");
 const INDEX = read("backend", "src", "index.js");
 const APP = read("apps", "web", "js", "app.js");
 
-check("the number is counted off the repository's history", () => {
-  if (!/async function dailySeq\(/.test(GH)) throw new Error("there is no source-side count at all");
-  const fn = GH.slice(GH.indexOf("async function dailySeq("), GH.indexOf("async function resolveTarget("));
-  if (!/\/commits/.test(fn)) throw new Error("the count does not look at the commits of that day");
-  if (!/since=/.test(fn) || !/until=/.test(fn)) {
-    throw new Error("the window is not bounded to one day, so the number is not a daily one");
+check("GitHub history never masquerades as a local build clock", () => {
+  if (/async function dailySeq\(/.test(GH) || /build_date: String\(when\)/.test(GH)) {
+    throw new Error("commit/release time is still being converted into a build date");
   }
-  if (!/return "";/.test(fn)) {
-    throw new Error("a failed lookup still produces a number, which is the fault being fixed");
+  if (!/build_date: ""/.test(GH) || !/build_seq: ""/.test(GH)) {
+    throw new Error("an update offer is still inventing a build number from GitHub metadata");
   }
+  return "release timestamps remain release metadata";
 });
 
-check("the offer names the build being offered", () => {
-  if (!/build_seq: target\.build_seq \|\| ""/.test(GH)) {
-    throw new Error("the update panel has nothing but the installed build's number to show");
-  }
-  if (!/build_seq: await dailySeq\(/.test(GH)) {
-    throw new Error("the target carries no number of its own");
+check("the desk formats a supplied stamp but does not invent an update stamp", () => {
+  if (!/build_date: target\.build_date \|\| ""/.test(GH)) {
+    throw new Error("the optional update display field was removed from the wire contract");
   }
   if (!/buildTag\(d, upd && upd\.build_seq\)/.test(APP)) {
-    throw new Error("the desk does not stamp the offer with its own number");
+    throw new Error("the desk no longer formats a real supplied build stamp");
   }
+  return "empty metadata means no misleading update build number";
 });
 
 /* ── 3. when it is recorded ────────────────────────────────────────── */
 
-check("installing an update records the build it installed", () => {
+check("installing an update stamps the files at their local assembly time", () => {
   if (!/const buildStamp = require\("\.\/build-stamp"\)/.test(UPDATER)) {
     throw new Error("the updater cannot record a stamp");
   }
   const apply = UPDATER.slice(UPDATER.indexOf("async function applyUpdate("));
-  if (!/buildStamp\.record\(\{[\s\S]{0,200}state\.latest\.build_date/.test(apply)) {
-    throw new Error("an install leaves the machine calling itself the previous build");
+  if (!/buildStamp\.stampNow\(\{ version: state\.latest\.version \|\| "" \}\)/.test(apply)) {
+    throw new Error("an install does not stamp the completed local tree");
   }
-  if (!/seq: state\.latest\.build_seq/.test(apply)) {
-    throw new Error("the installed build's number is not taken from the release");
+  if (/state\.latest\.build_date|state\.latest\.build_seq/.test(apply)) {
+    throw new Error("an old release/commit date can still overwrite the installed build");
   }
+  return "no remote timestamp survives installation";
 });
 
-check("a check that finds nothing records it too - the MSI case", () => {
+check("a clean check only stamps a previously unstamped local tree", () => {
   const fn = UPDATER.slice(UPDATER.indexOf("async function checkGithub("), UPDATER.indexOf("async function checkForUpdates("));
   if (!/if \(!behind && res\.update\)/.test(fn)) {
-    throw new Error("being already up to date teaches a fresh install nothing");
+    throw new Error("being already up to date no longer identifies an unstamped tree");
   }
-  if (!/buildStamp\.record\(/.test(fn)) throw new Error("nothing is recorded on an up-to-date check");
+  if (!/!buildStamp\.current\(\)/.test(fn) || !/buildStamp\.stampNow\(/.test(fn)) {
+    throw new Error("a clean check does not use the local-clock fallback");
+  }
+  if (/res\.update\.build_date|res\.update\.build_seq/.test(fn)) {
+    throw new Error("a clean check can still copy a remote timestamp");
+  }
+  return "build.json and existing stamps remain untouched";
 });
 
 /* ── 4. what the desk is told ──────────────────────────────────────── */
 
-check("/api/meta prefers the build's own stamp over the local count", () => {
+check("/api/meta prefers the build stamp and falls back to the local clock", () => {
   const meta = INDEX.slice(INDEX.indexOf("let buildDate = \"\";"));
-  const head = meta.slice(0, 1200);
+  const head = meta.slice(0, 1600);
   if (!/buildStamp\.current\(\)/.test(head)) throw new Error("the stamp is never consulted");
   const stampAt = head.indexOf("buildStamp.current()");
-  const seqAt = head.indexOf("buildSeq_.seqFor(");
-  if (seqAt < 0) throw new Error("the local fallback was removed - an offline desk now has no number at all");
-  if (stampAt > seqAt) throw new Error("the local count still wins over the build's own number");
-  if (!/\} else \{/.test(head)) throw new Error("both are used at once, which cannot be right");
+  const localAt = head.indexOf("buildStamp.stampNow(");
+  if (localAt < 0) throw new Error("an unstamped tree has no local-clock fallback");
+  if (stampAt > localAt) throw new Error("the fallback runs before the builder's own stamp");
+  if (/mtime\.toISOString\(\)|config", "aurion\.json/.test(head)) {
+    throw new Error("a settings mtime can still decide the build date");
+  }
+  if (!/localDay\(\)/.test(head) || !/buildSeq_\.seqFor\(buildDate, buildId\.diskBuildId\(\)\)/.test(head)) {
+    throw new Error("the final fallback does not share one local day key");
+  }
+  return "build stamp, then one local calendar day";
 });
 
-/* ── 7. it counts builds, not commits ──────────────────────────────── */
+/* ── 7. local update assembly ─────────────────────────────────────── */
 
-/* Reported after the fix above had shipped: "the build number is going
- * up two at a time - I had taken two updates, it should have been 12
- * and it counted 14."
- *
- * It was. dailySeq counted every commit the day's window returned, and
- * a pull request merged with a merge commit puts two of them there: the
- * work, and the merge that brought it in. A branch of three commits
- * would have moved the number by four. The number was describing how
- * the work was WRITTEN rather than how many builds were published.
- *
- * A build number means "how many times the branch moved today", which
- * is its first-parent history. These run the real function over the
- * shape GitHub actually returns.
- */
-
-const gh = require(path.join(ROOT, "backend", "src", "github-update.js"));
-
-/** A commit as the API gives it: a sha and its parents, newest first. */
-function c(sha, ...parents) {
-  return { sha, parents: parents.map((p) => ({ sha: p })) };
-}
-
-check("two merged pull requests are two builds, not four", () => {
-  /* m2 merges b2 into m1; m1 merges b1 into base. Four commits, two
-     landings - the exact shape that counted double. */
-  const list = [
-    c("m2", "m1", "b2"),
-    c("b2", "m1"),
-    c("m1", "base", "b1"),
-    c("b1", "base"),
-  ];
-  const chain = gh.firstParentChain(list);
-  if (chain.length !== 2) {
-    throw new Error(`counted ${chain.length} landings from ${list.length} commits`);
+check("a local update stamp keeps its day and sequence together", () => {
+  stamp.reset();
+  const got = stamp.stampNow({ version: "1.0.7" }, new Date("2027-01-02T11:00:00Z"));
+  if (!got || got.date !== "2027-01-02") {
+    throw new Error("the local assembly date is " + (got && got.date));
   }
-  if (chain[0] !== "m2" || chain[1] !== "m1") {
-    throw new Error("the chain is not the first-parent history: " + chain.join(","));
-  }
-  return "4 commits, 2 builds";
-});
-
-check("a branch of several commits is still one build", () => {
-  const list = [
-    c("m1", "base", "b3"),
-    c("b3", "b2"), c("b2", "b1"), c("b1", "base"),
-  ];
-  if (gh.firstParentChain(list).length !== 1) {
-    throw new Error("a three-commit branch still moves the number by three");
-  }
-  return "3 commits on a branch, 1 build";
-});
-
-check("a commit pushed straight to the branch is a build of its own", () => {
-  /* Not everything arrives through a pull request, and a direct push is
-     a landing like any other. */
-  const list = [c("d2", "d1"), c("d1", "base")];
-  if (gh.firstParentChain(list).length !== 2) {
-    throw new Error("direct pushes are no longer counted");
-  }
-  return "2 direct pushes, 2 builds";
-});
-
-check("a release tag on the work is counted as the merge that shipped it", () => {
-  /* A tag usually points at the branch commit, which is not on the
-     first-parent chain at all. Counting it as "not found" would make
-     every tagged release report the day's full count. */
-  const list = [c("m2", "m1", "b2"), c("b2", "m1"), c("m1", "base", "b1"), c("b1", "base")];
-  const chain = gh.firstParentChain(list);
-  if (gh.landingFor(list, chain, "b1") !== "m1") {
-    throw new Error("the work is not mapped back to its landing");
-  }
-  if (gh.landingFor(list, chain, "m2") !== "m2") {
-    throw new Error("a landing is no longer itself");
-  }
-  if (gh.landingFor(list, chain, "nope") !== "") {
-    throw new Error("an unknown commit is given a landing it does not have");
-  }
-  return "b1 -> m1";
-});
-
-check("nothing in the count can loop or throw", () => {
-  /* The commits endpoint is a page of someone else's data. */
-  for (const junk of [[], null, undefined, [null], [{}], [c("a", "a")],
-                      [c("x", "y")], [{ sha: "s" }]]) {
-    const chain = gh.firstParentChain(junk);
-    if (!Array.isArray(chain)) throw new Error("it did not answer with a list");
-  }
-  /* A commit that is its own parent is the one that can spin for ever. */
-  if (gh.firstParentChain([c("a", "a")]).length !== 1) {
-    throw new Error("a self-referencing commit is counted more than once");
-  }
-  return "no loop, no throw";
-});
-
-check("the day is still the window, and a failure is still no number", () => {
-  const fn = GH.slice(GH.indexOf("async function dailySeq("), GH.indexOf("async function resolveTarget("));
-  if (!/firstParentChain\(list\)/.test(fn)) {
-    throw new Error("dailySeq does not use the first-parent walk");
-  }
-  if (/list\.length - at/.test(fn) && !/chain\.length - at/.test(fn)) {
-    throw new Error("the position is still measured against every commit");
-  }
-  return "counted off the chain";
+  if (!/^\d{2}$/.test(got.seq)) throw new Error("the sequence is " + got.seq);
+  if (got.version !== "1.0.7") throw new Error("the version was lost");
+  return got.date + " / " + got.seq;
 });
 
 console.log("");

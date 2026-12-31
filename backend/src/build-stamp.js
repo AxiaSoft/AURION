@@ -21,16 +21,12 @@
  * they are, which is the one thing a build identifier has to do - it
  * exists so a trader can read it back to support.
  *
- * So the number is no longer counted here. It is counted once, at the
- * source, off the repository's own history (see dailySeq in
- * github-update.js: the position of this build's commit among the
- * commits published that day), and it travels with the build:
- *
- *   * an update carries it in the offer and records it when it
- *     installs, so the stamp changes at the moment the software does;
- *   * a fresh install from the MSI records it at the first successful
- *     update check that finds nothing to install - "you are already on
- *     the newest build" is also a statement about WHICH build that is.
+ * The builder now writes its local build-clock date and sequence into
+ * build.json. GitHub commit and release timestamps are not substituted for
+ * that fact: they can be weeks or years older than the executable being
+ * assembled. An update assembled on this machine is stamped from this
+ * machine's local clock after its files have been applied; a fresh,
+ * previously-unstamped tree is stamped the first time it is identified.
  *
  * The recording is tied to the engine-source fingerprint that was on
  * disk when it was made. A stamp whose fingerprint no longer matches
@@ -42,11 +38,13 @@ const fs = require("fs");
 const path = require("path");
 const { DATA, ROOT } = require("./paths");
 const buildId = require("./build-id");
+const buildSeq = require("./build-seq");
+const { localDay } = require("./build-clock");
 
 const FILE = path.join(DATA, "build-stamp.json");
-/* Written by whoever built this tree - the MSI workflow, or
-   scripts/update-build-tree.ps1 - from the commit actually being
-   built. See scripts/stamp-build.mjs. */
+/* Written by whoever built this tree - the MSI workflow or
+   scripts/update-build-tree.ps1 - at the moment that tree is assembled.
+   See scripts/stamp-build.mjs. */
 const BUILD_FILE = process.env.AURION_BUILD_FILE || path.join(ROOT, "build.json");
 
 /** Two digits, always: a stamp with a variable tail is not a format. */
@@ -81,9 +79,9 @@ function read() {
 /**
  * Remember which build is on this disk.
  *
- * `date` and `seq` come from the release - from GitHub's own history -
- * and the fingerprint is taken here, from the files as they are now,
- * so the record can never be attributed to a build that replaced it.
+ * `date` and `seq` come from a builder stamp or from stampNow(), and the
+ * fingerprint is taken here from the files as they are now, so the record can
+ * never be attributed to a build that replaced it.
  *
  * Writing nothing is a correct outcome: without a day there is nothing
  * to say, and a stamp is never worth failing an install over.
@@ -116,6 +114,28 @@ function record(info) {
 }
 
 /**
+ * Stamp files that were just assembled on this machine.
+ *
+ * This is the honest fallback for a GitHub source update, which contains
+ * source files but no installer-produced build.json. The day and the daily
+ * sequence are derived from the same local clock key. It deliberately never
+ * accepts a commit or release timestamp: either can describe an old source
+ * revision while this copy is being made now.
+ */
+function stampNow(info = {}, now = new Date()) {
+  const date = localDay(now);
+  if (!isDay(date)) return null;
+  let fingerprint = "";
+  try {
+    buildId.invalidate();
+    fingerprint = buildId.diskBuildId();
+  } catch { fingerprint = ""; }
+  let seq = "01";
+  try { seq = buildSeq.seqFor(date, fingerprint); } catch { /* 01 */ }
+  return record({ ...info, date, seq });
+}
+
+/**
  * What the BUILDER wrote into this build, if anything.
  *
  * This is the only answer that is a fact about the software rather
@@ -135,11 +155,19 @@ function fromBuild() {
       seq: pad2(raw.seq),
       version: String(raw.version || ""),
       commit: String(raw.commit || ""),
+      at: String(raw.at || ""),
       from: "build",
     };
   } catch {
     return null;
   }
+}
+
+/** True only when both ISO instants are valid and the build is newer. */
+function builtAfter(build, record) {
+  const builtAt = Date.parse(String(build && build.at || ""));
+  const recordAt = Date.parse(String(record && record.at || ""));
+  return Number.isFinite(builtAt) && Number.isFinite(recordAt) && builtAt > recordAt;
 }
 
 /**
@@ -150,19 +178,23 @@ function fromBuild() {
  * all - "I do not know" must never be dressed up as a number.
  */
 function current() {
+  const built = fromBuild();
   const saved = read();
   if (saved && saved.fingerprint) {
     let disk = "";
     try { disk = buildId.diskBuildId(); } catch { disk = ""; }
-    /* A record whose fingerprint still matches describes an update
-       that was installed here - the most specific answer there is,
-       because it names software that arrived after the build file was
-       written. */
-    if (disk && disk === saved.fingerprint) return { ...saved, from: "update" };
+    if (disk && disk === saved.fingerprint) {
+      /* A full MSI/source rebuild may replace build.json while retaining
+         data/ and an engine fingerprint (a desk-only change does not alter
+         that fingerprint). In that case its newer assembly instant is the
+         current build and must not be hidden by the old local record. */
+      if (built && builtAfter(built, saved)) return built;
+      return { ...saved, from: "update" };
+    }
   }
   /* Otherwise what the builder stamped into the tree. An installation
      from the MSI has never updated, so this is its whole identity. */
-  return fromBuild();
+  return built;
 }
 
 /** Forget it - for tests, and for a repair that resets local state. */
@@ -170,4 +202,4 @@ function reset() {
   try { fs.unlinkSync(FILE); } catch { /* nothing to forget */ }
 }
 
-module.exports = { record, read, current, fromBuild, reset, pad2, FILE, BUILD_FILE };
+module.exports = { record, stampNow, read, current, fromBuild, reset, pad2, FILE, BUILD_FILE };
