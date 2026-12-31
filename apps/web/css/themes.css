@@ -1577,55 +1577,11 @@ html[data-perf="fast"][data-skin][data-bg][data-motion][data-perf]{
   --blur:0px;
 }
 
-/* WebView2's inactive-window compositor may stop refreshing individual
-   backdrop roots. Leaving a 30–62% glass surface in that state exposes a
-   patchwork of unrelated stale pixels beneath each panel. The native host
-   marks only its real desktop window as .window-inactive; browser tabs never
-   receive it.
-
-   A denser alpha alone still leaves each card sampling a different stale
-   backdrop. Do not turn Liquid Glass off when the host deactivates: preserve
-   its blur/highlight language, but give its primary panes one shared,
-   near-opaque material. The last 1–2% is enough for the glass filter to stay
-   alive without exposing a separate colour or transparent desktop through
-   each panel. Active windows immediately return to the trader's selected
-   transparency and each theme's normal material hierarchy. */
-html.window-inactive.mode-desk[data-glass="on"][data-perf="rich"]:is(
-  [data-skin="glass"],
-  [data-skin="frost"],
-  [data-skin="aurora"],
-  [data-skin="ocean"],
-  [data-skin="sunset"],
-  [data-skin="custom"]
-){
-  --surface-alpha:.98;
-  --inactive-glass:linear-gradient(145deg,
-    rgb(var(--s6) / .985), rgb(var(--s4) / .975));
-  --card-bg:var(--inactive-glass);
-  --surface-1:rgb(var(--s5) / .98);
-  --surface-2:rgb(var(--s5) / .98);
-  --surface-3:rgb(var(--s5) / .98);
-  --surface-elevated:rgb(var(--s5) / .985);
-  --surface-floating:rgb(var(--s5) / .99);
-  --surface-sunken:rgb(var(--s5) / .98);
-  --glass:rgb(var(--s5) / .98);
-  --glass2:rgb(var(--s5) / .985);
-}
-/* These are the panes a trader reads as the desk's material. They formerly
-   used separate raw s2/s4/s7 backgrounds, so alpha .88 still looked like an
-   inactive patchwork. Their common material is intentional; controls keep
-   their normal contrast and status colours. */
-html.window-inactive.mode-desk[data-glass="on"][data-perf="rich"]:is(
-  [data-skin="glass"],
-  [data-skin="frost"],
-  [data-skin="aurora"],
-  [data-skin="ocean"],
-  [data-skin="sunset"],
-  [data-skin="custom"]
-) :is(.card, .auth-card, .nav, .top, .hdr-drawer, .set-jump, .sj-open,
-       .modal-card, .dd-menu, .sympick-pop, .notify-card, .toast){
-  background:var(--inactive-glass);
-}
+/* Losing activation is a host-state signal, not an appearance mode.
+   Keep the trader's chosen Liquid Glass material exactly as it is: forcing a
+   separate inactive alpha or shared pane colour made every container look
+   washed out on WebView2. Inactive and active windows therefore use the same
+   palette, opacity, blur and surface hierarchy, matching the pre-26D30 desk. */
 @media (prefers-reduced-motion:reduce){
   html[data-skin][data-bg][data-motion][data-perf]{ --motion-scale:0 }
 }
