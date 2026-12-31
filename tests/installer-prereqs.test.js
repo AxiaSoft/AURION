@@ -217,7 +217,9 @@ check("the interpreters are recorded by absolute path for the launcher",
 check("start-aurion.cmd actually refreshes PATH - :REFRESHPATH was dead code",
   /^call :REFRESHPATH/m.test(startCmd) && /^call :LOADRUNTIME/m.test(startCmd));
 check("the desk is launched through the Node that was found, not a bare name",
-  /desk\.log" %NODECMD% src\\index\.js/.test(startCmd));
+  /desk\.log" %NODECMD% %DESKENTRY%/.test(startCmd) &&
+  /set "DESKENTRY=src\\index\.js"/.test(startCmd) &&
+  /if exist "protection\.json" set "DESKENTRY=boot\.js"/.test(startCmd));
 
 // A `pause` in a window the app deliberately hides is not a prompt, it is a
 // process that never returns - which is exactly what produced the timeout.

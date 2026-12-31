@@ -3679,7 +3679,21 @@ function bindHostBridge() {
         try { msg = JSON.parse(msg); } catch (err) { return; }
       }
       if (!msg || typeof msg !== "object") return;
-      if (msg.type === "visibility") window.__aurionWindowHidden = Boolean(msg.hidden);
+      if (msg.type === "visibility") {
+        window.__aurionWindowHidden = Boolean(msg.hidden);
+        // `document.visibilityState` does not change when the native AURION
+        // window merely loses focus. WebView2 can then compose each
+        // backdrop-filter surface from a stale layer, which makes one Liquid
+        // Glass desk look like several unrelated transparent panes. The host
+        // reports the real Windows activation state, and CSS gives the whole
+        // desk one denser material only while that state lasts.
+        if (typeof msg.active === "boolean"
+            && document.documentElement
+            && document.documentElement.classList
+            && typeof document.documentElement.classList.toggle === "function") {
+          document.documentElement.classList.toggle("window-inactive", !msg.active);
+        }
+      }
       if (msg.type === "open-signal") openSignalChart(msg.symbol, msg.timeframe, msg.time || msg.side ? msg : null);
       /* The window is closing AURION - the X, Alt+F4, the tray, or
          Windows itself ending the session. Say so here, on the desk,

@@ -247,17 +247,28 @@ function sealPython() {
 }
 
 function sealWeb() {
-  const js = path.join(app, "apps", "web", "js");
+  const web = path.join(app, "apps", "web");
+  const js = path.join(web, "js");
   for (const file of filesUnder(js, (candidate) => candidate.endsWith(".js"))) {
     const name = path.basename(file);
     if (/\.test\.[cm]?js$/i.test(name)) { fs.unlinkSync(file); continue; }
     write(file + ".sealed", encryptNode(fs.readFileSync(file)));
     fs.unlinkSync(file);
   }
-  const serviceWorker = path.join(app, "apps", "web", "sw.js");
+  const serviceWorker = path.join(web, "sw.js");
   if (fs.existsSync(serviceWorker)) {
     write(serviceWorker + ".sealed", encryptNode(fs.readFileSync(serviceWorker)));
     fs.unlinkSync(serviceWorker);
+  }
+
+  // HTML and stylesheets are application implementation too. Leaving them
+  // beside encrypted JavaScript made a protected install only *partly*
+  // protected: Explorer's "show hidden files" was enough to read the desk's
+  // DOM, styling and product behaviour. The desk server decrypts these files
+  // only for the local WebView, using the same in-memory Node key as scripts.
+  for (const file of filesUnder(web, (candidate) => /\.(?:html|css)$/i.test(candidate))) {
+    write(file + ".sealed", encryptNode(fs.readFileSync(file)));
+    fs.unlinkSync(file);
   }
 }
 
@@ -283,9 +294,9 @@ write(path.join(app, "protection.json"), JSON.stringify({
   format: "aurion-sealed-v1",
   created_at: new Date().toISOString(),
   backend: "AES-256-GCM",
-  browser: "AES-256-GCM-at-rest",
+  browser: "AES-256-GCM-at-rest (JavaScript, HTML and CSS)",
   engine: "Fernet",
   note: "Local source protection only; never store server secrets in the client payload.",
 }, null, 2) + "\n");
 
-console.log("sealed AURION release payload: backend, browser scripts and engine sources");
+console.log("sealed AURION release payload: backend, browser JavaScript/HTML/CSS and engine sources");
