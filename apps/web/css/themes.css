@@ -462,6 +462,12 @@ html[data-skin] .set-jump button[data-jump]{ border-radius:var(--radius-md) }
    are one selector rather than two that have to be kept in step. */
 html[data-skin] .nav button:hover,
 html[data-skin] .set-jump button[data-jump]:hover{ background:var(--surface-hover) }
+/* A moving rail plate supplies the hover paint. Keep the row transparent so
+   the skin's generic button rule cannot repaint a second, coloured surface. */
+html[data-skin] .set-jump.set-hovering button[data-jump]:hover,
+html[data-skin] .set-jump.set-hovering button[data-jump].on:hover{
+  background:transparent;box-shadow:none;transform:none;
+}
 
 /* ---- elevated: dialogs, menus, toasts, notifications ------------------ */
 html[data-skin] .modal-card,
@@ -1410,20 +1416,13 @@ html[data-skin] .nav button{
   position:relative;
   transition:background var(--dur-1) var(--ease-1), color var(--dur-1) var(--ease-1);
 }
-html[data-skin] .nav button::after{
-  content:""; position:absolute; inset-block:18%; inset-inline-start:0;
-  width:3px; border-radius:0 3px 3px 0;
-  background:var(--accent);
-  transform:scaleY(0);
-  transform-origin:center;
-  transition:transform var(--dur-2) var(--ease-spring);
-}
-html[data-skin] .nav button.on::after{ transform:scaleY(1) }
-html[dir="rtl"][data-skin] .nav button::after{ border-radius:3px 0 0 3px }
+/* app.css owns the rail's one static leading marker. A second scaling
+   pseudo-marker here made a clicked entry flash at its edge before the
+   shared hover plate could settle. */
 
 /* A rail item answers the pointer and the click once; nothing idles or keeps
-   moving. The selected item arrives with a tiny lateral settle, and pressing
-   it gives a short inset response before navigation changes the page. */
+   moving. Selection stays still and is marked by the leading edge; pressing
+   still gives the short inset response before navigation changes the page. */
 @media (min-width:1201px) and (hover:hover){
   html[data-skin] .nav button{
     transition:background var(--dur-1) var(--ease-1),color var(--dur-1) var(--ease-1),
@@ -1443,16 +1442,13 @@ html[dir="rtl"][data-skin] .nav button::after{ border-radius:3px 0 0 3px }
      above it, which was the flash visible while crossing vertically. */
   html[data-skin] .nav.nav-hovering button.nav-tab:hover,
   html[data-skin] .nav.nav-hovering button.nav-tab.on:hover,
-  html[data-skin] .nav.nav-hovering button.nav-quit:hover{transform:none;background:transparent;box-shadow:none}
+  html[data-skin] .nav.nav-hovering button.nav-quit:hover,
+  html[data-skin] .nav.nav-hovering button.nav-acc-btn:hover{transform:none;background:transparent;box-shadow:none}
   html[data-skin] .nav button:active{
     transform:translateX(2px) scale(.975);box-shadow:inset 0 2px 8px rgb(0 0 0 / .28);
   }
   html[dir="rtl"][data-skin] .nav button:active{transform:translateX(-2px) scale(.975)}
-  html[data-skin] .nav button.on{animation:navTabSettle var(--dur-2) var(--ease-spring) both}
-  html[dir="rtl"][data-skin] .nav button.on{animation-name:navTabSettleRtl}
 }
-@keyframes navTabSettle{0%{transform:translateX(-8px) scale(.96)}72%{transform:translateX(2px) scale(1.01)}100%{transform:none}}
-@keyframes navTabSettleRtl{0%{transform:translateX(8px) scale(.96)}72%{transform:translateX(-2px) scale(1.01)}100%{transform:none}}
 @media (prefers-reduced-motion:reduce){
   html[data-skin] .nav button,html[data-skin] .nav button.on{animation:none;transition:none}
 }

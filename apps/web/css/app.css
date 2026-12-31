@@ -3876,7 +3876,7 @@ html[dir="rtl"] .sj-grp{letter-spacing:0;text-transform:none;font-size:12px}
  */
 .set-jump button[data-jump]{
   /* `position:relative` for the current-section marker below. */
-  position:relative;
+  position:relative;z-index:1;
   display:flex;align-items:center;gap:11px;flex:none;width:100%;text-align:start;
   border:1px solid transparent;background:transparent;color:var(--muted);
   border-radius:12px;padding:9px 10px;font-size:13px;line-height:1.25;
@@ -3884,29 +3884,35 @@ html[dir="rtl"] .sj-grp{letter-spacing:0;text-transform:none;font-size:12px}
      the way a nav entry does. */
   transition:background .18s var(--ease),color .18s var(--ease),border-color .18s var(--ease),transform .18s var(--ease);
 }
+/* One neutral plate answers the pointer in either settings shape. It follows
+   rows inside the desktop rail and the portaled mobile sheet without copying
+   the accent used for the selected section. */
+.set-jump > .set-hover{
+  position:absolute;z-index:0;inset:0 auto auto 0;display:block;pointer-events:none;
+  inline-size:0;block-size:0;opacity:0;border-radius:12px;
+  background:linear-gradient(135deg,rgb(var(--s1) / .94),rgb(var(--s3) / .88));
+  border:1px solid rgb(var(--wash) / .14);
+  box-shadow:0 7px 16px rgb(0 0 0 / .16),inset 0 1px rgb(var(--wash) / .10);
+  transform:translate3d(var(--set-hover-x,0px),var(--set-hover-y,0px),0);
+  transition:transform .24s var(--ease-out),inline-size .24s var(--ease-out),block-size .24s var(--ease-out),opacity .12s ease;
+}
+.set-jump > .set-hover.is-visible{opacity:1}
+.set-jump .sj-list{position:relative;z-index:1}
+.set-jump .sj-top{position:relative;z-index:1}
+/* The shared plate is the only hover paint. Suppress each row's former
+   accent/wash and nudge, including the active row, so clicking does not
+   produce a second coloured corner animation. */
+.set-jump.set-hovering button[data-jump]:hover,
+.set-jump.set-hovering button[data-jump].on:hover{
+  background:transparent;color:var(--ink);transform:none;box-shadow:none;
+}
+@media (prefers-reduced-motion:reduce){.set-jump > .set-hover{transition:none}}
 
-/* ---- a jumper entry hovers like a navigation entry -----------------
- *
- * Asked for in those words. They are the same kind of thing - a
- * column of destinations, one of them current - and they were drawn
- * by two different hands: the nav lifts the label to full ink, lays
- * the faintest wash under the row and nudges it two pixels in the
- * reading direction, while this list was doing something of its own.
- *
- * So it is the nav's treatment, not an imitation of it: the wash is
- * the same value, the slide is the same distance and mirrors the
- * same way, and the two selectors are listed TOGETHER in skins.css
- * and themes.css, which is what stops the pair drifting apart the
- * next time a skin restates one of them.
- *
- * Not the container. The panel itself still does not react to the
- * pointer at all - that is a separate fault, fixed separately, and
- * nothing here touches it.
- *
- * At every width, because the nav looks the same at every width. The
- * phone's bottom sheet is this same markup re-parented, so it gets
- * the same row treatment rather than a second one.
- */
+/* ---- settings entry fallback ----------------------------------------
+ * The shared neutral plate above handles a real pointer. This light wash is
+ * only the CSS fallback (including keyboard/browser emulation), and is
+ * overridden while that plate is visible in either the desktop rail or the
+ * mobile bottom sheet. */
 .set-jump button[data-jump]:hover{
   background:rgb(var(--wash) / .05);
   color:var(--ink);
@@ -8552,12 +8558,14 @@ html[dir="rtl"] .st-seg button:hover{transform:translate3d(-1px,-1px,0)}
   .nav > .nav-hover{
     position:absolute;z-index:0;inset:0 auto auto 0;display:block;pointer-events:none;
     inline-size:0;block-size:0;opacity:0;border-radius:14px;
-    background:linear-gradient(135deg,rgb(var(--accent-rgb) / .16),rgb(var(--wash) / .065));
-    border:1px solid rgb(var(--accent-rgb) / .24);
-    box-shadow:0 8px 20px rgb(0 0 0 / .13),inset 0 1px rgb(var(--wash) / .16);
+    /* Hover is a neutral dark surface, never a second copy of whichever
+       accent marks the selected destination. */
+    background:linear-gradient(135deg,rgb(var(--s1) / .94),rgb(var(--s3) / .88));
+    border:1px solid rgb(var(--wash) / .14);
+    box-shadow:0 8px 20px rgb(0 0 0 / .18),inset 0 1px rgb(var(--wash) / .10);
     backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);
     transform:translate3d(var(--nav-hover-x,0px),var(--nav-hover-y,0px),0);
-    transition:transform .32s var(--ease-out),inline-size .32s var(--ease-out),block-size .32s var(--ease-out),opacity .16s ease;
+    transition:transform .24s var(--ease-out),inline-size .24s var(--ease-out),block-size .24s var(--ease-out),opacity .12s ease;
   }
   .nav > .nav-hover.is-visible{opacity:1}
 }
@@ -8583,7 +8591,8 @@ html[data-theme="light"] .nav-hover-label{
 @media (min-width:1201px) and (hover:hover){
   .nav.nav-hovering button.nav-tab:hover,
   .nav.nav-hovering button.nav-tab.on:hover,
-  .nav.nav-hovering button.nav-quit:hover{background:transparent;box-shadow:none}
+  .nav.nav-hovering button.nav-quit:hover,
+  .nav.nav-hovering button.nav-acc-btn:hover{background:transparent;box-shadow:none;transform:none}
 }
 
 .ind-spec .ind-kv{ margin-block:10px }
