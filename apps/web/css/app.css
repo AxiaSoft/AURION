@@ -8573,17 +8573,28 @@ html[dir="rtl"] .st-seg button:hover{transform:translate3d(-1px,-1px,0)}
    destination name in a fixed layer instead of relying on a browser tooltip
    that a clipped, scrolling rail can cut in half. */
 .nav-hover-label{
-  position:fixed;z-index:10001;max-inline-size:min(240px,calc(100vw - 16px));
-  padding:7px 10px;border:1px solid rgb(var(--accent-rgb) / .28);border-radius:9px;
-  background:rgb(var(--s6) / .98);color:var(--ink);font-size:12px;font-weight:600;
-  line-height:1.25;white-space:nowrap;box-shadow:0 9px 24px rgb(0 0 0 / .18);
-  pointer-events:none;opacity:0;transform:translateY(-50%) translateX(-4px);
+  position:fixed;z-index:10001;isolation:isolate;box-sizing:border-box;
+  max-inline-size:min(240px,calc(100vw - 16px));
+  padding:7px 10px;border:1px solid var(--nav-tooltip-edge,rgb(var(--accent-rgb) / .28));border-radius:9px;
+  background:var(--nav-tooltip-bg,rgb(var(--s6) / .98));color:var(--ink);font-size:12px;font-weight:600;
+  line-height:1.25;white-space:nowrap;text-align:center;box-shadow:0 9px 24px rgb(0 0 0 / .18);
+  pointer-events:none;opacity:0;transform:translateY(calc(-100% - 4px)) scale(.98);
+  transform-origin:var(--nav-tooltip-arrow-x,50%) 100%;
   transition:opacity .12s ease,transform .16s var(--ease-out);
 }
-.nav-hover-label.is-rtl{transform:translateY(-50%) translateX(4px)}
-.nav-hover-label.open{opacity:1;transform:translateY(-50%) translateX(0)}
+/* A complete outlined tail: a bordered square rotated under the bubble lets
+   the body hide its upper half, leaving one clean, continuous bordered arrow
+   pointing at the icon rather than an unframed browser tooltip wedge. */
+.nav-hover-label::after{
+  content:"";position:absolute;z-index:-1;inline-size:10px;block-size:10px;
+  inset-inline-start:calc(var(--nav-tooltip-arrow-x,50%) - 5px);inset-block-end:-6px;
+  background:var(--nav-tooltip-bg,rgb(var(--s6) / .98));
+  border:1px solid var(--nav-tooltip-edge,rgb(var(--accent-rgb) / .28));
+  transform:rotate(45deg);border-radius:1px;
+}
+.nav-hover-label.open{opacity:1;transform:translateY(-100%) scale(1)}
 html[data-theme="light"] .nav-hover-label{
-  background:rgb(var(--s8) / .98);border-color:rgb(var(--accent-rgb) / .24);
+  --nav-tooltip-bg:rgb(var(--s8) / .98);--nav-tooltip-edge:rgb(var(--accent-rgb) / .24);
   box-shadow:0 9px 24px rgb(30 42 67 / .16);
 }
 @media (max-width:1200px),(hover:none){.nav-hover-label{display:none}}

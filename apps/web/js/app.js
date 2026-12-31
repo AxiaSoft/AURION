@@ -5010,7 +5010,10 @@ function navAccountHtml() {
   const L = ((S.snap && S.snap.license) || S._gateLic || {});
   const premium = Boolean(L.premium);
   const label = premium ? planLabel(L) : I18N.t("lic.freemium");
-  return `<span class="nav-acc ${premium ? "prem" : "free"}" id="nav-acc" title="${esc(I18N.t("nav.upgrade"))}">${esc(label)}</span>`;
+  /* The parent is the accessible control. Keeping a native title on this
+     nested span would create a second, browser-owned tooltip that cannot be
+     positioned or cleared with the rail's custom label. */
+  return `<span class="nav-acc ${premium ? "prem" : "free"}" id="nav-acc">${esc(label)}</span>`;
 }
 
 /* The themes are premium, and the theme layer boots in <head> from a cached
@@ -5086,15 +5089,25 @@ function paintNavHoverLabel(button) {
   const tip = navHoverLabel();
   const rtl = document.documentElement.dir === "rtl";
   tip.textContent = text;
-  tip.classList.toggle("is-rtl", rtl);
-  tip.style.top = `${Math.round(rect.top + rect.height / 2)}px`;
-  if (rtl) {
-    tip.style.left = "auto";
-    tip.style.right = `${Math.max(8, Math.round(window.innerWidth - rect.left + 12))}px`;
-  } else {
-    tip.style.right = "auto";
-    tip.style.left = `${Math.min(window.innerWidth - 8, Math.round(rect.right + 12))}px`;
-  }
+  tip.setAttribute("dir", rtl ? "rtl" : "ltr");
+  /* A top-anchored bubble works on either physical side of the rail. The
+     old RTL branch guessed that every RTL rail was on the right; when it was
+     not, its `right` coordinate put the label beyond the viewport. */
+  tip.style.left = "0px";
+  tip.style.right = "auto";
+  tip.style.top = "0px";
+  const width = tip.offsetWidth || 1;
+  const height = tip.offsetHeight || 1;
+  const edge = 8;
+  const anchor = rect.left + rect.width / 2;
+  const left = Math.max(edge, Math.min(window.innerWidth - width - edge, anchor - width / 2));
+  const arrowX = Math.max(12, Math.min(width - 12, anchor - left));
+  tip.style.left = `${Math.round(left)}px`;
+  /* `top` anchors the bubble's lower edge. It must clear its own height as
+     well as the viewport edge, otherwise the first RTL row could still clip
+     off-screen above the rail. */
+  tip.style.top = `${Math.round(Math.max(height + edge, rect.top - 10))}px`;
+  tip.style.setProperty("--nav-tooltip-arrow-x", `${Math.round(arrowX)}px`);
   tip.setAttribute("aria-hidden", "false");
   tip.classList.add("open");
 }
@@ -5148,13 +5161,24 @@ function bindNavHover(nav) {
   });
   nav.addEventListener("pointerleave", clear, { signal });
   nav.addEventListener("mouseleave", clear, { signal });
+  nav.addEventListener("pointercancel", clear, { signal });
   nav.addEventListener("scroll", clear, { passive: true, signal });
-  /* The work area scrolls independently from the fixed rail. A plate is an
-     immediate pointer response, not a sticky decoration, so remove it when
-     that page scroll begins as well. */
+  /* The work area scrolls independently from the fixed rail. A plate and its
+     fixed label are immediate pointer responses, never sticky decoration.
+     Capture all document scrolls too: a translated nested scroller can scroll
+     without delivering its event to the rail or stage in older WebViews. */
   const stage = $("stage");
   if (stage) stage.addEventListener("scroll", clear, { passive: true, signal });
+  document.addEventListener("scroll", clear, { capture: true, passive: true, signal });
   window.addEventListener("blur", clear, { signal });
+  window.addEventListener("resize", clear, { passive: true, signal });
+  window.addEventListener("pagehide", clear, { signal });
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState !== "visible") clear();
+  }, { signal });
+  window.addEventListener("mouseout", (event) => {
+    if (!event.relatedTarget) clear();
+  }, { signal });
   nav.addEventListener("focusout", (event) => {
     if (!nav.contains(event.relatedTarget)) clear();
   }, { signal });
@@ -5208,12 +5232,22 @@ function bindSettingsHover(jump) {
   });
   jump.addEventListener("pointerleave", clear, { signal });
   jump.addEventListener("mouseleave", clear, { signal });
+  jump.addEventListener("pointercancel", clear, { signal });
   jump.addEventListener("scroll", clear, { passive: true, signal });
   const list = jump.querySelector(".sj-list");
   if (list) list.addEventListener("scroll", clear, { passive: true, signal });
   const stage = $("stage");
   if (stage) stage.addEventListener("scroll", clear, { passive: true, signal });
+  document.addEventListener("scroll", clear, { capture: true, passive: true, signal });
   window.addEventListener("blur", clear, { signal });
+  window.addEventListener("resize", clear, { passive: true, signal });
+  window.addEventListener("pagehide", clear, { signal });
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState !== "visible") clear();
+  }, { signal });
+  window.addEventListener("mouseout", (event) => {
+    if (!event.relatedTarget) clear();
+  }, { signal });
   jump.addEventListener("click", clear, { signal });
   jump.addEventListener("focusout", (event) => {
     if (!jump.contains(event.relatedTarget)) clear();
@@ -5244,7 +5278,8 @@ function renderNav() {
            left-aligned destinations reads as a twelfth one. -->
       <button type="button" class="nav-quit" id="nav-quit" data-nav-label="${esc(I18N.t("quit.menu"))}"
         aria-label="${esc(I18N.t("quit.menu"))}">${icon("power")}<span>${esc(I18N.t("quit.menu"))}</span></button>
-      <button type="button" class="nav-acc-btn" id="nav-acc-btn">${navAccountHtml()}</button>
+      <button type="button" class="nav-acc-btn" id="nav-acc-btn" data-nav-label="${esc(I18N.t("nav.upgrade"))}"
+        aria-label="${esc(I18N.t("nav.upgrade"))}">${navAccountHtml()}</button>
       <div class="nav-brandline nav-brandline-stacked">
         <span class="nav-copy">© <span id="nav-year">${copyrightYear()}</span> Axiasoft</span>
         <span id="nav-version" class="nav-ver">v${esc(ver)}</span>
