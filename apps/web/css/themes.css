@@ -1434,13 +1434,6 @@ html[data-skin] .nav button{ position:relative }
   html[dir="rtl"][data-skin] .nav button.on:hover{
     box-shadow:inset -2px 0 rgb(var(--accent-rgb) / .22);
   }
-  /* The rail's one frosted plate follows the pointer between rows. Let it be
-     the colour answer instead of drawing a second background on the button
-     above it, which was the flash visible while crossing vertically. */
-  html[data-skin] .nav.nav-hovering button.nav-tab:hover,
-  html[data-skin] .nav.nav-hovering button.nav-tab.on:hover,
-  html[data-skin] .nav.nav-hovering button.nav-quit:hover,
-  html[data-skin] .nav.nav-hovering button.nav-acc-btn:hover{transform:none;background:transparent;box-shadow:none}
   html[data-skin] .nav button:active{ box-shadow:inset 0 2px 8px rgb(0 0 0 / .28) }
 }
 @media (prefers-reduced-motion:reduce){
@@ -2824,3 +2817,27 @@ html[data-theme="light"][data-skin] :is(.term, .robot-term) .ts{ color:#6b7b93 }
 html[data-theme="light"][data-skin] :is(.term, .robot-term, .st-src)::-webkit-scrollbar-thumb{
   background:rgba(255,255,255,.22);
 }
+
+/* ---------------------------------------------------------------------------
+   The desktop rail has exactly one hover surface: its travelling plate.
+   This rule deliberately comes after every skin-specific raised/pressed nav
+   treatment, so Neu, Clay, LTR and RTL cannot paint another row behind it. */
+@media (min-width:1201px) and (hover:hover){
+  html[data-skin] .nav.nav-hovering button.nav-tab:hover,
+  html[data-skin] .nav.nav-hovering button.nav-tab.on:hover,
+  html[data-skin] .nav.nav-hovering button.nav-quit:hover,
+  html[data-skin] .nav.nav-hovering button.nav-acc-btn:hover{
+    background:transparent;
+    border-color:transparent;
+    box-shadow:none;
+    filter:none;
+    transform:none;
+  }
+}
+
+/* A resting scrollbar is deliberately almost absent. It becomes easier to
+   grab only while its own scrolling owner is hovered; hidden chart controls
+   retain their explicit display:none rules. */
+html[data-skin] *::-webkit-scrollbar{width:4px;height:4px}
+html[data-skin] *:hover::-webkit-scrollbar{width:8px;height:8px}
+html[data-skin] *::-webkit-scrollbar-thumb{border:0}

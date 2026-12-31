@@ -2185,7 +2185,7 @@ fieldset.prop-fields.is-locked{
      which an overflow box would otherwise clip. */
   padding-block:2px;
 }
-.pos-pane::-webkit-scrollbar{width:6px}
+.pos-pane::-webkit-scrollbar{width:4px}
 .pos-pane::-webkit-scrollbar-thumb{background:rgb(var(--wash) / .18);border-radius:99px}
 
 /* The per-symbol strip that used to sit between a chart card's
@@ -3609,26 +3609,24 @@ body.st-page-open{overflow:hidden}
 
 .cal-ev.i-holiday .cal-ev-imp{color:#c9c2ff;background:rgb(var(--accent-3-rgb) / .14)}
 
-/* ---- Themed slim scrollbars: thin at rest, thicker on hover ---- */
+/* ---- Scrollbars: quiet until the pointer reaches their owner ---------- */
 *{
   scrollbar-width:thin;
   scrollbar-color:var(--scroll-thumb) transparent;
 }
-::-webkit-scrollbar{width:10px;height:10px}
+::-webkit-scrollbar{width:4px;height:4px}
 ::-webkit-scrollbar-track{background:transparent}
 ::-webkit-scrollbar-corner{background:transparent}
 ::-webkit-scrollbar-thumb{
   background:var(--scroll-thumb);
+  border:0;
   border-radius:99px;
-  border:3px solid transparent;
-  background-clip:padding-box;
 }
+/* WebView only expands a bar while its scrolling owner is under the pointer.
+   This keeps every resting rail and panel at the narrowest usable width. */
+*:hover::-webkit-scrollbar{width:8px;height:8px}
 *:hover::-webkit-scrollbar-thumb,
-::-webkit-scrollbar-thumb:hover{
-  background:var(--scroll-thumb-hover);
-  border:1px solid transparent;
-  background-clip:padding-box;
-}
+::-webkit-scrollbar-thumb:hover{background:var(--scroll-thumb-hover);border:0}
 *:hover{scrollbar-color:var(--scroll-thumb-hover) transparent}
 
 /* ---- Light (day) theme ---- */
@@ -8522,6 +8520,10 @@ html[dir="rtl"] .st-seg button:hover{transform:translate3d(-1px,-1px,0)}
     transform:translate3d(0,0,0);transition:max-inline-size .3s var(--ease-out),opacity .16s ease,transform .3s var(--ease-out);
   }
   #desk.nav-collapsed .nav{padding-inline:10px}
+  /* The icon rail has the least room to spare. Its gutter rests even more
+     quietly, then grows only while the pointer is over the rail. */
+  #desk.nav-collapsed .nav::-webkit-scrollbar{width:3px}
+  #desk.nav-collapsed .nav:hover::-webkit-scrollbar{width:7px}
   #desk.nav-collapsed .nav-head{padding-block-end:12px}
   #desk.nav-collapsed .nav-logo{width:42px;height:42px}
   #desk.nav-collapsed .nav button{
@@ -8568,7 +8570,6 @@ html[dir="rtl"] .st-seg button:hover{transform:translate3d(-1px,-1px,0)}
     /* Hover is a neutral dark surface, never a second copy of whichever
        accent marks the selected destination. */
     background:linear-gradient(135deg,rgb(var(--s1) / .94),rgb(var(--s3) / .88));
-    border:1px solid rgb(var(--wash) / .14);
     box-shadow:0 8px 20px rgb(0 0 0 / .18),inset 0 1px rgb(var(--wash) / .10);
     backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);
     transform:translate3d(var(--nav-hover-x,0px),var(--nav-hover-y,0px),0);
@@ -8578,28 +8579,27 @@ html[dir="rtl"] .st-seg button:hover{transform:translate3d(-1px,-1px,0)}
 }
 /* The expanded rail already carries labels. In its icon-only state, show the
    destination name in a fixed layer instead of relying on a browser tooltip
-   that a clipped, scrolling rail can cut in half. It is deliberately a plain,
-   borderless label: no tail or pointer should survive on either side in RTL. */
+   that a clipped, scrolling rail can cut in half. It is a plain label only:
+   no border, shadow, tail, or pointer is drawn in either writing direction. */
 .nav-hover-label{
   position:fixed;z-index:10001;isolation:isolate;box-sizing:border-box;
   max-inline-size:min(240px,calc(100vw - 16px));
-  padding:7px 10px;border-radius:9px;
+  padding:7px 10px;
   background:var(--nav-tooltip-bg,rgb(var(--s6) / .98));color:var(--ink);font-size:12px;font-weight:600;
-  line-height:1.25;white-space:nowrap;text-align:center;box-shadow:0 9px 24px rgb(0 0 0 / .18);
-  pointer-events:none;opacity:0;transform:translateY(-100%);transform-origin:center bottom;
+  line-height:1.25;white-space:nowrap;text-align:center;
+  pointer-events:none;opacity:0;transform:translateY(-100%);
   transition:none;
 }
 .nav-hover-label.open{opacity:1}
-html[data-theme="light"] .nav-hover-label{
-  --nav-tooltip-bg:rgb(var(--s8) / .98);
-  box-shadow:0 9px 24px rgb(30 42 67 / .16);
-}
+html[data-theme="light"] .nav-hover-label{--nav-tooltip-bg:rgb(var(--s8) / .98)}
 @media (max-width:1200px),(hover:none){.nav-hover-label{display:none}}
 @media (min-width:1201px) and (hover:hover){
   .nav.nav-hovering button.nav-tab:hover,
   .nav.nav-hovering button.nav-tab.on:hover,
   .nav.nav-hovering button.nav-quit:hover,
-  .nav.nav-hovering button.nav-acc-btn:hover{background:transparent;box-shadow:none;transform:none}
+  .nav.nav-hovering button.nav-acc-btn:hover{
+    background:transparent;border-color:transparent;box-shadow:none;filter:none;transform:none;
+  }
 }
 
 .ind-spec .ind-kv{ margin-block:10px }
