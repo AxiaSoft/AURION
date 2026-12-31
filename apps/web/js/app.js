@@ -4287,7 +4287,9 @@ function paintNavToggle() {
      accessible name too, instead of leaving a three-line "menu" ambiguous. */
   const label = I18N.t(expanded ? "common.close" : "common.menu");
   btn.setAttribute("aria-label", label);
-  btn.setAttribute("title", label);
+  /* A native browser title is outside the rail-label lifecycle. It can keep
+     a bordered, arrowed tooltip on screen after the custom label has gone. */
+  btn.removeAttribute("title");
   btn.classList.toggle("is-expanded", expanded);
   btn.classList.toggle("is-collapsed", !expanded && !isCompactNav());
 }
@@ -4301,7 +4303,7 @@ function setDesktopNavCollapsed(collapsed, remember) {
   /* A rail can change width under a stationary pointer. Drop the old row
      geometry rather than allowing a plate/label from the previous width to
      survive the transition. */
-  clearNavHover(nav);
+  dismissNavHover(nav);
   if (remember !== false) {
     try { localStorage.setItem(NAV_COLLAPSED_KEY, on ? "1" : "0"); } catch { /* */ }
   }
@@ -4339,7 +4341,7 @@ function setMenu(open) {
   const on = Boolean(open) && compact;
   desk.classList.toggle("menu-open", on);
   document.body.classList.toggle("menu-open", on);
-  if (isCompactNav()) hideNavHoverLabel();
+  dismissNavHover(nav);
   if (scrim) scrim.hidden = !on;
   if (nav) {
     nav.setAttribute("aria-hidden", compact && !on ? "true" : "false");
@@ -4879,13 +4881,19 @@ function bindChrome() {
  * is what a build identifier is for.
  *
  * The number comes from the release's own factory config, so it is the
- * version being offered rather than the one already installed, and the
- * stamp is buildTag's own AURION-YY<M>DD, still not localised. Either
- * half may be missing without the other becoming nonsense.
+ * version being offered rather than the one already installed. A build stamp
+ * is appended only when the offer carries a real builder-written stamp.
+ *
+ * `published_at` is intentionally not a fallback here. It is a GitHub
+ * release/commit fact used by the support policy, not the day an MSI or a
+ * source tree was assembled. Treating it as a build date made a newer local
+ * build such as AURION-27J0101 appear to have an older offered build such as
+ * AURION-26D3101. Either half may be missing without the other becoming
+ * nonsense.
  */
 function updateStamp(upd) {
   const v = String((upd && upd.version) || "").trim();
-  const d = String((upd && upd.build_date) || (upd && upd.published_at) || "").trim();
+  const d = String((upd && upd.build_date) || "").trim();
   const parts = [];
   if (v) parts.push(/^v/i.test(v) ? v : "v" + v);
   if (d) parts.push(buildTag(d, upd && upd.build_seq));
@@ -5049,8 +5057,7 @@ function paintNavAcc() {
 /* One frosted hover plate follows the pointer between rail rows. Keeping it
    mounted on the rail means it does not blink out in the gaps while the
    pointer travels up or down; only its transform changes. The text label is
-   a body-level tooltip, deliberately outside the scrolling/clipping rail, so
-   its entire border remains visible beside a collapsed icon. */
+   a body-level, chrome-free label outside the scrolling/clipping rail. */
 function navHoverLabel() {
   let tip = document.getElementById("nav-hover-label");
   if (tip) return tip;
@@ -5068,6 +5075,13 @@ function hideNavHoverLabel() {
   if (!tip) return;
   tip.classList.remove("open");
   tip.setAttribute("aria-hidden", "true");
+  /* Do not retain an old string or fixed coordinate while the desk changes
+     page, width, or overlays. A later hover always supplies both anew. */
+  tip.textContent = "";
+  tip.removeAttribute("dir");
+  tip.style.removeProperty("left");
+  tip.style.removeProperty("right");
+  tip.style.removeProperty("top");
 }
 
 function clearNavHover(nav) {
@@ -5075,6 +5089,14 @@ function clearNavHover(nav) {
   if (plate) plate.classList.remove("is-visible");
   if (nav) nav.classList.remove("nav-hovering");
   hideNavHoverLabel();
+}
+
+/* A bound rail owns a timer and a visibility watcher as well as its plate.
+   Always use this entry point from code outside bindNavHover(), so changing
+   the rail state cannot leave a delayed label behind. */
+function dismissNavHover(nav) {
+  if (nav && typeof nav._clearNavHover === "function") nav._clearNavHover();
+  else clearNavHover(nav);
 }
 
 function paintNavHoverLabel(button) {
@@ -5125,6 +5147,7 @@ function bindNavHover(nav) {
   const canHover = () => window.matchMedia("(min-width:1201px) and (hover:hover)").matches;
   let clearTimer = null;
   let labelTimer = null;
+  let labelWatch = null;
   let hoveredButton = null;
   /* The label is intentionally more patient than the plate: the plate gives
      immediate row feedback, while the text appears only after a deliberate
@@ -5132,7 +5155,18 @@ function bindNavHover(nav) {
      a fixed element at an old coordinate. */
   const cancelLabel = () => {
     if (labelTimer) { clearTimeout(labelTimer); labelTimer = null; }
+    if (labelWatch) { cancelAnimationFrame(labelWatch); labelWatch = null; }
     hideNavHoverLabel();
+  };
+  const labelCanRemain = (button) => {
+    const desk = $("desk");
+    return Boolean(canHover() && button && button.isConnected && button.matches(":hover")
+      && hoveredButton === button && desk && !desk.classList.contains("hidden")
+      && desk.classList.contains("nav-collapsed") && !document.body.classList.contains("modal-open"));
+  };
+  const watchLabel = (button) => {
+    if (!labelCanRemain(button)) { clear(); return; }
+    labelWatch = requestAnimationFrame(() => watchLabel(button));
   };
   const clear = () => {
     if (clearTimer) { clearTimeout(clearTimer); clearTimer = null; }
@@ -5151,8 +5185,11 @@ function bindNavHover(nav) {
     cancelLabel();
     labelTimer = setTimeout(() => {
       labelTimer = null;
-      if (!canHover() || hoveredButton !== button || !nav.contains(button)) return;
+      /* Focus and an old pointer location are not a hover. Re-check the
+         actual hit target before adding a fixed element to the document. */
+      if (!nav.contains(button) || !labelCanRemain(button)) return;
       paintNavHoverLabel(button);
+      watchLabel(button);
     }, NAV_HOVER_LABEL_DELAY);
   };
   const follow = (button) => {
@@ -5188,8 +5225,9 @@ function bindNavHover(nav) {
     }, { signal });
     button.addEventListener("pointerleave", () => leave(button), { signal });
     button.addEventListener("focus", () => {
+      /* The accessible name already describes keyboard focus. A visual hover
+         label belongs only to the pointer and must not appear without it. */
       follow(button);
-      scheduleLabel(button);
     }, { signal });
   });
   /* A selection replaces/repaints the rail. Clear before its target handler
@@ -5215,6 +5253,21 @@ function bindNavHover(nav) {
   window.addEventListener("mouseout", (event) => {
     if (!event.relatedTarget) clear();
   }, { signal });
+  document.addEventListener("pointerdown", (event) => {
+    if (!nav.contains(event.target)) clear();
+  }, { capture: true, signal });
+  /* A loading/modal layer may cover a stationary pointer without delivering
+     a leave event to the rail. Stop the label when that layer opens, and when
+     the stage swaps its top-level view. */
+  if (typeof MutationObserver === "function") {
+    const context = new MutationObserver(() => {
+      if (document.body.classList.contains("modal-open") || $("desk")?.classList.contains("hidden")) clear();
+    });
+    context.observe(document.body, { attributes: true, attributeFilter: ["class"] });
+    const stageRoot = $("stage");
+    if (stageRoot) context.observe(stageRoot, { childList: true });
+    signal.addEventListener("abort", () => context.disconnect(), { once: true });
+  }
   nav.addEventListener("focusout", (event) => {
     if (!nav.contains(event.relatedTarget)) clear();
   }, { signal });
@@ -5292,15 +5345,14 @@ function bindSettingsHover(jump) {
 
 function renderNav() {
   const nav = $("nav");
-  hideNavHoverLabel();
-  const tag = String(I18N.t("brand.tagline")).replace(/"/g, "&quot;");
+  dismissNavHover(nav);
   const ver = S.version || S.snap?.version || S._gateLic?.version || "1.0.0";
   /* The mark, on its own, centred.
      The head carried the logo, the word AURION beside it and the
      tagline under that - the product named three times in one 104px
      band, on a panel whose other eleven rows are the only things
      anybody presses. The mark says it. */
-  nav.innerHTML = `<div class="nav-hover" aria-hidden="true"></div><div class="nav-head"><div class="nav-logo"><img class="mark" src="icons/mark.png?v=desk46" alt="AURION" title="${tag}" /></div></div>` +
+  nav.innerHTML = `<div class="nav-hover" aria-hidden="true"></div><div class="nav-head"><div class="nav-logo"><img class="mark" src="icons/mark.png?v=desk46" alt="AURION" /></div></div>` +
     NAV.map(([id, key, svg]) => {
       const label = I18N.t(key);
       return `<button type="button" data-view="${id}" data-nav-label="${esc(label)}" aria-label="${esc(label)}"

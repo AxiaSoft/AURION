@@ -56,8 +56,11 @@ check("the panel control persists a collapsed icon rail independently of the mob
   if (!/menu-panel-open/.test(index) || !/menu-panel-close/.test(index) || /<span><\/span><span><\/span><span><\/span>/.test(index)) {
     throw new Error("the panel control is still a three-line hamburger");
   }
-  if (!/btn\.classList\.toggle\("is-expanded", expanded\)/.test(app) || !/btn\.setAttribute\("title", label\)/.test(app)) {
-    throw new Error("the icon does not state whether it will open or collapse the rail");
+  const toggle = between(app, "function paintNavToggle() {", "function setDesktopNavCollapsed");
+  if (!/btn\.classList\.toggle\("is-expanded", expanded\)/.test(toggle) ||
+      !/btn\.setAttribute\("aria-label", label\)/.test(toggle) ||
+      !/btn\.removeAttribute\("title"\)/.test(toggle) || /setAttribute\("title"/.test(toggle)) {
+    throw new Error("the panel icon has no native tooltip-free accessible open/collapse name");
   }
   if (!/if \(isCompactNav\(\)\) \{[\s\S]{0,220}?setMenu\(!desk\.classList\.contains\("menu-open"\)\)/.test(app) ||
       !/else \{[\s\S]{0,180}?setDesktopNavCollapsed\(!desk\.classList\.contains\("nav-collapsed"\)\)/.test(app)) {
@@ -94,8 +97,8 @@ check("a collapsed desktop rail keeps destination icons available while labels g
       /\bborder\s*:/.test(tooltip)) {
     throw new Error("the RTL label still has a border or a directional pointer");
   }
-  if (!/transition:none/.test(tooltip)) {
-    throw new Error("a label can fade after pointer exit instead of disappearing immediately");
+  if (!/transition:none/.test(tooltip) || /box-shadow|border-radius/.test(tooltip)) {
+    throw new Error("the label still has visual chrome or can fade after pointer exit");
   }
   if (!/#desk\.nav-collapsed \.nav button\{[\s\S]*?display:grid[\s\S]*?place-items:center/.test(rail) ||
       !/#desk\.nav-collapsed \.nav button > svg,[\s\S]*?grid-area:1 \/ 1[\s\S]*?justify-self:center/.test(rail)) {
@@ -106,10 +109,17 @@ check("a collapsed desktop rail keeps destination icons available while labels g
     throw new Error("the desktop panel icon can still drift off-centre in RTL");
   }
   const account = app.slice(app.indexOf("function navAccountHtml()"), app.indexOf("function syncThemeLicense()"));
-  if (/title=/.test(account)) {
-    throw new Error("the plan chip still opens an uncontrolled native tooltip");
+  const navRender = between(app, "function renderNav() {", "function markNav()");
+  if (/title=/.test(account) || /title=/.test(navRender)) {
+    throw new Error("a rail control still opens an uncontrolled native tooltip");
   }
-  return "72px rail, 48px destination targets, borderless RTL-safe label, centred icons";
+  if (!/::-webkit-scrollbar\{width:4px;height:4px\}/.test(css) ||
+      !/\*:hover::-webkit-scrollbar\{width:8px;height:8px\}/.test(css) ||
+      !/#desk\.nav-collapsed \.nav::-webkit-scrollbar\{width:3px\}/.test(rail) ||
+      !/#desk\.nav-collapsed \.nav:hover::-webkit-scrollbar\{width:7px\}/.test(rail)) {
+    throw new Error("resting scrollbars, including the collapsed rail, are not at their narrow width");
+  }
+  return "72px rail, 48px destination targets, borderless RTL-safe label, centred icons and narrow resting scrollbars";
 });
 
 check("one dark neutral rail plate follows the pointer vertically without blinking in row gaps", () => {
@@ -122,10 +132,12 @@ check("one dark neutral rail plate follows the pointer vertically without blinki
       !/labelTimer = setTimeout\(\(\) => \{[\s\S]*?paintNavHoverLabel\(button\);[\s\S]*?\}, NAV_HOVER_LABEL_DELAY\);/.test(app)) {
     throw new Error("the collapsed-rail label is not delayed by two seconds");
   }
-  if (!/const cancelLabel = \(\) => \{[\s\S]*?clearTimeout\(labelTimer\)[\s\S]*?hideNavHoverLabel\(\);/.test(app) ||
+  if (!/const cancelLabel = \(\) => \{[\s\S]*?clearTimeout\(labelTimer\)[\s\S]*?cancelAnimationFrame\(labelWatch\)[\s\S]*?hideNavHoverLabel\(\);/.test(app) ||
       !/button\.addEventListener\("pointerleave", \(\) => leave\(button\)/.test(app) ||
-      !/nav\.addEventListener\("click", clear, \{ capture: true, signal \}\)/.test(app)) {
-    throw new Error("a queued or visible label is not cleared immediately on exit or selection");
+      !/button\.matches\(":hover"\)/.test(app) || !/requestAnimationFrame\(\(\) => watchLabel\(button\)\)/.test(app) ||
+      !/nav\.addEventListener\("click", clear, \{ capture: true, signal \}\)/.test(app) ||
+      !/dismissNavHover\(nav\)/.test(between(app, "function setDesktopNavCollapsed", "function syncNavMode"))) {
+    throw new Error("a queued or visible label is not cleared on exit, overlay, selection, or rail collapse");
   }
   if (!/nav\.addEventListener\("pointerleave", clear/.test(app) || !/plate\.classList\.add\("is-visible"\)/.test(app)) {
     throw new Error("the shared plate is not retained while moving within the rail");
@@ -150,9 +162,9 @@ check("one dark neutral rail plate follows the pointer vertically without blinki
       !/button\.nav-tab, button\.nav-quit, button\.nav-acc-btn/.test(app)) {
     throw new Error("footer controls still use a local offset and can send the plate to the logo");
   }
-  if (!/\.nav\.nav-hovering button\.nav-tab:hover[\s\S]*?background:transparent/.test(rail) ||
-      !/\.nav\.nav-hovering button\.nav-tab:hover[\s\S]*?transform:none/.test(themes)) {
-    throw new Error("a per-button hover still flashes over the travelling plate");
+  if (!/\.nav\.nav-hovering button\.nav-tab:hover[\s\S]*?background:transparent[\s\S]*?border-color:transparent[\s\S]*?box-shadow:none/.test(rail) ||
+      !/html\[data-skin\] \.nav\.nav-hovering button\.nav-tab:hover[\s\S]*?background:transparent[\s\S]*?border-color:transparent[\s\S]*?box-shadow:none[\s\S]*?transform:none/.test(themes)) {
+    throw new Error("a per-button hover still flashes behind the travelling plate in a skin or direction");
   }
   if (/navTabSettle|\.nav button\.on::after/.test(themes)) {
     throw new Error("selecting a rail entry still animates a second edge marker");
@@ -219,7 +231,7 @@ check("the Strategies and Indicators switch uses a coloured plate that travels l
 });
 
 check("the changed Desk assets have fresh cache addresses", () => {
-  for (const token of ["css/app.css?v=desk308", "css/themes.css?v=desk211", "js/app.js?v=desk364"]) {
+  for (const token of ["css/app.css?v=desk309", "css/themes.css?v=desk212", "js/app.js?v=desk366"]) {
     if (!index.includes(token)) throw new Error("missing " + token);
   }
   return "three changed assets";
