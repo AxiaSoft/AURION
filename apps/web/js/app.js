@@ -5101,16 +5101,16 @@ function paintNavHoverLabel(button) {
   const edge = 8;
   const anchor = rect.left + rect.width / 2;
   const left = Math.max(edge, Math.min(window.innerWidth - width - edge, anchor - width / 2));
-  const arrowX = Math.max(12, Math.min(width - 12, anchor - left));
   tip.style.left = `${Math.round(left)}px`;
   /* `top` anchors the bubble's lower edge. It must clear its own height as
      well as the viewport edge, otherwise the first RTL row could still clip
      off-screen above the rail. */
   tip.style.top = `${Math.round(Math.max(height + edge, rect.top - 10))}px`;
-  tip.style.setProperty("--nav-tooltip-arrow-x", `${Math.round(arrowX)}px`);
   tip.setAttribute("aria-hidden", "false");
   tip.classList.add("open");
 }
+
+const NAV_HOVER_LABEL_DELAY = 2000;
 
 function bindNavHover(nav) {
   const plate = nav && nav.querySelector(".nav-hover");
@@ -5124,20 +5124,41 @@ function bindNavHover(nav) {
   const signal = events.signal;
   const canHover = () => window.matchMedia("(min-width:1201px) and (hover:hover)").matches;
   let clearTimer = null;
+  let labelTimer = null;
+  let hoveredButton = null;
+  /* The label is intentionally more patient than the plate: the plate gives
+     immediate row feedback, while the text appears only after a deliberate
+     two-second dwell. Every exit path cancels this timer before it can paint
+     a fixed element at an old coordinate. */
+  const cancelLabel = () => {
+    if (labelTimer) { clearTimeout(labelTimer); labelTimer = null; }
+    hideNavHoverLabel();
+  };
   const clear = () => {
     if (clearTimer) { clearTimeout(clearTimer); clearTimer = null; }
+    hoveredButton = null;
+    cancelLabel();
     clearNavHover(nav);
   };
   nav._clearNavHover = clear;
-  /* A 90ms grace crosses the intentional 4px row gap, but cannot leave a
-     plate stranded in the page when the pointer stops outside a destination. */
+  /* A 90ms grace crosses the intentional 4px row gap for the plate. The
+     text never uses that grace: leaving a destination hides it immediately. */
   const scheduleClear = () => {
     if (clearTimer) clearTimeout(clearTimer);
     clearTimer = setTimeout(clear, 90);
   };
+  const scheduleLabel = (button) => {
+    cancelLabel();
+    labelTimer = setTimeout(() => {
+      labelTimer = null;
+      if (!canHover() || hoveredButton !== button || !nav.contains(button)) return;
+      paintNavHoverLabel(button);
+    }, NAV_HOVER_LABEL_DELAY);
+  };
   const follow = (button) => {
     if (!canHover() || !button) return;
     if (clearTimer) { clearTimeout(clearTimer); clearTimer = null; }
+    hoveredButton = button;
     /* offsetTop is relative to the nearest positioned ancestor. The footer
        is one such ancestor, so using it for Quit/the plan button put their
        plate back at the logo. Viewport rectangles give every rail control
@@ -5152,13 +5173,28 @@ function bindNavHover(nav) {
     plate.style.inlineSize = `${buttonRect.width}px`;
     plate.style.blockSize = `${buttonRect.height}px`;
     plate.classList.add("is-visible");
-    paintNavHoverLabel(button);
+  };
+  const leave = (button) => {
+    if (hoveredButton === button) {
+      hoveredButton = null;
+      cancelLabel();
+    }
+    scheduleClear();
   };
   nav.querySelectorAll("button.nav-tab, button.nav-quit, button.nav-acc-btn").forEach((button) => {
-    button.addEventListener("pointerenter", () => follow(button), { signal });
-    button.addEventListener("pointerleave", scheduleClear, { signal });
-    button.addEventListener("focus", () => follow(button), { signal });
+    button.addEventListener("pointerenter", () => {
+      follow(button);
+      scheduleLabel(button);
+    }, { signal });
+    button.addEventListener("pointerleave", () => leave(button), { signal });
+    button.addEventListener("focus", () => {
+      follow(button);
+      scheduleLabel(button);
+    }, { signal });
   });
+  /* A selection replaces/repaints the rail. Clear before its target handler
+     runs so neither a queued label nor the shared plate can survive a click. */
+  nav.addEventListener("click", clear, { capture: true, signal });
   nav.addEventListener("pointerleave", clear, { signal });
   nav.addEventListener("mouseleave", clear, { signal });
   nav.addEventListener("pointercancel", clear, { signal });

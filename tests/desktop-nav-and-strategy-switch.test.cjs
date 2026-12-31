@@ -71,7 +71,7 @@ check("a collapsed desktop rail keeps destination icons available while labels g
   if (!/#desk\.nav-collapsed\{--nav:72px\}/.test(rail)) {
     throw new Error("the collapsed desktop rail does not reserve its icon width");
   }
-  if (!/#desk\.nav-collapsed \.nav button\{[\s\S]*?inline-size:48px[\s\S]*?justify-content:center/.test(rail)) {
+  if (!/#desk\.nav-collapsed \.nav button\{[\s\S]*?inline-size:48px[\s\S]*?min-height:48px/.test(rail)) {
     throw new Error("collapsed destinations are not real icon-sized buttons");
   }
   if (!/#desk\.nav-collapsed \.nav button\.nav-tab > span,[\s\S]*?max-inline-size:0[\s\S]*?opacity:0/.test(rail)) {
@@ -88,27 +88,49 @@ check("a collapsed desktop rail keeps destination icons available while labels g
       !/\.nav-hover-label\{[\s\S]*?position:fixed/.test(css)) {
     throw new Error("icon-only destinations have no unclipped label tooltip");
   }
+  const tooltip = between(css, ".nav-hover-label{", ".nav-hover-label.open");
   if (!/tip\.setAttribute\("dir", rtl \? "rtl" : "ltr"\)/.test(app) ||
-      !/tip\.style\.setProperty\("--nav-tooltip-arrow-x"/.test(app) ||
-      !/\.nav-hover-label::after\{[\s\S]*?border:1px solid var\(--nav-tooltip-edge/.test(css)) {
-    throw new Error("the RTL label or its fully bordered pointer is missing");
+      /--nav-tooltip-arrow-x/.test(app) || /\.nav-hover-label::after\{/.test(css) ||
+      /\bborder\s*:/.test(tooltip)) {
+    throw new Error("the RTL label still has a border or a directional pointer");
+  }
+  if (!/transition:none/.test(tooltip)) {
+    throw new Error("a label can fade after pointer exit instead of disappearing immediately");
+  }
+  if (!/#desk\.nav-collapsed \.nav button\{[\s\S]*?display:grid[\s\S]*?place-items:center/.test(rail) ||
+      !/#desk\.nav-collapsed \.nav button > svg,[\s\S]*?grid-area:1 \/ 1[\s\S]*?justify-self:center/.test(rail)) {
+    throw new Error("collapsed rail icons do not share an explicitly centred grid cell");
+  }
+  if (!/\.menu-panel-ico\{[\s\S]*?transform-box:view-box[\s\S]*?transform-origin:center/.test(css) ||
+      /html\[dir="rtl"\] \.menu-panel-ico/.test(css)) {
+    throw new Error("the desktop panel icon can still drift off-centre in RTL");
   }
   const account = app.slice(app.indexOf("function navAccountHtml()"), app.indexOf("function syncThemeLicense()"));
   if (/title=/.test(account)) {
     throw new Error("the plan chip still opens an uncontrolled native tooltip");
   }
-  return "72px rail, 48px destination targets, RTL-safe label with a bordered pointer";
+  return "72px rail, 48px destination targets, borderless RTL-safe label, centred icons";
 });
 
 check("one dark neutral rail plate follows the pointer vertically without blinking in row gaps", () => {
   const rail = between(css, "@media (min-width:1201px){", ".ind-spec .ind-kv");
-  if (!/function bindNavHover\(nav\)/.test(app) || !/button\.addEventListener\("pointerenter", \(\) => follow\(button\),/.test(app)) {
+  if (!/function bindNavHover\(nav\)/.test(app) ||
+      !/button\.addEventListener\("pointerenter", \(\) => \{[\s\S]*?follow\(button\);[\s\S]*?scheduleLabel\(button\);/.test(app)) {
     throw new Error("there is no pointer-following rail hover controller");
+  }
+  if (!/const NAV_HOVER_LABEL_DELAY = 2000;/.test(app) ||
+      !/labelTimer = setTimeout\(\(\) => \{[\s\S]*?paintNavHoverLabel\(button\);[\s\S]*?\}, NAV_HOVER_LABEL_DELAY\);/.test(app)) {
+    throw new Error("the collapsed-rail label is not delayed by two seconds");
+  }
+  if (!/const cancelLabel = \(\) => \{[\s\S]*?clearTimeout\(labelTimer\)[\s\S]*?hideNavHoverLabel\(\);/.test(app) ||
+      !/button\.addEventListener\("pointerleave", \(\) => leave\(button\)/.test(app) ||
+      !/nav\.addEventListener\("click", clear, \{ capture: true, signal \}\)/.test(app)) {
+    throw new Error("a queued or visible label is not cleared immediately on exit or selection");
   }
   if (!/nav\.addEventListener\("pointerleave", clear/.test(app) || !/plate\.classList\.add\("is-visible"\)/.test(app)) {
     throw new Error("the shared plate is not retained while moving within the rail");
   }
-  if (!/button\.addEventListener\("pointerleave", scheduleClear/.test(app) ||
+  if (!/const leave = \(button\) => \{[\s\S]*?cancelLabel\(\);[\s\S]*?scheduleClear\(\);/.test(app) ||
       !/stage\.addEventListener\("scroll", clear/.test(app) ||
       !/document\.addEventListener\("scroll", clear, \{ capture: true/.test(app) ||
       !/window\.addEventListener\("resize", clear/.test(app) ||
@@ -135,8 +157,12 @@ check("one dark neutral rail plate follows the pointer vertically without blinki
   if (/navTabSettle|\.nav button\.on::after/.test(themes)) {
     throw new Error("selecting a rail entry still animates a second edge marker");
   }
-  if (!/\.nav button:active[\s\S]*?scale\(\.975\)[\s\S]*?inset/.test(themes)) {
-    throw new Error("a pressed rail item has no inset response");
+  const desktopButton = between(rail, "  .nav button{", "  .nav button.nav-tab > span");
+  if (/transform/.test(desktopButton) ||
+      /\.nav button:hover\{[^}]*transform/.test(css) ||
+      /html\[data-skin\] \.nav button:active\{[^}]*transform/.test(themes) ||
+      /html\[dir="rtl"\]\[data-skin\] \.nav button:active/.test(themes)) {
+    throw new Error("selecting a rail item can still translate or scale from a button corner");
   }
   if (/nav-hover[^\n]*animation:[^;]*infinite/.test(rail)) {
     throw new Error("the pointer plate is running a permanent animation");
@@ -193,7 +219,7 @@ check("the Strategies and Indicators switch uses a coloured plate that travels l
 });
 
 check("the changed Desk assets have fresh cache addresses", () => {
-  for (const token of ["css/app.css?v=desk307", "css/themes.css?v=desk210", "js/app.js?v=desk363"]) {
+  for (const token of ["css/app.css?v=desk308", "css/themes.css?v=desk211", "js/app.js?v=desk364"]) {
     if (!index.includes(token)) throw new Error("missing " + token);
   }
   return "three changed assets";

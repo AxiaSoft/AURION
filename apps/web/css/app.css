@@ -1127,7 +1127,7 @@ html[dir="rtl"] .set-h{letter-spacing:0;text-transform:none}
   display:flex;align-items:center;gap:10px;
   padding:8px 10px;
   position:relative;
-  transition:background .25s var(--ease), color .25s, transform .25s;
+  transition:background .25s var(--ease),color .25s,border-color .25s,box-shadow .25s;
   text-align:start;
 }
 .nav button svg{width:20px;height:20px;flex:none}
@@ -1135,8 +1135,7 @@ html[dir="rtl"] .set-h{letter-spacing:0;text-transform:none}
   font-size:12px;letter-spacing:0;line-height:1.35;
   overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;
 }
-.nav button:hover{background:rgb(var(--wash) / .05);color:var(--ink);transform:translateX(2px)}
-html[dir="rtl"] .nav button:hover{transform:translateX(-2px)}
+.nav button:hover{background:rgb(var(--wash) / .05);color:var(--ink)}
 .nav button.on{background:rgb(var(--accent-rgb) / .08);color:var(--ink)}
 .nav button.on::before{
   content:"";position:absolute;inset-block:10px;inset-inline-start:0;width:3px;
@@ -1354,18 +1353,19 @@ input.is-locked{cursor:not-allowed}
 }
 /* This opens and collapses a panel, so its glyph is a panel with a
  * directional chevron rather than an unrelated hamburger. Both states stay
- * mounted and cross-fade/slide: changing the rail must not make the header
- * control blink while the width is in flight. */
+ * mounted and cross-fade at the same centred point: changing the rail must
+ * not make the header control blink while the width is in flight. */
 .menu-panel-ico{
-  position:absolute;inset:0;width:20px;height:20px;margin:auto;
-  color:var(--ink);opacity:0;transform:translateX(-4px) scale(.9);
-  transition:opacity .2s var(--ease-out),transform .3s var(--ease-out),color .2s;
+  position:absolute;inset:0;width:20px;height:20px;margin:auto;display:block;
+  color:var(--ink);opacity:0;transform:scale(.9);transform-box:view-box;transform-origin:center;
+  transition:opacity .2s var(--ease-out),transform .2s var(--ease-out),color .2s;
 }
-html[dir="rtl"] .menu-panel-ico{transform:translateX(4px) scale(.9)}
-.menu-panel-open{opacity:1;transform:none}
-.menu-btn.is-expanded .menu-panel-open{opacity:0;transform:translateX(4px) scale(.9)}
-.menu-btn.is-expanded .menu-panel-close{opacity:1;transform:none}
-html[dir="rtl"] .menu-btn.is-expanded .menu-panel-open{transform:translateX(-4px) scale(.9)}
+/* Only opacity and centred scale may change between the two panel states.
+   A directional translate made the RTL glyph's visual centre drift away from
+   the centre of its square button. */
+.menu-panel-open{opacity:1;transform:scale(1)}
+.menu-btn.is-expanded .menu-panel-open{opacity:0;transform:scale(.9)}
+.menu-btn.is-expanded .menu-panel-close{opacity:1;transform:scale(1)}
 .menu-btn:hover .menu-panel-ico{color:var(--accent-readable,var(--accent))}
 .menu-btn:active .menu-panel-ico{transform:scale(.88)}
 
@@ -8515,8 +8515,7 @@ html[dir="rtl"] .st-seg button:hover{transform:translate3d(-1px,-1px,0)}
   .nav button{
     overflow:hidden;
     transition:inline-size .36s var(--ease-out),min-inline-size .36s var(--ease-out),min-height .3s var(--ease-out),
-      margin .3s var(--ease-out),padding .3s var(--ease-out),gap .24s var(--ease-out),justify-content .24s var(--ease-out),
-      background .2s ease,color .2s ease,transform .22s var(--ease-out);
+      margin .3s var(--ease-out),padding .3s var(--ease-out),gap .24s var(--ease-out),justify-content .24s var(--ease-out);
   }
   .nav button.nav-tab > span,.nav button.nav-quit > span{
     display:block;flex:1 1 auto;min-inline-size:0;max-inline-size:180px;opacity:1;white-space:nowrap;
@@ -8526,7 +8525,15 @@ html[dir="rtl"] .st-seg button:hover{transform:translate3d(-1px,-1px,0)}
   #desk.nav-collapsed .nav-head{padding-block-end:12px}
   #desk.nav-collapsed .nav-logo{width:42px;height:42px}
   #desk.nav-collapsed .nav button{
-    inline-size:48px;min-inline-size:48px;min-height:48px;margin-inline:auto;padding:0;justify-content:center;gap:0;
+    inline-size:48px;min-inline-size:48px;min-height:48px;margin-inline:auto;padding:0;gap:0;
+    display:grid;grid-template:1fr / 1fr;place-items:center;
+  }
+  /* Make the button's one grid cell the reference in both writing directions.
+     The hidden label shares that cell with the SVG, so it cannot reserve a
+     flex sliver and pull the icon or the plate off the rail's centre. */
+  #desk.nav-collapsed .nav button > svg,
+  #desk.nav-collapsed .nav button > span{
+    grid-area:1 / 1;justify-self:center;align-self:center;margin:0;
   }
   #desk.nav-collapsed .nav button.nav-tab > span,
   #desk.nav-collapsed .nav button.nav-quit > span{
@@ -8571,34 +8578,23 @@ html[dir="rtl"] .st-seg button:hover{transform:translate3d(-1px,-1px,0)}
 }
 /* The expanded rail already carries labels. In its icon-only state, show the
    destination name in a fixed layer instead of relying on a browser tooltip
-   that a clipped, scrolling rail can cut in half. */
+   that a clipped, scrolling rail can cut in half. It is deliberately a plain,
+   borderless label: no tail or pointer should survive on either side in RTL. */
 .nav-hover-label{
   position:fixed;z-index:10001;isolation:isolate;box-sizing:border-box;
   max-inline-size:min(240px,calc(100vw - 16px));
-  padding:7px 10px;border:1px solid var(--nav-tooltip-edge,rgb(var(--accent-rgb) / .28));border-radius:9px;
+  padding:7px 10px;border-radius:9px;
   background:var(--nav-tooltip-bg,rgb(var(--s6) / .98));color:var(--ink);font-size:12px;font-weight:600;
   line-height:1.25;white-space:nowrap;text-align:center;box-shadow:0 9px 24px rgb(0 0 0 / .18);
-  pointer-events:none;opacity:0;transform:translateY(calc(-100% - 4px)) scale(.98);
-  transform-origin:var(--nav-tooltip-arrow-x,50%) 100%;
-  transition:opacity .12s ease,transform .16s var(--ease-out);
+  pointer-events:none;opacity:0;transform:translateY(-100%);transform-origin:center bottom;
+  transition:none;
 }
-/* A complete outlined tail: a bordered square rotated under the bubble lets
-   the body hide its upper half, leaving one clean, continuous bordered arrow
-   pointing at the icon rather than an unframed browser tooltip wedge. */
-.nav-hover-label::after{
-  content:"";position:absolute;z-index:-1;inline-size:10px;block-size:10px;
-  inset-inline-start:calc(var(--nav-tooltip-arrow-x,50%) - 5px);inset-block-end:-6px;
-  background:var(--nav-tooltip-bg,rgb(var(--s6) / .98));
-  border:1px solid var(--nav-tooltip-edge,rgb(var(--accent-rgb) / .28));
-  transform:rotate(45deg);border-radius:1px;
-}
-.nav-hover-label.open{opacity:1;transform:translateY(-100%) scale(1)}
+.nav-hover-label.open{opacity:1}
 html[data-theme="light"] .nav-hover-label{
-  --nav-tooltip-bg:rgb(var(--s8) / .98);--nav-tooltip-edge:rgb(var(--accent-rgb) / .24);
+  --nav-tooltip-bg:rgb(var(--s8) / .98);
   box-shadow:0 9px 24px rgb(30 42 67 / .16);
 }
 @media (max-width:1200px),(hover:none){.nav-hover-label{display:none}}
-@media (prefers-reduced-motion:reduce){.nav-hover-label{transition:none}}
 @media (min-width:1201px) and (hover:hover){
   .nav.nav-hovering button.nav-tab:hover,
   .nav.nav-hovering button.nav-tab.on:hover,
