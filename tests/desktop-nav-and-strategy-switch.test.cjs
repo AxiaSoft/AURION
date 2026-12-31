@@ -40,7 +40,7 @@ function between(source, start, end) {
   return source.slice(at, stop);
 }
 
-check("the desktop control persists a collapsed icon rail independently of the mobile drawer", () => {
+check("the panel control persists a collapsed icon rail independently of the mobile drawer", () => {
   if (!/const NAV_COLLAPSED_KEY = "aurion\.nav\.collapsed"/.test(app)) {
     throw new Error("there is no persisted desktop rail preference");
   }
@@ -53,14 +53,20 @@ check("the desktop control persists a collapsed icon rail independently of the m
   if (!/localStorage\.setItem\(NAV_COLLAPSED_KEY, on \? "1" : "0"\)/.test(app)) {
     throw new Error("the chosen rail width is not remembered");
   }
+  if (!/menu-panel-open/.test(index) || !/menu-panel-close/.test(index) || /<span><\/span><span><\/span><span><\/span>/.test(index)) {
+    throw new Error("the panel control is still a three-line hamburger");
+  }
+  if (!/btn\.classList\.toggle\("is-expanded", expanded\)/.test(app) || !/btn\.setAttribute\("title", label\)/.test(app)) {
+    throw new Error("the icon does not state whether it will open or collapse the rail");
+  }
   if (!/if \(isCompactNav\(\)\) \{[\s\S]{0,220}?setMenu\(!desk\.classList\.contains\("menu-open"\)\)/.test(app) ||
       !/else \{[\s\S]{0,180}?setDesktopNavCollapsed\(!desk\.classList\.contains\("nav-collapsed"\)\)/.test(app)) {
-    throw new Error("the menu control does not choose the proper mobile or desktop action");
+    throw new Error("the panel control does not choose the proper mobile or desktop action");
   }
-  return "drawer on compact; icon rail on desktop";
+  return "drawer on compact; open/close panel icon on desktop";
 });
 
-check("a collapsed desktop rail keeps destination icons available and labels only are removed", () => {
+check("a collapsed desktop rail keeps destination icons available while labels glide away", () => {
   const rail = between(css, "@media (min-width:1201px){", ".ind-spec .ind-kv");
   if (!/#desk\.nav-collapsed\{--nav:72px\}/.test(rail)) {
     throw new Error("the collapsed desktop rail does not reserve its icon width");
@@ -68,8 +74,11 @@ check("a collapsed desktop rail keeps destination icons available and labels onl
   if (!/#desk\.nav-collapsed \.nav button\{[\s\S]*?inline-size:48px[\s\S]*?justify-content:center/.test(rail)) {
     throw new Error("collapsed destinations are not real icon-sized buttons");
   }
-  if (!/#desk\.nav-collapsed \.nav button span\{display:none\}/.test(rail)) {
-    throw new Error("the collapsed rail does not hide only labels");
+  if (!/#desk\.nav-collapsed \.nav button\.nav-tab > span,[\s\S]*?max-inline-size:0[\s\S]*?opacity:0/.test(rail)) {
+    throw new Error("labels still vanish with display:none instead of transitioning out");
+  }
+  if (!/\.nav button\.nav-tab > span,[\s\S]*?transition:max-inline-size/.test(rail)) {
+    throw new Error("the label has no width/opacity transition");
   }
   if (/\.nav\{display:none/.test(rail)) {
     throw new Error("the desktop rail itself is hidden instead of remaining selectable");
@@ -77,57 +86,66 @@ check("a collapsed desktop rail keeps destination icons available and labels onl
   if (!/title="\$\{label\.replace/.test(app)) {
     throw new Error("icon-only destinations no longer retain their native label tooltip");
   }
-  return "72px rail, 48px destination targets";
+  return "72px rail, 48px destination targets, no label jump";
 });
 
-check("desktop rail feedback is one-shot hover, press, and selection motion", () => {
-  const motion = between(themes, "/* A rail item answers", "/* The tab underline travels");
-  if (!/@media \(min-width:1201px\) and \(hover:hover\)/.test(motion)) {
-    throw new Error("desktop-only hover treatment is missing");
+check("one frosted rail plate follows the pointer vertically without blinking in row gaps", () => {
+  const rail = between(css, "@media (min-width:1201px){", ".ind-spec .ind-kv");
+  if (!/function bindNavHover\(nav\)/.test(app) || !/button\.addEventListener\("pointerenter", \(\) => follow\(button\)\)/.test(app)) {
+    throw new Error("there is no pointer-following rail hover controller");
   }
-  if (!/\.nav button:hover[\s\S]*?transform:translateX\(4px\)/.test(motion) ||
-      !/html\[dir="rtl"\][\s\S]*?transform:translateX\(-4px\)/.test(motion)) {
-    throw new Error("hover does not move in the reading direction");
+  if (!/nav\.addEventListener\("pointerleave", clear\)/.test(app) || !/plate\.classList\.add\("is-visible"\)/.test(app)) {
+    throw new Error("the shared plate is not retained while moving within the rail");
   }
-  if (!/\.nav button:active[\s\S]*?scale\(\.975\)[\s\S]*?inset/.test(motion)) {
+  if (!/\.nav > \.nav-hover[\s\S]*?backdrop-filter:blur\(12px\)[\s\S]*?transition:transform \.32s/.test(rail)) {
+    throw new Error("the bright frosted hover plate has no transform transition");
+  }
+  if (!/\.nav\.nav-hovering button\.nav-tab:hover[\s\S]*?background:transparent/.test(rail) ||
+      !/\.nav\.nav-hovering button\.nav-tab:hover[\s\S]*?transform:none/.test(themes)) {
+    throw new Error("a per-button hover still flashes over the travelling plate");
+  }
+  if (!/\.nav button:active[\s\S]*?scale\(\.975\)[\s\S]*?inset/.test(themes)) {
     throw new Error("a pressed rail item has no inset response");
   }
-  if (!/animation:navTabSettle/.test(motion) || !/@keyframes navTabSettle/.test(motion)) {
-    throw new Error("a selected destination has no one-shot settle");
+  if (/nav-hover[^\n]*animation:[^;]*infinite/.test(rail)) {
+    throw new Error("the pointer plate is running a permanent animation");
   }
-  if (/infinite/.test(motion)) {
-    throw new Error("the rail is running a permanent animation");
-  }
-  if (!/prefers-reduced-motion:reduce[\s\S]*?\.nav button[\s\S]*?animation:none/.test(motion)) {
-    throw new Error("rail motion ignores reduced-motion preference");
-  }
-  return "no idle animation";
+  return "one plate travels up/down with the pointer";
 });
 
-check("the Strategies and Indicators switch is solid Desk material, not an animated glass wash", () => {
+check("the Strategies and Indicators switch uses a coloured plate that travels left and right", () => {
   const strip = between(css, ".st-tabs-wrap", ".ind-spec .ind-kv");
   if (!/background:linear-gradient\(145deg,rgb\(var\(--s5\)\),rgb\(var\(--s3\)\)\)/.test(strip)) {
     throw new Error("the switch no longer uses the Desk surface ramp");
   }
+  if (!/\.st-seg-indicator\{[\s\S]*?background:linear-gradient\(135deg,rgb\(var\(--accent-rgb\) \/ \.30\),rgb\(var\(--s8\)\)/.test(strip)) {
+    throw new Error("the active side has no opaque coloured plate");
+  }
+  if (!/\.st-seg\.is-indicators \.st-seg-indicator\{transform:translate3d\(100%/.test(strip) ||
+      !/\.st-seg\.to-indicators .st-seg-indicator\{animation:stSegToIndicators/.test(strip) ||
+      !/\.st-seg\.to-strategies .st-seg-indicator\{[\s\S]*?animation:stSegToStrategies/.test(strip)) {
+    throw new Error("the selection plate does not move to both sides");
+  }
+  if (!/stSegToIndicatorsRtl/.test(strip) || !/stSegToStrategiesRtl/.test(strip)) {
+    throw new Error("the travelling plate has no RTL direction");
+  }
+  if (/\.st-seg button\.on::after/.test(strip) || /\.st-seg button\.on\{[\s\S]{0,160}?border-color/.test(strip)) {
+    throw new Error("the selected state is still communicated by an underline or border");
+  }
   if (/stTabAmbient|stTabGlow|animation:[^;}]*infinite/.test(strip)) {
-    throw new Error("the switch still contains a permanent ambient or underline animation");
+    throw new Error("the switch still contains a permanent ambient animation");
   }
   if (!/\.st-seg button:active\{[^}]*scale\(\.975\)[^}]*inset/.test(strip)) {
     throw new Error("the switch has no pressed inset response");
   }
-  if (!/@keyframes stTabSelect\{[^}]*translate3d\(-8px/.test(strip) ||
-      !/@keyframes stTabSelectRtl\{[^}]*translate3d\(8px/.test(strip)) {
-    throw new Error("the selected switch side does not settle horizontally in both directions");
+  if (!/S\._stTabFrom = before/.test(app) || !/const motion = before && before !== now/.test(app)) {
+    throw new Error("the repaint does not retain a one-shot tab travel direction");
   }
-  const activeLine = /\.st-seg button\.on::after\{([^}]*)\}/.exec(strip);
-  if (!activeLine || /animation\s*:/.test(activeLine[1])) {
-    throw new Error("the active underline still animates continuously");
-  }
-  return "solid surface and one-shot selection";
+  return "solid coloured plate and one-shot left/right travel";
 });
 
 check("the changed Desk assets have fresh cache addresses", () => {
-  for (const token of ["css/app.css?v=desk303", "css/themes.css?v=desk208", "js/app.js?v=desk359"]) {
+  for (const token of ["css/app.css?v=desk304", "css/themes.css?v=desk209", "js/app.js?v=desk360"]) {
     if (!index.includes(token)) throw new Error("missing " + token);
   }
   return "three changed assets";

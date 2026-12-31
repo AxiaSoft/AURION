@@ -160,21 +160,24 @@ console.log("\n=== the stamp names the build, not the day it was looked at ===")
   /* "I am installing build 26D1301 for the first time and it counted
      the version as 26D2001." */
   const stampSrc = read("scripts/stamp-build.mjs");
-  say(/--first-parent/.test(stampSrc),
-      "the sequence counts landings, the same way the updater counts them");
-  say(/%cI/.test(stampSrc), "and the date is the commit's own, not today's");
+  say(/sequenceFor\(date/.test(stampSrc),
+      "the sequence is keyed by the same local build day as the date");
+  say(/localDay/.test(stampSrc) && !/%cI/.test(stampSrc),
+      "the date is the real local build day, not an old commit's day");
 
   const bs = read("backend/src/build-stamp.js");
   say(/function fromBuild\(\)/.test(bs),
       "the desk reads what the builder wrote");
   const current = bs.slice(bs.indexOf("function current()"));
-  say(current.indexOf("return fromBuild();") > current.indexOf("from: \"update\""),
-      "an installed update still outranks it - that number is newer by definition");
+  say(/if \(built && builtAfter\(built, saved\)\) return built;/.test(current)
+      && /return \{ \.\.\.saved, from: "update" \};/.test(current),
+      "an installed update wins unless a newer MSI/source build has replaced it");
 
   const upd = read("backend/src/updater.js");
   const clean = upd.slice(upd.indexOf("if (!behind && res.update)"), upd.indexOf("return { ok: true, ...state };"));
-  say(/buildStamp\.fromBuild\(\)/.test(clean),
-      "and a check that finds nothing may no longer stamp the machine with the head of main");
+  say(/!buildStamp\.current\(\)/.test(clean) && /buildStamp\.stampNow\(/.test(clean)
+      && !/res\.update\.build_date|res\.update\.build_seq/.test(clean),
+      "and a clean check only stamps an unstamped local tree, never the head of main");
 
   const stage = read("installer/tools/stage.ps1");
   say(/stamp-build\.mjs/.test(stage), "the MSI payload carries the stamp");

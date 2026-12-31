@@ -366,8 +366,8 @@ check("the indicator rows and centred live tab switch have somewhere to be drawn
   for (const sel of [".ind-row", ".ind-rows", ".st-tabs-wrap", ".st-seg", ".st-tab-panel"]) {
     if (!appCss.includes(sel)) throw new Error("no style for " + sel);
   }
-  if (!/justify-content:center/.test(appCss) || !/@keyframes stTabSelect/.test(appCss)
-      || !/@media \(prefers-reduced-motion:reduce\)/.test(appCss)) {
+  if (!/justify-content:center/.test(appCss) || !/@keyframes stSegToIndicators/.test(appCss)
+      || !/\.st-seg-indicator/.test(appCss) || !/@media \(prefers-reduced-motion:reduce\)/.test(appCss)) {
     throw new Error("the switch is not centred, animated and motion-safe");
   }
   if (!/role=\"tab\"/.test(appBare) || !/aria-controls=\"st-panel-/.test(appBare)

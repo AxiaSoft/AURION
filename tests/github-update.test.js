@@ -237,8 +237,10 @@ console.log("\n=== what the update panel is told, and what it shows ===");
       "a release names itself by its tag; only a branch build has to be asked");
   say(/if \(rel === "config\/aurion\.factory\.json"\) factoryEntry = entry;/.test(ghSrc),
       "the factory config is noted whether or not it differs, so the version is always readable");
-  say(/build_date: String\(when\)\.slice\(0, 10\)/.test(ghSrc),
-      "an ISO build date travels on the wire, unformatted");
+  say(/build_date: ""/.test(ghSrc) && /build_seq: ""/.test(ghSrc),
+      "GitHub release/commit time is not mislabelled as an assembled build date");
+  say(!/build_date: String\(when\)\.slice\(0, 10\)/.test(ghSrc),
+      "a stale release or commit date cannot travel as the current build date");
 
   /* The subject of whatever commit sits at the head of main is not
      release notes. It is usually "Merge pull request #N from ...". */

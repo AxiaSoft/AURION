@@ -100,10 +100,10 @@
        picker above: the browser's widget is not the product, is not
        translated by us, and does not really enforce its bounds. -->
   <script src="js/datetime.js?v=desk3"></script>
-  <link rel="stylesheet" href="css/app.css?v=desk303" />
+  <link rel="stylesheet" href="css/app.css?v=desk304" />
   <link rel="stylesheet" href="css/skins.css?v=desk237" />
   <link rel="stylesheet" href="css/chart.css?v=desk269" />
-  <link rel="stylesheet" href="css/themes.css?v=desk208" />
+  <link rel="stylesheet" href="css/themes.css?v=desk209" />
 </head>
 <body class="mode-desk">
   <div class="aurora"></div>
@@ -190,7 +190,10 @@
       <aside class="nav" id="nav"></aside>
       <header class="top">
         <button class="menu-btn" id="btn-menu" type="button" aria-label="Menu" aria-expanded="false" aria-controls="nav">
-          <span></span><span></span><span></span>
+          <!-- This is a panel control, not a generic hamburger: its two
+               icons describe the next action (open or collapse the rail). -->
+          <svg class="menu-panel-ico menu-panel-open" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.25" y="4" width="17.5" height="16" rx="2.5"/><path d="M8.5 4v16M13 9l3 3-3 3"/></svg>
+          <svg class="menu-panel-ico menu-panel-close" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.25" y="4" width="17.5" height="16" rx="2.5"/><path d="M8.5 4v16M16 9l-3 3 3 3"/></svg>
         </button>
         <h2 id="page-title"></h2>
         <div class="hdr-status" id="hdr-status">
@@ -294,6 +297,6 @@
   <script src="js/pnl-charts.js?v=desk256"></script>
   <!-- The backtest report writer: canvas pages wrapped as one PDF. -->
   <script src="js/bt-pdf.js?v=desk5"></script>
-  <script src="js/app.js?v=desk359"></script>
+  <script src="js/app.js?v=desk360"></script>
 </body>
 </html>

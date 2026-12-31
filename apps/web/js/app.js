@@ -4282,7 +4282,13 @@ function paintNavToggle() {
     ? desk.classList.contains("menu-open")
     : !desk.classList.contains("nav-collapsed");
   btn.setAttribute("aria-expanded", expanded ? "true" : "false");
-  btn.setAttribute("aria-label", I18N.t("common.menu"));
+  /* The glyph states the next action: a closed rail shows its open-panel
+     icon, while an open rail shows the collapse icon. Keep that fact in the
+     accessible name too, instead of leaving a three-line "menu" ambiguous. */
+  const label = I18N.t(expanded ? "common.close" : "common.menu");
+  btn.setAttribute("aria-label", label);
+  btn.setAttribute("title", label);
+  btn.classList.toggle("is-expanded", expanded);
   btn.classList.toggle("is-collapsed", !expanded && !isCompactNav());
 }
 
@@ -5032,6 +5038,36 @@ function paintNavAcc() {
   if (year) year.textContent = copyrightYear();
 }
 
+/* One frosted hover plate follows the pointer between rail rows. Keeping it
+   mounted on the rail means it does not blink out in the gaps while the
+   pointer travels up or down; only its transform changes. */
+function bindNavHover(nav) {
+  const plate = nav && nav.querySelector(".nav-hover");
+  if (!nav || !plate) return;
+  const canHover = () => window.matchMedia("(min-width:1201px) and (hover:hover)").matches;
+  const clear = () => {
+    plate.classList.remove("is-visible");
+    nav.classList.remove("nav-hovering");
+  };
+  const follow = (button) => {
+    if (!canHover() || !button) return;
+    plate.style.setProperty("--nav-hover-x", `${button.offsetLeft}px`);
+    plate.style.setProperty("--nav-hover-y", `${button.offsetTop}px`);
+    plate.style.inlineSize = `${button.offsetWidth}px`;
+    plate.style.blockSize = `${button.offsetHeight}px`;
+    plate.classList.add("is-visible");
+    nav.classList.add("nav-hovering");
+  };
+  nav.querySelectorAll("button.nav-tab, button.nav-quit").forEach((button) => {
+    button.addEventListener("pointerenter", () => follow(button));
+    button.addEventListener("focus", () => follow(button));
+  });
+  nav.addEventListener("pointerleave", clear);
+  nav.addEventListener("focusout", (event) => {
+    if (!nav.contains(event.relatedTarget)) clear();
+  });
+}
+
 function renderNav() {
   const nav = $("nav");
   const tag = String(I18N.t("brand.tagline")).replace(/"/g, "&quot;");
@@ -5041,7 +5077,7 @@ function renderNav() {
      tagline under that - the product named three times in one 104px
      band, on a panel whose other eleven rows are the only things
      anybody presses. The mark says it. */
-  nav.innerHTML = `<div class="nav-head"><div class="nav-logo"><img class="mark" src="icons/mark.png?v=desk46" alt="AURION" title="${tag}" /></div></div>` +
+  nav.innerHTML = `<div class="nav-hover" aria-hidden="true"></div><div class="nav-head"><div class="nav-logo"><img class="mark" src="icons/mark.png?v=desk46" alt="AURION" title="${tag}" /></div></div>` +
     NAV.map(([id, key, svg]) => {
       const label = I18N.t(key);
       return `<button type="button" data-view="${id}" class="nav-tab ${S.view === id ? "on" : ""}" title="${label.replace(/"/g, "&quot;")}">${svg}<span>${label}</span></button>`;
@@ -5075,6 +5111,7 @@ function renderNav() {
   });
   if (isCompactNav()) nav.setAttribute("aria-hidden", $("desk").classList.contains("menu-open") ? "false" : "true");
   else nav.setAttribute("aria-hidden", "false");
+  bindNavHover(nav);
 }
 
 function markNav() {
@@ -8552,21 +8589,31 @@ function stTab() {
 }
 
 function setStTab(id) {
-  if (ST_TABS.indexOf(id) < 0 || id === stTab()) return;
+  const before = stTab();
+  if (ST_TABS.indexOf(id) < 0 || id === before) return;
+  /* The page body is rebuilt for the new workspace. Preserve the direction
+     for that single repaint so the solid selection plate visibly travels to
+     the side the trader chose instead of merely appearing behind it. */
+  S._stTabFrom = before;
   S.stTab = id;
   show("strategies", { animate: false, closeMenu: false, nav: false });
 }
 
 function stTabsHtml() {
   const now = stTab();
+  const before = ST_TABS.indexOf(S._stTabFrom) >= 0 ? S._stTabFrom : "";
+  const motion = before && before !== now
+    ? (ST_TABS.indexOf(before) < ST_TABS.indexOf(now) ? "to-indicators" : "to-strategies")
+    : "";
+  /* Consume the direction: snapshot/live repainting must not replay a tab
+     choice that already finished. */
+  S._stTabFrom = "";
   const tab = (id) => `<button type="button" role="tab" id="st-tab-${id}" data-st-tab="${id}"
       aria-selected="${id === now}" aria-controls="st-panel-${id}"
       class="${id === now ? "on" : ""}">${esc(I18N.t("strategies.tab_" + id))}</button>`;
-  /* The switch is its own centred landmark, not a short utility strip
-     stranded at the reading edge.  The selected side gets the motion; no
-     separate state class or timer is needed when a tab repaints. */
-  return `<div class="st-tabs-wrap"><div class="pc-seg st-seg" id="st-tabs" role="tablist"
-      aria-label="${esc(I18N.t("strategies.page_title"))}">${ST_TABS.map(tab).join("")}</div></div>`;
+  const activeSide = now === "indicators" ? "is-indicators" : "";
+  return `<div class="st-tabs-wrap"><div class="pc-seg st-seg ${activeSide} ${motion}" id="st-tabs" role="tablist"
+      aria-label="${esc(I18N.t("strategies.page_title"))}"><span class="st-seg-indicator" aria-hidden="true"></span>${ST_TABS.map(tab).join("")}</div></div>`;
 }
 
 /* ------------------------------------------------------------ indicators */

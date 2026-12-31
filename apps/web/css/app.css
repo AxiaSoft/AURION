@@ -1050,7 +1050,7 @@ html[dir="rtl"] .set-h{letter-spacing:0;text-transform:none}
 .stage{grid-area:stage}
 
 .nav{
-  display:flex;flex-direction:column;align-items:stretch;gap:4px;
+  position:relative;display:flex;flex-direction:column;align-items:stretch;gap:4px;
   padding:16px 10px calc(16px + var(--safe-b));
   background:rgb(var(--s2) / .62);
   border-inline-end:1px solid var(--line);
@@ -1352,30 +1352,22 @@ input.is-locked{cursor:not-allowed}
   padding:0;
   z-index:5;
 }
-/* The three bars are centred on the button, not pinned to pixel offsets.
- *
- * They used to be placed at inset-inline-start:12px with tops of 14/20/26,
- * which is the centre of a 42px square and only of a 42px square. The
- * header then started sizing its controls from --hdr-ctl-h - 38px, and 34px
- * below 760px - so on a phone the bars sat 3px low and 4px off to one side.
- * Anchoring to 50% keeps them centred at every size the header asks for. */
-.menu-btn span{
-  position:absolute;
-  inset-inline-start:50%;
-  top:50%;
-  margin-inline-start:-9px;      /* half the bar's width; no transform needed */
-  width:18px;height:1.6px;border-radius:99px;
-  background:var(--ink);
-  transition:transform .28s var(--ease), opacity .2s;
+/* This opens and collapses a panel, so its glyph is a panel with a
+ * directional chevron rather than an unrelated hamburger. Both states stay
+ * mounted and cross-fade/slide: changing the rail must not make the header
+ * control blink while the width is in flight. */
+.menu-panel-ico{
+  position:absolute;inset:0;width:20px;height:20px;margin:auto;
+  color:var(--ink);opacity:0;transform:translateX(-4px) scale(.9);
+  transition:opacity .2s var(--ease-out),transform .3s var(--ease-out),color .2s;
 }
-/* translateY(-50%) lifts each bar by half its own 1.6px height so it is
-   centred on its anchor; the 6px is the gap between bars. */
-.menu-btn span:nth-child(1){transform:translateY(calc(-50% - 6px))}
-.menu-btn span:nth-child(2){transform:translateY(-50%)}
-.menu-btn span:nth-child(3){transform:translateY(calc(-50% + 6px))}
-#desk.menu-open .menu-btn span:nth-child(1){transform:translateY(-50%) rotate(45deg)}
-#desk.menu-open .menu-btn span:nth-child(2){opacity:0}
-#desk.menu-open .menu-btn span:nth-child(3){transform:translateY(-50%) rotate(-45deg)}
+html[dir="rtl"] .menu-panel-ico{transform:translateX(4px) scale(.9)}
+.menu-panel-open{opacity:1;transform:none}
+.menu-btn.is-expanded .menu-panel-open{opacity:0;transform:translateX(4px) scale(.9)}
+.menu-btn.is-expanded .menu-panel-close{opacity:1;transform:none}
+html[dir="rtl"] .menu-btn.is-expanded .menu-panel-open{transform:translateX(-4px) scale(.9)}
+.menu-btn:hover .menu-panel-ico{color:var(--accent-readable,var(--accent))}
+.menu-btn:active .menu-panel-ico{transform:scale(.88)}
 
 .nav-scrim{
   display:none;
@@ -1698,7 +1690,7 @@ tr:hover td{background:rgb(var(--wash) / .02)}
 }
 .modal .card{width:min(420px,92vw)}
 
-/* Tablet + phone: hamburger drawer. No bottom icon bar. No icon-only rail. */
+/* Tablet + phone: panel drawer. No bottom icon bar. No icon-only rail. */
 @media (max-width:1200px){
   .g-4{grid-template-columns:repeat(2,minmax(0,1fr))}
   .span-3{grid-column:span 2}
@@ -8452,27 +8444,38 @@ body.ea-offline .chc-state.is-on .chc-dot{animation:none}
   box-shadow:var(--shadow-sm),inset 0 1px rgb(var(--wash) / .08);
 }
 .st-seg::before{content:none}
-.st-seg button{
-  position:relative;flex:1 1 0;min-inline-size:0;height:40px;padding:0 15px;border:1px solid transparent;border-radius:13px;
-  font-size:13px;font-weight:600;opacity:.78;transition:transform .22s var(--ease-out),background .22s ease,
-    border-color .22s ease,color .22s ease,box-shadow .22s ease,opacity .22s ease;
+/* One opaque, coloured plate names the active workspace. It is a real layer
+   behind both buttons rather than a border/underline on one of them, so the
+   selected side reads at a glance and physically travels between the two. */
+.st-seg-indicator{
+  position:absolute;z-index:0;inset-block:5px;inset-inline-start:5px;pointer-events:none;
+  inline-size:calc((100% - 10px) / 2);border-radius:13px;
+  background:linear-gradient(135deg,rgb(var(--accent-rgb) / .30),rgb(var(--s8)) 72%);
+  border:1px solid rgb(var(--accent-rgb) / .46);
+  box-shadow:0 5px 14px rgb(0 0 0 / .18),inset 0 1px rgb(var(--wash) / .18);
+  transform:translate3d(0,0,0);
 }
-.st-seg button:hover{opacity:1;transform:translate3d(1px,-1px,0);background:rgb(var(--s6));border-color:rgb(var(--wash) / .10)}
+.st-seg.is-indicators .st-seg-indicator{transform:translate3d(100%,0,0)}
+html[dir="rtl"] .st-seg.is-indicators .st-seg-indicator{transform:translate3d(-100%,0,0)}
+.st-seg.to-indicators .st-seg-indicator{animation:stSegToIndicators .38s var(--ease-out) both}
+.st-seg.to-strategies .st-seg-indicator{transform:translate3d(100%,0,0);animation:stSegToStrategies .38s var(--ease-out) both}
+html[dir="rtl"] .st-seg.to-indicators .st-seg-indicator{animation-name:stSegToIndicatorsRtl}
+html[dir="rtl"] .st-seg.to-strategies .st-seg-indicator{transform:translate3d(-100%,0,0);animation-name:stSegToStrategiesRtl}
+@keyframes stSegToIndicators{from{transform:translate3d(0,0,0)}to{transform:translate3d(100%,0,0)}}
+@keyframes stSegToStrategies{from{transform:translate3d(100%,0,0)}to{transform:translate3d(0,0,0)}}
+@keyframes stSegToIndicatorsRtl{from{transform:translate3d(0,0,0)}to{transform:translate3d(-100%,0,0)}}
+@keyframes stSegToStrategiesRtl{from{transform:translate3d(-100%,0,0)}to{transform:translate3d(0,0,0)}}
+.st-seg button{
+  position:relative;z-index:1;flex:1 1 0;min-inline-size:0;height:40px;padding:0 15px;border:1px solid transparent;border-radius:13px;
+  font-size:13px;font-weight:600;opacity:.78;transition:transform .22s var(--ease-out),background .22s ease,
+    color .22s ease,box-shadow .22s ease,opacity .22s ease;
+}
+.st-seg button:hover{opacity:1;transform:translate3d(1px,-1px,0);background:rgb(var(--wash) / .05)}
 html[dir="rtl"] .st-seg button:hover{transform:translate3d(-1px,-1px,0)}
 .st-seg button:active{transform:translate3d(0,1px,0) scale(.975);box-shadow:inset 0 2px 7px rgb(0 0 0 / .28)}
-.st-seg button.on{
-  color:var(--ink);opacity:1;background:linear-gradient(145deg,rgb(var(--s8)),rgb(var(--s5)));
-  border-color:rgb(var(--accent-rgb) / .44);
-  box-shadow:0 5px 14px rgb(0 0 0 / .18),inset 0 1px rgb(var(--wash) / .14);
-  animation:stTabSelect .38s var(--ease-out) both;
-}
-html[dir="rtl"] .st-seg button.on{animation-name:stTabSelectRtl}
-.st-seg button.on::after{content:"";position:absolute;inset-inline:28%;inset-block-end:5px;height:2px;border-radius:99px;
-  background:var(--accent-readable,var(--accent));box-shadow:0 0 8px rgb(var(--accent-rgb) / .72)}
+.st-seg button.on{color:var(--ink);opacity:1;background:transparent;box-shadow:none}
 .st-seg button:focus-visible{outline-offset:2px}
 .st-tab-panel{animation:stPanelIn .32s var(--ease-out) both}
-@keyframes stTabSelect{0%{transform:translate3d(-8px,4px,0) scale(.96)}72%{transform:translate3d(2px,-1px,0) scale(1.01)}100%{transform:none}}
-@keyframes stTabSelectRtl{0%{transform:translate3d(8px,4px,0) scale(.96)}72%{transform:translate3d(-2px,-1px,0) scale(1.01)}100%{transform:none}}
 @keyframes stPanelIn{from{opacity:.35;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
 @media (max-width:560px){
   .st-tabs-wrap{margin-block-end:14px}
@@ -8480,7 +8483,7 @@ html[dir="rtl"] .st-seg button.on{animation-name:stTabSelectRtl}
   .st-seg button{min-block-size:44px;height:44px;font-size:13px}
 }
 @media (prefers-reduced-motion:reduce){
-  .st-seg button.on,.st-tab-panel{animation:none}
+  .st-seg-indicator,.st-tab-panel{animation:none}
   .st-seg button{transition:none}
 }
 
@@ -8488,24 +8491,74 @@ html[dir="rtl"] .st-seg button.on{animation-name:stTabSelectRtl}
    Desktop rail: collapse labels and furniture, never destinations. The rail
    remains keyboard reachable and its icon buttons retain their titles. */
 @media (min-width:1201px){
-  #desk{transition:grid-template-columns .34s var(--ease-out)}
+  #desk{transition:grid-template-columns .36s var(--ease-out)}
   #desk.nav-collapsed{--nav:72px}
-  #desk .top{transition:inset-inline-start .34s var(--ease-out)}
+  #desk .top{transition:inset-inline-start .36s var(--ease-out)}
   .menu-btn{display:inline-block}
+  .nav{transition:padding .36s var(--ease-out)}
+  .nav-head{transition:padding .3s var(--ease-out)}
+  .nav-logo{transition:width .34s var(--ease-out),height .34s var(--ease-out),filter .24s ease}
+  .nav button{
+    overflow:hidden;
+    transition:inline-size .36s var(--ease-out),min-inline-size .36s var(--ease-out),min-height .3s var(--ease-out),
+      margin .3s var(--ease-out),padding .3s var(--ease-out),gap .24s var(--ease-out),justify-content .24s var(--ease-out),
+      background .2s ease,color .2s ease,transform .22s var(--ease-out);
+  }
+  .nav button.nav-tab > span,.nav button.nav-quit > span{
+    display:block;flex:1 1 auto;min-inline-size:0;max-inline-size:180px;opacity:1;white-space:nowrap;
+    transform:translate3d(0,0,0);transition:max-inline-size .3s var(--ease-out),opacity .16s ease,transform .3s var(--ease-out);
+  }
   #desk.nav-collapsed .nav{padding-inline:10px}
   #desk.nav-collapsed .nav-head{padding-block-end:12px}
   #desk.nav-collapsed .nav-logo{width:42px;height:42px}
   #desk.nav-collapsed .nav button{
     inline-size:48px;min-inline-size:48px;min-height:48px;margin-inline:auto;padding:0;justify-content:center;gap:0;
   }
-  #desk.nav-collapsed .nav button span{display:none}
-  #desk.nav-collapsed .nav-foot{padding-inline:0;border-block-start:0}
-  #desk.nav-collapsed .nav-acc-btn,
-  #desk.nav-collapsed .nav-brandline{display:none}
+  #desk.nav-collapsed .nav button.nav-tab > span,
+  #desk.nav-collapsed .nav button.nav-quit > span{
+    display:block;flex-basis:0;max-inline-size:0;opacity:0;transform:translate3d(-8px,0,0);pointer-events:none;
+  }
+  html[dir="rtl"] #desk.nav-collapsed .nav button.nav-tab > span,
+  html[dir="rtl"] #desk.nav-collapsed .nav button.nav-quit > span{transform:translate3d(8px,0,0)}
+  .nav-foot{transition:padding .3s var(--ease-out),border-color .2s ease}
+  .nav-acc-btn,.nav-brandline{
+    overflow:hidden;max-block-size:56px;opacity:1;transform:translate3d(0,0,0);
+    transition:max-block-size .3s var(--ease-out),opacity .16s ease,transform .3s var(--ease-out),margin .3s var(--ease-out);
+  }
+  #desk.nav-collapsed .nav-foot{padding-inline:0;border-block-start-color:transparent}
+  #desk.nav-collapsed .nav-acc-btn{
+    display:flex;inline-size:100%;min-inline-size:0;min-height:0;block-size:0;max-block-size:0;margin:0;padding:0;
+    opacity:0;transform:translate3d(0,-5px,0);pointer-events:none;
+  }
+  #desk.nav-collapsed .nav-brandline{
+    display:flex;block-size:0;max-block-size:0;margin:0;opacity:0;transform:translate3d(0,-5px,0);pointer-events:none;
+  }
   #desk.nav-collapsed .nav button.nav-quit{display:flex}
   #desk.nav-collapsed .nav button.nav-quit svg{margin:0}
   #desk.nav-collapsed .nav button.on::before{inset-block:12px}
+
+  /* This plate persists between adjacent buttons. Pointer movement up/down
+     changes only its transform, so the bright frosted answer never flashes
+     off in the 4px rail gap. */
+  .nav > *{position:relative;z-index:1}
+  .nav > .nav-hover{
+    position:absolute;z-index:0;inset:0 auto auto 0;display:block;pointer-events:none;
+    inline-size:0;block-size:0;opacity:0;border-radius:14px;
+    background:linear-gradient(135deg,rgb(var(--accent-rgb) / .16),rgb(var(--wash) / .065));
+    border:1px solid rgb(var(--accent-rgb) / .24);
+    box-shadow:0 8px 20px rgb(0 0 0 / .13),inset 0 1px rgb(var(--wash) / .16);
+    backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);
+    transform:translate3d(var(--nav-hover-x,0px),var(--nav-hover-y,0px),0);
+    transition:transform .32s var(--ease-out),inline-size .32s var(--ease-out),block-size .32s var(--ease-out),opacity .16s ease;
+  }
+  .nav > .nav-hover.is-visible{opacity:1}
 }
+@media (min-width:1201px) and (hover:hover){
+  .nav.nav-hovering button.nav-tab:hover,
+  .nav.nav-hovering button.nav-tab.on:hover,
+  .nav.nav-hovering button.nav-quit:hover{background:transparent;box-shadow:none}
+}
+
 .ind-spec .ind-kv{ margin-block:10px }
 /* Label / value pairs, with the value monospaced because every one of
    them is something the trader types verbatim: a path, an extension, a
