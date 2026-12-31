@@ -1576,12 +1576,6 @@ html[data-perf="fast"][data-skin][data-bg][data-motion][data-perf]{
   --surface-alpha:1;
   --blur:0px;
 }
-
-/* Losing activation is a host-state signal, not an appearance mode.
-   Keep the trader's chosen Liquid Glass material exactly as it is: forcing a
-   separate inactive alpha or shared pane colour made every container look
-   washed out on WebView2. Inactive and active windows therefore use the same
-   palette, opacity, blur and surface hierarchy, matching the pre-26D30 desk. */
 @media (prefers-reduced-motion:reduce){
   html[data-skin][data-bg][data-motion][data-perf]{ --motion-scale:0 }
 }

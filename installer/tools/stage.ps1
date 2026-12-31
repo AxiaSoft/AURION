@@ -31,10 +31,7 @@ param(
     [string] $Root  = (Resolve-Path (Join-Path $PSScriptRoot "../..")).Path,
     [string] $Stage = (Join-Path (Resolve-Path (Join-Path $PSScriptRoot "..")).Path "stage"),
     [switch] $SkipNpm,
-    [switch] $AllowIncompleteVendor,
-    # Release-only transform: no raw AURION Node/Python/browser source in the
-    # staged app. It needs the bundled Python runtime and compiled MT5 experts.
-    [switch] $ProtectSources
+    [switch] $AllowIncompleteVendor
 )
 
 $ErrorActionPreference = "Stop"
@@ -101,12 +98,6 @@ $noPy = @("__pycache__", ".pytest_cache", ".mypy_cache")
 # ---------------------------------------------------------------------------
 Say "engine\"
 $engineExcludeFiles = @("*.pyc", "*.pyo", "a.txt")
-if ($ProtectSources) {
-    # The protected release is allowed to contain MetaEditor bytecode only.
-    # Stage writes a manifest for the two .ex5 files below; a raw .mq5 in a
-    # customer installation would defeat the entire source-protection mode.
-    $engineExcludeFiles += "*.mq5"
-}
 Copy-Tree -From (Join-Path $Root "engine") -To (Join-Path $appDir "engine") `
           -ExcludeDirs ($noPy + @("models", "tests")) `
           -ExcludeFiles $engineExcludeFiles
@@ -337,80 +328,7 @@ Say "launcher helpers"
 Copy-Item (Join-Path $PSScriptRoot "../launcher/*.vbs") $launcherDir -Force
 
 # ---------------------------------------------------------------------------
-# 8. Release source protection
-# ---------------------------------------------------------------------------
-# A desktop program must eventually decrypt its own code to execute it, so
-# this is deliberately described as *source protection at rest*, never DRM.
-# It prevents a customer from opening an installed .py/.js file as source;
-# it cannot make a machine the customer controls a place for server secrets.
-# Those stay on the server. The release transform is deliberately performed
-# only after staging: the repository remains reviewable and testable source.
-if ($ProtectSources) {
-    Say "protecting release sources (encrypted Node/browser JavaScript/HTML/CSS/Python; compiled MT5 experts)"
-
-    # aurion_seal.py uses cryptography and the supplied runtime must contain
-    # it. An unbundled installer could start a system interpreter before it
-    # has installed that dependency, producing an unrecoverable first-run
-    # failure. A source-protected release is therefore always a full bundle.
-    if (-not (Test-Path (Join-Path $appDir "vendor/runtime-python.zip"))) {
-        throw "Source protection requires the bundled runtime-python.zip. Do not use -NoBundle, -SkipWheels or -SkipRuntime for a protected release."
-    }
-
-    # The EA source is the one language the Node/Python sealing tool cannot
-    # execute. MetaEditor must compile it on the release machine; then .ex5
-    # is what customers receive. Refuse a superficially protected MSI that
-    # quietly falls back to shipping .mq5 files.
-    $eaOut = Join-Path $appDir "engine/ea"
-    $eaIn  = Join-Path $Root "engine/ea"
-    $eaRows = @()
-    foreach ($spec in @(
-        @{ Id = "bridge"; Source = "AurionBridge.mq5"; Binary = "AurionBridge.ex5" },
-        @{ Id = "chart_agent"; Source = "AurionChartAgent.mq5"; Binary = "AurionChartAgent.ex5" }
-    )) {
-        $source = Join-Path $eaIn $spec.Source
-        $binary = Join-Path $eaOut $spec.Binary
-        if (-not (Test-Path -LiteralPath $binary)) {
-            throw ("Protected MSI needs $($spec.Binary), compiled from engine\\ea\\$($spec.Source) by MetaEditor on the release machine. " +
-                   "The .mq5 source is deliberately excluded from this package.")
-        }
-        $text = Get-Content -LiteralPath $source -Raw
-        $match = [regex]::Match($text, '#property\s+version\s+"([0-9][0-9.]*)"')
-        if (-not $match.Success) { throw "Cannot read the version from $source for the protected EA manifest." }
-        $eaRows += [ordered]@{ id = $spec.Id; file = $spec.Binary; version = $match.Groups[1].Value }
-    }
-    @{ format = "aurion-ea-release-v1"; experts = @($eaRows) } |
-        ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $eaOut "manifest.json") -Encoding UTF8
-
-    # Every shipped launcher selects backend\boot.js itself when the release
-    # marker exists. Keeping that decision in the launchers rather than doing
-    # a fragile text replacement here covers start-aurion.cmd, start-desk.cmd
-    # and their future repair paths consistently.
-
-    & node (Join-Path $PSScriptRoot "seal-payload.mjs") $appDir
-    if ($LASTEXITCODE -ne 0) { throw "seal-payload.mjs failed with exit code $LASTEXITCODE" }
-
-    # Postconditions are a release gate, not a best-effort cleanup. The two
-    # small Python bootstraps are generic decrypt/import plumbing; every piece
-    # of AURION engine logic belongs below engine\\.sealed instead.
-    $rawEngine = @(Get-ChildItem (Join-Path $appDir "engine/aurion") -Recurse -File -Filter "*.py" -ErrorAction SilentlyContinue)
-    if ($rawEngine.Count -gt 0) { throw "Source protection failed: raw engine Python remains in the stage." }
-    # A trader's own strategies live under data\\strategies and remain
-    # deliberately editable. The staged engine\\strategies directory however
-    # starts with AURION's template/examples, so those vendor .py files must
-    # also be sealed rather than escaping through an editable-looking folder.
-    $rawVendorStrategies = @(Get-ChildItem (Join-Path $appDir "engine/strategies") -Recurse -File -Filter "*.py" -ErrorAction SilentlyContinue)
-    if ($rawVendorStrategies.Count -gt 0) { throw "Source protection failed: raw vendor strategy Python remains in the stage." }
-    $rawWeb = @(Get-ChildItem (Join-Path $appDir "apps/web/js") -Recurse -File -Filter "*.js" -ErrorAction SilentlyContinue)
-    if ($rawWeb.Count -gt 0) { throw "Source protection failed: raw browser JavaScript remains in the stage." }
-    $rawWebMarkup = @(Get-ChildItem (Join-Path $appDir "apps/web") -Recurse -File -ErrorAction SilentlyContinue |
-        Where-Object { $_.Extension -in @(".html", ".css") })
-    if ($rawWebMarkup.Count -gt 0) { throw "Source protection failed: raw browser HTML or CSS remains in the stage." }
-    $rawMql = @(Get-ChildItem (Join-Path $appDir "engine/ea") -Recurse -File -Filter "*.mq5" -ErrorAction SilentlyContinue)
-    if ($rawMql.Count -gt 0) { throw "Source protection failed: raw MetaTrader source remains in the stage." }
-}
-
-# ---------------------------------------------------------------------------
-# 9. Safety net: refuse to ship a payload that contains secrets or the
+# 8. Safety net: refuse to ship a payload that contains secrets or the
 #    separately hosted services. Cheap to run, and it turns a catastrophic
 #    mistake into a build error.
 # ---------------------------------------------------------------------------
@@ -451,15 +369,10 @@ foreach ($dir in @("store", "admin", ".git", "data")) {
     if (Test-Path (Join-Path $appDir $dir)) { $problems += "$dir\  <- must not be installed on a trader machine" }
 }
 # A dangling <script src="js/demo.js"> would be a 404 on every desk launch,
-# and is the tell-tale that the strip above silently stopped matching. In a
-# protected stage index.html has already become encrypted index.html.sealed;
-# the strip check above ran while its plaintext was still present, so do not
-# attempt to read a deliberately absent source file here.
-if (-not $ProtectSources) {
-    $shipped = Get-Content -LiteralPath (Join-Path $appDir "apps/web/index.html") -Raw
-    if ($shipped -match 'demo\.js|AURION_DEMO') {
-        $problems += "apps\web\index.html  <- still references the demo"
-    }
+# and is the tell-tale that the strip above silently stopped matching.
+$shipped = Get-Content -LiteralPath (Join-Path $appDir "apps/web/index.html") -Raw
+if ($shipped -match 'demo\.js|AURION_DEMO') {
+    $problems += "apps\web\index.html  <- still references the demo"
 }
 if ($problems.Count -gt 0) {
     Write-Host ""
@@ -468,20 +381,10 @@ if ($problems.Count -gt 0) {
     throw "Staging aborted: forbidden content in payload."
 }
 
-# sanity: the thing we actually run must be there. A protected stage has
-# encrypted browser markup, so its runnable index is the sealed sibling rather
-# than a raw index.html.
+# sanity: the things we actually run must be there.
 $mustHave = @("app\backend\src\index.js", "app\engine\main.py",
-              "app\start-aurion.cmd", "launcher\AURION-Stop.vbs")
-if ($ProtectSources) {
-    # main.py is only the tiny generic entrypoint in this layout. The loader is
-    # a separate file so Python and backend/src/access_db.py share the exact
-    # same Fernet/import implementation; failing here is better than shipping
-    # an MSI that reaches "No module named aurion_seal" on first start.
-    $mustHave += @("app\backend\boot.js", "app\apps\web\index.html.sealed", "app\engine\aurion_seal.py")
-} else {
-    $mustHave += "app\apps\web\index.html"
-}
+              "app\apps\web\index.html", "app\start-aurion.cmd",
+              "launcher\AURION-Stop.vbs")
 foreach ($must in $mustHave) {
     if (-not (Test-Path (Join-Path $Stage $must))) { throw "Payload incomplete: $must is missing." }
 }

@@ -28,10 +28,7 @@
  *
  * Order, and why:
  *
- *   1. A protected release uses runtime/python only. It ships that runtime,
- *      so accepting an override, PATH entry or old runtime.env would let a
- *      build-tree interpreter escape the installed product root.
- *   2. Development/no-bundle builds may use AURION_PY / AURION_PYCMD, then
+ *   1. Development/no-bundle builds may use AURION_PY / AURION_PYCMD, then
  *      runtime/python, then the PATH, newest supported version first.
  *
  * runtime.env is deliberately not an external-Python source: it persists
@@ -53,7 +50,6 @@ const { DATA, ROOT } = require("./paths");
 
 const STORE_ALIAS = /windowsapps/i;
 const WIN = process.platform === "win32";
-const PROTECTED_RELEASE = fs.existsSync(path.join(ROOT, "protection.json"));
 
 let cached = null;
 
@@ -133,15 +129,20 @@ function resolve({ refresh = false } = {}) {
   };
 
   const own = bundled();
-  if (PROTECTED_RELEASE) {
-    if (own) return settle(own, [], "bundled runtime");
-    tried.push("runtime/python (absent from protected release)");
-    // Keep a concrete target for callers that spawn it, but mark it false so
-    // the desk can explain that setup must restore the bundled runtime.
+  if (own) return settle(own, [], "bundled runtime");
+  tried.push("runtime/python (absent)");
+
+  /* A normal MSI carries its private runtime in vendor/runtime-python.zip.
+     If a repair has not unpacked it yet, do not silently substitute an
+     interpreter inherited from the build machine or the user's PATH. Return
+     the expected product path so the caller can give the repair diagnosis. */
+  const bundledZip = path.join(ROOT, "vendor", "runtime-python.zip");
+  if (fs.existsSync(bundledZip)) {
     const expected = WIN
       ? path.join(ROOT, "runtime", "python", "python.exe")
       : path.join(ROOT, "runtime", "python", "bin", "python3");
-    return settle(expected, [], "protected release runtime (missing)", false);
+    tried.push("vendor/runtime-python.zip (private runtime not unpacked)");
+    return settle(expected, [], "bundled runtime (missing)", false);
   }
 
   const override = String(process.env.AURION_PY || process.env.AURION_PYCMD || "").trim();
@@ -152,9 +153,6 @@ function resolve({ refresh = false } = {}) {
     }
     tried.push(`AURION_PY=${override} (not found)`);
   }
-
-  if (own) return settle(own, [], "bundled runtime");
-  tried.push("runtime/python (absent)");
 
   // Retained solely for a private runtime written by a current setup; it will
   // never accept an absolute path outside this installation.

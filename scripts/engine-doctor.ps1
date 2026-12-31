@@ -171,12 +171,12 @@ if (-not $py) {
                 Say  "        On an older chip, use 3.12, which gets NumPy 1.26.4 instead."
             } else { Good "Python $ver" }
         }
-        $missing = & $exe @pre -c "import importlib.util as u;print(','.join(m for m in ('fastapi','numpy','sklearn','cryptography','uvicorn') if u.find_spec(m) is None))" 2>$null
+        $missing = & $exe @pre -c "import importlib.util as u;print(','.join(m for m in ('fastapi','numpy','sklearn','uvicorn') if u.find_spec(m) is None))" 2>$null
         if ($missing) {
             Bad "missing libraries: $missing"
             Say "fix:  powershell -ExecutionPolicy Bypass -File scripts\provision.ps1"
             Say "      powershell -ExecutionPolicy Bypass -File scripts\fix-numpy.ps1"
-        } else { Good "fastapi, numpy, sklearn, cryptography, uvicorn all import" }
+        } else { Good "fastapi, numpy, sklearn, uvicorn all import" }
     } catch {
         Bad "the interpreter could not be run: $($_.Exception.Message)"
     }

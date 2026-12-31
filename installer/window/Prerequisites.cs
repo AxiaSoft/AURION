@@ -383,11 +383,11 @@ internal static class Prerequisites
         var mine = PrivatePython(installDir);
         if (File.Exists(mine) && PythonVersionOf(Quoted(mine)).Length > 0) return Quoted(mine);
 
-        // A protected release carries a ready-to-unpack runtime. Do not let a
-        // Python inherited from the build machine satisfy this check: that is
-        // how an installed copy once recorded D:\AURION-BUILD\runtime\python
-        // and launched outside its own product root. Returning no candidate
-        // makes the normal setup path unpack its bundled runtime instead.
+        // A bundled installation carries a ready-to-unpack private runtime.
+        // Do not let a Python inherited from the build machine satisfy this
+        // check: that once recorded D:\AURION-BUILD\runtime\python and made
+        // an installed copy launch outside its own product root. Returning no
+        // candidate makes the normal setup path unpack its bundled runtime.
         if (Bundled(installDir, RuntimePythonZipName).Length > 0) return "";
 
         // Where python.org records what it installed.
@@ -527,7 +527,7 @@ internal static class Prerequisites
     {
         var (exe, args) = Split(python);
         return await Task.Run(() =>
-            RunQuiet(exe, (args + " -c \"import fastapi, numpy, sklearn, cryptography\"").Trim(),
+            RunQuiet(exe, (args + " -c \"import fastapi, numpy, sklearn\"").Trim(),
                 timeoutMs: 240_000), ct);
     }
 

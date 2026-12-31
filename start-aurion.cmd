@@ -70,7 +70,7 @@ REM window quotes them back.
 set "LIBSPROBLEM="
 set "MISSINGLIB="
 if not defined PYCMD goto :AFTERLIBS
-%PYCMD% -c "import fastapi,numpy,sklearn,cryptography" >nul 2>nul
+%PYCMD% -c "import fastapi,numpy,sklearn" >nul 2>nul
 if errorlevel 1 set "LIBSPROBLEM=1"
 if defined LIBSPROBLEM call :NAMEMISSINGLIBS
 if defined LIBSPROBLEM echo [launcher] the engine's libraries are not installed: %MISSINGLIB% >>"%TRAIL%"
@@ -117,7 +117,7 @@ REM Re-resolve: setup has just written runtime\python and runtime.env.
 call :LOADRUNTIME
 call :FINDPY
 if defined PYCMD set "PYPROBLEM="
-if defined PYCMD %PYCMD% -c "import fastapi,numpy,sklearn,cryptography" >nul 2>nul
+if defined PYCMD %PYCMD% -c "import fastapi,numpy,sklearn" >nul 2>nul
 if defined PYCMD if not errorlevel 1 set "LIBSPROBLEM="
 if not defined PYPROBLEM if not defined LIBSPROBLEM goto :LAUNCH
 
@@ -275,16 +275,7 @@ REM number left behind by a desk that was killed rather than closed
 REM would send this window, and the shell, to a port nothing serves.
 if exist "data\desk-port.txt" del /q "data\desk-port.txt" >nul 2>nul
 
-REM A protected MSI encrypts backend\src\*.js in place. Node cannot execute
-REM that ciphertext directly: backend\boot.js is the small generic loader
-REM that installs the decrypting module hook before loading src\index.js.
-REM Development checkouts deliberately have no protection.json and continue
-REM to start the ordinary source entrypoint. Starting src\index.js in both
-REM layouts was the installed-only failure: the engine launched, but the desk
-REM died before it could supervise or show it.
-set "DESKENTRY=src\index.js"
-if exist "protection.json" set "DESKENTRY=boot.js"
-"%CSCRIPT%" //nologo "%~dp0scripts\hidden.vbs" "%CD%\backend" "%CD%\data\logs\desk.log" %NODECMD% %DESKENTRY%
+"%CSCRIPT%" //nologo "%~dp0scripts\hidden.vbs" "%CD%\backend" "%CD%\data\logs\desk.log" %NODECMD% src\index.js
 
 REM Wait for the desk to answer instead of guessing with a fixed sleep, so the
 REM browser never opens onto a connection-refused page.
@@ -380,7 +371,7 @@ REM ---------------------------------------------------------------------------
 REM Helpers
 REM ---------------------------------------------------------------------------
 :NAMEMISSINGLIBS
-REM Which of the four modules, by name.
+REM Which of the three modules, by name.
 REM
 REM find_spec answers without importing, so this is milliseconds even where
 REM an import of numpy and scikit-learn takes a minute the first time. The
@@ -389,14 +380,14 @@ REM because a pipeline into a for /f would put this launcher's quoting and
 REM cmd's quote handling in the same line - which is how FIND ended up with
 REM an unterminated search string, and how the launcher once cost itself
 REM exit code 255.
-set "MISSINGLIB=fastapi, numpy, sklearn, cryptography"
+set "MISSINGLIB=fastapi, numpy, sklearn"
 set "PROBEFILE=%TEMP%\aurion-missing-libs.txt"
 if not exist "%TEMP%" set "PROBEFILE=%CD%\data\logs\missing-libs.txt"
-%PYCMD% -c "import importlib.util as u; print(','.join(m for m in ('fastapi','numpy','sklearn','cryptography') if u.find_spec(m) is None))" >"%PROBEFILE%" 2>nul
+%PYCMD% -c "import importlib.util as u; print(','.join(m for m in ('fastapi','numpy','sklearn') if u.find_spec(m) is None))" >"%PROBEFILE%" 2>nul
 if not exist "%PROBEFILE%" goto :eof
 set /p MISSINGLIB=<"%PROBEFILE%"
 del "%PROBEFILE%" >nul 2>nul
-if not defined MISSINGLIB set "MISSINGLIB=fastapi, numpy, sklearn, cryptography"
+if not defined MISSINGLIB set "MISSINGLIB=fastapi, numpy, sklearn"
 goto :eof
 REM ---------------------------------------------------------------------------
 REM The runtimes setup recorded.
@@ -443,14 +434,11 @@ REM bad choice made on the first run outlived every repair attempt after it.
 if exist "%~dp0runtime\python\python.exe" set "PYCMD="%~dp0runtime\python\python.exe""
 if defined PYCMD goto :eof
 
-REM A sealed customer build always carries runtime-python.zip and must create
-REM its private interpreter before it considers any machine-wide candidate.
-REM data\runtime.env from an earlier installer can otherwise name the build
-REM tree that happened to run setup (for example D:\AURION-BUILD\runtime\python),
-REM which makes the installed engine depend on files outside this product.
-REM Leaving PYCMD empty sends this launcher through :PYFIRST, where
-REM provision.ps1 unpacks the shipped runtime and clears the stale cache.
-if exist "protection.json" goto :eof
+REM A customer installation carries its own runtime archive. If its unpacked
+REM copy is missing, return to setup rather than taking a build-tree or system
+REM interpreter from runtime.env or PATH. No-bundle development trees keep the
+REM fallbacks below for local diagnostics.
+if exist "%~dp0vendor\runtime-python.zip" goto :eof
 
 REM An interpreter recorded on an earlier run - unless it is the Store one.
 REM

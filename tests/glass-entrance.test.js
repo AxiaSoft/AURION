@@ -88,20 +88,14 @@ check("the card stagger cannot outlast the entrance it belongs to", () => {
   if (Math.max(...delays) > dur) throw new Error("a card waits " + Math.max(...delays) + "s for a " + dur + "s entrance");
 });
 
-check("an inactive native window preserves the trader's chosen Liquid Glass appearance", () => {
-  if (!/Activated \+= .*ReportVisibility/.test(host) || !/Deactivate \+= .*ReportVisibility/.test(host)) {
-    throw new Error("the native host no longer reports both activation transitions");
+check("the native host never replaces the chosen Liquid Glass material", () => {
+  if (/window-inactive|\\"active\\"/.test(host) || /window-inactive/.test(appJs)) {
+    throw new Error("inactive-window code is still changing desk appearance");
   }
-  if (!/\\\"active\\\":/.test(host)) throw new Error("the host does not include active in its WebView message");
-  if (!/classList\.toggle\("window-inactive", !msg\.active\)/.test(appJs)) {
-    throw new Error("the desk does not apply the host's inactive state");
+  if (/html\.window-inactive[\s\S]{0,4000}(?:--surface-alpha|--inactive-glass|background\s*:)/.test(themes)) {
+    throw new Error("an inactive rule is overriding the chosen glass palette or transparency");
   }
-  if (/html\.window-inactive[\s\S]{0,4000}--surface-alpha/.test(themes) ||
-      /html\.window-inactive[\s\S]{0,4000}--inactive-glass/.test(themes) ||
-      /html\.window-inactive[\s\S]{0,4000}background\s*:/.test(themes)) {
-    throw new Error("inactive state is overriding the chosen glass palette or transparency");
-  }
-  return "host state remains available without replacing Liquid Glass";
+  return "all desk and modal surfaces keep the selected material";
 });
 
 console.log("\nglass-entrance: " + pass + " of " + (pass + fail) + " checks passed");

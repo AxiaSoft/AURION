@@ -100,21 +100,6 @@ check("a misconfiguration is not offered a pointless retry", () => {
   return "3 blocked codes";
 });
 
-check("a sealed release directs the user to its signed MSI, not a retry", () => {
-  const kind = classifier();
-  if (kind({ error: "protected_build_requires_msi" }) !== "blocked") {
-    throw new Error("a sealed update failure still offers the legacy updater");
-  }
-  for (const [name, pack] of [["en", EN], ["fa", FA], ["ar", AR]]) {
-    if (!pack.upd || !pack.upd.protected_build) {
-      throw new Error(name + " has no protected-release installer guidance");
-    }
-  }
-  if (!/res\.error === "protected_build_requires_msi"/.test(APP)) {
-    throw new Error("the UI does not translate the protected-release code");
-  }
-});
-
 check("an unrecognised failure is treated as retryable, not as a dead end", () => {
   /* Most failures arrive as whatever an exception happened to say.
      Treating those as permanent leaves the user stuck behind a

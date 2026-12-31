@@ -12,35 +12,21 @@
 $Root = Split-Path -Parent $PSScriptRoot
 $eaDir = Join-Path $Root "engine\ea"
 
-# Protected releases ship compiled MetaEditor bytecode (.ex5), not readable
-# .mq5 source. A checkout deliberately has only the source, so it remains a
-# useful developer experience and keeps the existing F7 workflow. Prefer the
-# protected artifact whenever it exists.
-$src = Join-Path $eaDir "AurionBridge.ex5"
-if (-not (Test-Path $src)) { $src = Join-Path $eaDir "AurionBridge.mq5" }
+# The installer and updater ship the reviewed .mq5 source normally. MetaTrader
+# compiles it in the terminal; no alternate sealed or bytecode-only payload is
+# selected at launch.
+$src = Join-Path $eaDir "AurionBridge.mq5"
 if (-not (Test-Path $src)) { exit 0 }
 if (-not $env:APPDATA) { exit 0 }
 $mq = Join-Path $env:APPDATA "MetaQuotes\Terminal"
 if (-not (Test-Path $mq)) { exit 0 }
 
 $version = ""
-if ([IO.Path]::GetExtension($src).ToLowerInvariant() -eq ".mq5") {
-  # The development copy has source, so the source remains authoritative.
-  $match = Select-String -Path $src -Pattern '#property\s+version\s+"([0-9][0-9.]*)"' -ErrorAction SilentlyContinue | Select-Object -First 1
-  if ($match) { $version = $match.Matches[0].Groups[1].Value }
-} else {
-  # `.ex5` is binary. The staging step writes this small metadata file from
-  # the source it compiled, so the desk can still compare chart and shipped
-  # versions without reintroducing source into the product payload.
-  try {
-    $manifest = Get-Content (Join-Path $eaDir "manifest.json") -Raw | ConvertFrom-Json
-    $bridge = @($manifest.experts | Where-Object { $_.id -eq "bridge" }) | Select-Object -First 1
-    if ($bridge) { $version = "$($bridge.version)" }
-  } catch { }
-}
+$match = Select-String -Path $src -Pattern '#property\s+version\s+"([0-9][0-9.]*)"' -ErrorAction SilentlyContinue | Select-Object -First 1
+if ($match) { $version = $match.Matches[0].Groups[1].Value }
 
 $copied = New-Object System.Collections.ArrayList
-$alias = Join-Path $eaDir ("AurionChartAgent" + [IO.Path]::GetExtension($src))
+$alias = Join-Path $eaDir "AurionChartAgent.mq5"
 
 Get-ChildItem $mq -Directory -ErrorAction SilentlyContinue | ForEach-Object {
   $experts = Join-Path $_.FullName "MQL5\Experts"
