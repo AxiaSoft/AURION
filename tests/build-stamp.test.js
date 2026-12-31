@@ -278,6 +278,9 @@ check("the desk formats a supplied stamp but does not invent an update stamp", (
   if (!/buildTag\(d, upd && upd\.build_seq\)/.test(APP)) {
     throw new Error("the desk no longer formats a real supplied build stamp");
   }
+  if (!/const d = String\(\(upd && upd\.build_date\) \|\| ""\)\.trim\(\);/.test(APP)) {
+    throw new Error("a GitHub publication timestamp can still be printed as an offered build");
+  }
   return "empty metadata means no misleading update build number";
 });
 

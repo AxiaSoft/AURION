@@ -4879,13 +4879,19 @@ function bindChrome() {
  * is what a build identifier is for.
  *
  * The number comes from the release's own factory config, so it is the
- * version being offered rather than the one already installed, and the
- * stamp is buildTag's own AURION-YY<M>DD, still not localised. Either
- * half may be missing without the other becoming nonsense.
+ * version being offered rather than the one already installed. A build stamp
+ * is appended only when the offer carries a real builder-written stamp.
+ *
+ * `published_at` is intentionally not a fallback here. It is a GitHub
+ * release/commit fact used by the support policy, not the day an MSI or a
+ * source tree was assembled. Treating it as a build date made a newer local
+ * build such as AURION-27J0101 appear to have an older offered build such as
+ * AURION-26D3101. Either half may be missing without the other becoming
+ * nonsense.
  */
 function updateStamp(upd) {
   const v = String((upd && upd.version) || "").trim();
-  const d = String((upd && upd.build_date) || (upd && upd.published_at) || "").trim();
+  const d = String((upd && upd.build_date) || "").trim();
   const parts = [];
   if (v) parts.push(/^v/i.test(v) ? v : "v" + v);
   if (d) parts.push(buildTag(d, upd && upd.build_seq));

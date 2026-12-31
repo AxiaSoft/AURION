@@ -289,6 +289,8 @@ console.log("\n=== what the update panel is told, and what it shows ===");
       "a tag that already starts with v is not given a second one");
   say(box.updateStamp({ version: "1.0.0", build_date: "" }) === "v1.0.0",
       "no date, no empty stamp trailing the version");
+  say(box.updateStamp({ version: "1.0.0", build_date: "", published_at: "2026-12-31T23:59:00Z" }) === "v1.0.0",
+      "a GitHub publication date cannot masquerade as an older offered build");
   say(box.updateStamp({ version: "", build_date: "2026-11-06" }) === "AURION-26N0601",
       "no version, the build stamp still identifies the build exactly");
   say(box.updateStamp({}) === "-", "nothing at all degrades to a dash, not to 'undefined'");

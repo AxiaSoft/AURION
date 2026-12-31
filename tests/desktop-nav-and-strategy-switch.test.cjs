@@ -219,7 +219,7 @@ check("the Strategies and Indicators switch uses a coloured plate that travels l
 });
 
 check("the changed Desk assets have fresh cache addresses", () => {
-  for (const token of ["css/app.css?v=desk308", "css/themes.css?v=desk211", "js/app.js?v=desk364"]) {
+  for (const token of ["css/app.css?v=desk308", "css/themes.css?v=desk211", "js/app.js?v=desk365"]) {
     if (!index.includes(token)) throw new Error("missing " + token);
   }
   return "three changed assets";
