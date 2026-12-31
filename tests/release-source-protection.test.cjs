@@ -18,6 +18,9 @@ const seal = path.join(ROOT, "installer", "tools", "seal-payload.mjs");
 const stage = fs.readFileSync(path.join(ROOT, "installer", "tools", "stage.ps1"), "utf8");
 const build = fs.readFileSync(path.join(ROOT, "installer", "tools", "build-msi.ps1"), "utf8");
 const updater = fs.readFileSync(path.join(ROOT, "backend", "src", "updater.js"), "utf8");
+const launcher = fs.readFileSync(path.join(ROOT, "start-aurion.cmd"), "utf8");
+const deskLauncher = fs.readFileSync(path.join(ROOT, "start-desk.cmd"), "utf8");
+const repairLauncher = fs.readFileSync(path.join(ROOT, "scripts", "start.ps1"), "utf8");
 
 const results = [];
 function check(name, fn) {
@@ -34,6 +37,9 @@ check("release staging requires the source-protection transform and a complete r
   assert.match(stage, /\[switch\] \$ProtectSources/);
   assert.match(stage, /seal-payload\.mjs/);
   assert.match(stage, /rawVendorStrategies/);
+  assert.match(stage, /rawWebMarkup/);
+  assert.match(stage, /raw browser HTML or CSS remains in the stage/);
+  assert.match(stage, /index\.html\.sealed/);
   assert.match(stage, /runtime-python\.zip/);
   assert.match(build, /\$protectSources/);
   assert.match(build, /UnprotectedDevelopmentBuild/);
@@ -45,6 +51,17 @@ check("the legacy source updater rejects a sealed release", () => {
   assert.match(updater, /RELEASE_PROTECTION_FILE/);
 });
 
+check("every Windows desk entrypoint starts the protected Node boot loader, not encrypted src/index.js", () => {
+  assert.match(launcher, /set "DESKENTRY=src\\index\.js"/);
+  assert.match(launcher, /if exist "protection\.json" set "DESKENTRY=boot\.js"/);
+  assert.match(launcher, /%NODECMD% %DESKENTRY%/);
+  assert.match(launcher, /import fastapi,numpy,sklearn,cryptography/);
+  assert.match(deskLauncher, /if exist "%~dp0protection\.json" set "DESKENTRY=boot\.js"/);
+  assert.match(deskLauncher, /%AURION_NODECMD% %DESKENTRY%/);
+  assert.match(repairLauncher, /\$deskEntry = if \(Test-Path -LiteralPath \(Join-Path \$Root "protection\.json"\)\) \{ "boot\.js" \}/);
+  assert.match(repairLauncher, /"node" \$deskEntry/);
+});
+
 const fixture = fs.mkdtempSync(path.join(os.tmpdir(), "aurion-seal-test-"));
 try {
   put(fixture, "backend/src/index.js", [
@@ -54,12 +71,17 @@ try {
     "const seal = require('./seal');",
     "fs.writeFileSync(path.join(__dirname, '../ran.txt'), answer);",
     "fs.writeFileSync(path.join(__dirname, '../web-ran.txt'), seal.decrypt(fs.readFileSync(path.join(__dirname, '../../apps/web/js/app.js.sealed'))));",
+    "fs.writeFileSync(path.join(__dirname, '../page-ran.txt'), seal.readSealedOrPlain(path.join(__dirname, '../../apps/web/index.html')));",
+    "fs.writeFileSync(path.join(__dirname, '../css-ran.txt'), seal.readSealedOrPlain(path.join(__dirname, '../../apps/web/css/app.css')));",
   ].join("\n"));
   put(fixture, "backend/src/answer.js", "module.exports = 'encrypted backend executed';\n");
   put(fixture, "backend/src/seal.js", fs.readFileSync(path.join(ROOT, "backend", "src", "seal.js")));
   put(fixture, "backend/package.json", JSON.stringify({ main: "src/index.js", scripts: { start: "node src/index.js", dev: "node --watch src/index.js" } }));
   put(fixture, "apps/web/js/app.js", "window.thisMustNotBePlaintext = true;\n");
   put(fixture, "apps/web/sw.js", "self.addEventListener('install', () => {});\n");
+  put(fixture, "apps/web/index.html", "<!doctype html><title>private desk markup</title>\n");
+  put(fixture, "apps/web/guide.html", "<!doctype html><title>private guide markup</title>\n");
+  put(fixture, "apps/web/css/app.css", ".private-desk-style { color: teal; }\n");
   put(fixture, "engine/main.py", "from aurion.value import VALUE\nprint(VALUE)\n");
   put(fixture, "engine/aurion/__init__.py", "");
   put(fixture, "engine/aurion/value.py", "VALUE = 'encrypted python module'\n");
@@ -67,19 +89,33 @@ try {
 
   execFileSync(process.execPath, [seal, fixture], { stdio: "pipe" });
 
-  check("the generated Node boot loader runs encrypted modules and decrypts a browser payload in memory", () => {
+  check("the generated Node boot loader runs encrypted modules and decrypts browser implementation in memory", () => {
     execFileSync(process.execPath, [path.join(fixture, "backend", "boot.js")]);
     assert.strictEqual(fs.readFileSync(path.join(fixture, "backend", "ran.txt"), "utf8"), "encrypted backend executed");
     assert.match(fs.readFileSync(path.join(fixture, "backend", "web-ran.txt"), "utf8"), /thisMustNotBePlaintext/);
+    assert.match(fs.readFileSync(path.join(fixture, "backend", "page-ran.txt"), "utf8"), /private desk markup/);
+    assert.match(fs.readFileSync(path.join(fixture, "backend", "css-ran.txt"), "utf8"), /private-desk-style/);
   });
   check("the staged backend has no raw application JavaScript", () => {
     const blob = fs.readFileSync(path.join(fixture, "backend", "src", "index.js"));
     assert(!blob.includes(Buffer.from("encrypted backend executed")));
     assert(blob.subarray(0, 14).equals(Buffer.from("AURION-SEAL-1\0")));
   });
-  check("the browser and Python sources leave only encrypted payloads plus generic bootstraps", () => {
+  check("browser HTML, CSS and JavaScript plus Python leave only encrypted payloads and generic bootstraps", () => {
     assert(!fs.existsSync(path.join(fixture, "apps", "web", "js", "app.js")));
     assert(fs.existsSync(path.join(fixture, "apps", "web", "js", "app.js.sealed")));
+    assert(!fs.existsSync(path.join(fixture, "apps", "web", "index.html")));
+    assert(!fs.existsSync(path.join(fixture, "apps", "web", "guide.html")));
+    assert(!fs.existsSync(path.join(fixture, "apps", "web", "css", "app.css")));
+    for (const file of [
+      path.join(fixture, "apps", "web", "index.html.sealed"),
+      path.join(fixture, "apps", "web", "guide.html.sealed"),
+      path.join(fixture, "apps", "web", "css", "app.css.sealed"),
+    ]) {
+      const blob = fs.readFileSync(file);
+      assert(blob.subarray(0, 14).equals(Buffer.from("AURION-SEAL-1\0")));
+      assert(!blob.includes(Buffer.from("private")));
+    }
     assert(!fs.existsSync(path.join(fixture, "engine", "aurion", "value.py")));
     assert(fs.existsSync(path.join(fixture, "engine", ".sealed", "aurion", "value.py.fernet")));
     assert(!fs.existsSync(path.join(fixture, "engine", "strategies", "template.py")));

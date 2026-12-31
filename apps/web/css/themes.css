@@ -1576,6 +1576,25 @@ html[data-perf="fast"][data-skin][data-bg][data-motion][data-perf]{
   --surface-alpha:1;
   --blur:0px;
 }
+
+/* WebView2's inactive-window compositor may stop refreshing individual
+   backdrop roots. Leaving a 30–62% glass surface in that state exposes a
+   patchwork of unrelated stale pixels beneath each panel. The native host
+   marks only its real desktop window as .window-inactive; browser tabs never
+   receive it. For the Liquid Glass family, use one dense shared material while
+   inactive, then immediately return to each theme's chosen translucency when
+   the window is active again. This is deliberately not the fast/glass-off
+   fallback: blur remains available, and the desk keeps its glass character. */
+html.window-inactive.mode-desk[data-glass="on"][data-perf="rich"]:is(
+  [data-skin="glass"],
+  [data-skin="frost"],
+  [data-skin="aurora"],
+  [data-skin="ocean"],
+  [data-skin="sunset"],
+  [data-skin="custom"]
+){
+  --surface-alpha:.88;
+}
 @media (prefers-reduced-motion:reduce){
   html[data-skin][data-bg][data-motion][data-perf]{ --motion-scale:0 }
 }

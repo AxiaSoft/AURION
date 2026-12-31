@@ -19,6 +19,8 @@ const path = require("path");
 const read = (f) => fs.readFileSync(path.join(__dirname, "..", "apps", "web", "css", f), "utf8");
 const app = read("app.css");
 const themes = read("themes.css");
+const appJs = fs.readFileSync(path.join(__dirname, "..", "apps", "web", "js", "app.js"), "utf8");
+const host = fs.readFileSync(path.join(__dirname, "..", "installer", "window", "AppWindow.cs"), "utf8");
 
 let pass = 0, fail = 0;
 const check = (name, fn) => {
@@ -84,6 +86,25 @@ check("the card stagger cannot outlast the entrance it belongs to", () => {
   const dur = parseFloat((app.match(/\.stage\s+\.card\{animation:riseIn\s+([\d.]+)s/) || [0, 0])[1]);
   if (!dur) throw new Error("cannot read the card entrance duration");
   if (Math.max(...delays) > dur) throw new Error("a card waits " + Math.max(...delays) + "s for a " + dur + "s entrance");
+});
+
+check("an inactive native window keeps one coherent dense Liquid Glass material", () => {
+  if (!/Activated \+= .*ReportVisibility/.test(host) || !/Deactivate \+= .*ReportVisibility/.test(host)) {
+    throw new Error("the native host no longer reports both activation transitions");
+  }
+  if (!/\\\"active\\\":/.test(host)) throw new Error("the host does not include active in its WebView message");
+  if (!/classList\.toggle\("window-inactive", !msg\.active\)/.test(appJs)) {
+    throw new Error("the desk does not apply the host's inactive state");
+  }
+  const rule = themes.match(/html\.window-inactive\.mode-desk\[data-glass="on"\]\[data-perf="rich"\][\s\S]*?\{([\s\S]*?)\n\}/);
+  if (!rule) throw new Error("the inactive Liquid Glass fallback is gone");
+  if (!/--surface-alpha\s*:\s*\.88/.test(rule[1])) {
+    throw new Error("inactive glass is no longer dense enough to hide stale backdrop roots");
+  }
+  if (!/\[data-skin="glass"\]/.test(rule[0]) || !/\[data-skin="custom"\]/.test(rule[0])) {
+    throw new Error("the Liquid Glass family is no longer fully covered");
+  }
+  return "only rich, user-enabled Liquid Glass is adjusted";
 });
 
 console.log("\nglass-entrance: " + pass + " of " + (pass + fail) + " checks passed");
