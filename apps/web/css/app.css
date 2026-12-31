@@ -7951,15 +7951,23 @@ input[type="search"]::-webkit-search-results-decoration{
    this deadline present the same facts the same way. */
 .upd-nag-facts{
   margin:14px 0;display:grid;gap:1px;
-  background:rgba(232,236,244,.1);border:1px solid rgba(232,236,244,.12);
-  border-radius:12px;overflow:hidden;text-align:start;
+  background:rgb(var(--wash) / .10);border:1px solid rgb(var(--wash) / .14);
+  border-radius:12px;overflow:hidden;text-align:start;color:var(--ink);
 }
+/* These two build identifiers are facts, not a dark-theme decorative slab.
+   The old hard-coded near-black was still painted in day mode, making the
+   installed and offered versions disappear into an alien black strip. */
 .upd-nag-facts > div{
   display:flex;align-items:center;justify-content:space-between;gap:12px;
-  padding-block:9px;padding-inline:12px;background:#0a0c12;
+  padding-block:9px;padding-inline:12px;background:rgb(var(--s3) / .92);
 }
-.upd-nag-facts dt{margin:0;font-size:12px;opacity:.62}
-.upd-nag-facts dd{margin:0;font-size:12.5px}
+.upd-nag-facts dt{margin:0;font-size:12px;color:var(--muted);opacity:1}
+.upd-nag-facts dd{margin:0;font-size:12.5px;font-weight:600;color:var(--ink)}
+.upd-nag-facts > div:last-child dd{color:var(--accent-readable,var(--accent))}
+html[data-theme="light"] .upd-nag-facts{
+  background:rgb(20 28 45 / .10);border-color:rgb(20 28 45 / .14);
+}
+html[data-theme="light"] .upd-nag-facts > div{background:rgb(var(--s9))}
 /* The deadline, given the weight of the thing it is: the one line in
    the dialog that states when this build stops working. */
 .upd-nag-dl{
@@ -8553,6 +8561,25 @@ html[dir="rtl"] .st-seg button:hover{transform:translate3d(-1px,-1px,0)}
   }
   .nav > .nav-hover.is-visible{opacity:1}
 }
+/* The expanded rail already carries labels. In its icon-only state, show the
+   destination name in a fixed layer instead of relying on a browser tooltip
+   that a clipped, scrolling rail can cut in half. */
+.nav-hover-label{
+  position:fixed;z-index:10001;max-inline-size:min(240px,calc(100vw - 16px));
+  padding:7px 10px;border:1px solid rgb(var(--accent-rgb) / .28);border-radius:9px;
+  background:rgb(var(--s6) / .98);color:var(--ink);font-size:12px;font-weight:600;
+  line-height:1.25;white-space:nowrap;box-shadow:0 9px 24px rgb(0 0 0 / .18);
+  pointer-events:none;opacity:0;transform:translateY(-50%) translateX(-4px);
+  transition:opacity .12s ease,transform .16s var(--ease-out);
+}
+.nav-hover-label.is-rtl{transform:translateY(-50%) translateX(4px)}
+.nav-hover-label.open{opacity:1;transform:translateY(-50%) translateX(0)}
+html[data-theme="light"] .nav-hover-label{
+  background:rgb(var(--s8) / .98);border-color:rgb(var(--accent-rgb) / .24);
+  box-shadow:0 9px 24px rgb(30 42 67 / .16);
+}
+@media (max-width:1200px),(hover:none){.nav-hover-label{display:none}}
+@media (prefers-reduced-motion:reduce){.nav-hover-label{transition:none}}
 @media (min-width:1201px) and (hover:hover){
   .nav.nav-hovering button.nav-tab:hover,
   .nav.nav-hovering button.nav-tab.on:hover,
