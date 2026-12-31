@@ -1421,6 +1421,36 @@ html[data-skin] .nav button::after{
 html[data-skin] .nav button.on::after{ transform:scaleY(1) }
 html[dir="rtl"][data-skin] .nav button::after{ border-radius:3px 0 0 3px }
 
+/* A rail item answers the pointer and the click once; nothing idles or keeps
+   moving. The selected item arrives with a tiny lateral settle, and pressing
+   it gives a short inset response before navigation changes the page. */
+@media (min-width:1201px) and (hover:hover){
+  html[data-skin] .nav button{
+    transition:background var(--dur-1) var(--ease-1),color var(--dur-1) var(--ease-1),
+      transform var(--dur-1) var(--ease-spring),box-shadow var(--dur-1) var(--ease-1);
+  }
+  html[data-skin] .nav button:hover,
+  html[data-skin] .nav button.on:hover{
+    transform:translateX(4px);background:var(--surface-hover);color:var(--ink);
+    box-shadow:inset 2px 0 rgb(var(--accent-rgb) / .22);
+  }
+  html[dir="rtl"][data-skin] .nav button:hover,
+  html[dir="rtl"][data-skin] .nav button.on:hover{
+    transform:translateX(-4px);box-shadow:inset -2px 0 rgb(var(--accent-rgb) / .22);
+  }
+  html[data-skin] .nav button:active{
+    transform:translateX(2px) scale(.975);box-shadow:inset 0 2px 8px rgb(0 0 0 / .28);
+  }
+  html[dir="rtl"][data-skin] .nav button:active{transform:translateX(-2px) scale(.975)}
+  html[data-skin] .nav button.on{animation:navTabSettle var(--dur-2) var(--ease-spring) both}
+  html[dir="rtl"][data-skin] .nav button.on{animation-name:navTabSettleRtl}
+}
+@keyframes navTabSettle{0%{transform:translateX(-8px) scale(.96)}72%{transform:translateX(2px) scale(1.01)}100%{transform:none}}
+@keyframes navTabSettleRtl{0%{transform:translateX(8px) scale(.96)}72%{transform:translateX(-2px) scale(1.01)}100%{transform:none}}
+@media (prefers-reduced-motion:reduce){
+  html[data-skin] .nav button,html[data-skin] .nav button.on{animation:none;transition:none}
+}
+
 /* The tab underline travels the same way. */
 html[data-skin] .tabs button{
   transition:background var(--dur-1) var(--ease-1),

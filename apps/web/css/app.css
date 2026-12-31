@@ -8442,35 +8442,37 @@ body.ea-offline .chc-state.is-on .chc-dot{animation:none}
    workspaces, not a page filter. Its active side carries the motion, so the
    state is visible before the content below has finished entering. */
 .st-tabs-wrap{display:flex;justify-content:center;align-items:center;margin:2px 0 18px;padding:2px 0}
+/* This is a Desk control, not a floating glass ornament. Its surface is built
+   from the current theme ramp with no translucent wash, so it belongs to the
+   page in every skin and remains legible over a photograph. */
 .st-seg{
-  position:relative;isolation:isolate;display:flex;flex-wrap:nowrap;
-  inline-size:min(100%,440px);margin:0;padding:5px;border-radius:18px;overflow:hidden;
-  border-color:rgb(var(--accent-rgb) / .24);
-  background:linear-gradient(135deg,rgb(var(--accent-rgb) / .11),rgb(var(--wash) / .05));
-  box-shadow:0 10px 28px rgb(0 0 0 / .12),inset 0 1px rgb(255 255 255 / .07);
+  position:relative;display:flex;flex-wrap:nowrap;
+  inline-size:min(100%,440px);margin:0;padding:5px;border:1px solid var(--line);border-radius:18px;overflow:hidden;
+  background:linear-gradient(145deg,rgb(var(--s5)),rgb(var(--s3)));
+  box-shadow:var(--shadow-sm),inset 0 1px rgb(var(--wash) / .08);
 }
-.st-seg::before{content:"";position:absolute;inset:-100% 35% auto -55%;z-index:-1;block-size:260%;
-  background:radial-gradient(circle,rgb(var(--accent-rgb) / .22),transparent 64%);
-  animation:stTabAmbient 6s ease-in-out infinite alternate}
+.st-seg::before{content:none}
 .st-seg button{
-  position:relative;z-index:1;flex:1 1 0;min-inline-size:0;height:40px;padding:0 15px;border-radius:13px;
-  font-size:13px;font-weight:600;opacity:.76;transition:transform .22s var(--ease-out),background .22s ease,
-    color .22s ease,box-shadow .22s ease,opacity .22s ease;
+  position:relative;flex:1 1 0;min-inline-size:0;height:40px;padding:0 15px;border:1px solid transparent;border-radius:13px;
+  font-size:13px;font-weight:600;opacity:.78;transition:transform .22s var(--ease-out),background .22s ease,
+    border-color .22s ease,color .22s ease,box-shadow .22s ease,opacity .22s ease;
 }
-.st-seg button:hover{opacity:1;transform:translateY(-1px);background:rgb(var(--wash) / .08)}
+.st-seg button:hover{opacity:1;transform:translate3d(1px,-1px,0);background:rgb(var(--s6));border-color:rgb(var(--wash) / .10)}
+html[dir="rtl"] .st-seg button:hover{transform:translate3d(-1px,-1px,0)}
+.st-seg button:active{transform:translate3d(0,1px,0) scale(.975);box-shadow:inset 0 2px 7px rgb(0 0 0 / .28)}
 .st-seg button.on{
-  color:var(--ink);opacity:1;background:linear-gradient(135deg,rgb(var(--accent-rgb) / .32),rgb(var(--accent-rgb) / .14));
-  box-shadow:0 6px 16px rgb(var(--accent-rgb) / .16),inset 0 1px rgb(255 255 255 / .16);
+  color:var(--ink);opacity:1;background:linear-gradient(145deg,rgb(var(--s8)),rgb(var(--s5)));
+  border-color:rgb(var(--accent-rgb) / .44);
+  box-shadow:0 5px 14px rgb(0 0 0 / .18),inset 0 1px rgb(var(--wash) / .14);
   animation:stTabSelect .38s var(--ease-out) both;
 }
+html[dir="rtl"] .st-seg button.on{animation-name:stTabSelectRtl}
 .st-seg button.on::after{content:"";position:absolute;inset-inline:28%;inset-block-end:5px;height:2px;border-radius:99px;
-  background:var(--accent-readable,var(--accent));box-shadow:0 0 10px rgb(var(--accent-rgb) / .9);
-  animation:stTabGlow 2.4s ease-in-out infinite}
+  background:var(--accent-readable,var(--accent));box-shadow:0 0 8px rgb(var(--accent-rgb) / .72)}
 .st-seg button:focus-visible{outline-offset:2px}
 .st-tab-panel{animation:stPanelIn .32s var(--ease-out) both}
-@keyframes stTabAmbient{from{transform:translate3d(-7%,0,0) scale(.92)}to{transform:translate3d(20%,5%,0) scale(1.08)}}
-@keyframes stTabSelect{from{opacity:.4;transform:translateY(4px) scale(.96)}to{opacity:1;transform:translateY(0) scale(1)}}
-@keyframes stTabGlow{0%,100%{opacity:.58;transform:scaleX(.78)}50%{opacity:1;transform:scaleX(1)}}
+@keyframes stTabSelect{0%{transform:translate3d(-8px,4px,0) scale(.96)}72%{transform:translate3d(2px,-1px,0) scale(1.01)}100%{transform:none}}
+@keyframes stTabSelectRtl{0%{transform:translate3d(8px,4px,0) scale(.96)}72%{transform:translate3d(-2px,-1px,0) scale(1.01)}100%{transform:none}}
 @keyframes stPanelIn{from{opacity:.35;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
 @media (max-width:560px){
   .st-tabs-wrap{margin-block-end:14px}
@@ -8478,8 +8480,31 @@ body.ea-offline .chc-state.is-on .chc-dot{animation:none}
   .st-seg button{min-block-size:44px;height:44px;font-size:13px}
 }
 @media (prefers-reduced-motion:reduce){
-  .st-seg::before,.st-seg button.on,.st-seg button.on::after,.st-tab-panel{animation:none}
+  .st-seg button.on,.st-tab-panel{animation:none}
   .st-seg button{transition:none}
+}
+
+/* --------------------------------------------------------------------------
+   Desktop rail: collapse labels and furniture, never destinations. The rail
+   remains keyboard reachable and its icon buttons retain their titles. */
+@media (min-width:1201px){
+  #desk{transition:grid-template-columns .34s var(--ease-out)}
+  #desk.nav-collapsed{--nav:72px}
+  #desk .top{transition:inset-inline-start .34s var(--ease-out)}
+  .menu-btn{display:inline-block}
+  #desk.nav-collapsed .nav{padding-inline:10px}
+  #desk.nav-collapsed .nav-head{padding-block-end:12px}
+  #desk.nav-collapsed .nav-logo{width:42px;height:42px}
+  #desk.nav-collapsed .nav button{
+    inline-size:48px;min-inline-size:48px;min-height:48px;margin-inline:auto;padding:0;justify-content:center;gap:0;
+  }
+  #desk.nav-collapsed .nav button span{display:none}
+  #desk.nav-collapsed .nav-foot{padding-inline:0;border-block-start:0}
+  #desk.nav-collapsed .nav-acc-btn,
+  #desk.nav-collapsed .nav-brandline{display:none}
+  #desk.nav-collapsed .nav button.nav-quit{display:flex}
+  #desk.nav-collapsed .nav button.nav-quit svg{margin:0}
+  #desk.nav-collapsed .nav button.on::before{inset-block:12px}
 }
 .ind-spec .ind-kv{ margin-block:10px }
 /* Label / value pairs, with the value monospaced because every one of

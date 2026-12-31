@@ -4259,8 +4259,56 @@ function emptyCard(title, body) {
   return `<div class="empty"><div class="orb"></div><h4>${title}</h4><p>${body}</p></div>`;
 }
 
+const NAV_COLLAPSED_KEY = "aurion.nav.collapsed";
+
 function isCompactNav() {
   return window.matchMedia("(max-width: 1200px)").matches;
+}
+
+/* The compact drawer and the desktop rail are two different controls. On a
+   desktop the rail never disappears: collapsing it leaves every destination
+   icon in place and usable. The preference is local to this desk, like the
+   selected page, so reopening AURION does not keep surprising its owner. */
+function desktopNavCollapsed() {
+  try { return localStorage.getItem(NAV_COLLAPSED_KEY) === "1"; }
+  catch { return false; }
+}
+
+function paintNavToggle() {
+  const desk = $("desk");
+  const btn = $("btn-menu");
+  if (!desk || !btn) return;
+  const expanded = isCompactNav()
+    ? desk.classList.contains("menu-open")
+    : !desk.classList.contains("nav-collapsed");
+  btn.setAttribute("aria-expanded", expanded ? "true" : "false");
+  btn.setAttribute("aria-label", I18N.t("common.menu"));
+  btn.classList.toggle("is-collapsed", !expanded && !isCompactNav());
+}
+
+function setDesktopNavCollapsed(collapsed, remember) {
+  const desk = $("desk");
+  const nav = $("nav");
+  if (!desk || isCompactNav()) return;
+  const on = Boolean(collapsed);
+  desk.classList.toggle("nav-collapsed", on);
+  if (remember !== false) {
+    try { localStorage.setItem(NAV_COLLAPSED_KEY, on ? "1" : "0"); } catch { /* */ }
+  }
+  if (nav) nav.setAttribute("aria-hidden", "false");
+  paintNavToggle();
+}
+
+function syncNavMode() {
+  const desk = $("desk");
+  if (!desk) return;
+  if (isCompactNav()) {
+    desk.classList.remove("nav-collapsed");
+    setMenu(false);
+    return;
+  }
+  setMenu(false);
+  setDesktopNavCollapsed(desktopNavCollapsed(), false);
 }
 
 function setShell(mode) {
@@ -4274,25 +4322,22 @@ function setShell(mode) {
 
 function setMenu(open) {
   const desk = $("desk");
-  const btn = $("btn-menu");
   const scrim = $("nav-scrim");
   const nav = $("nav");
   if (!desk) return;
-  const on = Boolean(open) && isCompactNav();
+  const compact = isCompactNav();
+  const on = Boolean(open) && compact;
   desk.classList.toggle("menu-open", on);
   document.body.classList.toggle("menu-open", on);
-  if (btn) {
-    btn.setAttribute("aria-expanded", on ? "true" : "false");
-    btn.setAttribute("aria-label", I18N.t("common.menu"));
-  }
   if (scrim) scrim.hidden = !on;
   if (nav) {
-    nav.setAttribute("aria-hidden", isCompactNav() && !on ? "true" : "false");
+    nav.setAttribute("aria-hidden", compact && !on ? "true" : "false");
     // Open at the top. On a phone the rail keeps its scroll position while it
     // is off-screen, so the next tap on the menu would reveal it half-way down
     // a list the user never scrolled.
     if (on) nav.scrollTop = 0;
   }
+  paintNavToggle();
 }
 
 /**
@@ -4715,10 +4760,16 @@ function bindChrome() {
   const scrim = $("nav-scrim");
   if (btn) {
     btn.onclick = () => {
-      const open = !$("desk").classList.contains("menu-open");
-      setMenu(open);
+      const desk = $("desk");
+      if (!desk) return;
+      if (isCompactNav()) {
+        setMenu(!desk.classList.contains("menu-open"));
+      } else {
+        setDesktopNavCollapsed(!desk.classList.contains("nav-collapsed"));
+      }
     };
   }
+  syncNavMode();
   if (scrim) scrim.onclick = () => setMenu(false);
   const themeBtn = $("btn-theme");
   if (themeBtn) themeBtn.onclick = () => setTheme(currentTheme() === "light" ? "dark" : "light");
@@ -4769,7 +4820,7 @@ function bindChrome() {
   });
   window.addEventListener("resize", () => {
     closeAllDropdowns();
-    if (!isCompactNav()) setMenu(false);
+    syncNavMode();
   });
   /* Capture, because the scroller is #stage or a pane inside it, not the
      document - a bubbling listener on window never sees it. */
