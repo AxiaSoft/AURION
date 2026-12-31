@@ -32,6 +32,13 @@ const pythonInfo = require("./python");
 
 ensureDirs();
 
+/* A partial/manual update from the retired sealed package can leave generated
+   browser siblings behind. Remove them before static serving begins: when the
+   current ordinary desk is present, those files have no legitimate role and a
+   legacy bootloader must not get one final chance to select their old CSS. */
+let legacySealCleanup = { migrated: false, removed: [] };
+try { legacySealCleanup = updater.retireLegacySourceSeal(); } catch { /* a later update retries it */ }
+
 /* The desk starts even when the database cannot be opened.
  *
  * auth.boot() opens the users/sessions database, which spawns Python.
@@ -105,6 +112,9 @@ try {
   console.error = wrap(console.error.bind(console));
   console.warn = wrap(console.warn.bind(console));
 } catch { /* keep going without file tee */ }
+if (legacySealCleanup.removed.length) {
+  console.log(`AURION desk: retired ${legacySealCleanup.removed.length} obsolete sealed release asset(s)`);
+}
 const app = express();
 app.disable("x-powered-by");
 

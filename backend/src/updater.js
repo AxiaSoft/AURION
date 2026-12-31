@@ -17,6 +17,96 @@ const UPDATE_SETTINGS_FILE = path.join(DATA, "update-settings.json");
 const UPDATE_STATE_FILE = path.join(DATA, "update-state.json");
 const MANIFEST_FILE = path.join(DATA, "local-manifest.json");
 
+/*
+ * Release builds briefly stored the desk's CSS, HTML and JavaScript as
+ * `*.sealed` siblings and routed the running server through those copies.
+ * That packaging format was retired: current releases deliberately ship the
+ * reviewed files normally. A file-by-file update writes the current names but
+ * cannot infer that a generated, *removed* sibling must go too. If it remains,
+ * a process still carrying the former sealed route can keep serving that old
+ * stylesheet even though the source tree on disk is current.
+ *
+ * The marker makes this migration exact. We never sweep a generic `*.sealed`
+ * from an ordinary installation; only a genuine aurion-sealed-v1 payload owns
+ * these generated paths. User data is outside this list by construction.
+ */
+const LEGACY_SEAL_FORMAT = "aurion-sealed-v1";
+
+function legacySourceSeal(root) {
+  const base = path.resolve(root || ROOT);
+  const marker = path.join(base, "protection.json");
+  try {
+    const parsed = JSON.parse(fs.readFileSync(marker, "utf8"));
+    return parsed && parsed.format === LEGACY_SEAL_FORMAT ? marker : "";
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * Retire only the generated artifacts from the former sealed-release layout.
+ *
+ * This deliberately runs only after the plain build has landed (during an
+ * update), or when the current desk has successfully started. The old
+ * bootloader can execute a new, ordinary index.js during that transition;
+ * clearing its now-obsolete web siblings prevents it from selecting a stale
+ * Desk material for the one launch before the scheduled relaunch.
+ */
+function retireLegacySourceSeal(root) {
+  const base = path.resolve(root || ROOT);
+  const marker = legacySourceSeal(base);
+  if (!marker) return { migrated: false, removed: [] };
+
+  const removed = [];
+  const remove = (target) => {
+    try {
+      if (!fs.existsSync(target)) return true;
+      fs.rmSync(target, { recursive: true, force: true });
+      if (!fs.existsSync(target)) {
+        removed.push(path.relative(base, target).replace(/\\/g, "/"));
+        return true;
+      }
+    } catch { /* retry on the next normal update or launch */ }
+    return false;
+  };
+
+  /* These paths were created only by installer/tools/seal-payload.mjs. */
+  const generated = [
+    path.join(base, "backend", "boot.js"),
+    path.join(base, "backend", "src", ".sealed"),
+    path.join(base, "engine", ".sealed"),
+    path.join(base, "engine", "aurion_seal.py"),
+  ];
+  let complete = true;
+  for (const target of generated) complete = remove(target) && complete;
+
+  /* Browser assets were the part that could still win selection in the old
+     server even after their ordinary counterparts were written. They are all
+     confined to the shipped web tree; do not inspect any user-owned area. */
+  const web = path.join(base, "apps", "web");
+  const walk = (dir, depth) => {
+    if (depth > 16) { complete = false; return; }
+    let entries;
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }); }
+    catch { complete = false; return; }
+    for (const entry of entries) {
+      const target = path.join(dir, entry.name);
+      if (entry.isDirectory()) walk(target, depth + 1);
+      else if (entry.isFile() && entry.name.endsWith(".sealed")) {
+        complete = remove(target) && complete;
+      }
+    }
+  };
+  if (fs.existsSync(web)) walk(web, 0);
+  else complete = false;
+
+  /* Keep the marker whenever any legacy artifact resisted removal. It gives a
+     later repair an unambiguous signal to retry instead of declaring a mixed
+     layout normal. Removing it last also makes this migration idempotent. */
+  if (complete && remove(marker)) return { migrated: true, removed };
+  return { migrated: false, removed };
+}
+
 function ensureDirSecure(dir) {
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   try { fs.chmodSync(dir, 0o700); } catch {}
@@ -1178,6 +1268,10 @@ async function applyUpdate(updateId, serverUrl, opts = {}) {
        running the old modules - and it was never the only copy of the
        old build on the machine. Every cache goes, asked for in those
        words. See purgeCaches. */
+    /* A source-sealed release used a second, generated copy of every web
+       asset. The plain files above are now authoritative; retire only those
+       marker-owned remnants before this process schedules the clean relaunch. */
+    const legacySeal = retireLegacySourceSeal();
     const purged = purgeCaches();
 
     /* A build can need packages the machine does not have yet.
@@ -1254,6 +1348,9 @@ async function applyUpdate(updateId, serverUrl, opts = {}) {
       ea_changed: eaFiles.length > 0,
       ea_files: eaFiles,
       bytecode_removed: purged.length,
+      /* Generated legacy assets are not source changes, but stating their
+         removal makes an update that repaired this exact layout auditable. */
+      legacy_seal_removed: legacySeal.removed.length,
       /* What the new build needed, and whether it got it. Reported
          always: an install that could not install a package is still
          an install, and the trader has to be told which one. */
@@ -1503,6 +1600,7 @@ module.exports = {
   cancelApply,
   purgeBytecode,
   purgeCaches,
+  retireLegacySourceSeal,
   webviewProfileDir,
   getUpdateState,
   getApplyProgress,
