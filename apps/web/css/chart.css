@@ -122,21 +122,10 @@
    costs a full-size composite on every single frame of a pan. It is
    stated on .tv-stage's own placement rule further down. */
 
-/* With blur unavailable, every workspace surface grounds. This has two
-   causes that must look exactly the same:
-
-     data-glass="off"  the trader chose the flat material
-     data-perf="fast"  the renderer cannot afford backdrop sampling
-
-   The fast tier already removes backdrop-filter globally, but that alone is
-   not a flat material: the .80/.84 tints above remain transparent and leave
-   the wallpaper, candles and unrelated panes showing through. Keeping the
-   fallback beside the glass switch means no chart container can become a
-   blur-less window merely because the performance tier changed. --s6 and
-   --s4 have no alpha, so this holds even for a hand-built theme whose
+/* Switched off, everything grounds. --s6 and --s4 written with no
+   alpha at all, so this holds in a hand-built theme whose
    --surface-alpha is anywhere between 0 and 1. */
-html[data-glass="off"] .tv,
-html[data-perf="fast"] .tv {
+html[data-glass="off"] .tv {
   background: rgb(var(--s4));
   backdrop-filter: none; -webkit-backdrop-filter: none;
 }
@@ -144,21 +133,19 @@ html[data-glass="off"] .tv-top,
 html[data-glass="off"] .tv-rail,
 html[data-glass="off"] .tv-status,
 html[data-glass="off"] .tv-posdock,
-html[data-glass="off"] .tv-dock,
-html[data-perf="fast"] .tv-top,
-html[data-perf="fast"] .tv-rail,
-html[data-perf="fast"] .tv-status,
-html[data-perf="fast"] .tv-posdock,
-html[data-perf="fast"] .tv-dock {
+html[data-glass="off"] .tv-dock {
   background: rgb(var(--s6));
   backdrop-filter: none; -webkit-backdrop-filter: none;
 }
 /* ...and everything else on this page that was left see-through.
  *
- * A surface written as rgb(var(--s6) / .35) keeps its alpha when its blur is
- * removed, so without this counterpart it stops looking frosted and starts
- * looking unfinished, with the wallpaper reading straight through a menu.
- * The same opaque colours cover both ways that blur can be unavailable. */
+ * Reported: parts of the chart page are still translucent with
+ * liquid glass switched off. The global switch only removes the
+ * BLUR - a surface written as rgb(var(--s6) / .35) keeps its alpha
+ * whatever the blur does, so with the frosting gone those panels
+ * stopped looking frosted and started looking unfinished, with the
+ * wallpaper reading straight through a menu. Off means opaque here:
+ * same colours, alpha dropped. */
 html[data-glass="off"] .tv-cell,
 html[data-glass="off"] .tv-cell-top,
 html[data-glass="off"] .tv-cell-foot,
@@ -167,23 +154,12 @@ html[data-glass="off"] .tv-menu,
 html[data-glass="off"] .tv-flyout,
 html[data-glass="off"] .tv-round,
 html[data-glass="off"] .tv-cell-maxfloat,
-html[data-glass="off"] .tv-seg,
-html[data-perf="fast"] .tv-cell,
-html[data-perf="fast"] .tv-cell-top,
-html[data-perf="fast"] .tv-cell-foot,
-html[data-perf="fast"] .tv-kit,
-html[data-perf="fast"] .tv-menu,
-html[data-perf="fast"] .tv-flyout,
-html[data-perf="fast"] .tv-round,
-html[data-perf="fast"] .tv-cell-maxfloat,
-html[data-perf="fast"] .tv-seg {
+html[data-glass="off"] .tv-seg {
   background: rgb(var(--s6));
   backdrop-filter: none; -webkit-backdrop-filter: none;
 }
 html[data-glass="off"] .tv-cell-box,
-html[data-glass="off"] .tv-stage .chart-box,
-html[data-perf="fast"] .tv-cell-box,
-html[data-perf="fast"] .tv-stage .chart-box { background: rgb(var(--s8)) }
+html[data-glass="off"] .tv-stage .chart-box { background: rgb(var(--s8)) }
 /* The frosting is dropped under prefers-reduced-motion as well. That
    is stated in the single reduced-motion block near the foot of this
    file rather than in a second one here, so the sheet has exactly one
@@ -2998,9 +2974,7 @@ body.ea-offline .chart-box::after {
   gap: 3px;
   padding: 6px 4px;
   justify-content: flex-start;
-  /* In rich Liquid Glass the tools stay a floating palette; the solid
-     fallbacks above outrank this when the glass is deliberately off or the
-     fast renderer has removed blur. */
+  /* No container. */
   background: none;
   backdrop-filter: none; -webkit-backdrop-filter: none;
   border: 0;
@@ -3009,6 +2983,7 @@ body.ea-offline .chart-box::after {
   overflow-x: clip;
   scrollbar-width: none;
 }
+html[data-glass="off"] .tv-rail { background: none }
 .tv .tv-rail::-webkit-scrollbar { width: 0 }
 .tvr-group { inline-size: 38px }
 /* The buttons are the only thing drawn in this column: no plate at
