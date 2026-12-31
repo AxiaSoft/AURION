@@ -28,14 +28,15 @@
  *
  * Order, and why:
  *
- *   1. AURION_PY / AURION_PYCMD from the environment - an explicit
- *      override, usually from a script that has already resolved it.
- *   2. runtime/python - AURION's own interpreter. First among the
- *      discovered ones because the engine is pinned to a NumPy built
- *      for CPython 3.9-3.12: following whatever Python the machine
- *      upgraded to is how a working install breaks itself.
- *   3. data/runtime.env - what setup recorded.
- *   4. the PATH, newest supported version first.
+ *   1. A protected release uses runtime/python only. It ships that runtime,
+ *      so accepting an override, PATH entry or old runtime.env would let a
+ *      build-tree interpreter escape the installed product root.
+ *   2. Development/no-bundle builds may use AURION_PY / AURION_PYCMD, then
+ *      runtime/python, then the PATH, newest supported version first.
+ *
+ * runtime.env is deliberately not an external-Python source: it persists
+ * across launches, which made a setup started from D:\AURION-BUILD teach the
+ * installed desk to launch D:\AURION-BUILD\runtime\python\python.exe.
  *
  * The Microsoft Store alias is refused everywhere. It is not an
  * interpreter: it resolves only inside an interactive session
@@ -52,6 +53,7 @@ const { DATA, ROOT } = require("./paths");
 
 const STORE_ALIAS = /windowsapps/i;
 const WIN = process.platform === "win32";
+const PROTECTED_RELEASE = fs.existsSync(path.join(ROOT, "protection.json"));
 
 let cached = null;
 
@@ -76,13 +78,29 @@ function usable(cmd, args) {
   return Boolean(exe) && !STORE_ALIAS.test(exe);
 }
 
-/** The PYTHON= line setup wrote, when it names a real interpreter. */
+/** True only for the interpreter physically owned by this installation. */
+function isPrivateRuntime(exe) {
+  try {
+    const mine = WIN
+      ? path.join(ROOT, "runtime", "python", "python.exe")
+      : path.join(ROOT, "runtime", "python", "bin", "python3");
+    return path.resolve(exe) === path.resolve(mine);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The PYTHON= line setup wrote, when it still names this installation's
+ * private interpreter. Older setup builds could have recorded a build-tree
+ * path; it is ignored rather than trusted as an executable authority.
+ */
 function fromRuntimeEnv() {
   try {
     const raw = fs.readFileSync(path.join(DATA, "runtime.env"), "utf8");
     for (const line of raw.split(/\r?\n/)) {
       const m = /^\s*PYTHON\s*=\s*(.+?)\s*$/i.exec(line);
-      if (m && m[1] && !STORE_ALIAS.test(m[1]) && fs.existsSync(m[1])) return m[1];
+      if (m && m[1] && !STORE_ALIAS.test(m[1]) && isPrivateRuntime(m[1]) && fs.existsSync(m[1])) return m[1];
     }
   } catch {
     /* no file is the normal case outside a packaged install */
@@ -114,6 +132,18 @@ function resolve({ refresh = false } = {}) {
     return cached;
   };
 
+  const own = bundled();
+  if (PROTECTED_RELEASE) {
+    if (own) return settle(own, [], "bundled runtime");
+    tried.push("runtime/python (absent from protected release)");
+    // Keep a concrete target for callers that spawn it, but mark it false so
+    // the desk can explain that setup must restore the bundled runtime.
+    const expected = WIN
+      ? path.join(ROOT, "runtime", "python", "python.exe")
+      : path.join(ROOT, "runtime", "python", "bin", "python3");
+    return settle(expected, [], "protected release runtime (missing)", false);
+  }
+
   const override = String(process.env.AURION_PY || process.env.AURION_PYCMD || "").trim();
   if (override) {
     // A bare word (python3) is a command; anything else must exist.
@@ -123,13 +153,14 @@ function resolve({ refresh = false } = {}) {
     tried.push(`AURION_PY=${override} (not found)`);
   }
 
-  const own = bundled();
   if (own) return settle(own, [], "bundled runtime");
   tried.push("runtime/python (absent)");
 
+  // Retained solely for a private runtime written by a current setup; it will
+  // never accept an absolute path outside this installation.
   const recorded = fromRuntimeEnv();
-  if (recorded) return settle(recorded, [], "data/runtime.env");
-  tried.push("data/runtime.env (absent or unusable)");
+  if (recorded) return settle(recorded, [], "data/runtime.env (private)");
+  tried.push("data/runtime.env (absent or not private)");
 
   if (WIN) {
     for (const v of ["-3.12", "-3.11", "-3.10"]) {

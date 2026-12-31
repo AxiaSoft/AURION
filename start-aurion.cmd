@@ -443,6 +443,15 @@ REM bad choice made on the first run outlived every repair attempt after it.
 if exist "%~dp0runtime\python\python.exe" set "PYCMD="%~dp0runtime\python\python.exe""
 if defined PYCMD goto :eof
 
+REM A sealed customer build always carries runtime-python.zip and must create
+REM its private interpreter before it considers any machine-wide candidate.
+REM data\runtime.env from an earlier installer can otherwise name the build
+REM tree that happened to run setup (for example D:\AURION-BUILD\runtime\python),
+REM which makes the installed engine depend on files outside this product.
+REM Leaving PYCMD empty sends this launcher through :PYFIRST, where
+REM provision.ps1 unpacks the shipped runtime and clears the stale cache.
+if exist "protection.json" goto :eof
+
 REM An interpreter recorded on an earlier run - unless it is the Store one.
 REM
 REM %LOCALAPPDATA%\Microsoft\WindowsApps\python.exe is not an interpreter.

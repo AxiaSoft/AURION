@@ -98,13 +98,24 @@ check("an inactive native window keeps one coherent dense Liquid Glass material"
   }
   const rule = themes.match(/html\.window-inactive\.mode-desk\[data-glass="on"\]\[data-perf="rich"\][\s\S]*?\{([\s\S]*?)\n\}/);
   if (!rule) throw new Error("the inactive Liquid Glass fallback is gone");
-  if (!/--surface-alpha\s*:\s*\.88/.test(rule[1])) {
+  if (!/--surface-alpha\s*:\s*\.98/.test(rule[1])) {
     throw new Error("inactive glass is no longer dense enough to hide stale backdrop roots");
+  }
+  if (!/--inactive-glass\s*:/.test(rule[1]) || !/--card-bg\s*:\s*var\(--inactive-glass\)/.test(rule[1])) {
+    throw new Error("inactive glass no longer defines one shared pane material");
   }
   if (!/\[data-skin="glass"\]/.test(rule[0]) || !/\[data-skin="custom"\]/.test(rule[0])) {
     throw new Error("the Liquid Glass family is no longer fully covered");
   }
-  return "only rich, user-enabled Liquid Glass is adjusted";
+  const inactiveTail = themes.slice(rule.index);
+  if (!/:is\(\.card, \.auth-card, \.nav, \.top/.test(inactiveTail) ||
+      !/background\s*:\s*var\(--inactive-glass\)/.test(inactiveTail)) {
+    throw new Error("inactive glass still leaves its primary panes on unrelated colours");
+  }
+  if (/backdrop-filter\s*:\s*none\s*!important/.test(inactiveTail.slice(0, 2600))) {
+    throw new Error("inactive fallback has turned Liquid Glass off instead of unifying it");
+  }
+  return "only rich, user-enabled Liquid Glass is unified while inactive";
 });
 
 console.log("\nglass-entrance: " + pass + " of " + (pass + fail) + " checks passed");

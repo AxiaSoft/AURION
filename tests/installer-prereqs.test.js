@@ -44,6 +44,8 @@ const startPs1 = read("scripts/start.ps1");
 const prepareRuntime = read("installer/tools/prepare-runtime.ps1");
 const ciBuild = read("installer/ci/build-msi.yml");
 const startCmd = read("start-aurion.cmd");
+const findRuntimeCmd = read("scripts/find-runtime.cmd");
+const pythonResolver = read("backend/src/python.js");
 const buildMsi = read("installer/tools/build-msi.ps1");
 const stagePs1 = read("installer/tools/stage.ps1");
 const verifyBundle = read("installer/tools/verify-bundle.ps1");
@@ -774,6 +776,16 @@ check("every consumer looks for AURION's own interpreter first",
   /PrivatePython\(installDir\)/.test(prereqCs) &&
   startCmd.includes("runtime\\python\\python.exe") &&
   provisionPs1.includes('runtime\\python\\python.exe'));
+check("a protected installation never retains or launches a build-tree Python",
+  /var py = PrivatePython\(installDir\)/.test(prereqCs) &&
+  /if \(Bundled\(installDir, RuntimePythonZipName\)\.Length > 0\) return "";/.test(prereqCs) &&
+  /if exist "protection\.json" goto :eof/.test(startCmd) &&
+  /if exist "%AURION_ROOT%\\protection\.json"/.test(findRuntimeCmd) &&
+  /const PROTECTED_RELEASE = fs\.existsSync\(path\.join\(ROOT, "protection\.json"\)\);/.test(pythonResolver) &&
+  /isPrivateRuntime\(m\[1\]\)/.test(pythonResolver) &&
+  provisionPs1.indexOf("elseif (Get-Bundled $RuntimeZipName)") < provisionPs1.indexOf("elseif ($python)") &&
+  /\$privatePython = Join-Path \$InstallFolder "runtime\\python\\python\.exe"/.test(provisionPs1),
+  "runtime.env records only the installation-owned runtime; protected launchers provision it instead of using D:\\AURION-BUILD");
 check("a quoted interpreter path survives being split into exe and args",
   /command\.StartsWith\('"'\)/.test(prereqCs));
 check("and the uninstall takes the private Python with it",
