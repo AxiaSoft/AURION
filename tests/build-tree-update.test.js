@@ -107,6 +107,24 @@ check("what is about to be overwritten is saved first", () => {
   return "patch, then reset";
 });
 
+check("a patch backup is written outside PowerShell's native-output pipeline", () => {
+  /* Windows PowerShell turns Git's ordinary CRLF warning into an ErrorRecord
+     when `git diff | Out-File` runs under Stop. Git must write the patch file
+     itself, while stderr is kept separate, so a successful backup cannot be
+     mistaken for a failure. */
+  if (!/&\s+git\s+diff\s+HEAD\s+--binary\s+"--output=\$patch"\s+2>\s*\$patchErr/.test(UPDATER)) {
+    throw new Error("Git no longer writes the backup patch directly");
+  }
+  if (/git\s+diff\s+HEAD\s+--binary[^\n]*\|\s*Out-File/.test(UPDATER)) {
+    throw new Error("the backup diff still crosses PowerShell's output pipeline");
+  }
+  const save = UPDATER.slice(UPDATER.indexOf('$patch = Join-Path'), UPDATER.indexOf('if ($sameButWhitespace'));
+  if (!/Stopping before reset/.test(save) || !/exit 5/.test(save)) {
+    throw new Error("a failed patch backup can still fall through to reset --hard");
+  }
+  return "Git writes it; backup failure stops before reset";
+});
+
 check("the saved patch is not swept away by the clean that follows", () => {
   /* git clean -fd runs a few lines later. The keep list decides
      whether the file written thirty lines above still exists
