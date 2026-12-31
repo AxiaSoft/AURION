@@ -298,7 +298,8 @@ for (const name of ["fa", "ar"]) {
 }
 
 const stamp = (f) => Number((indexHtml.match(new RegExp(f.replace(/[.]/g, "\\.") + "\\?v=desk(\\d+)")) || [])[1]);
-ok(stamp("chart.css") >= 240, "the chart stylesheet cache stamp was bumped");
+ok(stamp("chart.css") >= 269,
+  "the restored chart material has a new stylesheet cache address, not the rejected fallback's cached one");
 ok(stamp("charts.js") >= 243, "the chart engine cache stamp was bumped");
 ok(stamp("chart-tools.js") >= 241, "the workspace cache stamp was bumped");
 
