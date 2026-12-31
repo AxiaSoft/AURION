@@ -451,10 +451,15 @@ foreach ($dir in @("store", "admin", ".git", "data")) {
     if (Test-Path (Join-Path $appDir $dir)) { $problems += "$dir\  <- must not be installed on a trader machine" }
 }
 # A dangling <script src="js/demo.js"> would be a 404 on every desk launch,
-# and is the tell-tale that the strip above silently stopped matching.
-$shipped = Get-Content -LiteralPath (Join-Path $appDir "apps/web/index.html") -Raw
-if ($shipped -match 'demo\.js|AURION_DEMO') {
-    $problems += "apps\web\index.html  <- still references the demo"
+# and is the tell-tale that the strip above silently stopped matching. In a
+# protected stage index.html has already become encrypted index.html.sealed;
+# the strip check above ran while its plaintext was still present, so do not
+# attempt to read a deliberately absent source file here.
+if (-not $ProtectSources) {
+    $shipped = Get-Content -LiteralPath (Join-Path $appDir "apps/web/index.html") -Raw
+    if ($shipped -match 'demo\.js|AURION_DEMO') {
+        $problems += "apps\web\index.html  <- still references the demo"
+    }
 }
 if ($problems.Count -gt 0) {
     Write-Host ""

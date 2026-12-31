@@ -68,6 +68,10 @@ check("the payload guard would catch a demo that slipped through",
   /Pattern = "demo\.js"/.test(stage) && /Pattern = "fixtures\.js"/.test(stage) &&
   /still references the demo/.test(stage));
 
+const protectedDemoGuard = /if \(-not \$ProtectSources\)\s*\{\s*\$shipped\s*=\s*Get-Content[\s\S]*?apps\/web\/index\.html/.test(stage);
+check("a protected stage does not read index.html after sealing it", protectedDemoGuard,
+  protectedDemoGuard ? "plaintext check is limited to unprotected staging" : "the post-seal demo guard still expects raw index.html");
+
 // Nothing but index.html may mention the demo, or removing it breaks the
 // installed desk in a way staging cannot see.
 const shipped = [];
