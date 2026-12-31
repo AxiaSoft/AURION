@@ -291,7 +291,18 @@ try {
         $stray | Select-Object -First 10 | ForEach-Object { Say "    $_" }
         if ($stray.Count -gt 10) { Say "    ... and $($stray.Count - 10) more" }
         $removeArgs = @("clean", "-fd") + $keep
-        $null = Invoke-Git -Arguments $removeArgs -Quiet
+        # Do not hand this variable-length array to the wrapper's optional
+        # switch. Windows PowerShell 5.1 can bind that array to -Quiet even
+        # when -Arguments is named, producing:
+        #
+        #   Cannot convert value "System.Object[]" to type SwitchParameter
+        #
+        # `git clean` is housekeeping, not a command whose chatter belongs in
+        # the update report. Run it directly, hide its ordinary file list, and
+        # use its exit code explicitly. There is therefore no PowerShell
+        # parameter binder between the array and git.
+        & git @removeArgs 2>$null | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "git clean failed (exit $LASTEXITCODE)" }
         Good "removed."
     } else {
         Say "nothing left over."

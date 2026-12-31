@@ -244,10 +244,8 @@ check("every wrapper call site uses the wrapper's real name", () => {
 });
 
 check("the wrapper cannot be handed its arguments by position", () => {
-  /* "Cannot convert value System.Object[] to type SwitchParameter":
-     a [switch] declared after an array parameter is itself positional
-     in PowerShell 5.1, and the sweep's argument array landed in
-     -Quiet. Positions pinned, and every caller names -Arguments. */
+  /* Fetch, reset and branch configuration use fixed argument lists. Their
+     array parameter is pinned and named at every call site. */
   if (!/Position = 0\)\]\s*\[string\[\]\]\s*\$Arguments/.test(UPDATER)) {
     throw new Error("the wrapper's argument array has no pinned position");
   }
@@ -255,7 +253,24 @@ check("the wrapper cannot be handed its arguments by position", () => {
     .filter((c) => c !== "{");
   const unnamed = calls.filter((c) => c !== "-Arguments");
   if (unnamed.length) throw new Error("a caller passes arguments positionally: " + unnamed[0]);
-  return `${calls.length} call sites, all named`;
+  return `${calls.length} fixed-list call sites, all named`;
+});
+
+check("the variable-length clean argument list bypasses PowerShell's switch binder", () => {
+  /* Reported from a real Windows PowerShell 5.1 build tree after reset had
+     already succeeded: `Invoke-Git -Arguments $removeArgs -Quiet` tried to
+     convert the array to SwitchParameter. The sweep must pass the array
+     straight to git and explicitly check git's exit code instead. */
+  if (/Invoke-Git\s+-Arguments\s+\$removeArgs\s+-Quiet/.test(UPDATER)) {
+    throw new Error("the clean array is still passed to the wrapper's switch");
+  }
+  if (!/&\s+git\s+@removeArgs\s+2>\$null\s*\|\s*Out-Null/.test(UPDATER)) {
+    throw new Error("the clean array no longer reaches git directly");
+  }
+  if (!/\$LASTEXITCODE\s+-ne\s+0\)\s*\{\s*throw\s+"git clean failed/.test(UPDATER)) {
+    throw new Error("a failed clean is no longer reported");
+  }
+  return "no SwitchParameter binding on the clean array";
 });
 
 check("housekeeping cannot fail an update that worked", () => {
