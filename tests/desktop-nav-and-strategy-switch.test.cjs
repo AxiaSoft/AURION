@@ -83,19 +83,27 @@ check("a collapsed desktop rail keeps destination icons available while labels g
   if (/\.nav\{display:none/.test(rail)) {
     throw new Error("the desktop rail itself is hidden instead of remaining selectable");
   }
-  if (!/title="\$\{label\.replace/.test(app)) {
-    throw new Error("icon-only destinations no longer retain their native label tooltip");
+  if (!/data-nav-label="\$\{esc\(label\)\}"/.test(app) ||
+      !/function paintNavHoverLabel\(button\)/.test(app) ||
+      !/\.nav-hover-label\{[\s\S]*?position:fixed/.test(css)) {
+    throw new Error("icon-only destinations have no unclipped label tooltip");
   }
-  return "72px rail, 48px destination targets, no label jump";
+  return "72px rail, 48px destination targets, unclipped label tooltip";
 });
 
 check("one frosted rail plate follows the pointer vertically without blinking in row gaps", () => {
   const rail = between(css, "@media (min-width:1201px){", ".ind-spec .ind-kv");
-  if (!/function bindNavHover\(nav\)/.test(app) || !/button\.addEventListener\("pointerenter", \(\) => follow\(button\)\)/.test(app)) {
+  if (!/function bindNavHover\(nav\)/.test(app) || !/button\.addEventListener\("pointerenter", \(\) => follow\(button\),/.test(app)) {
     throw new Error("there is no pointer-following rail hover controller");
   }
-  if (!/nav\.addEventListener\("pointerleave", clear\)/.test(app) || !/plate\.classList\.add\("is-visible"\)/.test(app)) {
+  if (!/nav\.addEventListener\("pointerleave", clear/.test(app) || !/plate\.classList\.add\("is-visible"\)/.test(app)) {
     throw new Error("the shared plate is not retained while moving within the rail");
+  }
+  if (!/button\.addEventListener\("pointerleave", scheduleClear/.test(app) ||
+      !/stage\.addEventListener\("scroll", clear/.test(app) ||
+      !/window\.addEventListener\("blur", clear/.test(app) ||
+      !/nav\._navHoverAbort\.abort\(\)/.test(app)) {
+    throw new Error("an old hover can survive a pointer exit, page scroll, focus loss, or rail rerender");
   }
   if (!/\.nav > \.nav-hover[\s\S]*?backdrop-filter:blur\(12px\)[\s\S]*?transition:transform \.32s/.test(rail)) {
     throw new Error("the bright frosted hover plate has no transform transition");
@@ -145,7 +153,7 @@ check("the Strategies and Indicators switch uses a coloured plate that travels l
 });
 
 check("the changed Desk assets have fresh cache addresses", () => {
-  for (const token of ["css/app.css?v=desk304", "css/themes.css?v=desk209", "js/app.js?v=desk360"]) {
+  for (const token of ["css/app.css?v=desk305", "css/themes.css?v=desk209", "js/app.js?v=desk361"]) {
     if (!index.includes(token)) throw new Error("missing " + token);
   }
   return "three changed assets";

@@ -103,6 +103,14 @@ check("the lock screen still outranks it",
 
 section("The dialog itself says more than it did");
 
+check("the installed and offered builds remain readable in day mode",
+  /\.upd-nag-facts\{[\s\S]{0,260}color:var\(--ink\)/.test(CSS)
+  && /\.upd-nag-facts > div\{[\s\S]{0,260}background:rgb\(var\(--s3\) \/ \.92\)/.test(CSS)
+  && /\.upd-nag-facts dd\{[\s\S]{0,140}font-weight:600[\s\S]{0,100}color:var\(--ink\)/.test(CSS)
+  && /html\[data-theme="light"\] \.upd-nag-facts > div\{background:rgb\(var\(--s9\)\)\}/.test(CSS)
+  && !/\.upd-nag-facts > div\{[\s\S]{0,220}background:#0a0c12/.test(CSS),
+  "the version facts were hard-coded on a near-black strip even when the modal was light");
+
 check("the grace period is drawn as well as described",
   /function updateNagPipsHtml\(st\)/.test(APP) && /\$\{updateNagPipsHtml\(sup\)\}/.test(APP),
   "a row of five pips with two spent is seen; a sentence is read");

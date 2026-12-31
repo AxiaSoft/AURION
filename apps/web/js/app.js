@@ -4298,6 +4298,10 @@ function setDesktopNavCollapsed(collapsed, remember) {
   if (!desk || isCompactNav()) return;
   const on = Boolean(collapsed);
   desk.classList.toggle("nav-collapsed", on);
+  /* A rail can change width under a stationary pointer. Drop the old row
+     geometry rather than allowing a plate/label from the previous width to
+     survive the transition. */
+  clearNavHover(nav);
   if (remember !== false) {
     try { localStorage.setItem(NAV_COLLAPSED_KEY, on ? "1" : "0"); } catch { /* */ }
   }
@@ -4335,6 +4339,7 @@ function setMenu(open) {
   const on = Boolean(open) && compact;
   desk.classList.toggle("menu-open", on);
   document.body.classList.toggle("menu-open", on);
+  if (isCompactNav()) hideNavHoverLabel();
   if (scrim) scrim.hidden = !on;
   if (nav) {
     nav.setAttribute("aria-hidden", compact && !on ? "true" : "false");
@@ -5040,36 +5045,116 @@ function paintNavAcc() {
 
 /* One frosted hover plate follows the pointer between rail rows. Keeping it
    mounted on the rail means it does not blink out in the gaps while the
-   pointer travels up or down; only its transform changes. */
+   pointer travels up or down; only its transform changes. The text label is
+   a body-level tooltip, deliberately outside the scrolling/clipping rail, so
+   its entire border remains visible beside a collapsed icon. */
+function navHoverLabel() {
+  let tip = document.getElementById("nav-hover-label");
+  if (tip) return tip;
+  tip = document.createElement("div");
+  tip.id = "nav-hover-label";
+  tip.className = "nav-hover-label";
+  tip.setAttribute("role", "tooltip");
+  tip.setAttribute("aria-hidden", "true");
+  document.body.appendChild(tip);
+  return tip;
+}
+
+function hideNavHoverLabel() {
+  const tip = document.getElementById("nav-hover-label");
+  if (!tip) return;
+  tip.classList.remove("open");
+  tip.setAttribute("aria-hidden", "true");
+}
+
+function clearNavHover(nav) {
+  const plate = nav && nav.querySelector(".nav-hover");
+  if (plate) plate.classList.remove("is-visible");
+  if (nav) nav.classList.remove("nav-hovering");
+  hideNavHoverLabel();
+}
+
+function paintNavHoverLabel(button) {
+  const desk = $("desk");
+  if (!button || !desk || !desk.classList.contains("nav-collapsed")) {
+    hideNavHoverLabel();
+    return;
+  }
+  const text = String(button.getAttribute("data-nav-label") || "").trim();
+  if (!text) { hideNavHoverLabel(); return; }
+  const rect = button.getBoundingClientRect();
+  const tip = navHoverLabel();
+  const rtl = document.documentElement.dir === "rtl";
+  tip.textContent = text;
+  tip.classList.toggle("is-rtl", rtl);
+  tip.style.top = `${Math.round(rect.top + rect.height / 2)}px`;
+  if (rtl) {
+    tip.style.left = "auto";
+    tip.style.right = `${Math.max(8, Math.round(window.innerWidth - rect.left + 12))}px`;
+  } else {
+    tip.style.right = "auto";
+    tip.style.left = `${Math.min(window.innerWidth - 8, Math.round(rect.right + 12))}px`;
+  }
+  tip.setAttribute("aria-hidden", "false");
+  tip.classList.add("open");
+}
+
 function bindNavHover(nav) {
   const plate = nav && nav.querySelector(".nav-hover");
   if (!nav || !plate) return;
+  /* renderNav replaces rows but not the rail itself. Abort the old bindings
+     first, otherwise an old delayed leave can clear a newly hovered row. */
+  if (typeof nav._clearNavHover === "function") nav._clearNavHover();
+  if (nav._navHoverAbort) nav._navHoverAbort.abort();
+  const events = new AbortController();
+  nav._navHoverAbort = events;
+  const signal = events.signal;
   const canHover = () => window.matchMedia("(min-width:1201px) and (hover:hover)").matches;
+  let clearTimer = null;
   const clear = () => {
-    plate.classList.remove("is-visible");
-    nav.classList.remove("nav-hovering");
+    if (clearTimer) { clearTimeout(clearTimer); clearTimer = null; }
+    clearNavHover(nav);
+  };
+  nav._clearNavHover = clear;
+  /* A 90ms grace crosses the intentional 4px row gap, but cannot leave a
+     plate stranded in the page when the pointer stops outside a destination. */
+  const scheduleClear = () => {
+    if (clearTimer) clearTimeout(clearTimer);
+    clearTimer = setTimeout(clear, 90);
   };
   const follow = (button) => {
     if (!canHover() || !button) return;
+    if (clearTimer) { clearTimeout(clearTimer); clearTimer = null; }
     plate.style.setProperty("--nav-hover-x", `${button.offsetLeft}px`);
     plate.style.setProperty("--nav-hover-y", `${button.offsetTop}px`);
     plate.style.inlineSize = `${button.offsetWidth}px`;
     plate.style.blockSize = `${button.offsetHeight}px`;
     plate.classList.add("is-visible");
     nav.classList.add("nav-hovering");
+    paintNavHoverLabel(button);
   };
   nav.querySelectorAll("button.nav-tab, button.nav-quit").forEach((button) => {
-    button.addEventListener("pointerenter", () => follow(button));
-    button.addEventListener("focus", () => follow(button));
+    button.addEventListener("pointerenter", () => follow(button), { signal });
+    button.addEventListener("pointerleave", scheduleClear, { signal });
+    button.addEventListener("focus", () => follow(button), { signal });
   });
-  nav.addEventListener("pointerleave", clear);
+  nav.addEventListener("pointerleave", clear, { signal });
+  nav.addEventListener("mouseleave", clear, { signal });
+  nav.addEventListener("scroll", clear, { passive: true, signal });
+  /* The work area scrolls independently from the fixed rail. A plate is an
+     immediate pointer response, not a sticky decoration, so remove it when
+     that page scroll begins as well. */
+  const stage = $("stage");
+  if (stage) stage.addEventListener("scroll", clear, { passive: true, signal });
+  window.addEventListener("blur", clear, { signal });
   nav.addEventListener("focusout", (event) => {
     if (!nav.contains(event.relatedTarget)) clear();
-  });
+  }, { signal });
 }
 
 function renderNav() {
   const nav = $("nav");
+  hideNavHoverLabel();
   const tag = String(I18N.t("brand.tagline")).replace(/"/g, "&quot;");
   const ver = S.version || S.snap?.version || S._gateLic?.version || "1.0.0";
   /* The mark, on its own, centred.
@@ -5080,7 +5165,8 @@ function renderNav() {
   nav.innerHTML = `<div class="nav-hover" aria-hidden="true"></div><div class="nav-head"><div class="nav-logo"><img class="mark" src="icons/mark.png?v=desk46" alt="AURION" title="${tag}" /></div></div>` +
     NAV.map(([id, key, svg]) => {
       const label = I18N.t(key);
-      return `<button type="button" data-view="${id}" class="nav-tab ${S.view === id ? "on" : ""}" title="${label.replace(/"/g, "&quot;")}">${svg}<span>${label}</span></button>`;
+      return `<button type="button" data-view="${id}" data-nav-label="${esc(label)}" aria-label="${esc(label)}"
+        class="nav-tab ${S.view === id ? "on" : ""}">${svg}<span>${label}</span></button>`;
     }).join("") +
     `<div class="spacer"></div>
     <div class="nav-foot" id="nav-foot">
@@ -5088,7 +5174,8 @@ function renderNav() {
            the logo are the only things on this panel that are not a
            destination, and a left-aligned power button in a column of
            left-aligned destinations reads as a twelfth one. -->
-      <button type="button" class="nav-quit" id="nav-quit" title="${esc(I18N.t("quit.title"))}">${icon("power")}<span>${esc(I18N.t("quit.menu"))}</span></button>
+      <button type="button" class="nav-quit" id="nav-quit" data-nav-label="${esc(I18N.t("quit.menu"))}"
+        aria-label="${esc(I18N.t("quit.menu"))}">${icon("power")}<span>${esc(I18N.t("quit.menu"))}</span></button>
       <button type="button" class="nav-acc-btn" id="nav-acc-btn">${navAccountHtml()}</button>
       <div class="nav-brandline nav-brandline-stacked">
         <span class="nav-copy">© <span id="nav-year">${copyrightYear()}</span> Axiasoft</span>
