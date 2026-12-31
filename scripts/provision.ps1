@@ -383,7 +383,7 @@ function Invoke-PythonStep {
 #>
 function Test-EngineImports {
     param([string[]] $Python)
-    return (Invoke-PythonCaptured -Python $Python -Arguments @("-c", "import fastapi, numpy, sklearn, cryptography"))
+    return (Invoke-PythonCaptured -Python $Python -Arguments @("-c", "import fastapi, numpy, sklearn"))
 }
 
 function Test-Pip {
@@ -980,7 +980,7 @@ $python = Find-Python
 if ($SkipPython) {
     Say "skipping Python at your request"
 } elseif (Get-Bundled $RuntimeZipName) {
-    # The protected release path. This must come before trusting a system
+    # A bundled installation must use its own runtime before trusting a system
     # Python: setup can itself be started from a build checkout, and recording
     # that checkout's runtime would make this installation depend on a folder
     # outside its root. The shipped runtime is authoritative and self-contained.

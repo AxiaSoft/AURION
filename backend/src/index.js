@@ -29,7 +29,6 @@ const buildId = require("./build-id");
 const buildSeq_ = require("./build-seq");
 const buildStamp = require("./build-stamp");
 const pythonInfo = require("./python");
-const releaseSeal = require("./seal");
 
 ensureDirs();
 
@@ -217,9 +216,9 @@ const INLINE_SCRIPT_RE = /<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/gi;
 
 function inlineScriptHashes() {
   try {
-    // A protected MSI has no readable index.html. Read its encrypted sibling
-    // through the same in-memory release loader that serves it to WebView2.
-    const html = releaseSeal.readSealedOrPlain(path.join(WEB, "index.html")).toString("utf8");
+    // The desk page remains an ordinary shipped file. Keeping this read on
+    // disk makes the CSP hashes describe exactly the source express serves.
+    const html = fs.readFileSync(path.join(WEB, "index.html"), "utf8");
     const out = [];
     let m;
     while ((m = INLINE_SCRIPT_RE.exec(html)) !== null) {
@@ -1724,22 +1723,6 @@ app.use("/api", (req, res) => {
 
 app.use("/lang", express.static(LANG, { fallthrough: false }));
 
-// A protected release keeps every browser implementation file encrypted on
-// disk: JavaScript, HTML and CSS become `*.sealed`. The generic CommonJS boot
-// loader gives releaseSeal its key, and this route decrypts only the local
-// desk asset WebView2 is asking to execute or render. In a checkout no sealed
-// sibling exists, so it falls through to express.static and development keeps
-// serving ordinary source files.
-app.use((req, res, next) => releaseSeal.sendSealedWebAsset(req, res, next, WEB));
-
-// Ciphertext is not a public static asset. This also prevents an accidental
-// link, service-worker cache entry or future static middleware from exposing a
-// sealed blob as a downloadable release file.
-app.use((req, res, next) => {
-  if (/\.sealed$/i.test(req.path || "")) return res.status(404).end();
-  return next();
-});
-
 app.use(express.static(WEB, {
   extensions: ["html"],
   setHeaders(res, filePath) {
@@ -1750,8 +1733,7 @@ app.use(express.static(WEB, {
 }));
 app.get("*", (req, res, next) => {
   if (req.path.startsWith("/api") || req.path.startsWith("/ws")) return next();
-  if (releaseSeal.sendSealedWebFile(res, WEB, "index.html")) return;
-  res.status(500).type("text/plain").send("AURION desk page could not be loaded.");
+  res.sendFile(path.join(WEB, "index.html"));
 });
 
 /* The last word on a request that went wrong.

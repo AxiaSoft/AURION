@@ -27,64 +27,19 @@ from typing import Any
 EXPERTS: tuple[dict[str, Any], ...] = (
     {
         "id": "bridge",
-        "source": "AurionBridge.mq5",
-        "compiled": "AurionBridge.ex5",
+        "file": "AurionBridge.mq5",
         "role": "bridge",
         "required": True,
     },
     {
         "id": "chart_agent",
-        "source": "AurionChartAgent.mq5",
-        "compiled": "AurionChartAgent.ex5",
+        "file": "AurionChartAgent.mq5",
         "role": "agent",
         "required": False,
     },
 )
 
 _PROPERTY = re.compile(r'#property\s+version\s+"([0-9][0-9.]*)"')
-_MANIFEST = "manifest.json"
-
-
-def _release_manifest(root: Path) -> dict[str, dict[str, str]]:
-    """Metadata emitted beside compiled experts in a protected MSI.
-
-    MetaTrader's `.ex5` bytecode cannot carry the readable `#property`
-    declaration that the source build uses for its version check. The release
-    build therefore writes a tiny signed-by-the-MSI manifest from that source
-    before it leaves the build machine. A checkout has no manifest and keeps
-    the development `.mq5` behaviour unchanged.
-    """
-    import json
-
-    try:
-        parsed = json.loads((root / _MANIFEST).read_text(encoding="utf-8"))
-        rows = parsed.get("experts") if isinstance(parsed, dict) else None
-        if not isinstance(rows, list):
-            return {}
-        out: dict[str, dict[str, str]] = {}
-        for row in rows:
-            if not isinstance(row, dict):
-                continue
-            ident = str(row.get("id") or "")
-            file = Path(str(row.get("file") or "")).name
-            version = str(row.get("version") or "")
-            if ident and file.endswith(".ex5"):
-                out[ident] = {"file": file, "version": version}
-        return out
-    except (OSError, ValueError, TypeError):
-        return {}
-
-
-def _file_for(root: Path, spec: dict[str, Any], manifest: dict[str, dict[str, str]]) -> Path:
-    row = manifest.get(str(spec["id"]))
-    if row:
-        return root / row["file"]
-    return root / str(spec["source"])
-
-
-def _version_for(path: Path, spec: dict[str, Any], manifest: dict[str, dict[str, str]]) -> str:
-    row = manifest.get(str(spec["id"]))
-    return str(row.get("version") or "") if row else file_version(path)
 
 
 def ea_dir() -> Path:
@@ -142,25 +97,19 @@ def compare(running: str, shipped: str) -> str:
 _SHIPPED_CACHE: tuple[tuple[tuple[int, int], ...], list[dict[str, Any]]] | None = None
 
 
-def _ea_signature(root: Path, manifest: dict[str, dict[str, str]]) -> tuple[tuple[int, int], ...]:
-    """Size and modification time of each shipped expert and its manifest.
+def _ea_signature(root: Path) -> tuple[tuple[int, int], ...]:
+    """Size and modification time of each shipped expert.
 
-    Enough to notice an update replacing a file, and far cheaper than reading
-    one. The protected build's manifest is included too: it is where an `.ex5`
-    gets the version that a development `.mq5` reads from `#property`.
+    Enough to notice an update replacing a file, and far cheaper than
+    reading one: a stat, not ninety kilobytes.
     """
     out: list[tuple[int, int]] = []
     for spec in EXPERTS:
         try:
-            st = _file_for(root, spec, manifest).stat()
+            st = (root / str(spec["file"])).stat()
             out.append((int(st.st_size), int(st.st_mtime_ns)))
         except OSError:
             out.append((0, 0))
-    try:
-        st = (root / _MANIFEST).stat()
-        out.append((int(st.st_size), int(st.st_mtime_ns)))
-    except OSError:
-        out.append((0, 0))
     return tuple(out)
 
 
@@ -181,8 +130,7 @@ def shipped() -> list[dict[str, Any]]:
     """
     global _SHIPPED_CACHE
     root = ea_dir()
-    manifest = _release_manifest(root)
-    signature = _ea_signature(root, manifest)
+    signature = _ea_signature(root)
     cached = _SHIPPED_CACHE
     if cached is not None and cached[0] == signature:
         # Copied out: a caller that edits the reply must not edit the
@@ -190,14 +138,14 @@ def shipped() -> list[dict[str, Any]]:
         return [dict(item) for item in cached[1]]
     out: list[dict[str, Any]] = []
     for spec in EXPERTS:
-        path = _file_for(root, spec, manifest)
+        path = root / str(spec["file"])
         out.append(
             {
                 "id": spec["id"],
-                "file": path.name,
+                "file": spec["file"],
                 "role": spec["role"],
                 "required": bool(spec.get("required")),
-                "version": _version_for(path, spec, manifest),
+                "version": file_version(path),
                 "available": path.is_file(),
                 "bytes": path.stat().st_size if path.is_file() else 0,
             }
@@ -220,18 +168,14 @@ def source(expert_id: str) -> tuple[str, str]:
     Only the names in EXPERTS are ever served; the identifier comes from a
     browser and must not be able to name a path.
     """
-    root = ea_dir()
-    manifest = _release_manifest(root)
     for spec in EXPERTS:
         if spec["id"] != expert_id:
             continue
-        path = _file_for(root, spec, manifest)
-        # A protected release ships MetaEditor bytecode, never `.mq5` source.
-        # There is intentionally no endpoint that turns that back into source.
-        if path.suffix.lower() != ".mq5" or not path.is_file():
+        path = ea_dir() / str(spec["file"])
+        if not path.is_file():
             return "", ""
         try:
-            return path.name, path.read_text(encoding="utf-8")
+            return str(spec["file"]), path.read_text(encoding="utf-8")
         except OSError:
             return "", ""
     return "", ""

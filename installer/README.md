@@ -79,13 +79,6 @@ Useful switches:
 | `-Version 1.1.0` | build a version without editing `Version.props` (CI) |
 | `-CertThumbprint <hash>` | Authenticode-sign the finished MSI |
 | `-SkipNpm` | reuse the staged `node_modules` (local iteration only) |
-| `-UnprotectedDevelopmentBuild` | disable release source protection for a local diagnostic only — **never distribute that MSI** |
-
-A Release build protects AURION-owned source in the staged payload by default.
-It requires the completed vendor runtime and the two compiled MetaTrader
-artifacts (`engine\\ea\\AurionBridge.ex5` and `AurionChartAgent.ex5`). See
-[`docs/release-source-protection.md`](../docs/release-source-protection.md)
-for the exact process, update rule and the important client-side limits.
 
 Before a build — or from Linux/macOS/CI where WiX cannot run — lint the authoring:
 
@@ -98,13 +91,8 @@ python installer/tools/check-authoring.py
 ## What ends up inside
 
 **Installed:** the Python engine, the Node.js desk API and its production
-`node_modules`, the web desk, translations, helper scripts, factory
-configuration, and (optionally) the offline docs. In a normal **Release** MSI,
-AURION-owned Python, backend JavaScript and browser JavaScript are protected at
-rest rather than copied as raw source; the MetaTrader bridge is compiled `.ex5`
-bytecode rather than `.mq5` source. The development checkout is intentionally
-not transformed. See
-[`docs/release-source-protection.md`](../docs/release-source-protection.md).
+`node_modules`, the web desk, translations, helper scripts, the MetaTrader 5
+bridge sources, factory configuration, and (optionally) the offline docs.
 
 **Never installed:** `store/` (key server), `admin/` (update server + Telegram
 panel), `data/` (databases, logs, exports, `jwt.secret`, licence state) and

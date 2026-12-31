@@ -60,13 +60,12 @@ if exist "%AURION_ROOT%\runtime\python\python.exe" (
 )
 if defined AURION_PYCMD goto :NODE
 
-REM A sealed customer build must never fall back to an arbitrary interpreter:
-REM an old runtime.env can point at the build tree that happened to prepare an
-REM earlier MSI. The release carries runtime-python.zip; provision.ps1 puts it
-REM back under this root, and until it does callers receive a useful missing-
-REM runtime diagnosis rather than executing D:\AURION-BUILD\runtime\python.
-if exist "%AURION_ROOT%\protection.json" (
-  set "AURION_PYFROM=protected release (runtime missing)"
+REM A normal bundled installation must repair its own runtime, not quietly
+REM inherit a build-tree or machine interpreter while its private one is
+REM missing. A no-bundle development tree has no archive and may use the
+REM explicit fallbacks below.
+if exist "%AURION_ROOT%\vendor\runtime-python.zip" (
+  set "AURION_PYFROM=bundled runtime (missing)"
   goto :NODE
 )
 

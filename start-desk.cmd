@@ -42,14 +42,8 @@ echo   Node  %AURION_NODECMD%   (found via %AURION_NODEFROM%)
 echo   Desk  http://127.0.0.1:8080
 echo.
 
-REM Protected releases retain backend\src\index.js as ciphertext. Enter the
-REM generated boot loader there so it can install the in-memory decrypting
-REM module hook before it requires that file. A source checkout has no
-REM protection.json and keeps the direct developer entrypoint.
-set "DESKENTRY=src\index.js"
-if exist "%~dp0protection.json" set "DESKENTRY=boot.js"
 cd /d "%~dp0backend"
-%AURION_NODECMD% %DESKENTRY%
+%AURION_NODECMD% src\index.js
 exit /b %errorlevel%
 
 :NONODE

@@ -144,12 +144,8 @@ internal sealed class AppWindow : Form
         // the trader is already looking at is noise, and the Page Visibility
         // API does not fire for a minimised window - only for a hidden tab.
         Resize += (_, _) => ReportVisibility();
-        // Use the event's definite transition rather than asking the form a
-        // fraction of a message later: during Deactivate WinForms can still
-        // report its old focused child while the WebView compositor has
-        // already switched to its inactive state.
-        Activated += (_, _) => ReportVisibility(activeOverride: true);
-        Deactivate += (_, _) => ReportVisibility(activeOverride: false);
+        Activated += (_, _) => ReportVisibility();
+        Deactivate += (_, _) => ReportVisibility();
     }
 
     // ------------------------------------------------------------- shutdown
@@ -1419,22 +1415,14 @@ internal sealed class AppWindow : Form
 
     // ------------------------------------------------------------- web view
 
-    /// <summary>Tell the desk whether its window is visible and active right now.</summary>
-    private void ReportVisibility(bool? activeOverride = null)
+    /// <summary>Tell the desk whether its window is visible right now.</summary>
+    private void ReportVisibility()
     {
         var hidden = WindowState == FormWindowState.Minimized || !Visible;
-        // WebView2 can keep showing a stale or differently-composited
-        // backdrop-filter surface after the WinForms host loses activation.
-        // Report the host state explicitly: document.visibilityState only says
-        // whether a browser tab is hidden, not whether this desktop window is
-        // the active Windows window. The desk uses `active:false` to hold one
-        // coherent, denser glass material until activation returns.
-        var active = !hidden && (activeOverride ?? (Focused || ContainsFocus || Form.ActiveForm == this));
         try
         {
             _view.CoreWebView2?.PostWebMessageAsString(
-                "{\"type\":\"visibility\",\"hidden\":" + (hidden ? "true" : "false")
-                + ",\"active\":" + (active ? "true" : "false") + "}");
+                "{\"type\":\"visibility\",\"hidden\":" + (hidden ? "true" : "false") + "}");
         }
         catch
         {

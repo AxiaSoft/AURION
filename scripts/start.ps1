@@ -138,12 +138,7 @@ $engineLog = Join-Path $Root "data\logs\engine.log"
 $deskLog = Join-Path $Root "data\logs\desk.log"
 & cscript //nologo $vbs $Root $engineLog "`"$Py`"" "engine\main.py" "--host" "127.0.0.1" "--port" "18765"
 Start-Sleep -Seconds 3
-# The customer MSI encrypts backend\src\*.js and places protection.json at
-# the application root. Node must enter the generic boot loader first in that
-# layout; a development checkout has no marker and keeps the direct source
-# entrypoint for normal contributor workflows.
-$deskEntry = if (Test-Path -LiteralPath (Join-Path $Root "protection.json")) { "boot.js" } else { "src\index.js" }
-& cscript //nologo $vbs (Join-Path $Root "backend") $deskLog "node" $deskEntry
+& cscript //nologo $vbs (Join-Path $Root "backend") $deskLog "node" "src\index.js"
 Start-Sleep -Seconds 2
 
 try {

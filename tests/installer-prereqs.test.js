@@ -219,9 +219,8 @@ check("the interpreters are recorded by absolute path for the launcher",
 check("start-aurion.cmd actually refreshes PATH - :REFRESHPATH was dead code",
   /^call :REFRESHPATH/m.test(startCmd) && /^call :LOADRUNTIME/m.test(startCmd));
 check("the desk is launched through the Node that was found, not a bare name",
-  /desk\.log" %NODECMD% %DESKENTRY%/.test(startCmd) &&
-  /set "DESKENTRY=src\\index\.js"/.test(startCmd) &&
-  /if exist "protection\.json" set "DESKENTRY=boot\.js"/.test(startCmd));
+  /desk\.log" %NODECMD% src\\index\.js/.test(startCmd) &&
+  !/boot\.js|protection\.json/.test(startCmd));
 
 // A `pause` in a window the app deliberately hides is not a prompt, it is a
 // process that never returns - which is exactly what produced the timeout.
@@ -776,16 +775,6 @@ check("every consumer looks for AURION's own interpreter first",
   /PrivatePython\(installDir\)/.test(prereqCs) &&
   startCmd.includes("runtime\\python\\python.exe") &&
   provisionPs1.includes('runtime\\python\\python.exe'));
-check("a protected installation never retains or launches a build-tree Python",
-  /var py = PrivatePython\(installDir\)/.test(prereqCs) &&
-  /if \(Bundled\(installDir, RuntimePythonZipName\)\.Length > 0\) return "";/.test(prereqCs) &&
-  /if exist "protection\.json" goto :eof/.test(startCmd) &&
-  /if exist "%AURION_ROOT%\\protection\.json"/.test(findRuntimeCmd) &&
-  /const PROTECTED_RELEASE = fs\.existsSync\(path\.join\(ROOT, "protection\.json"\)\);/.test(pythonResolver) &&
-  /isPrivateRuntime\(m\[1\]\)/.test(pythonResolver) &&
-  provisionPs1.indexOf("elseif (Get-Bundled $RuntimeZipName)") < provisionPs1.indexOf("elseif ($python)") &&
-  /\$privatePython = Join-Path \$InstallFolder "runtime\\python\\python\.exe"/.test(provisionPs1),
-  "runtime.env records only the installation-owned runtime; protected launchers provision it instead of using D:\\AURION-BUILD");
 check("a quoted interpreter path survives being split into exe and args",
   /command\.StartsWith\('"'\)/.test(prereqCs));
 check("and the uninstall takes the private Python with it",
@@ -1030,7 +1019,7 @@ check("and refuses the Microsoft Store alias, like everything else",
   /\$recorded -notlike/.test(fixNumpy));
 
 check("and proves the result instead of claiming it",
-  /import fastapi, numpy, sklearn, cryptography, pandas, scipy, uvicorn/.test(fixNumpy) &&
+  /import fastapi, numpy, sklearn, pandas, scipy, uvicorn/.test(fixNumpy) &&
   /exit 1/.test(fixNumpy));
 
 // ------------------------------------------------- a bundle that is actually whole

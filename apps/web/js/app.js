@@ -3233,6 +3233,10 @@ function saveNotifyPrefs(patch) {
 const SOUND_DIR = "assets/sounds/";
 /** sound name -> { url, bytes, buffer } for whatever is in the source. */
 const SOUND_FILES = new Map();
+/* One fetch pass for the page lifetime. A notification raised while that pass
+   is still running waits for its shipped Ogg rather than substituting a tone
+   merely because the desk painted faster than six local file reads. */
+let SOUND_FILES_LOADING = null;
 
 /** The shared AudioContext, created on demand. */
 function audioCtx() {
@@ -3266,8 +3270,9 @@ const SOUND_FILE_NAMES = SOUND_NAMES.filter((n) => n !== "none");
  * decode happens on first play - so six absent files cost six 404s at
  * boot and nothing else.
  */
-async function loadSoundFiles() {
-  await Promise.all(SOUND_FILE_NAMES.map(async (name) => {
+function loadSoundFiles() {
+  if (SOUND_FILES_LOADING) return SOUND_FILES_LOADING;
+  SOUND_FILES_LOADING = Promise.all(SOUND_FILE_NAMES.map(async (name) => {
     const url = soundFileUrl(name);
     try {
       const res = await fetch(url, { cache: "force-cache" });
@@ -3279,6 +3284,7 @@ async function loadSoundFiles() {
       SOUND_FILES.set(name, { url, bytes, buffer: null });
     } catch { /* no file for this sound in this tree */ }
   }));
+  return SOUND_FILES_LOADING;
 }
 
 async function soundFileBuffer(name) {
@@ -3304,24 +3310,21 @@ async function soundFileBuffer(name) {
 function playSoundFile(name, level) {
   soundFileBuffer(name).then((buf) => {
     const ctx = audioCtx();
-    if (!buf || !ctx) return;
+    // A damaged or unsupported file is the exceptional fallback case. The
+    // file is removed by soundFileBuffer, so later notifications do not keep
+    // spending time attempting the same failed decode.
+    if (!buf || !ctx) { playSynthSound(name, level); return; }
     const src = ctx.createBufferSource();
     const gain = ctx.createGain();
     src.buffer = buf;
     gain.gain.value = Math.max(0.0001, level);
     src.connect(gain).connect(ctx.destination);
     src.start();
-  }).catch(() => { /* a sound is not worth an exception */ });
+  }).catch(() => { playSynthSound(name, level); });
 }
 
-/** Play one named tone. Never throws: a sound is not worth an exception. */
-function playSound(name, volume, slot) {
-  const level = volume === undefined ? notifyPrefs().volume : Number(volume) || 0;
-  if (level <= 0) return;
-  // A sound backed by a real file in the source plays that file. The
-  // synthesized tone of the same name is the fallback for a tree where
-  // the file has not been added.
-  if (name !== "none" && SOUND_FILES.has(name)) { playSoundFile(name, level); return; }
+/** The emergency tone for a missing or unplayable shipped file. */
+function playSynthSound(name, level) {
   const spec = SOUNDS[name];
   if (!spec) return;
   try {
@@ -3346,6 +3349,25 @@ function playSound(name, volume, slot) {
   } catch (e) {
     /* no audio device, or a context the browser will not give us */
   }
+}
+
+/** Play a shipped Ogg; oscillator tones are only the missing-file fallback. */
+function playSound(name, volume, slot) {
+  const level = volume === undefined ? notifyPrefs().volume : Number(volume) || 0;
+  if (level <= 0 || name === "none") return;
+  if (SOUND_FILES.has(name)) { playSoundFile(name, level); return; }
+  if (SOUND_FILES_LOADING) {
+    // Create/resume the context in the original event turn, then wait for the
+    // local asset list. This keeps an early preview inside browser autoplay
+    // rules without turning it into a synthesized beep.
+    audioCtx();
+    SOUND_FILES_LOADING.then(() => {
+      if (SOUND_FILES.has(name)) playSoundFile(name, level);
+      else playSynthSound(name, level);
+    }).catch(() => { playSynthSound(name, level); });
+    return;
+  }
+  playSynthSound(name, level);
 }
 
 /* ------------------------------------------------------------- trade news */
@@ -3679,21 +3701,7 @@ function bindHostBridge() {
         try { msg = JSON.parse(msg); } catch (err) { return; }
       }
       if (!msg || typeof msg !== "object") return;
-      if (msg.type === "visibility") {
-        window.__aurionWindowHidden = Boolean(msg.hidden);
-        // `document.visibilityState` does not change when the native AURION
-        // window merely loses focus. WebView2 can then compose each
-        // backdrop-filter surface from a stale layer, which makes one Liquid
-        // Glass desk look like several unrelated transparent panes. The host
-        // reports the real Windows activation state, and CSS gives the whole
-        // desk one denser material only while that state lasts.
-        if (typeof msg.active === "boolean"
-            && document.documentElement
-            && document.documentElement.classList
-            && typeof document.documentElement.classList.toggle === "function") {
-          document.documentElement.classList.toggle("window-inactive", !msg.active);
-        }
-      }
+      if (msg.type === "visibility") window.__aurionWindowHidden = Boolean(msg.hidden);
       if (msg.type === "open-signal") openSignalChart(msg.symbol, msg.timeframe, msg.time || msg.side ? msg : null);
       /* The window is closing AURION - the X, Alt+F4, the tray, or
          Windows itself ending the session. Say so here, on the desk,
@@ -25799,7 +25807,6 @@ async function checkForUpdate() {
  */
 function updateErrorText(res) {
   if (!res || res.ok) return "";
-  if (res.error === "protected_build_requires_msi") return I18N.t("upd.protected_build");
   if (res.error !== "github_rate_limited") return res.error || I18N.t("upd.error");
   let text = I18N.t("upd.rate_limited");
   if (res.reset_at) {
@@ -25864,10 +25871,6 @@ const UPDATE_BLOCKED_ERRORS = new Set([
   "update_not_found",
   "repair_needs_github",
   "repair_no_files",
-  // A protected MSI must not accept the legacy Git raw-source updater.
-  // The sentence tells the trader the actual supported path: the next
-  // signed installer, not a retry that can never produce sealed files.
-  "protected_build_requires_msi",
 ]);
 
 function updateFailureKind(res) {
@@ -27462,10 +27465,10 @@ async function boot() {
     catch (err) { /* never break the desk over the lock screen */ }
   });
 
-  /* Find out which notification sounds this build ships. Deliberately not
-     awaited: a slow fetch must not hold up the desk, and until it resolves
-     the slots fall back to their built-in tones. */
-  loadSoundFiles().catch(() => { /* built-in tones are the fallback */ });
+  /* Find out which notification sounds this build ships. This does not hold
+     up the desk; a notification that arrives during the local fetch waits for
+     its Ogg, while a genuinely absent or unplayable file uses its tone. */
+  loadSoundFiles().catch(() => { /* playSound handles the fallback */ });
 
   // A canvas does not reflow. Redraw the equity curve when the box it lives
   // in changes size, or a phone rotation leaves it stretched.

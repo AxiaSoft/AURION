@@ -635,16 +635,7 @@ async def strategy_template() -> dict[str, Any]:
     from ..config import ROOT
 
     path = ROOT / "engine" / "strategies" / "template.py"
-    if path.is_file():
-        # Development trees intentionally keep the reviewed template editable.
-        text = path.read_text(encoding="utf-8")
-    else:
-        # A protected MSI does not leave vendor examples/templates as raw Python
-        # in its install tree. The generic importer holds this resource sealed
-        # until a trader explicitly asks for a copy to start their own strategy.
-        from aurion_seal import read_resource
-        text = read_resource("resources/strategies/template.py.fernet")
-    return {"ok": True, "data": text, "filename": "template.py"}
+    return {"ok": True, "data": path.read_text(encoding="utf-8"), "filename": "template.py"}
 
 
 # ---------------------------------------------------------------- indicators
