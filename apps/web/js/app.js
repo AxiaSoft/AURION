@@ -8464,11 +8464,11 @@ function strategyUploadCard() {
 /* ===========================================================================
    Strategies AND indicators: one page, two tabs.
    ===========================================================================
-   Asked for: "we can write a custom strategy from the template AURION
-   gives us - add a tab to that page for indicators too, with a template,
-   the language and the file extension stated, and the default indicators
-   listed with a short description. A custom indicator is premium, like a
-   custom strategy."
+   The indicator side uses the same template-and-upload path as strategies:
+   one card to download a starter, drop a Python file, optionally inspect its
+   source, and upload it. The desk-computed indicators remain listed below
+   with their short descriptions. A custom indicator is premium, like a
+   custom strategy.
 
    So the page is tabbed rather than doubled. The two things are written
    the same way, by the same person, in the same language, and splitting
@@ -8497,10 +8497,14 @@ function setStTab(id) {
 
 function stTabsHtml() {
   const now = stTab();
-  const tab = (id) => `<button type="button" role="tab" data-st-tab="${id}"
-      aria-selected="${id === now}" class="${id === now ? "on" : ""}">${esc(I18N.t("strategies.tab_" + id))}</button>`;
-  return `<div class="pc-seg st-seg" id="st-tabs" role="tablist"
-      aria-label="${esc(I18N.t("strategies.page_title"))}">${ST_TABS.map(tab).join("")}</div>`;
+  const tab = (id) => `<button type="button" role="tab" id="st-tab-${id}" data-st-tab="${id}"
+      aria-selected="${id === now}" aria-controls="st-panel-${id}"
+      class="${id === now ? "on" : ""}">${esc(I18N.t("strategies.tab_" + id))}</button>`;
+  /* The switch is its own centred landmark, not a short utility strip
+     stranded at the reading edge.  The selected side gets the motion; no
+     separate state class or timer is needed when a tab repaints. */
+  return `<div class="st-tabs-wrap"><div class="pc-seg st-seg" id="st-tabs" role="tablist"
+      aria-label="${esc(I18N.t("strategies.page_title"))}">${ST_TABS.map(tab).join("")}</div></div>`;
 }
 
 /* ------------------------------------------------------------ indicators */
@@ -8551,25 +8555,11 @@ function builtinIndicatorsHtml() {
     </div>`).join("");
 }
 
-/** How a custom indicator is written: the language, the extension, the shape. */
-function indicatorSpecCard() {
-  return `<div class="card ind-spec">
-      <div class="st-up-hero">
-        <div>
-          <h3>${esc(I18N.t("strategies.ind_write_title"))}</h3>
-          <p class="sub">${esc(I18N.t("strategies.ind_write_hint"))}</p>
-        </div>
-        <a class="btn tiny ghost" id="ind-tpl" href="#">${esc(I18N.t("strategies.ind_template"))}</a>
-      </div>
-      <div class="kv ind-kv">
-        <span>${esc(I18N.t("strategies.ind_language"))}</span><b class="mono">Python 3.11+</b>
-        <span>${esc(I18N.t("strategies.ind_extension"))}</span><b class="mono">.py</b>
-        <span>${esc(I18N.t("strategies.ind_folder"))}</span><b class="mono">engine/indicators/</b>
-        <span>${esc(I18N.t("strategies.ind_entry"))}</span><b class="mono">calc(candles, params)</b>
-      </div>
-      <p class="sub">${esc(I18N.t("strategies.ind_contract"))}</p>
-    </div>`;
-}
+/* The upload card deliberately starts where the strategy uploader does:
+ * template, drop target, file name and an optional source editor.  The old
+ * separate technical card began with “Write your own indicator”; it made a
+ * simple upload look like a programming lesson and duplicated the template
+ * action away from the file controls. */
 
 /** Upload a custom indicator - premium, on the same terms as a strategy. */
 function indicatorUploadCard() {
@@ -8580,6 +8570,7 @@ function indicatorUploadCard() {
           <h3>${esc(I18N.t("strategies.ind_upload"))}</h3>
           <p class="sub">${esc(I18N.t("strategies.ind_file_hint"))}</p>
         </div>
+        <a class="btn tiny ghost" id="ind-tpl" href="#">${esc(I18N.t("strategies.ind_template"))}</a>
       </div>
       <label class="st-drop" id="ind-drop" for="ind-file-pick" tabindex="0" role="button"
              aria-label="${esc(I18N.t("strategies.ind_drop"))}">
@@ -8591,9 +8582,16 @@ function indicatorUploadCard() {
       </label>
       <input class="ctrl" id="ind-file" placeholder="my_indicator.py"
              aria-label="${esc(I18N.t("strategies.file_name"))}" />
-      <textarea id="ind-src" class="ctrl st-src" placeholder="# Python indicator"
-                spellcheck="false" wrap="off"
-                aria-label="${esc(I18N.t("strategies.source"))}"></textarea>
+      <div class="st-code">
+        <button type="button" class="btn tiny ghost" id="ind-code-btn"
+                aria-expanded="false" aria-controls="ind-code-wrap">${esc(I18N.t("strategies.view_code"))}</button>
+        <span class="sub st-code-note" id="ind-code-note"></span>
+      </div>
+      <div id="ind-code-wrap" hidden>
+        <textarea id="ind-src" class="ctrl st-src" placeholder="# Python indicator"
+                  spellcheck="false" wrap="off"
+                  aria-label="${esc(I18N.t("strategies.source"))}"></textarea>
+      </div>
       <div class="row" style="margin-top:10px;align-items:center;gap:8px">
         <button class="btn" id="ind-up" type="button">${esc(I18N.t("strategies.ind_upload"))}</button>
       </div>
@@ -8621,8 +8619,7 @@ function customIndicatorsHtml() {
 }
 
 function indicatorsPanelHtml() {
-  return `${indicatorSpecCard()}
-    ${indicatorUploadCard()}
+  return `${indicatorUploadCard()}
     <section class="card">
       <h3>${esc(I18N.t("strategies.ind_mine"))}</h3>
       <p class="sub">${esc(I18N.t("strategies.ind_mine_hint"))}</p>
@@ -8661,6 +8658,31 @@ function bindIndicatorRows() {
   });
 }
 
+function indicatorCodeIsOpen() {
+  const wrap = $("ind-code-wrap");
+  return Boolean(wrap && !wrap.hidden);
+}
+
+function paintIndicatorCodeNote() {
+  const note = $("ind-code-note");
+  const src = $("ind-src");
+  if (!note) return;
+  const n = String((src && src.value) || "").length;
+  note.textContent = n ? I18N.t("strategies.code_chars", { n: String(n) }) : "";
+}
+
+function setIndicatorCodeOpen(open) {
+  const wrap = $("ind-code-wrap");
+  const btn = $("ind-code-btn");
+  if (!wrap || !btn) return;
+  const want = Boolean(open);
+  wrap.hidden = !want;
+  btn.setAttribute("aria-expanded", want ? "true" : "false");
+  btn.textContent = I18N.t(want ? "strategies.hide_code" : "strategies.view_code");
+  paintIndicatorCodeNote();
+  if (want) $("ind-src")?.focus();
+}
+
 function bindIndicators() {
   const tpl = $("ind-tpl");
   if (tpl && !tpl._bound) {
@@ -8669,15 +8691,24 @@ function bindIndicators() {
       e.preventDefault();
       const r = await API.get("/api/indicators/template");
       if (!r || !r.ok) { toast(errText(r)); return; }
-      /* Into the editor AND onto the disk. The trader who wants to read
-         it reads it here; the one who wants to write it wants the file. */
+      /* Template download and source opening follow the strategy path: the
+         file lands in Downloads and the same source is immediately ready to
+         inspect or change in the optional editor. */
       if ($("ind-src")) $("ind-src").value = r.data;
-      const blob = new Blob([r.data], { type: "text/x-python" });
-      const a = document.createElement("a");
-      a.href = URL.createObjectURL(blob);
-      a.download = "aurion_indicator_template.py";
-      a.click();
+      setIndicatorCodeOpen(true);
+      const saved = API.saveBlob(new Blob([r.data], { type: "text/x-python" }), "aurion_indicator_template.py");
+      if (!saved || !saved.ok) toast(errText(saved));
     };
+  }
+  const code = $("ind-code-btn");
+  if (code && !code._bound) {
+    code._bound = true;
+    code.onclick = () => setIndicatorCodeOpen(!indicatorCodeIsOpen());
+  }
+  const src = $("ind-src");
+  if (src && !src._bound) {
+    src._bound = true;
+    src.addEventListener("input", paintIndicatorCodeNote);
   }
   const pick = $("ind-file-pick");
   if (pick && !pick._bound) {
@@ -8688,10 +8719,10 @@ function bindIndicators() {
   if (drop && !drop._bound) {
     drop._bound = true;
     ["dragenter", "dragover"].forEach((ev) => drop.addEventListener(ev, (e) => {
-      e.preventDefault(); drop.classList.add("is-over");
+      e.preventDefault(); drop.classList.add("over");
     }));
     ["dragleave", "drop"].forEach((ev) => drop.addEventListener(ev, (e) => {
-      e.preventDefault(); drop.classList.remove("is-over");
+      e.preventDefault(); drop.classList.remove("over");
     }));
     drop.addEventListener("drop", (e) => {
       const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
@@ -8706,14 +8737,27 @@ function bindIndicators() {
   bindIndicatorRows();
 }
 
-function takeIndicatorFile(file) {
+async function takeIndicatorFile(file) {
   if (!file) return;
+  if (!/\.py$/i.test(String(file.name || ""))) {
+    toast(I18N.t("strategies.bad_type"));
+    return;
+  }
+  let source = "";
+  try { source = await file.text(); }
+  catch { try { source = await new Response(file).text(); } catch { source = ""; } }
+  if (!source) {
+    toast(I18N.t("strategies.bad_read"));
+    return;
+  }
+  const drop = $("ind-drop");
+  if (drop) drop.classList.add("has-file");
   const name = $("ind-drop-name");
-  if (name) name.textContent = file.name;
+  if (name) name.textContent = `${file.name} · ${(Number(file.size) / 1024).toFixed(1)} KB`;
   if ($("ind-file")) $("ind-file").value = file.name;
-  const reader = new FileReader();
-  reader.onload = () => { if ($("ind-src")) $("ind-src").value = String(reader.result || ""); };
-  reader.readAsText(file);
+  if ($("ind-src")) $("ind-src").value = source;
+  setIndicatorCodeOpen(true);
+  toast(I18N.t("strategies.file_ready", { name: file.name }));
 }
 
 async function uploadIndicator() {
@@ -12423,9 +12467,11 @@ const views = {
     const tab = stTab();
     return `<div class="cmd">
       ${stTabsHtml()}
-      ${tab === "indicators" ? indicatorsPanelHtml() : `
-      <div class="grid g-2" id="st-live-grid">${strategyLiveCards()}</div>
-      ${strategyUploadCard()}`}
+      <section class="st-tab-panel" id="st-panel-${tab}" role="tabpanel" aria-labelledby="st-tab-${tab}">
+        ${tab === "indicators" ? indicatorsPanelHtml() : `
+        <div class="grid g-2" id="st-live-grid">${strategyLiveCards()}</div>
+        ${strategyUploadCard()}`}
+      </section>
     </div>`;
   },
   execution() {

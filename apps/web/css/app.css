@@ -8438,7 +8438,49 @@ body.ea-offline .chc-state.is-on .chc-dot{animation:none}
    The tab strip reuses .pc-seg (the P/L modes) rather than inventing a
    second segmented control: two of them on one desk that looked almost
    the same would be the thing a trader has to learn twice. */
-.st-seg{ margin:0 0 14px; width:fit-content; max-width:100% }
+/* The switch is deliberately centred: Strategies and Indicators are equal
+   workspaces, not a page filter. Its active side carries the motion, so the
+   state is visible before the content below has finished entering. */
+.st-tabs-wrap{display:flex;justify-content:center;align-items:center;margin:2px 0 18px;padding:2px 0}
+.st-seg{
+  position:relative;isolation:isolate;display:flex;flex-wrap:nowrap;
+  inline-size:min(100%,440px);margin:0;padding:5px;border-radius:18px;overflow:hidden;
+  border-color:rgb(var(--accent-rgb) / .24);
+  background:linear-gradient(135deg,rgb(var(--accent-rgb) / .11),rgb(var(--wash) / .05));
+  box-shadow:0 10px 28px rgb(0 0 0 / .12),inset 0 1px rgb(255 255 255 / .07);
+}
+.st-seg::before{content:"";position:absolute;inset:-100% 35% auto -55%;z-index:-1;block-size:260%;
+  background:radial-gradient(circle,rgb(var(--accent-rgb) / .22),transparent 64%);
+  animation:stTabAmbient 6s ease-in-out infinite alternate}
+.st-seg button{
+  position:relative;z-index:1;flex:1 1 0;min-inline-size:0;height:40px;padding:0 15px;border-radius:13px;
+  font-size:13px;font-weight:600;opacity:.76;transition:transform .22s var(--ease-out),background .22s ease,
+    color .22s ease,box-shadow .22s ease,opacity .22s ease;
+}
+.st-seg button:hover{opacity:1;transform:translateY(-1px);background:rgb(var(--wash) / .08)}
+.st-seg button.on{
+  color:var(--ink);opacity:1;background:linear-gradient(135deg,rgb(var(--accent-rgb) / .32),rgb(var(--accent-rgb) / .14));
+  box-shadow:0 6px 16px rgb(var(--accent-rgb) / .16),inset 0 1px rgb(255 255 255 / .16);
+  animation:stTabSelect .38s var(--ease-out) both;
+}
+.st-seg button.on::after{content:"";position:absolute;inset-inline:28%;inset-block-end:5px;height:2px;border-radius:99px;
+  background:var(--accent-readable,var(--accent));box-shadow:0 0 10px rgb(var(--accent-rgb) / .9);
+  animation:stTabGlow 2.4s ease-in-out infinite}
+.st-seg button:focus-visible{outline-offset:2px}
+.st-tab-panel{animation:stPanelIn .32s var(--ease-out) both}
+@keyframes stTabAmbient{from{transform:translate3d(-7%,0,0) scale(.92)}to{transform:translate3d(20%,5%,0) scale(1.08)}}
+@keyframes stTabSelect{from{opacity:.4;transform:translateY(4px) scale(.96)}to{opacity:1;transform:translateY(0) scale(1)}}
+@keyframes stTabGlow{0%,100%{opacity:.58;transform:scaleX(.78)}50%{opacity:1;transform:scaleX(1)}}
+@keyframes stPanelIn{from{opacity:.35;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
+@media (max-width:560px){
+  .st-tabs-wrap{margin-block-end:14px}
+  .st-seg{inline-size:100%}
+  .st-seg button{min-block-size:44px;height:44px;font-size:13px}
+}
+@media (prefers-reduced-motion:reduce){
+  .st-seg::before,.st-seg button.on,.st-seg button.on::after,.st-tab-panel{animation:none}
+  .st-seg button{transition:none}
+}
 .ind-spec .ind-kv{ margin-block:10px }
 /* Label / value pairs, with the value monospaced because every one of
    them is something the trader types verbatim: a path, an extension, a
