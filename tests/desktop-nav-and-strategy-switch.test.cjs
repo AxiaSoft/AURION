@@ -88,7 +88,16 @@ check("a collapsed desktop rail keeps destination icons available while labels g
       !/\.nav-hover-label\{[\s\S]*?position:fixed/.test(css)) {
     throw new Error("icon-only destinations have no unclipped label tooltip");
   }
-  return "72px rail, 48px destination targets, unclipped label tooltip";
+  if (!/tip\.setAttribute\("dir", rtl \? "rtl" : "ltr"\)/.test(app) ||
+      !/tip\.style\.setProperty\("--nav-tooltip-arrow-x"/.test(app) ||
+      !/\.nav-hover-label::after\{[\s\S]*?border:1px solid var\(--nav-tooltip-edge/.test(css)) {
+    throw new Error("the RTL label or its fully bordered pointer is missing");
+  }
+  const account = app.slice(app.indexOf("function navAccountHtml()"), app.indexOf("function syncThemeLicense()"));
+  if (/title=/.test(account)) {
+    throw new Error("the plan chip still opens an uncontrolled native tooltip");
+  }
+  return "72px rail, 48px destination targets, RTL-safe label with a bordered pointer";
 });
 
 check("one dark neutral rail plate follows the pointer vertically without blinking in row gaps", () => {
@@ -101,9 +110,11 @@ check("one dark neutral rail plate follows the pointer vertically without blinki
   }
   if (!/button\.addEventListener\("pointerleave", scheduleClear/.test(app) ||
       !/stage\.addEventListener\("scroll", clear/.test(app) ||
+      !/document\.addEventListener\("scroll", clear, \{ capture: true/.test(app) ||
+      !/window\.addEventListener\("resize", clear/.test(app) ||
       !/window\.addEventListener\("blur", clear/.test(app) ||
       !/nav\._navHoverAbort\.abort\(\)/.test(app)) {
-    throw new Error("an old hover can survive a pointer exit, page scroll, focus loss, or rail rerender");
+    throw new Error("an old hover can survive a pointer exit, page scroll, focus loss, resize, or rail rerender");
   }
   if (!/\.nav > \.nav-hover[\s\S]*?background:linear-gradient\(135deg,rgb\(var\(--s1\) \/ \.94\),rgb\(var\(--s3\) \/ \.88\)\)[\s\S]*?backdrop-filter:blur\(12px\)[\s\S]*?transition:transform \.24s/.test(rail)) {
     throw new Error("the neutral dark hover plate has no smooth transform transition");
@@ -182,7 +193,7 @@ check("the Strategies and Indicators switch uses a coloured plate that travels l
 });
 
 check("the changed Desk assets have fresh cache addresses", () => {
-  for (const token of ["css/app.css?v=desk306", "css/themes.css?v=desk210", "js/app.js?v=desk362"]) {
+  for (const token of ["css/app.css?v=desk307", "css/themes.css?v=desk210", "js/app.js?v=desk363"]) {
     if (!index.includes(token)) throw new Error("missing " + token);
   }
   return "three changed assets";
