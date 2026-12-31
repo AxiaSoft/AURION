@@ -51,6 +51,7 @@
     "test:stsyms": "node tests/strategy-symbols.test.js",
     "test:posphone": "node tests/positions-phone.test.js",
     "test:touch": "node tests/touch-targets.test.js",
+    "test:uipolish": "node tests/aurion-ui-polish.test.cjs",
     "test:deskfixes": "node tests/chart-desk-fixes.test.js",
     "test:hdrspacing": "node tests/header-spacing.test.js",
     "test:chartmobile": "node tests/chart-mobile-layout.test.js",

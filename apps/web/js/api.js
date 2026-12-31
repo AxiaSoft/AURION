@@ -71,13 +71,52 @@ const API = {
   get(path) { return this.req("GET", path); },
   post(path, body) { return this.req("POST", path, body); },
   /**
+   * Hand an in-memory artifact to the browser's download shelf.
+   *
+   * Every file the desk creates uses this one, boring route: an attached
+   * anchor (Firefox ignores a detached one), a short-lived object URL, and a
+   * delayed revoke.  The delay matters: WebView2 and a few browser engines
+   * may still be reading the Blob just after click() returns.  Keeping the
+   * lifecycle here means Expert source and the two PDF reports cannot drift
+   * into subtly different download behaviour.
+   */
+  saveBlob(blob, filename, opts) {
+    const size = Number(blob && blob.size);
+    if (!blob || !Number.isFinite(size) || size <= 0) return { ok: false, error: "empty_file" };
+    if (!globalThis.URL || typeof URL.createObjectURL !== "function") return { ok: false, error: "download_unavailable" };
+    const wait = Math.max(5000, Number(opts && opts.revokeAfter) || 20000);
+    let url = "";
+    let a = null;
+    try {
+      url = URL.createObjectURL(blob);
+      a = document.createElement("a");
+      a.href = url;
+      a.download = filename || "download";
+      a.rel = "noopener";
+      a.style.display = "none";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      a = null;
+      setTimeout(() => URL.revokeObjectURL(url), wait);
+      return { ok: true, size, file: filename || "download" };
+    } catch (err) {
+      if (a) a.remove();
+      if (url) {
+        /* No click was successfully handed off, so revoking immediately is
+           safe and does not leave a failed object URL behind. */
+        try { URL.revokeObjectURL(url); } catch {}
+      }
+      return { ok: false, error: (err && err.message) || "download_failed" };
+    }
+  },
+  /**
    * Binary download.
    *
    * A plain <a href> navigation cannot carry the Authorization header, and the
    * desk deliberately never puts the token in a query string (it would leak
    * into the server log).  So the bytes are fetched with the header and handed
-   * to a short-lived object URL.  The element is attached to the DOM first —
-   * Firefox ignores click() on a detached anchor.
+   * to the shared short-lived-object-URL path above.
    */
   async download(path, filename) {
     let res;
@@ -97,17 +136,7 @@ const API = {
       return { ok: false, error: msg || ("http_" + res.status) };
     }
     const blob = await res.blob();
-    if (!blob.size) return { ok: false, error: "empty_file" };
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = filename || "download";
-    a.rel = "noopener";
-    a.style.display = "none";
-    document.body.appendChild(a);
-    a.click();
-    setTimeout(() => { URL.revokeObjectURL(url); a.remove(); }, 5000);
-    return { ok: true, size: blob.size };
+    return this.saveBlob(blob, filename);
   },
   setToken(token) {
     this._memToken = token || "";

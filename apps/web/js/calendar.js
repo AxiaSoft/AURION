@@ -429,10 +429,10 @@ const Calendar = {
         <div class="cal-top-r">
           <div class="cal-nav">
             <button type="button" class="cal-arrow" id="cal-prev"
-              aria-label="${esc(t("calendar.prev"))}">${this._chevron("start")}</button>
+              aria-label="${esc(t("calendar.prev"))}" data-aurion-tooltip="${esc(t("calendar.prev"))}">${this._chevron("start")}</button>
             <button type="button" class="cal-now" id="cal-today">${esc(t("calendar.today"))}</button>
             <button type="button" class="cal-arrow" id="cal-next"
-              aria-label="${esc(t("calendar.next"))}">${this._chevron("end")}</button>
+              aria-label="${esc(t("calendar.next"))}" data-aurion-tooltip="${esc(t("calendar.next"))}">${this._chevron("end")}</button>
           </div>
           <div class="cal-segs">
             <div class="cal-seg" id="cal-sys" role="tablist" aria-label="${esc(t("calendar.title"))}">
@@ -475,10 +475,10 @@ const Calendar = {
     </div>`;
   },
 
-  /* Drawn rather than typed: the arrows were the characters U+2039 and
-     U+203A, which point the wrong way in a right-to-left layout and are
-     missing from several of the fonts the theme engine can select. An
-     inline path mirrors with the writing direction and always renders. */
+  /* Drawn rather than typed: U+2039/U+203A can resolve inconsistently in
+     right-to-left text and are absent from some selectable theme fonts.
+     These are physical paths; the RTL flex order places Previous on the
+     left and Next on the right without ever mirroring their geometry. */
   _chevron(side) {
     const d = side === "start" ? "M15 5 8 12l7 7" : "M9 5l7 7-7 7";
     return `<svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"

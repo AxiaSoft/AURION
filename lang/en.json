@@ -2509,5 +2509,10 @@
     "quiet": "It gave {seen} entry signals and {opened} became trades. The rest were refused above or arrived with the book already full.",
     "declines": "Why the strategy stayed out",
     "declines_none": "This strategy does not report why it stays out, so there is nothing to show here. Call self.decline(\"reason\") in on_candle and this run will list the reasons."
+  },
+  "download": {
+    "preparing": "Preparing download…",
+    "ready": "AURION download ready: {file}",
+    "failed": "AURION could not prepare the download."
   }
 }

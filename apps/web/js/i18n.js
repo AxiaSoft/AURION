@@ -279,7 +279,12 @@ const I18N = {
        repaint, including the one a late pack refresh asks for. */
     root.querySelectorAll("[data-i18n-title]").forEach((el) => {
       const text = this.t(el.getAttribute("data-i18n-title"));
-      el.setAttribute("title", text);
+      /* Browser title bubbles ignore the AURION palette and can remain in
+         the language present at boot. The delegated AURION tooltip reads
+         this translated attribute instead; aria-label continues to give an
+         icon-only control a stable accessible name. */
+      el.setAttribute("data-aurion-tooltip", text);
+      el.removeAttribute("title");
       if (el.hasAttribute("aria-label")) el.setAttribute("aria-label", text);
     });
   },
