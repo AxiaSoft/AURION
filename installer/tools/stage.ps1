@@ -474,7 +474,11 @@ if ($problems.Count -gt 0) {
 $mustHave = @("app\backend\src\index.js", "app\engine\main.py",
               "app\start-aurion.cmd", "launcher\AURION-Stop.vbs")
 if ($ProtectSources) {
-    $mustHave += @("app\backend\boot.js", "app\apps\web\index.html.sealed")
+    # main.py is only the tiny generic entrypoint in this layout. The loader is
+    # a separate file so Python and backend/src/access_db.py share the exact
+    # same Fernet/import implementation; failing here is better than shipping
+    # an MSI that reaches "No module named aurion_seal" on first start.
+    $mustHave += @("app\backend\boot.js", "app\apps\web\index.html.sealed", "app\engine\aurion_seal.py")
 } else {
     $mustHave += "app\apps\web\index.html"
 }

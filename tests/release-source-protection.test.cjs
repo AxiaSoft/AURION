@@ -3,12 +3,12 @@
  * The protected MSI stage is built on Windows, but its core promises are
  * portable: source files become ciphertext, Node can still execute the
  * encrypted backend, and a sealed installation refuses the legacy raw-source
- * updater. This fixture deliberately has no cryptography package, so it does
- * not pretend to execute the Python loader here; the release build carries
- * cryptography in runtime-python.zip and stage.ps1 enforces that prerequisite.
+ * updater. The Python smoke test supplies a tiny fake cryptography package:
+ * it proves loader discovery under isolated Python without pretending to test
+ * Fernet (the release build carries that in runtime-python.zip).
  */
 const assert = require("node:assert");
-const { execFileSync } = require("node:child_process");
+const { execFileSync, spawnSync } = require("node:child_process");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
@@ -40,6 +40,7 @@ check("release staging requires the source-protection transform and a complete r
   assert.match(stage, /rawWebMarkup/);
   assert.match(stage, /raw browser HTML or CSS remains in the stage/);
   assert.match(stage, /index\.html\.sealed/);
+  assert.match(stage, /engine\\aurion_seal\.py/);
   assert.match(stage, /runtime-python\.zip/);
   assert.match(build, /\$protectSources/);
   assert.match(build, /UnprotectedDevelopmentBuild/);
@@ -88,6 +89,48 @@ try {
   put(fixture, "engine/strategies/template.py", "# vendor template must not ship as raw Python\n");
 
   execFileSync(process.execPath, [seal, fixture], { stdio: "pipe" });
+
+  // The generated loader imports cryptography before it can decrypt the
+  // actual engine. A fake only returns a harmless tiny main program, keeping
+  // this test independent of the host's Python site-packages while exercising
+  // main.py's isolated-runtime sys.path repair and its real import statement.
+  put(fixture, "engine/cryptography/__init__.py", "");
+  put(fixture, "engine/cryptography/fernet.py", [
+    "class Fernet:",
+    "    def __init__(self, key): pass",
+    "    def decrypt(self, token): return b\"print('sealed loader imported')\\n\"",
+    "",
+  ].join("\n"));
+
+  check("the generic Python seal loader is staged and importable from an isolated interpreter", () => {
+    const entrypoint = path.join(fixture, "engine", "main.py");
+    const loader = path.join(fixture, "engine", "aurion_seal.py");
+    const source = fs.readFileSync(entrypoint, "utf8");
+    assert.match(source, /from aurion_seal import run_main/);
+    assert.match(source, /sys\.path\.insert\(0, str\(_engine\)\)/);
+    assert(fs.existsSync(loader));
+
+    const options = process.platform === "win32"
+      ? [["py", ["-3.12"]], ["python", []]]
+      : [["python3", []], ["python", []]];
+    let selected = null;
+    for (const [command, prefix] of options) {
+      const probe = spawnSync(command, [...prefix, "-c", "import sys"], { encoding: "utf8" });
+      if (!probe.error && probe.status === 0) { selected = [command, prefix]; break; }
+    }
+    // These source-protection checks are also run in lightweight Node-only
+    // environments. The structural checks above still protect those runs;
+    // build/Windows environments additionally execute the isolated smoke.
+    if (!selected) return "structural check (no host Python available)";
+
+    const [command, prefix] = selected;
+    const smoke = spawnSync(command, [...prefix, "-I", entrypoint], {
+      cwd: fixture, encoding: "utf8",
+    });
+    assert.strictEqual(smoke.status, 0, `${smoke.stderr || smoke.stdout || "isolated Python failed"}`);
+    assert.match(smoke.stdout, /sealed loader imported/);
+    return "isolated Python imported aurion_seal";
+  });
 
   check("the generated Node boot loader runs encrypted modules and decrypts browser implementation in memory", () => {
     execFileSync(process.execPath, [path.join(fixture, "backend", "boot.js")]);

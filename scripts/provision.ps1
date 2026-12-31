@@ -979,10 +979,11 @@ New-Item -ItemType Directory -Path $work -Force | Out-Null
 $python = Find-Python
 if ($SkipPython) {
     Say "skipping Python at your request"
-} elseif ($python) {
-    Say "Python is already here: $($python -join ' ')"
 } elseif (Get-Bundled $RuntimeZipName) {
-    # The release path.
+    # The protected release path. This must come before trusting a system
+    # Python: setup can itself be started from a build checkout, and recording
+    # that checkout's runtime would make this installation depend on a folder
+    # outside its root. The shipped runtime is authoritative and self-contained.
     #
     # The runtime zip is a Python with the engine's libraries already inside
     # it, built once on the build machine. Unpacking it is the whole install:
@@ -997,6 +998,11 @@ if ($SkipPython) {
         Say "no Python could be put in place - the engine will not start"
         Explain-NoPython
     }
+} elseif ($python) {
+    # Development/no-bundle builds may intentionally rely on a managed system
+    # interpreter. Customer releases never take this branch: their bundled
+    # runtime was handled above.
+    Say "Python is already here: $($python -join ' ')"
 } else {
     Head "Installing Python 3.12"
     $exe = Get-Bundled $PythonExeName
@@ -1195,34 +1201,33 @@ if ($node) {
 # is what used to end in a three-minute timeout.
 Head "Recording the runtimes"
 $lines = @()
-if ($python) {
-    # The same argv slice that broke the libraries check was here too, and
-    # its failure was quiet: a bad path written into runtime.env is believed
-    # by the launcher on the next run. The helper asks the interpreter what
-    # it actually is, and only a line that names an existing .exe is kept.
-    $probe = Invoke-PythonCaptured -Python $python -Arguments @("-c", "import sys; print(sys.executable)")
-    $exe = ($probe.Text -split "`r?`n" |
-            ForEach-Object { $_.Trim() } |
-            Where-Object { $_ -like "*.exe" } |
-            Select-Object -First 1)
-    # ...and never the Store alias, whichever lookup produced it. This
-    # file is written once and believed by every launcher afterwards,
-    # so one bad line here outlives every repair the user then runs.
-    if ($exe -and (Test-Path -LiteralPath $exe) -and ($exe -like "*\WindowsApps\*")) {
-        Say "refusing to record $exe - that is the Microsoft Store alias, not an interpreter"
-        Say "the launchers will search again on each run rather than believe a bad path"
-        $exe = ""
-    }
-    if ($exe -and (Test-Path -LiteralPath $exe)) { $lines += "PYTHON=$exe" }
+# runtime.env is consumed long after this process has gone away. Persisting an
+# arbitrary system interpreter turns a transient build/PATH choice into an
+# installed-product dependency, so only the runtime physically under this
+# installation is eligible. It also overwrites the old D:\AURION-BUILD-style
+# entry on the next repair.
+$privatePython = Join-Path $InstallFolder "runtime\python\python.exe"
+if (Test-Path -LiteralPath $privatePython) {
+    $lines += "PYTHON=$privatePython"
+} elseif ($python) {
+    Say "not recording the external Python - AURION will resolve it afresh for this development build"
 }
-if ($node) { $lines += "NODE=$node" }
+$privateNode = Join-Path $InstallFolder "runtime\node\node.exe"
+if (Test-Path -LiteralPath $privateNode) {
+    $lines += "NODE=$privateNode"
+} elseif ($node) {
+    Say "not recording the external Node.js - AURION will resolve it afresh for this development build"
+}
 
+$runtimeEnv = Join-Path $InstallFolder "data\runtime.env"
 if ($lines.Count -gt 0) {
-    $runtimeEnv = Join-Path $InstallFolder "data\runtime.env"
     Set-Content -LiteralPath $runtimeEnv -Value $lines -Encoding ASCII
     foreach ($l in $lines) { Say $l }
 } else {
-    Say "nothing to record - neither runtime was resolved"
+    # A previous setup might have written a build-tree path. Remove it rather
+    # than allowing a later launcher to treat it as an installed runtime.
+    Remove-Item -LiteralPath $runtimeEnv -Force -ErrorAction SilentlyContinue
+    Say "nothing private to record - removed any stale runtime cache"
 }
 
 # ---------------------------------------------------------------------------

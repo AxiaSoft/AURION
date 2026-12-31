@@ -314,10 +314,15 @@ check("setup refuses to record the alias, whichever lookup produced it", () => {
     throw new Error("`py -3.x` is still accepted without asking where it resolves");
   }
   /* And the last line of defence: runtime.env is written once and
-     believed by every launcher afterwards. */
+     believed by every launcher afterwards. It is now stricter than an
+     alias blacklist: only the runtime inside this installation is written,
+     so setup cannot poison it with a Store or build-tree Python. */
   const rec = prov.slice(prov.indexOf("Recording the runtimes"));
-  if (!/WindowsApps/.test(rec)) throw new Error("setup would still write the alias into runtime.env");
-  return "refused at the lookup and again at the pen";
+  if (!/\$privatePython = Join-Path \$InstallFolder "runtime\\python\\python\.exe"/.test(rec) ||
+      !/not recording the external Python/.test(rec)) {
+    throw new Error("setup would still write an external interpreter into runtime.env");
+  }
+  return "refused at lookup; only AURION's private runtime reaches the cache";
 });
 
 check("refusing the alias explains itself instead of saying 'no Python'", () => {

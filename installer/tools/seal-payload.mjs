@@ -205,7 +205,7 @@ def run_main() -> None:
     run_file(_SEALED / "main.py.fernet", _ROOT / "main.py")
 `;
   write(path.join(engine, "aurion_seal.py"), loader);
-  write(path.join(engine, "main.py"), "# Generated release entrypoint; application code is in .sealed.\nfrom aurion_seal import run_main\nrun_main()\n");
+  write(path.join(engine, "main.py"), "# Generated release entrypoint; application code is in .sealed.\n# The embeddable Windows runtime uses a python*._pth file and does not\n# reliably put the script directory on sys.path. Make the generic loader\n# discoverable before importing it; a normal CPython invocation already has\n# this entry, so inserting it twice is avoided.\nfrom pathlib import Path\nimport sys\n_engine = Path(__file__).resolve().parent\nif str(_engine) not in sys.path:\n    sys.path.insert(0, str(_engine))\nfrom aurion_seal import run_main\nrun_main()\n");
   write(path.join(app, "backend", "src", "access_db.py"), "# Generated release entrypoint; application code is in engine/.sealed.\nfrom pathlib import Path\nimport sys\n_engine = Path(__file__).resolve().parents[2] / 'engine'\nsys.path.insert(0, str(_engine))\nfrom aurion_seal import run_file\nrun_file(Path(__file__).resolve().parent / '.sealed' / 'access_db.py.fernet', Path(__file__).resolve())\n");
 }
 

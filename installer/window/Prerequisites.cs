@@ -329,40 +329,42 @@ internal static class Prerequisites
     }
 
     /// <summary>
-    /// Record the interpreters where the launcher can read them.
+    /// Record only runtimes that physically belong to this installation.
     ///
-    /// data\runtime.env is two KEY=value lines, parsed by start-aurion.cmd with
-    /// a plain for /f. It is a cache, never a requirement: every consumer falls
-    /// back to searching when a path in here no longer exists.
+    /// data\runtime.env survives launchers and PATH refreshes, so it is not a
+    /// harmless discovery cache when it names an arbitrary machine-wide (or
+    /// build-tree) interpreter. In particular, an installer started from a
+    /// checkout must never teach an installed copy to run
+    /// D:\AURION-BUILD\runtime\python\python.exe. The product runtime is
+    /// deliberately private and is the only Python path we persist.
     /// </summary>
     public static void WriteRuntimeEnv(string installDir)
     {
         try
         {
             var lines = new List<string>();
-            var py = AbsolutePython();
-            if (py.Length > 0) lines.Add("PYTHON=" + py);
-            if (NodeCommand.Length > 0 && File.Exists(NodeCommand)) lines.Add("NODE=" + NodeCommand);
-            if (lines.Count == 0) return;
+            var py = PrivatePython(installDir);
+            var node = PrivateNode(installDir);
+            if (File.Exists(py)) lines.Add("PYTHON=" + py);
+            if (File.Exists(node)) lines.Add("NODE=" + node);
 
             var dir = Path.Combine(installDir, "data");
+            var file = Path.Combine(dir, "runtime.env");
+            if (lines.Count == 0)
+            {
+                // Do not let an old setup keep an external build runtime
+                // alive forever. The launchers will provision/search again.
+                if (File.Exists(file)) File.Delete(file);
+                return;
+            }
             Directory.CreateDirectory(dir);
-            File.WriteAllLines(Path.Combine(dir, "runtime.env"), lines);
+            File.WriteAllLines(file, lines);
         }
         catch
         {
-            // A cache that could not be written costs a PATH lookup, nothing more.
+            // A cache that could not be written costs a fresh private-runtime
+            // check, nothing more.
         }
-    }
-
-    /// <summary>The full path of the interpreter behind PythonCommand, or "".</summary>
-    private static string AbsolutePython()
-    {
-        if (PythonCommand.Length == 0) return "";
-        var (exe, args) = Split(PythonCommand);
-        var text = Capture(exe, (args + " -c \"import sys; print(sys.executable)\"").Trim()).Trim();
-        var first = text.Split('\n').FirstOrDefault()?.Trim() ?? "";
-        return first.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && File.Exists(first) ? first : "";
     }
 
     private static void Settle(Requirement req, bool ok, string found, string problem)
@@ -380,6 +382,13 @@ internal static class Prerequisites
     {
         var mine = PrivatePython(installDir);
         if (File.Exists(mine) && PythonVersionOf(Quoted(mine)).Length > 0) return Quoted(mine);
+
+        // A protected release carries a ready-to-unpack runtime. Do not let a
+        // Python inherited from the build machine satisfy this check: that is
+        // how an installed copy once recorded D:\AURION-BUILD\runtime\python
+        // and launched outside its own product root. Returning no candidate
+        // makes the normal setup path unpack its bundled runtime instead.
+        if (Bundled(installDir, RuntimePythonZipName).Length > 0) return "";
 
         // Where python.org records what it installed.
         //

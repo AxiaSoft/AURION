@@ -60,6 +60,16 @@ if exist "%AURION_ROOT%\runtime\python\python.exe" (
 )
 if defined AURION_PYCMD goto :NODE
 
+REM A sealed customer build must never fall back to an arbitrary interpreter:
+REM an old runtime.env can point at the build tree that happened to prepare an
+REM earlier MSI. The release carries runtime-python.zip; provision.ps1 puts it
+REM back under this root, and until it does callers receive a useful missing-
+REM runtime diagnosis rather than executing D:\AURION-BUILD\runtime\python.
+if exist "%AURION_ROOT%\protection.json" (
+  set "AURION_PYFROM=protected release (runtime missing)"
+  goto :NODE
+)
+
 REM What setup recorded - unless it is the Microsoft Store alias.
 REM %LOCALAPPDATA%\Microsoft\WindowsApps\python.exe is not an interpreter:
 REM it is an app execution alias that resolves only inside an interactive
