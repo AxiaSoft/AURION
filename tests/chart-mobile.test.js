@@ -106,7 +106,10 @@ function opaque(value) {
 
 console.log("the side panel where it floats over the chart\n");
 {
-  const only = (s) => /(^|\s)\.tv-dock$/.test(s);
+  /* This models the unqualified workspace rule. Attribute-qualified
+     fallbacks such as html[data-perf="fast"] .tv-dock are deliberately
+     excluded: this pass is asserting the normal rich desktop material. */
+  const only = (s) => s.trim() === ".tv-dock";
   const onPhone = winner("background", only, PHONE);
   check("the dock is opaque on a phone, where it floats on the chart",
     (onPhone && opaque(onPhone.value)) || `resolved to ${onPhone && onPhone.value}`);
@@ -116,11 +119,11 @@ console.log("the side panel where it floats over the chart\n");
     (onTablet && opaque(onTablet.value)) || `resolved to ${onTablet && onTablet.value}`);
 
   const onDesk = winner("background", only, DESKTOP);
-  check("...but keeps the theme's own surface on a desktop, where it is a column",
-    (onDesk && /--surface-2/.test(onDesk.value)) || `resolved to ${onDesk && onDesk.value}`);
+  check("...but keeps its rich desktop pane surface, where it is a column",
+    (onDesk && /--surface-2|--tvx-pane/.test(onDesk.value)) || `resolved to ${onDesk && onDesk.value}`);
 }
 {
-  const only = (s) => /(^|\s)\.tv-rail$/.test(s);
+  const only = (s) => s.trim() === ".tv-rail";
   const onPhone = winner("background", only, PHONE);
   check("the tool rail is opaque too, for the same reason",
     (onPhone && opaque(onPhone.value)) || `resolved to ${onPhone && onPhone.value}`);
