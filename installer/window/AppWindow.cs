@@ -144,8 +144,11 @@ internal sealed class AppWindow : Form
         // the trader is already looking at is noise, and the Page Visibility
         // API does not fire for a minimised window - only for a hidden tab.
         Resize += (_, _) => ReportVisibility();
-        Activated += (_, _) => ReportVisibility();
-        Deactivate += (_, _) => ReportVisibility();
+        // WebView2 switches compositor state before WinForms completes the
+        // transition; the event's definite state avoids transparent stale
+        // backdrop roots in the Desk material.
+        Activated += (_, _) => ReportVisibility(activeOverride: true);
+        Deactivate += (_, _) => ReportVisibility(activeOverride: false);
     }
 
     // ------------------------------------------------------------- shutdown
@@ -1415,14 +1418,16 @@ internal sealed class AppWindow : Form
 
     // ------------------------------------------------------------- web view
 
-    /// <summary>Tell the desk whether its window is visible right now.</summary>
-    private void ReportVisibility()
+    /// <summary>Tell the desk whether its window is visible and active right now.</summary>
+    private void ReportVisibility(bool? activeOverride = null)
     {
         var hidden = WindowState == FormWindowState.Minimized || !Visible;
+        var active = !hidden && (activeOverride ?? (Focused || ContainsFocus || Form.ActiveForm == this));
         try
         {
             _view.CoreWebView2?.PostWebMessageAsString(
-                "{\"type\":\"visibility\",\"hidden\":" + (hidden ? "true" : "false") + "}");
+                "{\"type\":\"visibility\",\"hidden\":" + (hidden ? "true" : "false")
+                + ",\"active\":" + (active ? "true" : "false") + "}");
         }
         catch
         {

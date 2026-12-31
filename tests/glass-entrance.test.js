@@ -88,14 +88,35 @@ check("the card stagger cannot outlast the entrance it belongs to", () => {
   if (Math.max(...delays) > dur) throw new Error("a card waits " + Math.max(...delays) + "s for a " + dur + "s entrance");
 });
 
-check("the native host never replaces the chosen Liquid Glass material", () => {
-  if (/window-inactive|\\"active\\"/.test(host) || /window-inactive/.test(appJs)) {
-    throw new Error("inactive-window code is still changing desk appearance");
+check("an inactive native window restores one dense, coloured Liquid Glass material", () => {
+  if (!/Activated \+= .*ReportVisibility\(activeOverride: true\)/.test(host) ||
+      !/Deactivate \+= .*ReportVisibility\(activeOverride: false\)/.test(host)) {
+    throw new Error("the native host no longer reports definite activation transitions");
   }
-  if (/html\.window-inactive[\s\S]{0,4000}(?:--surface-alpha|--inactive-glass|background\s*:)/.test(themes)) {
-    throw new Error("an inactive rule is overriding the chosen glass palette or transparency");
+  if (!/\\\"active\\\":/.test(host)) throw new Error("the host does not include active in its WebView message");
+  if (!/classList\.toggle\("window-inactive", !msg\.active\)/.test(appJs)) {
+    throw new Error("the desk does not apply the host's inactive state");
   }
-  return "all desk and modal surfaces keep the selected material";
+  const rule = themes.match(/html\.window-inactive\.mode-desk\[data-glass="on"\]\[data-perf="rich"\][\s\S]*?\{([\s\S]*?)\n\}/);
+  if (!rule) throw new Error("the coloured inactive Liquid Glass rule is gone");
+  if (!/--surface-alpha\s*:\s*\.98/.test(rule[1])) {
+    throw new Error("inactive glass is not dense enough to cover stale backdrop roots");
+  }
+  if (!/--inactive-glass\s*:/.test(rule[1]) || !/--card-bg\s*:\s*var\(--inactive-glass\)/.test(rule[1])) {
+    throw new Error("inactive glass no longer defines the restored shared material");
+  }
+  if (!/\[data-skin="glass"\]/.test(rule[0]) || !/\[data-skin="custom"\]/.test(rule[0])) {
+    throw new Error("the Liquid Glass family is not fully covered");
+  }
+  const inactiveTail = themes.slice(rule.index);
+  if (!/:is\(\.card, \.auth-card, \.nav, \.top/.test(inactiveTail) ||
+      !/background\s*:\s*var\(--inactive-glass\)/.test(inactiveTail)) {
+    throw new Error("the primary Desk containers are not restored to one material");
+  }
+  if (/backdrop-filter\s*:\s*none\s*!important/.test(inactiveTail.slice(0, 2600))) {
+    throw new Error("the restoration has turned Liquid Glass off instead of restoring its colour");
+  }
+  return "only the inactive rich Liquid Glass material is restored";
 });
 
 console.log("\nglass-entrance: " + pass + " of " + (pass + fail) + " checks passed");

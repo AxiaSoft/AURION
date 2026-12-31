@@ -3932,7 +3932,18 @@ function bindHostBridge() {
         try { msg = JSON.parse(msg); } catch (err) { return; }
       }
       if (!msg || typeof msg !== "object") return;
-      if (msg.type === "visibility") window.__aurionWindowHidden = Boolean(msg.hidden);
+      if (msg.type === "visibility") {
+        window.__aurionWindowHidden = Boolean(msg.hidden);
+        /* Page Visibility does not report a WinForms window merely losing
+           focus. Keep the coloured material fallback strictly tied to the
+           native state and remove it as soon as activation returns. */
+        if (typeof msg.active === "boolean"
+            && document.documentElement
+            && document.documentElement.classList
+            && typeof document.documentElement.classList.toggle === "function") {
+          document.documentElement.classList.toggle("window-inactive", !msg.active);
+        }
+      }
       if (msg.type === "open-signal") openSignalChart(msg.symbol, msg.timeframe, msg.time || msg.side ? msg : null);
       /* The window is closing AURION - the X, Alt+F4, the tray, or
          Windows itself ending the session. Say so here, on the desk,
