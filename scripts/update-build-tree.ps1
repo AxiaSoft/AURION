@@ -179,15 +179,37 @@ if ($dirty.Count -gt 0) {
     $saveDir = Join-Path $root "data\local-changes"
     New-Item -ItemType Directory -Path $saveDir -Force | Out-Null
     $patch = Join-Path $saveDir "$stamp.patch"
+    $patchErr = $patch + ".stderr"
     try {
-        git diff HEAD --binary 2>$null | Out-File -LiteralPath $patch -Encoding utf8
+        # Let Git write the patch itself. Sending a native diff through a
+        # PowerShell pipeline turns ordinary CRLF warnings into ErrorRecord
+        # objects under $ErrorActionPreference = Stop, so a perfectly good
+        # backup used to be reported as failed and was then overwritten by the
+        # hard reset below. --output keeps the bytes out of that pipeline.
+        $savedPreference = $ErrorActionPreference
+        try {
+            $ErrorActionPreference = "Continue"
+            & git diff HEAD --binary "--output=$patch" 2> $patchErr
+            $patchExit = $LASTEXITCODE
+        } finally {
+            $ErrorActionPreference = $savedPreference
+        }
+        if ($patchExit -ne 0) { throw "git diff failed (exit $patchExit)" }
         if ((Test-Path -LiteralPath $patch) -and ((Get-Item -LiteralPath $patch).Length -gt 0)) {
             Good "saved to  data\local-changes\$stamp.patch   (git apply that file to get them back)"
         } else {
             Remove-Item -LiteralPath $patch -Force -ErrorAction SilentlyContinue
+            # A dirty tracked tree with no binary diff is not safe to reset.
+            # Stop rather than claim a patch exists when Git did not write one.
+            throw "git diff wrote an empty patch"
         }
     } catch {
+        Remove-Item -LiteralPath $patch -Force -ErrorAction SilentlyContinue
         Warn "could not write the patch: $($_.Exception.Message)"
+        Warn "Stopping before reset so the local changes remain intact."
+        exit 5
+    } finally {
+        Remove-Item -LiteralPath $patchErr -Force -ErrorAction SilentlyContinue
     }
 
     if ($sameButWhitespace -and $dirty.Count -gt 0) {
