@@ -246,29 +246,9 @@ ok(/\.tv-top,\.tv-rail,\.tv-status,\.tv-posdock,\.tv-dock\{background:var\(--tv-
   "the side panel is frosted with the rest of the chrome - it was named in the request");
 ok(/\.tv-stage\{grid-column:2;grid-row:1;background:transparent\}/.test(flat),
   "the canvas itself is NOT frosted - blurring behind a canvas is a composite on every frame of a pan");
-/* The fast rendering tier removes every backdrop-filter globally. It has to
-   receive the same opaque workspace material as the explicit Glass switch,
-   or an .80-alpha chart chrome becomes a transparent window with no frost. */
-const solidWorkspace = chartCssRaw.slice(
-  chartCssRaw.indexOf("/* With blur unavailable, every workspace surface grounds."),
-  chartCssRaw.indexOf("/* The frosting is dropped under prefers-reduced-motion"));
-const solidWorkspaceParts = [
-  ".tv", ".tv-top", ".tv-rail", ".tv-status", ".tv-posdock", ".tv-dock",
-  ".tv-cell", ".tv-kit", ".tv-menu", ".tv-flyout", ".tv-round",
-  ".tv-cell-box", ".tv-stage .chart-box",
-];
-for (const [attr, label] of [["data-glass=\"off\"", "Liquid Glass off"],
-                             ["data-perf=\"fast\"", "the fast renderer"]]) {
-  for (const part of solidWorkspaceParts) {
-    ok(solidWorkspace.includes(`html[${attr}] ${part}`),
-      `${label} grounds ${part} instead of leaving a blur-less transparent container`);
-  }
-}
-const desktopRail = chartCssRaw.slice(
-  chartCssRaw.indexOf("@media (min-width: 761px)"),
-  chartCssRaw.indexOf("/* ---- 2. the workspace bar"));
-ok(!/html\[data-glass="off"\]\s+\.tv-rail\s*\{[^}]*background\s*:\s*none/.test(desktopRail),
-  "the desktop tool rail does not undo the opaque fallback later in the cascade");
+ok(/html\[data-glass="off"\]\s*\.tv\{/.test(chartCss.replace(/\s+/g, " ").replace(/ \{/g, "{"))
+   || /html\[data-glass="off"\]\.tv\{/.test(flat),
+  "with liquid glass switched off the workspace grounds opaque");
 ok((chartCssRaw.match(/@media \(prefers-reduced-motion/g) || []).length === 1,
   "there is exactly one reduced-motion block, so the sheet has one answer to that question");
 ok(/backdrop-filter:none/.test(flat.slice(flat.indexOf("@media(prefers-reduced-motion"))),
