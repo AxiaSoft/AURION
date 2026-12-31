@@ -93,8 +93,11 @@ function icon(name) {
        stroked in currentColor, no fill. */
     power: '<path d="M7.1 6.6a7.5 7.5 0 109.8 0"/><line x1="12" y1="3" x2="12" y2="11.5"/>',
     chevron: '<polyline points="6,9.5 12,15.5 18,9.5"/>',
-    /* Points left in an LTR layout and is flipped by the RTL rules in
-       app.css along with the rest of the directional glyphs. */
+    /* Physical chevrons for steppers. They deliberately do not inherit
+       bidi mirroring: Previous stays a left arrow on the left and Next a
+       right arrow on the right in Persian, Arabic and English alike. */
+    arrowLeft: '<polyline points="14.5,5.5 8,12 14.5,18.5"/>',
+    arrowRight: '<polyline points="9.5,5.5 16,12 9.5,18.5"/>',
     back: '<line x1="20" y1="12" x2="5" y2="12"/><polyline points="11,6 5,12 11,18"/>',
     heart: '<path d="M12 20s-7.5-4.4-7.5-9.4A4.1 4.1 0 0112 8.2a4.1 4.1 0 017.5 2.4c0 5-7.5 9.4-7.5 9.4z"/>',
     lock: '<rect x="4.5" y="10.5" width="15" height="10" rx="2"/><path d="M8 10.5V7.8a4 4 0 018 0v2.7"/>',
@@ -159,6 +162,181 @@ function icon(name) {
 }
 
 function $(id) { return document.getElementById(id); }
+
+/* -----------------------------------------------------------------------
+   AURION tooltips
+
+   Native `title` bubbles belong to the browser, arrive after an arbitrary
+   delay, and neither inherit the desk nor reliably follow its direction.
+   More importantly, a title put on a freshly rendered button is usually
+   written before the language pack finishes loading.  This small delegated
+   layer adopts titles as controls appear, so every existing and future
+   button gets one AURION surface without each renderer having to remember
+   another binding.
+
+   `data-aurion-tooltip` holds the already translated text.  It is purposely
+   text rather than an i18n key: some useful tips are the name of a chart,
+   a date, or an error assembled at runtime.  I18N.apply() refreshes that
+   attribute for declarative labels, and the observer keeps direct title
+   assignments from falling back to the browser's bubble.
+   ----------------------------------------------------------------------- */
+function initAurionTooltips() {
+  if (window.__aurionTooltips) return window.__aurionTooltips;
+  const root = document.body || document.documentElement;
+  if (!root) return null;
+
+  const id = "aurion-tooltip";
+  const tip = document.createElement("div");
+  tip.id = id;
+  tip.className = "aurion-tooltip";
+  tip.setAttribute("role", "tooltip");
+  tip.hidden = true;
+  document.body.appendChild(tip);
+
+  let active = null;
+  let timer = null;
+
+  const cancel = () => {
+    if (timer) { clearTimeout(timer); timer = null; }
+  };
+  const adoptedText = (el) => String(el && el.getAttribute("data-aurion-tooltip") || "").trim();
+  const isControl = (el) => Boolean(el && el.matches && el.matches(
+    "button, input, select, textarea, summary, [role=button], [role=tab], [role=menuitem]"));
+
+  /* Taking title off is what prevents the native bubble. This is safe for
+     textual elements as well as buttons: their custom equivalent remains
+     available in a data attribute and is still exposed when it adds
+     information beyond the element's own accessible name. */
+  const adopt = (el) => {
+    if (!el || el.nodeType !== 1 || !el.hasAttribute("title")) return;
+    const text = String(el.getAttribute("title") || "").trim();
+    el.removeAttribute("title");
+    if (text) el.setAttribute("data-aurion-tooltip", text);
+  };
+  const adoptTree = (node) => {
+    if (!node || node.nodeType !== 1) return;
+    adopt(node);
+    node.querySelectorAll && node.querySelectorAll("[title]").forEach(adopt);
+  };
+
+  const tooltipTarget = (node) => {
+    if (!node || node.nodeType !== 1 || !node.closest) return null;
+    const el = node.closest("[data-aurion-tooltip], [title]");
+    if (!el) return null;
+    adopt(el);
+    return adoptedText(el) ? el : null;
+  };
+  const addDescription = (el, text) => {
+    if (!isControl(el)) return;
+    /* An icon-only button with a title has no name until we give it one.
+       Do not then read the same short word twice as both name and hint. */
+    const label = String(el.getAttribute("aria-label") || "").trim();
+    const labelledBy = String(el.getAttribute("aria-labelledby") || "").trim();
+    const visible = String(el.textContent || "").trim();
+    if (!label && !labelledBy && !visible) {
+      el.setAttribute("aria-label", text);
+      el.dataset.aurionTooltipLabel = "1";
+      return;
+    }
+    if (label === text) return;
+    const ids = String(el.getAttribute("aria-describedby") || "").split(/\s+/).filter(Boolean);
+    if (!ids.includes(id)) el.setAttribute("aria-describedby", ids.concat(id).join(" "));
+  };
+  const removeDescription = (el) => {
+    if (!el || !isControl(el)) return;
+    const ids = String(el.getAttribute("aria-describedby") || "").split(/\s+/).filter((x) => x && x !== id);
+    if (ids.length) el.setAttribute("aria-describedby", ids.join(" "));
+    else el.removeAttribute("aria-describedby");
+  };
+  const position = () => {
+    if (!active || tip.hidden) return;
+    const r = active.getBoundingClientRect();
+    const gap = 10;
+    const edge = 10;
+    /* Fixed positioning is deliberately physical: it cannot be inverted by
+       an RTL inline axis. The tooltip's *text* gets the trigger's direction. */
+    const w = tip.offsetWidth;
+    const h = tip.offsetHeight;
+    const roomAbove = r.top - edge;
+    const below = roomAbove < h + gap && window.innerHeight - r.bottom >= h + gap;
+    const top = below ? r.bottom + gap : Math.max(edge, r.top - h - gap);
+    const left = Math.max(edge, Math.min(window.innerWidth - w - edge, r.left + r.width / 2 - w / 2));
+    const arrow = Math.max(14, Math.min(w - 14, r.left + r.width / 2 - left));
+    tip.dataset.side = below ? "below" : "above";
+    tip.style.left = Math.round(left) + "px";
+    tip.style.top = Math.round(top) + "px";
+    tip.style.setProperty("--aurion-tip-arrow", Math.round(arrow) + "px");
+  };
+  const hide = () => {
+    cancel();
+    if (active) removeDescription(active);
+    active = null;
+    tip.hidden = true;
+    tip.textContent = "";
+    tip.removeAttribute("dir");
+    tip.removeAttribute("data-side");
+  };
+  const show = (el) => {
+    cancel();
+    const text = adoptedText(el);
+    if (!text) return hide();
+    if (active && active !== el) removeDescription(active);
+    active = el;
+    tip.textContent = text;
+    /* A nested Arabic/Persian control may be inside an English document;
+       take direction from the actual control rather than only root.dir. */
+    try { tip.dir = getComputedStyle(el).direction === "rtl" ? "rtl" : "ltr"; } catch { tip.dir = document.dir || "ltr"; }
+    addDescription(el, text);
+    tip.hidden = false;
+    position();
+    requestAnimationFrame(position);
+  };
+  const schedule = (el, delay) => {
+    cancel();
+    timer = setTimeout(() => { timer = null; show(el); }, delay);
+  };
+
+  adoptTree(root);
+  const observer = new MutationObserver((records) => {
+    records.forEach((record) => {
+      if (record.type === "attributes") {
+        adopt(record.target);
+        if (record.target === active) show(active);
+      } else {
+        record.addedNodes.forEach(adoptTree);
+      }
+    });
+  });
+  observer.observe(root, { subtree: true, childList: true, attributes: true, attributeFilter: ["title", "data-aurion-tooltip"] });
+
+  document.addEventListener("pointerover", (ev) => {
+    if (ev.pointerType && ev.pointerType !== "mouse") return;
+    const el = tooltipTarget(ev.target);
+    if (!el || el === active) return;
+    schedule(el, 420);
+  }, true);
+  document.addEventListener("pointerout", (ev) => {
+    const el = tooltipTarget(ev.target);
+    if (!el || el !== active) return;
+    const next = ev.relatedTarget && tooltipTarget(ev.relatedTarget);
+    if (next === el) return;
+    schedule(null, 0);
+  }, true);
+  document.addEventListener("focusin", (ev) => {
+    const el = tooltipTarget(ev.target);
+    if (el) show(el);
+  }, true);
+  document.addEventListener("focusout", (ev) => {
+    if (active && ev.target === active) hide();
+  }, true);
+  document.addEventListener("keydown", (ev) => { if (ev.key === "Escape") hide(); }, true);
+  window.addEventListener("resize", position, { passive: true });
+  document.addEventListener("scroll", position, { capture: true, passive: true });
+
+  return (window.__aurionTooltips = { hide, refresh: () => { adoptTree(root); position(); }, observer });
+}
+initAurionTooltips();
+
 function leaveDesk(msg) {
   if (S._leaving) return;
   S._leaving = true;
@@ -483,8 +661,10 @@ function toast(msg, opts) {
   if (wrap.parentElement !== host) host.appendChild(wrap);
   while (wrap.children.length >= 2) wrap.firstElementChild.remove();
   const el = document.createElement("div");
-  el.className = "toast";
-  el.innerHTML = `<span class="toast-msg"></span>` +
+  const download = opts.variant === "download";
+  el.className = "toast" + (download ? " is-download" : "");
+  el.innerHTML = (download ? `<span class="toast-mark" aria-hidden="true">${icon("download")}</span>` : "") +
+    `<span class="toast-msg"></span>` +
     `<button type="button" class="n-x" data-nx="toast"
              aria-label="${esc(I18N.t("notify.dismiss"))}">${icon("close")}</button>`;
   // textContent, not innerHTML: a toast often carries a server message.
@@ -494,6 +674,53 @@ function toast(msg, opts) {
   autoDismiss(el);
   if (!opts.silent) noticeSound();
   return el;
+}
+
+/* The Expert source and the generated reports are all desk-owned files. A
+ * short spinner in the originating control and the same AURION receipt make
+ * their otherwise very different producers feel like one download path.
+ * The byte hand-off itself stays in API.saveBlob(), which owns URL revoke. */
+function startAurionDownload(btn, note) {
+  const state = { btn, note, html: "", disabled: false, busy: null, noteText: "" };
+  if (btn) {
+    state.html = btn.innerHTML;
+    state.disabled = btn.disabled;
+    state.busy = btn.getAttribute("aria-busy");
+    btn.disabled = true;
+    btn.setAttribute("aria-busy", "true");
+    btn.classList.add("is-downloading");
+    btn.innerHTML = `<span class="aurion-download-spin" aria-hidden="true"></span><span>${esc(I18N.t("download.preparing"))}</span>`;
+  }
+  if (note) {
+    state.noteText = note.textContent || "";
+    note.textContent = I18N.t("download.preparing");
+    note.setAttribute("aria-live", "polite");
+  }
+  return state;
+}
+function finishAurionDownload(state) {
+  if (!state) return;
+  const { btn, note } = state;
+  if (btn) {
+    btn.disabled = state.disabled;
+    if (state.busy === null) btn.removeAttribute("aria-busy"); else btn.setAttribute("aria-busy", state.busy);
+    btn.classList.remove("is-downloading");
+    btn.innerHTML = state.html;
+  }
+  if (note) note.removeAttribute("aria-live");
+}
+function saveAurionDownload(blob, filename, note) {
+  const saved = API.saveBlob(blob, filename);
+  if (!saved || !saved.ok) return saved || { ok: false, error: "download_failed" };
+  const message = I18N.t("download.ready", { file: filename });
+  if (note) note.textContent = message;
+  toast(message, { variant: "download" });
+  return saved;
+}
+function aurionDownloadFailed(note, message) {
+  const text = message || I18N.t("download.failed");
+  if (note) note.textContent = text;
+  toast(text, { variant: "download" });
 }
 
 /* ===================================================================
@@ -1437,7 +1664,11 @@ function paintThemeBtn() {
   const cur = currentTheme();
   const next = cur === "light" ? "dark" : "light";
   b.innerHTML = next === "light" ? THEME_ICON_SUN : THEME_ICON_MOON;
-  try { b.title = I18N.t(next === "light" ? "settings.theme_light" : "settings.theme_dark"); } catch {}
+  try {
+    const label = I18N.t(next === "light" ? "settings.theme_light" : "settings.theme_dark");
+    b.setAttribute("data-aurion-tooltip", label);
+    b.setAttribute("aria-label", label);
+  } catch {}
 }
 function markThemePills() {
   const cur = themeMode();
@@ -5773,9 +6004,9 @@ function gateHtml() {
   }
   return `<div class="card gate-card" id="trade-gate" data-gk="${esc(gateKey())}">
     <div class="chart-slider gate-slider">
-      <button type="button" class="btn tiny ghost chart-nav" id="gate-prev" title="${I18N.t("gate.prev_sym")}" aria-label="${I18N.t("gate.prev_sym")}">‹</button>
+      <button type="button" class="btn tiny ghost chart-nav" id="gate-prev" title="${I18N.t("gate.prev_sym")}" aria-label="${I18N.t("gate.prev_sym")}">${icon("arrowLeft")}</button>
       <div class="chart-stage" id="gate-slide-stage">${inner}</div>
-      <button type="button" class="btn tiny ghost chart-nav" id="gate-next" title="${I18N.t("gate.next_sym")}" aria-label="${I18N.t("gate.next_sym")}">›</button>
+      <button type="button" class="btn tiny ghost chart-nav" id="gate-next" title="${I18N.t("gate.next_sym")}" aria-label="${I18N.t("gate.next_sym")}">${icon("arrowRight")}</button>
     </div>
     <div class="chart-dots" id="gate-dots">${slides.map((s, i) => `<button type="button" class="chart-dot ${i === idx ? "on" : ""}" data-i="${i}" title="${esc(s.timeframe ? s.symbol + " · " + s.timeframe : (s.symbol || ""))}" aria-label="${esc(s.symbol || "")}"></button>`).join("")}</div>
   </div>`;
@@ -8233,11 +8464,11 @@ function strategyUploadCard() {
 /* ===========================================================================
    Strategies AND indicators: one page, two tabs.
    ===========================================================================
-   Asked for: "we can write a custom strategy from the template AURION
-   gives us - add a tab to that page for indicators too, with a template,
-   the language and the file extension stated, and the default indicators
-   listed with a short description. A custom indicator is premium, like a
-   custom strategy."
+   The indicator side uses the same template-and-upload path as strategies:
+   one card to download a starter, drop a Python file, optionally inspect its
+   source, and upload it. The desk-computed indicators remain listed below
+   with their short descriptions. A custom indicator is premium, like a
+   custom strategy.
 
    So the page is tabbed rather than doubled. The two things are written
    the same way, by the same person, in the same language, and splitting
@@ -8266,10 +8497,14 @@ function setStTab(id) {
 
 function stTabsHtml() {
   const now = stTab();
-  const tab = (id) => `<button type="button" role="tab" data-st-tab="${id}"
-      aria-selected="${id === now}" class="${id === now ? "on" : ""}">${esc(I18N.t("strategies.tab_" + id))}</button>`;
-  return `<div class="pc-seg st-seg" id="st-tabs" role="tablist"
-      aria-label="${esc(I18N.t("strategies.page_title"))}">${ST_TABS.map(tab).join("")}</div>`;
+  const tab = (id) => `<button type="button" role="tab" id="st-tab-${id}" data-st-tab="${id}"
+      aria-selected="${id === now}" aria-controls="st-panel-${id}"
+      class="${id === now ? "on" : ""}">${esc(I18N.t("strategies.tab_" + id))}</button>`;
+  /* The switch is its own centred landmark, not a short utility strip
+     stranded at the reading edge.  The selected side gets the motion; no
+     separate state class or timer is needed when a tab repaints. */
+  return `<div class="st-tabs-wrap"><div class="pc-seg st-seg" id="st-tabs" role="tablist"
+      aria-label="${esc(I18N.t("strategies.page_title"))}">${ST_TABS.map(tab).join("")}</div></div>`;
 }
 
 /* ------------------------------------------------------------ indicators */
@@ -8320,25 +8555,11 @@ function builtinIndicatorsHtml() {
     </div>`).join("");
 }
 
-/** How a custom indicator is written: the language, the extension, the shape. */
-function indicatorSpecCard() {
-  return `<div class="card ind-spec">
-      <div class="st-up-hero">
-        <div>
-          <h3>${esc(I18N.t("strategies.ind_write_title"))}</h3>
-          <p class="sub">${esc(I18N.t("strategies.ind_write_hint"))}</p>
-        </div>
-        <a class="btn tiny ghost" id="ind-tpl" href="#">${esc(I18N.t("strategies.ind_template"))}</a>
-      </div>
-      <div class="kv ind-kv">
-        <span>${esc(I18N.t("strategies.ind_language"))}</span><b class="mono">Python 3.11+</b>
-        <span>${esc(I18N.t("strategies.ind_extension"))}</span><b class="mono">.py</b>
-        <span>${esc(I18N.t("strategies.ind_folder"))}</span><b class="mono">engine/indicators/</b>
-        <span>${esc(I18N.t("strategies.ind_entry"))}</span><b class="mono">calc(candles, params)</b>
-      </div>
-      <p class="sub">${esc(I18N.t("strategies.ind_contract"))}</p>
-    </div>`;
-}
+/* The upload card deliberately starts where the strategy uploader does:
+ * template, drop target, file name and an optional source editor.  The old
+ * separate technical card began with “Write your own indicator”; it made a
+ * simple upload look like a programming lesson and duplicated the template
+ * action away from the file controls. */
 
 /** Upload a custom indicator - premium, on the same terms as a strategy. */
 function indicatorUploadCard() {
@@ -8349,6 +8570,7 @@ function indicatorUploadCard() {
           <h3>${esc(I18N.t("strategies.ind_upload"))}</h3>
           <p class="sub">${esc(I18N.t("strategies.ind_file_hint"))}</p>
         </div>
+        <a class="btn tiny ghost" id="ind-tpl" href="#">${esc(I18N.t("strategies.ind_template"))}</a>
       </div>
       <label class="st-drop" id="ind-drop" for="ind-file-pick" tabindex="0" role="button"
              aria-label="${esc(I18N.t("strategies.ind_drop"))}">
@@ -8360,9 +8582,16 @@ function indicatorUploadCard() {
       </label>
       <input class="ctrl" id="ind-file" placeholder="my_indicator.py"
              aria-label="${esc(I18N.t("strategies.file_name"))}" />
-      <textarea id="ind-src" class="ctrl st-src" placeholder="# Python indicator"
-                spellcheck="false" wrap="off"
-                aria-label="${esc(I18N.t("strategies.source"))}"></textarea>
+      <div class="st-code">
+        <button type="button" class="btn tiny ghost" id="ind-code-btn"
+                aria-expanded="false" aria-controls="ind-code-wrap">${esc(I18N.t("strategies.view_code"))}</button>
+        <span class="sub st-code-note" id="ind-code-note"></span>
+      </div>
+      <div id="ind-code-wrap" hidden>
+        <textarea id="ind-src" class="ctrl st-src" placeholder="# Python indicator"
+                  spellcheck="false" wrap="off"
+                  aria-label="${esc(I18N.t("strategies.source"))}"></textarea>
+      </div>
       <div class="row" style="margin-top:10px;align-items:center;gap:8px">
         <button class="btn" id="ind-up" type="button">${esc(I18N.t("strategies.ind_upload"))}</button>
       </div>
@@ -8390,8 +8619,7 @@ function customIndicatorsHtml() {
 }
 
 function indicatorsPanelHtml() {
-  return `${indicatorSpecCard()}
-    ${indicatorUploadCard()}
+  return `${indicatorUploadCard()}
     <section class="card">
       <h3>${esc(I18N.t("strategies.ind_mine"))}</h3>
       <p class="sub">${esc(I18N.t("strategies.ind_mine_hint"))}</p>
@@ -8430,6 +8658,31 @@ function bindIndicatorRows() {
   });
 }
 
+function indicatorCodeIsOpen() {
+  const wrap = $("ind-code-wrap");
+  return Boolean(wrap && !wrap.hidden);
+}
+
+function paintIndicatorCodeNote() {
+  const note = $("ind-code-note");
+  const src = $("ind-src");
+  if (!note) return;
+  const n = String((src && src.value) || "").length;
+  note.textContent = n ? I18N.t("strategies.code_chars", { n: String(n) }) : "";
+}
+
+function setIndicatorCodeOpen(open) {
+  const wrap = $("ind-code-wrap");
+  const btn = $("ind-code-btn");
+  if (!wrap || !btn) return;
+  const want = Boolean(open);
+  wrap.hidden = !want;
+  btn.setAttribute("aria-expanded", want ? "true" : "false");
+  btn.textContent = I18N.t(want ? "strategies.hide_code" : "strategies.view_code");
+  paintIndicatorCodeNote();
+  if (want) $("ind-src")?.focus();
+}
+
 function bindIndicators() {
   const tpl = $("ind-tpl");
   if (tpl && !tpl._bound) {
@@ -8438,15 +8691,24 @@ function bindIndicators() {
       e.preventDefault();
       const r = await API.get("/api/indicators/template");
       if (!r || !r.ok) { toast(errText(r)); return; }
-      /* Into the editor AND onto the disk. The trader who wants to read
-         it reads it here; the one who wants to write it wants the file. */
+      /* Template download and source opening follow the strategy path: the
+         file lands in Downloads and the same source is immediately ready to
+         inspect or change in the optional editor. */
       if ($("ind-src")) $("ind-src").value = r.data;
-      const blob = new Blob([r.data], { type: "text/x-python" });
-      const a = document.createElement("a");
-      a.href = URL.createObjectURL(blob);
-      a.download = "aurion_indicator_template.py";
-      a.click();
+      setIndicatorCodeOpen(true);
+      const saved = API.saveBlob(new Blob([r.data], { type: "text/x-python" }), "aurion_indicator_template.py");
+      if (!saved || !saved.ok) toast(errText(saved));
     };
+  }
+  const code = $("ind-code-btn");
+  if (code && !code._bound) {
+    code._bound = true;
+    code.onclick = () => setIndicatorCodeOpen(!indicatorCodeIsOpen());
+  }
+  const src = $("ind-src");
+  if (src && !src._bound) {
+    src._bound = true;
+    src.addEventListener("input", paintIndicatorCodeNote);
   }
   const pick = $("ind-file-pick");
   if (pick && !pick._bound) {
@@ -8457,10 +8719,10 @@ function bindIndicators() {
   if (drop && !drop._bound) {
     drop._bound = true;
     ["dragenter", "dragover"].forEach((ev) => drop.addEventListener(ev, (e) => {
-      e.preventDefault(); drop.classList.add("is-over");
+      e.preventDefault(); drop.classList.add("over");
     }));
     ["dragleave", "drop"].forEach((ev) => drop.addEventListener(ev, (e) => {
-      e.preventDefault(); drop.classList.remove("is-over");
+      e.preventDefault(); drop.classList.remove("over");
     }));
     drop.addEventListener("drop", (e) => {
       const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
@@ -8475,14 +8737,27 @@ function bindIndicators() {
   bindIndicatorRows();
 }
 
-function takeIndicatorFile(file) {
+async function takeIndicatorFile(file) {
   if (!file) return;
+  if (!/\.py$/i.test(String(file.name || ""))) {
+    toast(I18N.t("strategies.bad_type"));
+    return;
+  }
+  let source = "";
+  try { source = await file.text(); }
+  catch { try { source = await new Response(file).text(); } catch { source = ""; } }
+  if (!source) {
+    toast(I18N.t("strategies.bad_read"));
+    return;
+  }
+  const drop = $("ind-drop");
+  if (drop) drop.classList.add("has-file");
   const name = $("ind-drop-name");
-  if (name) name.textContent = file.name;
+  if (name) name.textContent = `${file.name} · ${(Number(file.size) / 1024).toFixed(1)} KB`;
   if ($("ind-file")) $("ind-file").value = file.name;
-  const reader = new FileReader();
-  reader.onload = () => { if ($("ind-src")) $("ind-src").value = String(reader.result || ""); };
-  reader.readAsText(file);
+  if ($("ind-src")) $("ind-src").value = source;
+  setIndicatorCodeOpen(true);
+  toast(I18N.t("strategies.file_ready", { name: file.name }));
 }
 
 async function uploadIndicator() {
@@ -12192,9 +12467,11 @@ const views = {
     const tab = stTab();
     return `<div class="cmd">
       ${stTabsHtml()}
-      ${tab === "indicators" ? indicatorsPanelHtml() : `
-      <div class="grid g-2" id="st-live-grid">${strategyLiveCards()}</div>
-      ${strategyUploadCard()}`}
+      <section class="st-tab-panel" id="st-panel-${tab}" role="tabpanel" aria-labelledby="st-tab-${tab}">
+        ${tab === "indicators" ? indicatorsPanelHtml() : `
+        <div class="grid g-2" id="st-live-grid">${strategyLiveCards()}</div>
+        ${strategyUploadCard()}`}
+      </section>
     </div>`;
   },
   execution() {
@@ -13393,9 +13670,9 @@ function chartSliderHtml(kind, renderInner) {
     return `<div class="chart-stage" id="${kind}-slide-stage">${renderInner(first)}</div>`;
   }
   return `<div class="chart-slider">
-    <button type="button" class="btn tiny ghost chart-nav" id="${kind}-prev" title="${I18N.t("ai.prev_chart")}" aria-label="${I18N.t("ai.prev_chart")}">‹</button>
+    <button type="button" class="btn tiny ghost chart-nav" id="${kind}-prev" title="${I18N.t("ai.prev_chart")}" aria-label="${I18N.t("ai.prev_chart")}">${icon("arrowLeft")}</button>
     <div class="chart-stage" id="${kind}-slide-stage">${renderInner(slides[idx] || first)}</div>
-    <button type="button" class="btn tiny ghost chart-nav" id="${kind}-next" title="${I18N.t("ai.next_chart")}" aria-label="${I18N.t("ai.next_chart")}">›</button>
+    <button type="button" class="btn tiny ghost chart-nav" id="${kind}-next" title="${I18N.t("ai.next_chart")}" aria-label="${I18N.t("ai.next_chart")}">${icon("arrowRight")}</button>
   </div>
   <div class="chart-dots" id="${kind}-dots">${slides.map((s, i) => `<button type="button" class="chart-dot ${i === idx ? "on" : ""}" data-i="${i}" title="${esc(s.timeframe ? s.symbol + " · " + s.timeframe : s.symbol)}" aria-label="${esc(s.symbol)}"></button>`).join("")}</div>`;
 }
@@ -14098,19 +14375,23 @@ function bindTelegramPanel() {
 async function bindExpertsCard() {
   document.querySelectorAll("[data-ea-save]").forEach((btn) => {
     btn.onclick = async () => {
-      const id = btn.getAttribute("data-ea-save") || "bridge";
-      const r = await API.get("/api/experts/source?id=" + encodeURIComponent(id));
-      if (!r.ok || !r.data || !r.data.source) return toast(I18N.t("ea.save_failed"));
-      const blob = new Blob([r.data.source], { type: "text/plain;charset=utf-8" });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = r.data.file || "AurionBridge.mq5";
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 4000);
-      toast(I18N.t("ea.saved", { file: r.data.file || "" }));
+      const state = startAurionDownload(btn);
+      try {
+        const id = btn.getAttribute("data-ea-save") || "bridge";
+        const r = await API.get("/api/experts/source?id=" + encodeURIComponent(id));
+        if (!r.ok || !r.data || !r.data.source) {
+          aurionDownloadFailed(null, I18N.t("ea.save_failed"));
+          return;
+        }
+        const file = r.data.file || "AurionBridge.mq5";
+        const blob = new Blob([r.data.source], { type: "text/plain;charset=utf-8" });
+        const saved = saveAurionDownload(blob, file);
+        if (!saved.ok) aurionDownloadFailed(null, I18N.t("ea.save_failed"));
+      } catch (e) {
+        aurionDownloadFailed(null, I18N.t("ea.save_failed"));
+      } finally {
+        finishAurionDownload(state);
+      }
     };
   });
 
@@ -19240,8 +19521,7 @@ async function btExportPdf(btn) {
   const bt = S.backtest || {};
   if (!bt.ok || bt.running) return;
   const note = $("bt-pdf-note");
-  const was = btn ? btn.innerHTML : "";
-  if (btn) { btn.disabled = true; btn.textContent = I18N.t("bt.pdf_working"); }
+  const state = startAurionDownload(btn, note);
   try {
     /* Drawn before the writer starts, because rasterising an SVG is
        asynchronous and the page painters are not. */
@@ -19249,22 +19529,13 @@ async function btExportPdf(btn) {
     const blob = await AurionBtPdf.export(bt, {
       data: (t, code) => ({ ...btPdfData(bt, t, code), panels }),
     });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `aurion-backtest-${(bt.symbol || "run")}-${new Date().toISOString().slice(0, 10)}.pdf`;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    /* Revoked on a timer rather than immediately: some engines have
-       not finished reading the blob when click() returns, and the
-       download then arrives as a zero-byte file. */
-    setTimeout(() => URL.revokeObjectURL(url), 20000);
-    if (note) note.textContent = I18N.t("bt.pdf_done");
+    const file = `aurion-backtest-${(bt.symbol || "run")}-${new Date().toISOString().slice(0, 10)}.pdf`;
+    const saved = saveAurionDownload(blob, file, note);
+    if (!saved.ok) aurionDownloadFailed(note);
   } catch (e) {
-    if (note) note.textContent = I18N.t("bt.pdf_failed");
+    aurionDownloadFailed(note);
   } finally {
-    if (btn) { btn.disabled = false; btn.innerHTML = was; }
+    finishAurionDownload(state);
   }
 }
 
@@ -20791,7 +21062,7 @@ function histPdfRows() {
   return raw;
 }
 
-function histPdfData(t, code) {
+function histPdfData(t, code, panels) {
   const F = btPdfFormat(code);
   const all = histPdfRows();
 
@@ -20904,31 +21175,23 @@ function histPdfData(t, code) {
     startTxt: `${t("bt.start")} ${F.num(0)}`,
     finalTxt: `${t("bt.final")} ${F.num(net)}`,
     bars: [],
+    panels: Array.isArray(panels) ? panels : [],
   };
 }
 
 async function historyExportPdf(btn) {
-  const was = btn ? btn.textContent : "";
   if (!histPdfRows().length) { toast(I18N.t("status.no_history")); return; }
-  if (btn) { btn.disabled = true; btn.textContent = I18N.t("bt.pdf_working"); }
+  const state = startAurionDownload(btn);
   try {
     const panels = await pnlPdfPanels(histPdfRows());
-    const blob = await AurionBtPdf.export({}, {
-      data: (t, code) => ({ ...histPdfData(t, code), panels }),
-    });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `aurion-history-${new Date().toISOString().slice(0, 10)}.pdf`;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 20000);
-    toast(I18N.t("bt.pdf_done"));
+    const blob = await AurionBtPdf.export({}, { data: (t, code) => histPdfData(t, code, panels) });
+    const file = `aurion-history-${new Date().toISOString().slice(0, 10)}.pdf`;
+    const saved = saveAurionDownload(blob, file);
+    if (!saved.ok) aurionDownloadFailed();
   } catch (e) {
-    toast(I18N.t("bt.pdf_failed"));
+    aurionDownloadFailed();
   } finally {
-    if (btn) { btn.disabled = false; btn.textContent = was; }
+    finishAurionDownload(state);
   }
 }
 

@@ -1653,6 +1653,43 @@ tr:hover td{background:rgb(var(--wash) / .02)}
   touch-action:pan-y;cursor:grab;user-select:none;-webkit-user-select:none;
 }
 .toast .toast-msg{display:block;min-width:0;overflow-wrap:anywhere}
+/* A file receipt has one quiet AURION mark, not an operating-system toast.
+   The same treatment is used for Expert source and both report exports. */
+.toast.is-download{
+  display:grid;grid-template-columns:24px minmax(0,1fr);align-items:center;gap:9px;
+  border-color:rgb(var(--accent-rgb) / .46);
+  background:linear-gradient(135deg, rgb(var(--accent-rgb) / .16), var(--glass2));
+}
+.toast.is-download .toast-mark{display:grid;place-items:center;width:24px;height:24px;border-radius:8px;
+  color:var(--accent);background:rgb(var(--accent-rgb) / .15)}
+.toast.is-download .toast-mark svg{width:15px;height:15px}
+.toast.is-download .toast-msg{padding-inline-end:18px}
+
+/* The desk's own tooltip replaces the browser's title bubble. It lives in
+   physical viewport coordinates, while `dir` is inherited from the trigger
+   so Persian and Arabic text still reads from its natural edge. */
+.aurion-tooltip{
+  position:fixed;z-index:10002;max-inline-size:min(320px,calc(100vw - 20px));
+  padding:8px 10px;border:1px solid rgb(var(--accent-rgb) / .4);border-radius:10px;
+  color:var(--ink);background:linear-gradient(145deg,rgb(var(--s7) / .96),rgb(var(--s4) / .96));
+  box-shadow:0 14px 34px rgb(0 0 0 / .34),inset 0 1px rgb(255 255 255 / .08);
+  backdrop-filter:blur(calc(var(--blur,18px) * 14 / 18)) saturate(145%);
+  -webkit-backdrop-filter:blur(calc(var(--blur,18px) * 14 / 18)) saturate(145%);
+  font-size:12px;line-height:1.35;text-align:start;overflow-wrap:anywhere;pointer-events:none;
+  animation:aurionTipIn .15s var(--ease-out);
+}
+.aurion-tooltip::after{content:"";position:absolute;left:calc(var(--aurion-tip-arrow,50%) - 5px);
+  border-inline:5px solid transparent}
+.aurion-tooltip[data-side="above"]::after{top:100%;border-top:6px solid rgb(var(--s4) / .96)}
+.aurion-tooltip[data-side="below"]::after{bottom:100%;border-bottom:6px solid rgb(var(--s7) / .96)}
+@keyframes aurionTipIn{from{opacity:0;transform:translateY(3px)}to{opacity:1;transform:translateY(0)}}
+@media (pointer:coarse){.aurion-tooltip{display:none!important}}
+
+/* All desk-created files show the same compact preparation state. */
+.btn.is-downloading{cursor:progress;min-inline-size:118px;display:inline-flex;align-items:center;justify-content:center;gap:7px}
+.aurion-download-spin{width:13px;height:13px;flex:none;border:2px solid currentColor;border-inline-end-color:transparent;
+  border-radius:50%;animation:aurionDownloadSpin .72s linear infinite}
+@keyframes aurionDownloadSpin{to{transform:rotate(360deg)}}
 
 .modal{
   position:fixed;inset:0;background:rgba(4,5,8,.55);display:grid;place-items:center;z-index:40;
@@ -8401,7 +8438,49 @@ body.ea-offline .chc-state.is-on .chc-dot{animation:none}
    The tab strip reuses .pc-seg (the P/L modes) rather than inventing a
    second segmented control: two of them on one desk that looked almost
    the same would be the thing a trader has to learn twice. */
-.st-seg{ margin:0 0 14px; width:fit-content; max-width:100% }
+/* The switch is deliberately centred: Strategies and Indicators are equal
+   workspaces, not a page filter. Its active side carries the motion, so the
+   state is visible before the content below has finished entering. */
+.st-tabs-wrap{display:flex;justify-content:center;align-items:center;margin:2px 0 18px;padding:2px 0}
+.st-seg{
+  position:relative;isolation:isolate;display:flex;flex-wrap:nowrap;
+  inline-size:min(100%,440px);margin:0;padding:5px;border-radius:18px;overflow:hidden;
+  border-color:rgb(var(--accent-rgb) / .24);
+  background:linear-gradient(135deg,rgb(var(--accent-rgb) / .11),rgb(var(--wash) / .05));
+  box-shadow:0 10px 28px rgb(0 0 0 / .12),inset 0 1px rgb(255 255 255 / .07);
+}
+.st-seg::before{content:"";position:absolute;inset:-100% 35% auto -55%;z-index:-1;block-size:260%;
+  background:radial-gradient(circle,rgb(var(--accent-rgb) / .22),transparent 64%);
+  animation:stTabAmbient 6s ease-in-out infinite alternate}
+.st-seg button{
+  position:relative;z-index:1;flex:1 1 0;min-inline-size:0;height:40px;padding:0 15px;border-radius:13px;
+  font-size:13px;font-weight:600;opacity:.76;transition:transform .22s var(--ease-out),background .22s ease,
+    color .22s ease,box-shadow .22s ease,opacity .22s ease;
+}
+.st-seg button:hover{opacity:1;transform:translateY(-1px);background:rgb(var(--wash) / .08)}
+.st-seg button.on{
+  color:var(--ink);opacity:1;background:linear-gradient(135deg,rgb(var(--accent-rgb) / .32),rgb(var(--accent-rgb) / .14));
+  box-shadow:0 6px 16px rgb(var(--accent-rgb) / .16),inset 0 1px rgb(255 255 255 / .16);
+  animation:stTabSelect .38s var(--ease-out) both;
+}
+.st-seg button.on::after{content:"";position:absolute;inset-inline:28%;inset-block-end:5px;height:2px;border-radius:99px;
+  background:var(--accent-readable,var(--accent));box-shadow:0 0 10px rgb(var(--accent-rgb) / .9);
+  animation:stTabGlow 2.4s ease-in-out infinite}
+.st-seg button:focus-visible{outline-offset:2px}
+.st-tab-panel{animation:stPanelIn .32s var(--ease-out) both}
+@keyframes stTabAmbient{from{transform:translate3d(-7%,0,0) scale(.92)}to{transform:translate3d(20%,5%,0) scale(1.08)}}
+@keyframes stTabSelect{from{opacity:.4;transform:translateY(4px) scale(.96)}to{opacity:1;transform:translateY(0) scale(1)}}
+@keyframes stTabGlow{0%,100%{opacity:.58;transform:scaleX(.78)}50%{opacity:1;transform:scaleX(1)}}
+@keyframes stPanelIn{from{opacity:.35;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
+@media (max-width:560px){
+  .st-tabs-wrap{margin-block-end:14px}
+  .st-seg{inline-size:100%}
+  .st-seg button{min-block-size:44px;height:44px;font-size:13px}
+}
+@media (prefers-reduced-motion:reduce){
+  .st-seg::before,.st-seg button.on,.st-seg button.on::after,.st-tab-panel{animation:none}
+  .st-seg button{transition:none}
+}
 .ind-spec .ind-kv{ margin-block:10px }
 /* Label / value pairs, with the value monospaced because every one of
    them is something the trader types verbatim: a path, an extension, a

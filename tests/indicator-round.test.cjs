@@ -257,16 +257,20 @@ check("the rail entry names both halves, in all three packs", () => {
   return true;
 });
 
-check("the page states the language and the file extension", () => {
-  const fn = appBare.slice(appBare.indexOf("function indicatorSpecCard()"));
+check("the indicator uploader follows the strategy flow without a second teaching card", () => {
+  const fn = appBare.slice(appBare.indexOf("function indicatorUploadCard()"));
   const body = fn.slice(0, fn.indexOf("\n}"));
-  if (!/Python 3/.test(body)) throw new Error("the language is not stated");
-  if (!/\.py/.test(body)) throw new Error("the file extension is not stated");
-  if (!/calc\(candles, params\)/.test(body)) throw new Error("the entry point is not stated");
-  for (const key of ["ind_language", "ind_extension", "ind_entry"]) {
-    for (const [code, pack] of [["en", en], ["fa", fa], ["ar", ar]]) {
-      if (!(pack.strategies || {})[key]) throw new Error(code + ": strategies." + key + " is missing");
-    }
+  for (const id of ["ind-tpl", "ind-drop", "ind-file-pick", "ind-code-btn", "ind-code-wrap", "ind-src", "ind-up"]) {
+    if (!body.includes(`id=\"${id}\"`)) throw new Error("missing " + id);
+  }
+  if (/ind_write_title|ind_write_hint|indicatorSpecCard/.test(body)) {
+    throw new Error("the old write-your-own explanation is still rendered");
+  }
+  if (!/setIndicatorCodeOpen/.test(appBare) || !/API\.saveBlob\(new Blob\(\[r\.data\]/.test(appBare)) {
+    throw new Error("the template does not open source and safely download it");
+  }
+  if (!/ind-drop[\s\S]{0,2200}classList\.add\("over"\)/.test(appBare)) {
+    throw new Error("the indicator drop zone does not use the strategy drop state");
   }
   return true;
 });
@@ -358,9 +362,17 @@ check("every string the page prints is in all three packs", () => {
   return true;
 });
 
-check("the indicator rows have somewhere to be drawn", () => {
-  for (const sel of [".ind-row", ".ind-rows", ".ind-kv", ".st-seg"]) {
+check("the indicator rows and centred live tab switch have somewhere to be drawn", () => {
+  for (const sel of [".ind-row", ".ind-rows", ".st-tabs-wrap", ".st-seg", ".st-tab-panel"]) {
     if (!appCss.includes(sel)) throw new Error("no style for " + sel);
+  }
+  if (!/justify-content:center/.test(appCss) || !/@keyframes stTabSelect/.test(appCss)
+      || !/@media \(prefers-reduced-motion:reduce\)/.test(appCss)) {
+    throw new Error("the switch is not centred, animated and motion-safe");
+  }
+  if (!/role=\"tab\"/.test(appBare) || !/aria-controls=\"st-panel-/.test(appBare)
+      || !/role=\"tabpanel\"/.test(appBare)) {
+    throw new Error("the tabs lost their accessible relationship");
   }
   return true;
 });

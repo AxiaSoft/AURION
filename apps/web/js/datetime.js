@@ -293,10 +293,12 @@
     node.innerHTML =
       '<div class="dt-head">' +
         '<button type="button" class="dt-nav" data-dt-step="-1" aria-label="' +
-          esc(t("calendar.prev", "Previous month")) + '">&#8249;</button>' +
+          esc(t("calendar.prev", "Previous month")) + '" data-aurion-tooltip="' +
+          esc(t("calendar.prev", "Previous month")) + '"><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><polyline points="14.5,5.5 8,12 14.5,18.5"/></svg></button>' +
         '<b class="dt-month"></b>' +
         '<button type="button" class="dt-nav" data-dt-step="1" aria-label="' +
-          esc(t("calendar.next", "Next month")) + '">&#8250;</button>' +
+          esc(t("calendar.next", "Next month")) + '" data-aurion-tooltip="' +
+          esc(t("calendar.next", "Next month")) + '"><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><polyline points="9.5,5.5 16,12 9.5,18.5"/></svg></button>' +
       '</div>' +
       '<div class="dt-wd"></div>' +
       '<div class="dt-grid"></div>' +

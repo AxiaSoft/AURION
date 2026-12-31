@@ -99,11 +99,11 @@
   <!-- The desk's own date and time pickers. Same reason as the colour
        picker above: the browser's widget is not the product, is not
        translated by us, and does not really enforce its bounds. -->
-  <script src="js/datetime.js?v=desk2"></script>
-  <link rel="stylesheet" href="css/app.css?v=desk300" />
+  <script src="js/datetime.js?v=desk3"></script>
+  <link rel="stylesheet" href="css/app.css?v=desk302" />
   <link rel="stylesheet" href="css/skins.css?v=desk237" />
   <link rel="stylesheet" href="css/chart.css?v=desk267" />
-  <link rel="stylesheet" href="css/themes.css?v=desk205" />
+  <link rel="stylesheet" href="css/themes.css?v=desk206" />
 </head>
 <body class="mode-desk">
   <div class="aurora"></div>
@@ -213,10 +213,10 @@
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M18 16V11a6 6 0 10-12 0v5l-1.6 2.2a.6.6 0 00.5.95h14.2a.6.6 0 00.5-.95z"/><path d="M10 21.5a2.2 2.2 0 004 0"/></svg>
             <span class="bell-dot" id="bell-dot" hidden></span>
           </button>
-          <button class="icon-btn" id="btn-refresh" type="button" aria-label="Refresh" title="Refresh">
+          <button class="icon-btn" id="btn-refresh" type="button" data-i18n-title="common.refresh" aria-label="Refresh">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20.5 12a8.5 8.5 0 11-2.6-6.1"/><polyline points="20.5,3.5 20.5,8 16,8"/></svg>
           </button>
-          <button class="icon-btn" id="btn-theme" type="button" aria-label="Theme" title="Theme">
+          <button class="icon-btn" id="btn-theme" type="button" data-i18n-title="settings.theme" aria-label="Theme">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4.2"/><line x1="12" y1="2.4" x2="12" y2="5"/><line x1="12" y1="19" x2="12" y2="21.6"/><line x1="2.4" y1="12" x2="5" y2="12"/><line x1="19" y1="12" x2="21.6" y2="12"/><line x1="5.2" y1="5.2" x2="7" y2="7"/><line x1="17" y1="17" x2="18.8" y2="18.8"/><line x1="18.8" y1="5.2" x2="17" y2="7"/><line x1="7" y1="17" x2="5.2" y2="18.8"/></svg>
           </button>
           <button class="btn tiny ghost" id="btn-lang" type="button">EN</button>
@@ -244,7 +244,7 @@
                keeps data-i18n-title, which also maintains aria-label,
                so the icon-only state still has a name to read out. -->
           <button class="btn tiny ghost hdr-flat" id="btn-flat" type="button"
-                  data-i18n-title="exec.close_all" title="Close all" aria-label="Close all">
+                  data-i18n-title="exec.close_all" aria-label="Close all">
             <svg class="hdr-flat-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.44" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg>
             <span class="hdr-flat-tx" data-i18n="exec.close_all">Close all</span>
           </button>
@@ -280,9 +280,9 @@
     the real desk pays one parse and nothing else.
   -->
   <script src="js/demo.js?v=desk241"></script>
-  <script src="js/i18n.js?v=lang7bddd0c68d"></script>
-  <script src="js/api.js?v=desk221"></script>
-  <script src="js/calendar.js?v=desk241"></script>
+  <script src="js/i18n.js?v=langa79b75210c"></script>
+  <script src="js/api.js?v=desk222"></script>
+  <script src="js/calendar.js?v=desk242"></script>
   <script src="js/prop-stages.js?v=desk2"></script>
   <!-- What the desk already holds, and what it still needs to download. -->
   <script src="js/series-cache.js?v=desk1"></script>
@@ -294,6 +294,6 @@
   <script src="js/pnl-charts.js?v=desk256"></script>
   <!-- The backtest report writer: canvas pages wrapped as one PDF. -->
   <script src="js/bt-pdf.js?v=desk5"></script>
-  <script src="js/app.js?v=desk356"></script>
+  <script src="js/app.js?v=desk358"></script>
 </body>
 </html>
