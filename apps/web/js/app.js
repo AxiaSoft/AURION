@@ -5125,15 +5125,23 @@ function bindNavHover(nav) {
   const follow = (button) => {
     if (!canHover() || !button) return;
     if (clearTimer) { clearTimeout(clearTimer); clearTimer = null; }
-    plate.style.setProperty("--nav-hover-x", `${button.offsetLeft}px`);
-    plate.style.setProperty("--nav-hover-y", `${button.offsetTop}px`);
-    plate.style.inlineSize = `${button.offsetWidth}px`;
-    plate.style.blockSize = `${button.offsetHeight}px`;
-    plate.classList.add("is-visible");
+    /* offsetTop is relative to the nearest positioned ancestor. The footer
+       is one such ancestor, so using it for Quit/the plan button put their
+       plate back at the logo. Viewport rectangles give every rail control
+       one coordinate system, then scrollTop returns it to rail space. */
+    /* Suppress the row's old per-button hover before measuring, so a
+       theme's former nudge cannot leave the shared plate a few pixels away. */
     nav.classList.add("nav-hovering");
+    const railRect = nav.getBoundingClientRect();
+    const buttonRect = button.getBoundingClientRect();
+    plate.style.setProperty("--nav-hover-x", `${buttonRect.left - railRect.left + nav.scrollLeft}px`);
+    plate.style.setProperty("--nav-hover-y", `${buttonRect.top - railRect.top + nav.scrollTop}px`);
+    plate.style.inlineSize = `${buttonRect.width}px`;
+    plate.style.blockSize = `${buttonRect.height}px`;
+    plate.classList.add("is-visible");
     paintNavHoverLabel(button);
   };
-  nav.querySelectorAll("button.nav-tab, button.nav-quit").forEach((button) => {
+  nav.querySelectorAll("button.nav-tab, button.nav-quit, button.nav-acc-btn").forEach((button) => {
     button.addEventListener("pointerenter", () => follow(button), { signal });
     button.addEventListener("pointerleave", scheduleClear, { signal });
     button.addEventListener("focus", () => follow(button), { signal });
@@ -5149,6 +5157,66 @@ function bindNavHover(nav) {
   window.addEventListener("blur", clear, { signal });
   nav.addEventListener("focusout", (event) => {
     if (!nav.contains(event.relatedTarget)) clear();
+  }, { signal });
+}
+
+/* Settings uses the same moving dark plate in both of its shapes: a desktop
+   side rail and a mobile bottom sheet. The rows live under a footer/list
+   wrapper, so like the main rail it deliberately measures from the host,
+   never from a button's local offset parent. */
+function clearSettingsHover(jump) {
+  const plate = jump && jump.querySelector(".set-hover");
+  if (plate) plate.classList.remove("is-visible");
+  if (jump) jump.classList.remove("set-hovering");
+}
+
+function bindSettingsHover(jump) {
+  const plate = jump && jump.querySelector(".set-hover");
+  if (!jump || !plate) return;
+  if (typeof jump._clearSettingsHover === "function") jump._clearSettingsHover();
+  if (jump._settingsHoverAbort) jump._settingsHoverAbort.abort();
+  const events = new AbortController();
+  jump._settingsHoverAbort = events;
+  const signal = events.signal;
+  const canHover = () => window.matchMedia("(hover:hover)").matches;
+  let clearTimer = null;
+  const clear = () => {
+    if (clearTimer) { clearTimeout(clearTimer); clearTimer = null; }
+    clearSettingsHover(jump);
+  };
+  jump._clearSettingsHover = clear;
+  const scheduleClear = () => {
+    if (clearTimer) clearTimeout(clearTimer);
+    clearTimer = setTimeout(clear, 90);
+  };
+  const follow = (button) => {
+    if (!canHover() || !button) return;
+    if (clearTimer) { clearTimeout(clearTimer); clearTimer = null; }
+    jump.classList.add("set-hovering");
+    const hostRect = jump.getBoundingClientRect();
+    const buttonRect = button.getBoundingClientRect();
+    plate.style.setProperty("--set-hover-x", `${buttonRect.left - hostRect.left + jump.scrollLeft}px`);
+    plate.style.setProperty("--set-hover-y", `${buttonRect.top - hostRect.top + jump.scrollTop}px`);
+    plate.style.inlineSize = `${buttonRect.width}px`;
+    plate.style.blockSize = `${buttonRect.height}px`;
+    plate.classList.add("is-visible");
+  };
+  jump.querySelectorAll("button[data-jump]").forEach((button) => {
+    button.addEventListener("pointerenter", () => follow(button), { signal });
+    button.addEventListener("pointerleave", scheduleClear, { signal });
+    button.addEventListener("focus", () => follow(button), { signal });
+  });
+  jump.addEventListener("pointerleave", clear, { signal });
+  jump.addEventListener("mouseleave", clear, { signal });
+  jump.addEventListener("scroll", clear, { passive: true, signal });
+  const list = jump.querySelector(".sj-list");
+  if (list) list.addEventListener("scroll", clear, { passive: true, signal });
+  const stage = $("stage");
+  if (stage) stage.addEventListener("scroll", clear, { passive: true, signal });
+  window.addEventListener("blur", clear, { signal });
+  jump.addEventListener("click", clear, { signal });
+  jump.addEventListener("focusout", (event) => {
+    if (!jump.contains(event.relatedTarget)) clear();
   }, { signal });
 }
 
@@ -13233,6 +13301,7 @@ const views = {
     return `<div class="set-desk set-rail stx">
       <div class="sj-scrim" id="set-sheet-scrim" hidden></div>
       <nav class="set-jump" id="set-jump" aria-label="settings">
+        <div class="set-hover" aria-hidden="true"></div>
         <!-- Sheet furniture: inert on desktop, where the nav is a plain
              rail and none of it is shown. -->
         <!-- Everything above the list is one piece: the grab bar, the
@@ -15057,6 +15126,7 @@ function closeSetSheet(focusBack) {
      reach it. */
   document.documentElement.classList.remove("set-sheet-open");
   if (nav) {
+    clearSettingsHover(nav);
     nav.classList.remove("is-dragging");
     nav.style.transform = "";
     nav.style.transition = "";
@@ -15360,6 +15430,7 @@ function bindSetSheet() {
   if (!desk || !nav || nav.dataset.sheetBound === "1") return;
   nav.dataset.sheetBound = "1";
   portalSetSheet();
+  bindSettingsHover(nav);
 
   const btn = $("set-sheet-open");
   const scrim = $("set-sheet-scrim");

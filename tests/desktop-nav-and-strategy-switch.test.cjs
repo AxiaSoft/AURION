@@ -91,7 +91,7 @@ check("a collapsed desktop rail keeps destination icons available while labels g
   return "72px rail, 48px destination targets, unclipped label tooltip";
 });
 
-check("one frosted rail plate follows the pointer vertically without blinking in row gaps", () => {
+check("one dark neutral rail plate follows the pointer vertically without blinking in row gaps", () => {
   const rail = between(css, "@media (min-width:1201px){", ".ind-spec .ind-kv");
   if (!/function bindNavHover\(nav\)/.test(app) || !/button\.addEventListener\("pointerenter", \(\) => follow\(button\),/.test(app)) {
     throw new Error("there is no pointer-following rail hover controller");
@@ -105,12 +105,24 @@ check("one frosted rail plate follows the pointer vertically without blinking in
       !/nav\._navHoverAbort\.abort\(\)/.test(app)) {
     throw new Error("an old hover can survive a pointer exit, page scroll, focus loss, or rail rerender");
   }
-  if (!/\.nav > \.nav-hover[\s\S]*?backdrop-filter:blur\(12px\)[\s\S]*?transition:transform \.32s/.test(rail)) {
-    throw new Error("the bright frosted hover plate has no transform transition");
+  if (!/\.nav > \.nav-hover[\s\S]*?background:linear-gradient\(135deg,rgb\(var\(--s1\) \/ \.94\),rgb\(var\(--s3\) \/ \.88\)\)[\s\S]*?backdrop-filter:blur\(12px\)[\s\S]*?transition:transform \.24s/.test(rail)) {
+    throw new Error("the neutral dark hover plate has no smooth transform transition");
+  }
+  const plateAt = rail.indexOf(".nav > .nav-hover{");
+  const plateBody = plateAt < 0 ? "" : rail.slice(plateAt, rail.indexOf("}", plateAt));
+  if (/accent-rgb/.test(plateBody)) {
+    throw new Error("the hover plate still copies the selected accent colour");
+  }
+  if (!/buttonRect\.top - railRect\.top \+ nav\.scrollTop/.test(app) ||
+      !/button\.nav-tab, button\.nav-quit, button\.nav-acc-btn/.test(app)) {
+    throw new Error("footer controls still use a local offset and can send the plate to the logo");
   }
   if (!/\.nav\.nav-hovering button\.nav-tab:hover[\s\S]*?background:transparent/.test(rail) ||
       !/\.nav\.nav-hovering button\.nav-tab:hover[\s\S]*?transform:none/.test(themes)) {
     throw new Error("a per-button hover still flashes over the travelling plate");
+  }
+  if (/navTabSettle|\.nav button\.on::after/.test(themes)) {
+    throw new Error("selecting a rail entry still animates a second edge marker");
   }
   if (!/\.nav button:active[\s\S]*?scale\(\.975\)[\s\S]*?inset/.test(themes)) {
     throw new Error("a pressed rail item has no inset response");
@@ -119,6 +131,23 @@ check("one frosted rail plate follows the pointer vertically without blinking in
     throw new Error("the pointer plate is running a permanent animation");
   }
   return "one plate travels up/down with the pointer";
+});
+
+check("the settings rail and mobile sheet share the same neutral hover plate", () => {
+  if (!/function bindSettingsHover\(jump\)/.test(app) ||
+      !/<div class="set-hover" aria-hidden="true"><\/div>/.test(app) ||
+      !/bindSettingsHover\(nav\)/.test(app)) {
+    throw new Error("the settings menu has no pointer-following hover controller");
+  }
+  if (!/\.set-jump > \.set-hover\{[\s\S]*?background:linear-gradient\(135deg,rgb\(var\(--s1\) \/ \.94\),rgb\(var\(--s3\) \/ \.88\)/.test(css) ||
+      !/\.set-jump\.set-hovering button\[data-jump\]:hover[\s\S]*?background:transparent/.test(css) ||
+      !/\.set-jump\.is-sheet/.test(css)) {
+    throw new Error("desktop and mobile settings rows do not share a neutral hover surface");
+  }
+  if (!/list\.addEventListener\("scroll", clear/.test(app) || !/jump\.addEventListener\("click", clear/.test(app)) {
+    throw new Error("the settings hover can remain after a mobile scroll or a selection");
+  }
+  return "one dark neutral plate follows settings rows in rail and sheet forms";
 });
 
 check("the Strategies and Indicators switch uses a coloured plate that travels left and right", () => {
@@ -153,7 +182,7 @@ check("the Strategies and Indicators switch uses a coloured plate that travels l
 });
 
 check("the changed Desk assets have fresh cache addresses", () => {
-  for (const token of ["css/app.css?v=desk305", "css/themes.css?v=desk209", "js/app.js?v=desk361"]) {
+  for (const token of ["css/app.css?v=desk306", "css/themes.css?v=desk210", "js/app.js?v=desk362"]) {
     if (!index.includes(token)) throw new Error("missing " + token);
   }
   return "three changed assets";
