@@ -40,6 +40,61 @@ function between(source, start, end) {
   return source.slice(at, stop);
 }
 
+let JSDOM = null;
+try { ({ JSDOM } = require("jsdom")); } catch { /* optional outside dev install */ }
+
+check("the collapsed controller measures RTL rail geometry physically and refuses a synthetic click hover", () => {
+  if (!JSDOM) return "skipped (jsdom is not installed)";
+  const dom = new JSDOM(`<!doctype html><html dir="rtl"><body>
+    <div id="desk" class="nav-collapsed"><aside class="nav" id="nav"><i class="nav-hover"></i><button class="nav-tab" data-nav-label="بازار">M</button></aside></div>
+    <main id="stage"></main><div id="theme-veil"></div><div id="pay-veil" class="hidden"></div>
+  </body></html>`, { pretendToBeVisual: true });
+  const { window } = dom;
+  const { document } = window;
+  const nav = document.getElementById("nav");
+  const button = nav.querySelector("button");
+  const plate = nav.querySelector(".nav-hover");
+  Object.defineProperty(window, "innerWidth", { configurable: true, value: 1440 });
+  Object.defineProperty(window, "innerHeight", { configurable: true, value: 900 });
+  Object.defineProperty(window.HTMLElement.prototype, "offsetWidth", { configurable: true, get() { return this.id === "nav-hover-label" ? 120 : 48; } });
+  Object.defineProperty(window.HTMLElement.prototype, "offsetHeight", { configurable: true, get() { return this.id === "nav-hover-label" ? 28 : 48; } });
+  window.matchMedia = () => ({ matches: true });
+  window.requestAnimationFrame = (fn) => { fn(); return 1; };
+  window.cancelAnimationFrame = () => {};
+  const rect = (left, top, width, height) => () => ({ left, top, width, height, right: left + width, bottom: top + height });
+  nav.getBoundingClientRect = rect(1320, 40, 72, 700);
+  button.getBoundingClientRect = rect(1332, 100, 48, 48);
+  /* Browser RTL scroll origins can be negative. A vertical rail must not
+     feed that irrelevant value into its physical x coordinate. */
+  Object.defineProperty(nav, "scrollLeft", { configurable: true, value: -32 });
+  Object.defineProperty(nav, "scrollTop", { configurable: true, value: 0 });
+  const hoverSource = between(app, "function navHoverLabel()", "/* Settings uses");
+  const api = new Function("window", "document", "$", "getComputedStyle", "MutationObserver", "AbortController", "requestAnimationFrame", "cancelAnimationFrame", `${hoverSource}\nreturn { bindNavHover, paintNavHoverLabel };`)(
+    window, document, (id) => document.getElementById(id), window.getComputedStyle.bind(window), window.MutationObserver,
+    window.AbortController, window.requestAnimationFrame, window.cancelAnimationFrame);
+  api.bindNavHover(nav);
+  button.dispatchEvent(new window.MouseEvent("pointerover", { bubbles: true, clientX: 1356, clientY: 124 }));
+  if (!plate.classList.contains("is-visible") || plate.style.getPropertyValue("--nav-hover-x") !== "12px") {
+    throw new Error("the RTL plate did not use button.left minus rail.left");
+  }
+  api.paintNavHoverLabel(button);
+  const tip = document.getElementById("nav-hover-label");
+  if (!tip || tip.dir !== "rtl" || tip.dataset.side !== "left" || Number.parseInt(tip.style.left, 10) >= 1320) {
+    throw new Error(`the RTL label did not choose the rail's available physical side (dir=${tip && tip.dir}, side=${tip && tip.dataset.side}, left=${tip && tip.style.left})`);
+  }
+  button.dispatchEvent(new window.MouseEvent("click", { bubbles: true, clientX: 1356, clientY: 124 }));
+  button.dispatchEvent(new window.MouseEvent("pointerover", { bubbles: true, clientX: 1356, clientY: 124 }));
+  if (plate.classList.contains("is-visible")) {
+    throw new Error("the clicked replacement target restarted hover without a real pointer move");
+  }
+  button.dispatchEvent(new window.MouseEvent("pointermove", { bubbles: true, clientX: 1360, clientY: 124 }));
+  if (!plate.classList.contains("is-visible")) {
+    throw new Error("a real later pointer move did not restore hover");
+  }
+  dom.window.close();
+  return "RTL negative scroll origin, physical label side, and click lock exercised";
+});
+
 check("the panel control persists a collapsed icon rail independently of the mobile drawer", () => {
   if (!/const NAV_COLLAPSED_KEY = "aurion\.nav\.collapsed"/.test(app)) {
     throw new Error("there is no persisted desktop rail preference");
@@ -92,13 +147,17 @@ check("a collapsed desktop rail keeps destination icons available while labels g
     throw new Error("icon-only destinations have no unclipped label tooltip");
   }
   const tooltip = between(css, ".nav-hover-label{", ".nav-hover-label.open");
-  if (!/tip\.setAttribute\("dir", rtl \? "rtl" : "ltr"\)/.test(app) ||
+  if (!/const rail = button && button\.closest\("\.nav"\)/.test(app) ||
+      !/getComputedStyle\(button\)\.direction === "rtl"/.test(app) ||
+      !/const roomLeft = railRect\.left - edge;/.test(app) ||
+      !/const roomRight = window\.innerWidth - railRect\.right - edge;/.test(app) ||
       /--nav-tooltip-arrow-x/.test(app) || /\.nav-hover-label::after\{/.test(css) ||
       /\bborder\s*:/.test(tooltip)) {
-    throw new Error("the RTL label still has a border or a directional pointer");
+    throw new Error("the collapsed label does not use a borderless physical rail-edge placement in RTL and LTR");
   }
-  if (!/transition:none/.test(tooltip) || /box-shadow|border-radius/.test(tooltip)) {
-    throw new Error("the label still has visual chrome or can fade after pointer exit");
+  if (!/transition:none/.test(tooltip) || /box-shadow|border-radius|translateY/.test(tooltip) ||
+      !/text-align:start/.test(tooltip) || !/unicode-bidi:plaintext/.test(tooltip)) {
+    throw new Error("the label still has visual chrome, a directional offset, or can fade after pointer exit");
   }
   if (!/#desk\.nav-collapsed \.nav button\{[\s\S]*?display:grid[\s\S]*?place-items:center/.test(rail) ||
       !/#desk\.nav-collapsed \.nav button > svg,[\s\S]*?grid-area:1 \/ 1[\s\S]*?justify-self:center/.test(rail)) {
@@ -115,34 +174,36 @@ check("a collapsed desktop rail keeps destination icons available while labels g
   }
   if (!/::-webkit-scrollbar\{width:4px;height:4px\}/.test(css) ||
       !/\*:hover::-webkit-scrollbar\{width:8px;height:8px\}/.test(css) ||
-      !/#desk\.nav-collapsed \.nav::-webkit-scrollbar\{width:3px\}/.test(rail) ||
-      !/#desk\.nav-collapsed \.nav:hover::-webkit-scrollbar\{width:7px\}/.test(rail)) {
-    throw new Error("resting scrollbars, including the collapsed rail, are not at their narrow width");
+      !/#desk\.nav-collapsed \.nav\{[\s\S]*?overflow-y:hidden[\s\S]*?scrollbar-width:none/.test(rail) ||
+      !/#desk\.nav-collapsed \.nav::-webkit-scrollbar\{display:none\}/.test(rail)) {
+    throw new Error("the collapsed icon rail still exposes a scrollable extra gutter");
   }
-  return "72px rail, 48px destination targets, borderless RTL-safe label, centred icons and narrow resting scrollbars";
+  return "72px rail, 48px destination targets, borderless RTL-safe label, centred icons and no collapsed-rail scroller";
 });
 
 check("one dark neutral rail plate follows the pointer vertically without blinking in row gaps", () => {
   const rail = between(css, "@media (min-width:1201px){", ".ind-spec .ind-kv");
-  if (!/function bindNavHover\(nav\)/.test(app) ||
-      !/button\.addEventListener\("pointerenter", \(\) => \{[\s\S]*?follow\(button\);[\s\S]*?scheduleLabel\(button\);/.test(app)) {
-    throw new Error("there is no pointer-following rail hover controller");
+  if (!/function bindNavHover\(nav\)/.test(app) || !/const NAV_HOVER_BUTTON =/.test(app) ||
+      !/nav\.addEventListener\("pointerover", \(event\) =>/.test(app) ||
+      !/const button = navHoverButton\(nav, event\.target\);/.test(app) ||
+      !/placePlate\(button, moving\);[\s\S]*?scheduleLabel\(button\);/.test(app)) {
+    throw new Error("there is no delegated pointer-following rail hover controller");
   }
   if (!/const NAV_HOVER_LABEL_DELAY = 2000;/.test(app) ||
       !/labelTimer = setTimeout\(\(\) => \{[\s\S]*?paintNavHoverLabel\(button\);[\s\S]*?\}, NAV_HOVER_LABEL_DELAY\);/.test(app)) {
     throw new Error("the collapsed-rail label is not delayed by two seconds");
   }
-  if (!/const cancelLabel = \(\) => \{[\s\S]*?clearTimeout\(labelTimer\)[\s\S]*?cancelAnimationFrame\(labelWatch\)[\s\S]*?hideNavHoverLabel\(\);/.test(app) ||
-      !/button\.addEventListener\("pointerleave", \(\) => leave\(button\)/.test(app) ||
-      !/button\.matches\(":hover"\)/.test(app) || !/requestAnimationFrame\(\(\) => watchLabel\(button\)\)/.test(app) ||
-      !/nav\.addEventListener\("click", clear, \{ capture: true, signal \}\)/.test(app) ||
+  if (!/const cancelLabel = \(\) => \{[\s\S]*?clearTimeout\(labelTimer\)[\s\S]*?hideNavHoverLabel\(\);/.test(app) ||
+      !/button\.matches\(":hover"\)/.test(app) ||
+      /watchLabel|labelWatch/.test(between(app, "function bindNavHover(nav)", "/* Settings uses")) ||
+      !/nav\.addEventListener\("click", \(event\) => \{[\s\S]*?nav\._navHoverClickLock = \{ x: event\.clientX, y: event\.clientY \};[\s\S]*?clear\(\);/.test(app) ||
       !/dismissNavHover\(nav\)/.test(between(app, "function setDesktopNavCollapsed", "function syncNavMode"))) {
     throw new Error("a queued or visible label is not cleared on exit, overlay, selection, or rail collapse");
   }
-  if (!/nav\.addEventListener\("pointerleave", clear/.test(app) || !/plate\.classList\.add\("is-visible"\)/.test(app)) {
-    throw new Error("the shared plate is not retained while moving within the rail");
+  if (!/nav\.addEventListener\("pointerleave", \(\) => \{[\s\S]*?clear\(\);/.test(app) || !/plate\.classList\.add\("is-visible"\)/.test(app)) {
+    throw new Error("the shared plate is not cleared when the pointer leaves the rail");
   }
-  if (!/const leave = \(button\) => \{[\s\S]*?cancelLabel\(\);[\s\S]*?scheduleClear\(\);/.test(app) ||
+  if (!/const leave = \(from, related\) => \{[\s\S]*?if \(next && next !== from\) \{[\s\S]*?activate\(next\);[\s\S]*?if \(!next\) clear\(\);/.test(app) ||
       !/stage\.addEventListener\("scroll", clear/.test(app) ||
       !/document\.addEventListener\("scroll", clear, \{ capture: true/.test(app) ||
       !/window\.addEventListener\("resize", clear/.test(app) ||
@@ -150,8 +211,9 @@ check("one dark neutral rail plate follows the pointer vertically without blinki
       !/nav\._navHoverAbort\.abort\(\)/.test(app)) {
     throw new Error("an old hover can survive a pointer exit, page scroll, focus loss, resize, or rail rerender");
   }
-  if (!/\.nav > \.nav-hover[\s\S]*?background:linear-gradient\(135deg,rgb\(var\(--s1\) \/ \.94\),rgb\(var\(--s3\) \/ \.88\)\)[\s\S]*?backdrop-filter:blur\(12px\)[\s\S]*?transition:transform \.24s/.test(rail)) {
-    throw new Error("the neutral dark hover plate has no smooth transform transition");
+  if (!/\.nav > \.nav-hover[\s\S]*?background:linear-gradient\(135deg,rgb\(var\(--s1\) \/ \.94\),rgb\(var\(--s3\) \/ \.88\)\)[\s\S]*?backdrop-filter:blur\(12px\)[\s\S]*?transition:none/.test(rail) ||
+      !/\.nav > \.nav-hover\.is-motion-ready\{[\s\S]*?transition:transform \.18s/.test(rail)) {
+    throw new Error("the neutral plate does not distinguish first placement from later pointer travel");
   }
   const plateAt = rail.indexOf(".nav > .nav-hover{");
   const plateBody = plateAt < 0 ? "" : rail.slice(plateAt, rail.indexOf("}", plateAt));
@@ -159,15 +221,18 @@ check("one dark neutral rail plate follows the pointer vertically without blinki
     throw new Error("the hover plate still copies the selected accent colour");
   }
   if (!/buttonRect\.top - railRect\.top \+ nav\.scrollTop/.test(app) ||
+      /buttonRect\.left - railRect\.left \+ nav\.scrollLeft/.test(app) ||
       !/button\.nav-tab, button\.nav-quit, button\.nav-acc-btn/.test(app)) {
-    throw new Error("footer controls still use a local offset and can send the plate to the logo");
+    throw new Error("the plate does not use physical RTL-safe coordinates for every rail control");
   }
-  if (!/\.nav\.nav-hovering button\.nav-tab:hover[\s\S]*?background:transparent[\s\S]*?border-color:transparent[\s\S]*?box-shadow:none/.test(rail) ||
+  if (!/#desk\.nav-collapsed \.nav button\.nav-tab:hover[\s\S]*?background:transparent[\s\S]*?border-color:transparent[\s\S]*?box-shadow:none/.test(rail) ||
       !/html\[data-skin\] \.nav\.nav-hovering button\.nav-tab:hover[\s\S]*?background:transparent[\s\S]*?border-color:transparent[\s\S]*?box-shadow:none[\s\S]*?transform:none/.test(themes)) {
     throw new Error("a per-button hover still flashes behind the travelling plate in a skin or direction");
   }
-  if (/navTabSettle|\.nav button\.on::after/.test(themes)) {
-    throw new Error("selecting a rail entry still animates a second edge marker");
+  if (/navTabSettle|\.nav button\.on::after/.test(themes) ||
+      !/nav\._navHoverClickLock = \{ x: event\.clientX, y: event\.clientY \}/.test(app) ||
+      !/if \(Math\.abs\(event\.clientX - lock\.x\) < 2/.test(app)) {
+    throw new Error("a selected rail entry can still restart hover from its corner after click");
   }
   const desktopButton = between(rail, "  .nav button{", "  .nav button.nav-tab > span");
   if (/transform/.test(desktopButton) ||
@@ -231,7 +296,7 @@ check("the Strategies and Indicators switch uses a coloured plate that travels l
 });
 
 check("the changed Desk assets have fresh cache addresses", () => {
-  for (const token of ["css/app.css?v=desk309", "css/themes.css?v=desk212", "js/app.js?v=desk366"]) {
+  for (const token of ["css/app.css?v=desk311", "css/themes.css?v=desk212", "js/app.js?v=desk367"]) {
     if (!index.includes(token)) throw new Error("missing " + token);
   }
   return "three changed assets";
