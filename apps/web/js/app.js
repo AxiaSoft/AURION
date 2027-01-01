@@ -180,6 +180,11 @@ function $(id) { return document.getElementById(id); }
    attribute for declarative labels, and the observer keeps direct title
    assignments from falling back to the browser's bubble.
    ----------------------------------------------------------------------- */
+/* Text hints appear only after a deliberate one-second dwell. Both the
+   header controls and the collapsed navigation rail use the same interval so
+   a pointer never gets two different tooltip rhythms. */
+const AURION_TOOLTIP_DELAY = 1000;
+
 function initAurionTooltips() {
   if (window.__aurionTooltips) return window.__aurionTooltips;
   const root = document.body || document.documentElement;
@@ -194,10 +199,13 @@ function initAurionTooltips() {
   document.body.appendChild(tip);
 
   let active = null;
+  let pending = null;
   let timer = null;
+  let keyboardFocus = false;
 
   const cancel = () => {
     if (timer) { clearTimeout(timer); timer = null; }
+    pending = null;
   };
   const adoptedText = (el) => String(el && el.getAttribute("data-aurion-tooltip") || "").trim();
   const isControl = (el) => Boolean(el && el.matches && el.matches(
@@ -261,11 +269,8 @@ function initAurionTooltips() {
     const below = roomAbove < h + gap && window.innerHeight - r.bottom >= h + gap;
     const top = below ? r.bottom + gap : Math.max(edge, r.top - h - gap);
     const left = Math.max(edge, Math.min(window.innerWidth - w - edge, r.left + r.width / 2 - w / 2));
-    const arrow = Math.max(14, Math.min(w - 14, r.left + r.width / 2 - left));
-    tip.dataset.side = below ? "below" : "above";
     tip.style.left = Math.round(left) + "px";
     tip.style.top = Math.round(top) + "px";
-    tip.style.setProperty("--aurion-tip-arrow", Math.round(arrow) + "px");
   };
   const hide = () => {
     cancel();
@@ -291,9 +296,22 @@ function initAurionTooltips() {
     position();
     requestAnimationFrame(position);
   };
-  const schedule = (el, delay) => {
+  /* Pointerover can be synthesised when a page rerenders beneath a resting
+     cursor. Scheduling exclusively from pointermove means a hint represents
+     an actual new mouse movement, never whichever header control appeared
+     below a navigation click. The live :hover check is the final guard when
+     a row is removed before its one-second dwell completes. */
+  const schedulePointer = (el) => {
     cancel();
-    timer = setTimeout(() => { timer = null; show(el); }, delay);
+    if (!el) return hide();
+    pending = el;
+    timer = setTimeout(() => {
+      timer = null;
+      if (pending !== el) return;
+      pending = null;
+      if (!el.isConnected || !el.matches(":hover")) return hide();
+      show(el);
+    }, AURION_TOOLTIP_DELAY);
   };
 
   adoptTree(root);
@@ -306,32 +324,52 @@ function initAurionTooltips() {
         record.addedNodes.forEach(adoptTree);
       }
     });
+    /* A renderer can remove a hovered control without a pointerout event.
+       A detached element must never retain its label over the next page. */
+    if ((active && !active.isConnected) || (pending && !pending.isConnected)) hide();
   });
   observer.observe(root, { subtree: true, childList: true, attributes: true, attributeFilter: ["title", "data-aurion-tooltip"] });
 
-  document.addEventListener("pointerover", (ev) => {
+  document.addEventListener("pointermove", (ev) => {
     if (ev.pointerType && ev.pointerType !== "mouse") return;
     const el = tooltipTarget(ev.target);
-    if (!el || el === active) return;
-    schedule(el, 420);
+    if (!el) {
+      if (active || pending) hide();
+      return;
+    }
+    if (el !== active && el !== pending) schedulePointer(el);
   }, true);
   document.addEventListener("pointerout", (ev) => {
     const el = tooltipTarget(ev.target);
-    if (!el || el !== active) return;
+    if (!el || (el !== active && el !== pending)) return;
     const next = ev.relatedTarget && tooltipTarget(ev.relatedTarget);
-    if (next === el) return;
-    schedule(null, 0);
+    if (next !== el) hide();
   }, true);
+  /* A click starts a navigation, close action, or theme swap. Remove both a
+     visible label and a queued dwell before that action replaces the target. */
+  document.addEventListener("pointerdown", () => {
+    keyboardFocus = false;
+    hide();
+  }, true);
+  document.addEventListener("pointercancel", hide, true);
   document.addEventListener("focusin", (ev) => {
+    /* Clicking a control focuses it in most browsers. That focus is not a
+       hover, so only a keyboard-originated focus may expose its hint. */
+    if (!keyboardFocus) return;
     const el = tooltipTarget(ev.target);
     if (el) show(el);
   }, true);
   document.addEventListener("focusout", (ev) => {
     if (active && ev.target === active) hide();
   }, true);
-  document.addEventListener("keydown", (ev) => { if (ev.key === "Escape") hide(); }, true);
-  window.addEventListener("resize", position, { passive: true });
-  document.addEventListener("scroll", position, { capture: true, passive: true });
+  document.addEventListener("keydown", (ev) => {
+    keyboardFocus = true;
+    if (ev.key === "Escape") hide();
+  }, true);
+  window.addEventListener("mouseout", (ev) => { if (!ev.relatedTarget) hide(); }, true);
+  window.addEventListener("blur", hide);
+  window.addEventListener("resize", hide, { passive: true });
+  document.addEventListener("scroll", hide, { capture: true, passive: true });
 
   return (window.__aurionTooltips = { hide, refresh: () => { adoptTree(root); position(); }, observer });
 }
@@ -5153,7 +5191,7 @@ function paintNavHoverLabel(button) {
   tip.classList.add("open");
 }
 
-const NAV_HOVER_LABEL_DELAY = 2000;
+const NAV_HOVER_LABEL_DELAY = AURION_TOOLTIP_DELAY;
 const NAV_HOVER_BUTTON = "button.nav-tab, button.nav-quit, button.nav-acc-btn";
 
 function navHoverButton(nav, node) {
@@ -6596,8 +6634,9 @@ function closePropFocus() { closeSetFocus(); }
 function show(view, opts) {
   opts = opts || {};
   /* A navigation paint may be deferred for the outgoing page animation.
-     End any pointer-owned rail state now, not 120ms later when renderNav()
-     happens, so neither plate nor delayed label can outlive the selection. */
+     End every pointer-owned label now, not when a replacement control has
+     appeared beneath the resting cursor. */
+  try { window.__aurionTooltips?.hide(); } catch { /* tooltips are optional chrome */ }
   dismissNavHover($("nav"));
   /* Leaving settings by any other route - the rail, the header, a
      keyboard shortcut - drops the focus, or the next visit to

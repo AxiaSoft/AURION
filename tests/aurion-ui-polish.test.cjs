@@ -47,10 +47,23 @@ check("tooltips expose an accessible relationship and dismiss on Escape",
   /setAttribute\("role", "tooltip"\)/.test(APP)
   && /aria-describedby/.test(APP)
   && /ev\.key === "Escape"/.test(APP));
+check("a pointer hint needs one real second of hover and clears immediately",
+  /const AURION_TOOLTIP_DELAY = 1000;/.test(APP)
+  && /document\.addEventListener\("pointermove"/.test(APP)
+  && /schedulePointer\(el\)/.test(APP)
+  && /!el\.isConnected \|\| !el\.matches\(":hover"\)/.test(APP)
+  && /document\.addEventListener\("pointerout"[\s\S]{0,400}next !== el\) hide\(\)/.test(APP)
+  && /keyboardFocus = false;[\s\S]{0,120}hide\(\);/.test(APP)
+  && /if \(!keyboardFocus\) return;/.test(APP)
+  && !/document\.addEventListener\("pointerover"/.test(APP));
+check("header and rail labels share one borderless, arrowless shape",
+  /:where\(\.aurion-tooltip,\.nav-hover-label\)\{[\s\S]{0,650}border:0[\s\S]{0,650}transition:none/.test(CSS)
+  && /\.aurion-tooltip::after\{content:none;display:none\}/.test(CSS)
+  && !/aurionTipIn|aurion-tip-arrow/.test(CSS));
 check("the tooltip is viewport-clamped and direction-aware",
   /Math\.max\(edge, Math\.min\(window\.innerWidth - w - edge/.test(APP)
   && /getComputedStyle\(el\)\.direction === "rtl"/.test(APP)
-  && /\.aurion-tooltip\{[\s\S]{0,500}position:fixed/.test(CSS)
+  && /:where\(\.aurion-tooltip,\.nav-hover-label\)\{[\s\S]{0,500}position:fixed/.test(CSS)
   && /max-inline-size:min\(320px,calc\(100vw - 20px\)\)/.test(CSS)
   && /@media \(pointer:coarse\)\{\.aurion-tooltip/.test(CSS));
 

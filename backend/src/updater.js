@@ -1278,7 +1278,12 @@ async function applyUpdate(updateId, serverUrl, opts = {}) {
        release timestamp can be old, so record the real local assembly time
        and its matching local-day sequence instead. */
     try {
-      buildStamp.stampNow({ version: state.latest.version || "" });
+      buildStamp.stampNow({
+        version: state.latest.version || "",
+        /* A Desk-only update can leave engine/aurion unchanged. Its immutable
+           target id is therefore the build identity and daily sequence key. */
+        identity: state.latest.id || updateId || "",
+      });
     } catch { /* a stamp is never worth failing an install over */ }
 
     /* And now actually finish the job.

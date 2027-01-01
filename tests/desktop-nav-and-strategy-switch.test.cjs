@@ -71,7 +71,7 @@ check("the collapsed controller measures RTL rail geometry physically and refuse
   Object.defineProperty(nav, "scrollLeft", { configurable: true, value: -32 });
   Object.defineProperty(nav, "scrollTop", { configurable: true, value: 0 });
   const hoverSource = between(app, "function navHoverLabel()", "/* Settings uses");
-  const api = new Function("window", "document", "$", "getComputedStyle", "MutationObserver", "AbortController", "requestAnimationFrame", "cancelAnimationFrame", `${hoverSource}\nreturn { bindNavHover, paintNavHoverLabel };`)(
+  const api = new Function("window", "document", "$", "getComputedStyle", "MutationObserver", "AbortController", "requestAnimationFrame", "cancelAnimationFrame", `const AURION_TOOLTIP_DELAY = 1000;\n${hoverSource}\nreturn { bindNavHover, paintNavHoverLabel };`)(
     window, document, (id) => document.getElementById(id), window.getComputedStyle.bind(window), window.MutationObserver,
     window.AbortController, window.requestAnimationFrame, window.cancelAnimationFrame);
   api.bindNavHover(nav);
@@ -150,21 +150,22 @@ check("a collapsed desktop rail keeps destination icons available while labels g
   }
   if (!/data-nav-label="\$\{esc\(label\)\}"/.test(app) ||
       !/function paintNavHoverLabel\(button\)/.test(app) ||
-      !/\.nav-hover-label\{[\s\S]*?position:fixed/.test(css)) {
-    throw new Error("icon-only destinations have no unclipped label tooltip");
+      !/:where\(\.aurion-tooltip,\.nav-hover-label\)\{[\s\S]*?position:fixed/.test(css)) {
+    throw new Error("icon-only destinations have no unclipped shared tooltip label");
   }
-  const tooltip = between(css, ".nav-hover-label{", ".nav-hover-label.open");
+  const tooltip = between(css, ":where(.aurion-tooltip,.nav-hover-label){", ".aurion-tooltip::after");
   if (!/const rail = button && button\.closest\("\.nav"\)/.test(app) ||
       !/getComputedStyle\(button\)\.direction === "rtl"/.test(app) ||
       !/const roomLeft = railRect\.left - edge;/.test(app) ||
       !/const roomRight = window\.innerWidth - railRect\.right - edge;/.test(app) ||
-      /--nav-tooltip-arrow-x/.test(app) || /\.nav-hover-label::after\{/.test(css) ||
-      /\bborder\s*:/.test(tooltip)) {
-    throw new Error("the collapsed label does not use a borderless physical rail-edge placement in RTL and LTR");
+      /--nav-tooltip-arrow-x|--aurion-tip-arrow/.test(app) || /\.nav-hover-label::after\{/.test(css) ||
+      !/border:0/.test(tooltip)) {
+    throw new Error("the collapsed label does not use the header's borderless physical tooltip treatment in RTL and LTR");
   }
-  if (!/transition:none/.test(tooltip) || /box-shadow|border-radius|translateY/.test(tooltip) ||
-      !/text-align:start/.test(tooltip) || !/unicode-bidi:plaintext/.test(tooltip)) {
-    throw new Error("the label still has visual chrome, a directional offset, or can fade after pointer exit");
+  if (!/transition:none/.test(tooltip) || !/box-shadow:none/.test(tooltip) || !/border-radius:0/.test(tooltip) || /translateY/.test(tooltip) ||
+      !/text-align:start/.test(tooltip) || !/unicode-bidi:plaintext/.test(tooltip) ||
+      !/\.aurion-tooltip::after\{content:none;display:none\}/.test(css)) {
+    throw new Error("the shared tooltip still has visual chrome, a directional offset, or can fade after pointer exit");
   }
   if (!/#desk\.nav-collapsed \.nav button\{[\s\S]*?display:grid[\s\S]*?place-items:center/.test(rail) ||
       !/#desk\.nav-collapsed \.nav button > svg,[\s\S]*?grid-area:1 \/ 1[\s\S]*?justify-self:center/.test(rail)) {
@@ -196,9 +197,10 @@ check("one dark neutral rail plate follows the pointer vertically without blinki
       !/placePlate\(button, moving\);[\s\S]*?scheduleLabel\(button\);/.test(app)) {
     throw new Error("there is no delegated pointer-following rail hover controller");
   }
-  if (!/const NAV_HOVER_LABEL_DELAY = 2000;/.test(app) ||
+  if (!/const AURION_TOOLTIP_DELAY = 1000;/.test(app) ||
+      !/const NAV_HOVER_LABEL_DELAY = AURION_TOOLTIP_DELAY;/.test(app) ||
       !/labelTimer = setTimeout\(\(\) => \{[\s\S]*?paintNavHoverLabel\(button\);[\s\S]*?\}, NAV_HOVER_LABEL_DELAY\);/.test(app)) {
-    throw new Error("the collapsed-rail label is not delayed by two seconds");
+    throw new Error("the collapsed-rail label is not delayed by one shared second");
   }
   if (!/const cancelLabel = \(\) => \{[\s\S]*?clearTimeout\(labelTimer\)[\s\S]*?hideNavHoverLabel\(\);/.test(app) ||
       !/button\.matches\(":hover"\)/.test(app) ||
@@ -311,7 +313,7 @@ check("the Strategies and Indicators switch uses a coloured plate that travels l
 });
 
 check("the changed Desk assets have fresh cache addresses", () => {
-  for (const token of ["css/app.css?v=desk312", "css/skins.css?v=desk238", "css/themes.css?v=desk213", "js/app.js?v=desk368"]) {
+  for (const token of ["css/app.css?v=desk313", "css/skins.css?v=desk238", "css/themes.css?v=desk213", "js/app.js?v=desk369"]) {
     if (!index.includes(token)) throw new Error("missing " + token);
   }
   return "four changed assets";
