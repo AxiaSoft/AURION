@@ -46,7 +46,7 @@
   border-radius:var(--sk-btn-radius);
 }
 .btn:hover{ transform:translateY(-1px); box-shadow:0 10px 24px rgb(var(--accent-rgb) / .18) }
-.btn:active{ transform:translateY(0) scale(.98) }
+/* The shared product ripple is the only button press response. */
 
 .btn.ghost{
   background:transparent;
@@ -60,7 +60,7 @@
   color:var(--ink);
   box-shadow:none;
 }
-.btn.ghost:active{ background:var(--sk-tint-strong) }
+/* Ghost buttons retain their resting material while the ripple runs. */
 
 /* The two navigation rows use the same hover material, except for the
    current route: selected entries are static states, never preview targets. */
@@ -124,8 +124,6 @@ a:hover{ color:var(--accent-readable, var(--accent)) }
 }
 #btn-kill:hover,
 .btn.danger:hover{ transform:translateY(-1px); box-shadow:0 12px 30px rgba(255,107,138,.34) }
-#btn-kill:active,
-.btn.danger:active{ transform:translateY(0) scale(.98) }
 #btn-kill.kills{ box-shadow:0 0 0 1px var(--rose), 0 0 24px rgba(255,107,138,.3) }
 
 /* Direction never follows the accent - stated here as well as in app.css so

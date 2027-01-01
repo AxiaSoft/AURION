@@ -2735,7 +2735,7 @@ body.ea-offline .chart-box::after {
   transition: background var(--dur-1, .12s) var(--ease-1), color var(--dur-1, .12s) var(--ease-1);
 }
 .tv .tv-rail .tvr-btn:hover { background: rgb(255 255 255 / .07); color: var(--ink) }
-.tv-rail .tvr-btn:active { background: rgb(255 255 255 / .11) }
+/* Shared product ripple supplies press feedback; no separate active paint. */
 .tv .tv-rail .tvr-btn.on {
   background: rgb(var(--accent-rgb) / .16);
   color: var(--accent-readable, var(--accent));
@@ -3546,7 +3546,7 @@ html[data-glass="off"] .tv-rail { background: none }
 }
 .tvr-strip .tvr-key svg { inline-size: 15px; block-size: 15px }
 .tvr-strip .tvr-key:hover { background: rgb(var(--wash) / .08); color: var(--ink) }
-.tvr-strip .tvr-key:active { transform: scale(.92) }
+/* The common pointer-origin ripple, not a scale jump, confirms press. */
 
 /* Play is the one key pressed over and over, so it is the one key
    that is filled. */
