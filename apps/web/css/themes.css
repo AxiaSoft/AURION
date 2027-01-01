@@ -458,14 +458,13 @@ html[data-skin] .set-rail .set-jump:hover{
 }
 html[data-skin] .nav button,
 html[data-skin] .set-jump button[data-jump]{ border-radius:var(--radius-md) }
-/* Same pairing as in skins.css: the two rows hover alike, so they
-   are one selector rather than two that have to be kept in step. */
-html[data-skin] .nav button:hover,
-html[data-skin] .set-jump button[data-jump]:hover{ background:var(--surface-hover) }
+/* The two rows share their hover material, while the selected route keeps
+   its resting state unchanged under the pointer. */
+html[data-skin] .nav button:not(.on):hover,
+html[data-skin] .set-jump button[data-jump]:not(.on):hover{ background:var(--surface-hover) }
 /* A moving rail plate supplies the hover paint. Keep the row transparent so
    the skin's generic button rule cannot repaint a second, coloured surface. */
-html[data-skin] .set-jump.set-hovering button[data-jump]:hover,
-html[data-skin] .set-jump.set-hovering button[data-jump].on:hover{
+html[data-skin] .set-jump.set-hovering button[data-jump]:not(.on):hover{
   background:transparent;box-shadow:none;transform:none;
 }
 
@@ -719,7 +718,7 @@ html[data-skin="neu"] .nav button.nav-tab{
   border:0;
   box-shadow:var(--neu-out-sm);
 }
-html[data-skin="neu"] .nav button.nav-tab:hover{
+html[data-skin="neu"] .nav button.nav-tab:not(.on):hover{
   box-shadow:6px 6px 14px var(--neu-dark), -6px -6px 14px var(--neu-light);
 }
 html[data-skin="neu"] .nav button.nav-tab.on,
@@ -867,7 +866,7 @@ html[data-skin="clay"] .nav button.nav-tab:active{
   font-weight:650;
 }
 /* The rail plate, rather than a translated row, supplies Clay's hover cue. */
-html[data-skin="clay"] .nav button.nav-tab:hover{ transform:none }
+html[data-skin="clay"] .nav button.nav-tab:not(.on):hover{ transform:none }
 
 html[data-skin="clay"] .set-main .set-block,
 html[data-skin="clay"] .set-desk .card,
@@ -1425,13 +1424,11 @@ html[data-skin] .nav button{ position:relative }
   /* Destination selection must not move its surface. A translated or scaled
      row starts at a browser-dependent transform origin and reads as a flash
      from its upper corner after a click, especially in a collapsed RTL rail. */
-  html[data-skin] .nav button:hover,
-  html[data-skin] .nav button.on:hover{
+  html[data-skin] .nav button:not(.on):hover{
     background:var(--surface-hover);color:var(--ink);
     box-shadow:inset 2px 0 rgb(var(--accent-rgb) / .22);
   }
-  html[dir="rtl"][data-skin] .nav button:hover,
-  html[dir="rtl"][data-skin] .nav button.on:hover{
+  html[dir="rtl"][data-skin] .nav button:not(.on):hover{
     box-shadow:inset -2px 0 rgb(var(--accent-rgb) / .22);
   }
   html[data-skin] .nav button:active{ box-shadow:inset 0 2px 8px rgb(0 0 0 / .28) }
@@ -2075,11 +2072,9 @@ html[data-motion="off"] .empty .orb{ animation:none }
    the themed surface it has to beat. If a new themed component is added
    above, its states belong here. */
 
-/* The rail's selected destination keeps its accent wash, and keeps it while
-   the pointer is over it - a selected item that reverts on hover reads as
-   though the selection is about to move. */
-html[data-skin] .nav button.on,
-html[data-skin] .nav button.on:hover{
+/* The rail's selected destination keeps one resting material. Hover cannot
+   repaint it; desktop sizing is handled by app.css without transition. */
+html[data-skin] .nav button.on{
   background:linear-gradient(180deg, rgb(var(--accent-rgb) / .16), rgb(var(--accent-rgb) / .06));
   border-color:rgb(var(--accent-rgb) / .28);
   color:var(--accent-readable, var(--ink));
@@ -2823,8 +2818,7 @@ html[data-theme="light"][data-skin] :is(.term, .robot-term, .st-src)::-webkit-sc
    This rule deliberately comes after every skin-specific raised/pressed nav
    treatment, so Neu, Clay, LTR and RTL cannot paint another row behind it. */
 @media (min-width:1201px) and (hover:hover){
-  html[data-skin] .nav.nav-hovering button.nav-tab:hover,
-  html[data-skin] .nav.nav-hovering button.nav-tab.on:hover,
+  html[data-skin] .nav.nav-hovering button.nav-tab:not(.on):hover,
   html[data-skin] .nav.nav-hovering button.nav-quit:hover,
   html[data-skin] .nav.nav-hovering button.nav-acc-btn:hover{
     background:transparent;

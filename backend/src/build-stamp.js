@@ -68,6 +68,8 @@ function read() {
       date,
       seq: pad2(raw.seq),
       version: String(raw.version || ""),
+      identity: String(raw.identity || raw.id || raw.commit || "").trim(),
+      commit: String(raw.commit || ""),
       fingerprint: String(raw.fingerprint || ""),
       at: String(raw.at || ""),
     };
@@ -100,6 +102,11 @@ function record(info) {
     date,
     seq: pad2((info && info.seq) || 1),
     version: String((info && info.version) || ""),
+    /* An engine fingerprint cannot distinguish two Desk-only updates. The
+       updater supplies its immutable target id, which is also what lets the
+       daily sequence count each delivered Desk build. */
+    identity: String((info && (info.identity || info.id || info.commit)) || "").trim(),
+    commit: String((info && info.commit) || "").trim(),
     fingerprint,
     at: new Date().toISOString(),
   };
@@ -111,6 +118,35 @@ function record(info) {
        desk falls back to what it can work out locally. */
   }
   return out;
+}
+
+/**
+ * Persist the identity beside the files it describes. An in-app update is a
+ * real local assembly just as an MSI is, so leaving its old build.json in
+ * place made the desk keep displaying the installer stamp forever. The write
+ * is best effort: data/ still carries the same answer when a protected
+ * installation root cannot be rewritten.
+ */
+function writeBuild(info) {
+  const date = String((info && info.date) || "").slice(0, 10);
+  if (!isDay(date)) return null;
+  const out = {
+    date,
+    seq: pad2(info && info.seq),
+    version: String((info && info.version) || ""),
+    commit: String((info && info.commit) || ""),
+    id: String((info && info.identity) || ""),
+    at: String((info && info.at) || new Date().toISOString()),
+  };
+  try {
+    fs.mkdirSync(path.dirname(BUILD_FILE), { recursive: true });
+    const tmp = BUILD_FILE + ".tmp." + process.pid + "." + Date.now();
+    fs.writeFileSync(tmp, JSON.stringify(out, null, 2) + "\n", "utf8");
+    fs.renameSync(tmp, BUILD_FILE);
+    return out;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -130,9 +166,15 @@ function stampNow(info = {}, now = new Date()) {
     buildId.invalidate();
     fingerprint = buildId.diskBuildId();
   } catch { fingerprint = ""; }
+  /* A source/engine fingerprint is the fallback for a local tree. A delivered
+     Desk update supplies a target identity, so two UI-only updates on one day
+     become 01 then 02 instead of both pretending to be the same engine build. */
+  const identity = String(info.identity || info.id || info.commit || "").trim();
   let seq = "01";
-  try { seq = buildSeq.seqFor(date, fingerprint); } catch { /* 01 */ }
-  return record({ ...info, date, seq });
+  try { seq = buildSeq.seqFor(date, identity || fingerprint); } catch { /* 01 */ }
+  const stamped = record({ ...info, identity, date, seq });
+  if (stamped) writeBuild(stamped);
+  return stamped;
 }
 
 /**
@@ -155,6 +197,7 @@ function fromBuild() {
       seq: pad2(raw.seq),
       version: String(raw.version || ""),
       commit: String(raw.commit || ""),
+      identity: String(raw.id || raw.identity || raw.commit || "").trim(),
       at: String(raw.at || ""),
       from: "build",
     };
@@ -184,10 +227,15 @@ function current() {
     let disk = "";
     try { disk = buildId.diskBuildId(); } catch { disk = ""; }
     if (disk && disk === saved.fingerprint) {
-      /* A full MSI/source rebuild may replace build.json while retaining
-         data/ and an engine fingerprint (a desk-only change does not alter
-         that fingerprint). In that case its newer assembly instant is the
-         current build and must not be hidden by the old local record. */
+      /* An in-app update rewrites build.json with the same immutable target
+         identity as its data record. Prefer that exact build even if a stale
+         installer clock was accidentally ahead of the machine clock; otherwise
+         a Desk update could remain stuck on an old AURION-27J0101 stamp.
+
+         A full MSI/source rebuild may instead replace build.json while
+         retaining data/ and an engine fingerprint (a Desk-only change does
+         not alter that fingerprint). Its newer assembly instant still wins. */
+      if (built && built.identity && saved.identity && built.identity === saved.identity) return built;
       if (built && builtAfter(built, saved)) return built;
       return { ...saved, from: "update" };
     }
@@ -202,4 +250,4 @@ function reset() {
   try { fs.unlinkSync(FILE); } catch { /* nothing to forget */ }
 }
 
-module.exports = { record, stampNow, read, current, fromBuild, reset, pad2, FILE, BUILD_FILE };
+module.exports = { record, writeBuild, stampNow, read, current, fromBuild, reset, pad2, FILE, BUILD_FILE };

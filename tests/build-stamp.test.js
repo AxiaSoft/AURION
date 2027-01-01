@@ -191,6 +191,31 @@ check("a newer builder stamp beats a retained record from an older build", () =>
   return "new MSI/source stamp is not hidden by old data";
 });
 
+check("Desk-only updates receive their own daily sequence and rewrite build.json", () => {
+  stamp.reset();
+  try { fs.unlinkSync(BUILD_FILE); } catch {}
+  const when = new Date("2031-04-05T12:00:00Z");
+  const first = stamp.stampNow({ version: "1.0.1", identity: "desk-update-a" }, when);
+  const second = stamp.stampNow({ version: "1.0.1", identity: "desk-update-b" }, when);
+  if (!first || first.date !== "2031-04-05" || first.seq !== "01") {
+    throw new Error("first Desk update became " + JSON.stringify(first));
+  }
+  if (!second || second.date !== "2031-04-05" || second.seq !== "02") {
+    throw new Error("second Desk update became " + JSON.stringify(second));
+  }
+  const file = JSON.parse(fs.readFileSync(BUILD_FILE, "utf8"));
+  if (file.date !== second.date || file.seq !== second.seq || file.id !== "desk-update-b") {
+    throw new Error("build.json was not rewritten for the installed Desk update: " + JSON.stringify(file));
+  }
+  const current = stamp.current();
+  if (!current || current.date !== second.date || current.seq !== "02") {
+    throw new Error("the current build stayed on an earlier stamp: " + JSON.stringify(current));
+  }
+  stamp.reset();
+  try { fs.unlinkSync(BUILD_FILE); } catch {}
+  return "01 then 02 on 2031-04-05";
+});
+
 check("a clean check may not overwrite a builder stamp", () => {
   const u = read("backend", "src", "updater.js");
   const at = u.indexOf("if (!behind && res.update)");
@@ -291,8 +316,8 @@ check("installing an update stamps the files at their local assembly time", () =
     throw new Error("the updater cannot record a stamp");
   }
   const apply = UPDATER.slice(UPDATER.indexOf("async function applyUpdate("));
-  if (!/buildStamp\.stampNow\(\{ version: state\.latest\.version \|\| "" \}\)/.test(apply)) {
-    throw new Error("an install does not stamp the completed local tree");
+  if (!/buildStamp\.stampNow\(\{[\s\S]*?version: state\.latest\.version \|\| ""[\s\S]*?identity: state\.latest\.id \|\| updateId \|\| ""/.test(apply)) {
+    throw new Error("an install does not stamp the completed local Desk build with its target identity");
   }
   if (/state\.latest\.build_date|state\.latest\.build_seq/.test(apply)) {
     throw new Error("an old release/commit date can still overwrite the installed build");
