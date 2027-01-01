@@ -1147,11 +1147,14 @@ html[dir="rtl"] .set-h{letter-spacing:0;text-transform:none}
 .nav button{
   width:100%;min-height:44px;border:0;border-radius:14px;
   background:transparent;color:var(--muted);
-  display:flex;align-items:center;gap:10px;
+  /* A destination is one icon/label unit. Centre that unit physically rather
+     than letting direction choose a leading edge, so LTR and RTL share the
+     same visual centre inside the rail. */
+  display:flex;align-items:center;justify-content:center;gap:10px;
   padding:8px 10px;
   position:relative;
   transition:background .25s var(--ease),color .25s,border-color .25s,box-shadow .25s;
-  text-align:start;
+  text-align:center;
 }
 .nav button svg{width:20px;height:20px;flex:none}
 .nav button span{
@@ -1815,7 +1818,9 @@ tr:hover td{background:rgb(var(--wash) / .02)}
     height:auto;
     min-height:46px;
     flex:none;
-    justify-content:flex-start;
+    /* Keep the exact same physical centre in the compact drawer. */
+    justify-content:center;
+    text-align:center;
     padding:10px 12px;
   }
   .nav button span{
@@ -3872,7 +3877,10 @@ html[data-glass="off"] *{
 /* hard size guards (independent of the rail wrapper, so a stale layout can never blow the icons up) */
 .set-jump .sj-ic{width:30px;height:30px;flex:none;display:grid;place-items:center;border-radius:9px}
 .set-jump .sj-ic svg,.set-jump button[data-jump] svg{width:16px;height:16px;max-width:16px;max-height:16px;flex:none}
-.set-jump .sj-txt{display:flex;flex-direction:column;gap:2px;min-width:0;font-size:13px}
+.set-jump .sj-txt{
+  display:flex;flex-direction:column;align-items:center;gap:2px;min-width:0;
+  font-size:13px;text-align:center;
+}
 .set-jump .sj-txt b{font-weight:500;font-size:13px}
 .set-jump .sj-txt small{font-size:11px}
 .set-desk.set-rail{
@@ -3957,13 +3965,13 @@ html[dir="rtl"] .sj-grp{letter-spacing:0;text-transform:none;font-size:12px}
  * column) may be scoped to .set-rail.
  */
 .set-jump button[data-jump]{
-  /* `position:relative` for the current-section marker below. */
+  /* `position:relative` for the current-section marker below. The icon/text
+     unit is physically centred so its seat does not flip to a leading edge in
+     RTL or LTR. */
   position:relative;z-index:1;
-  display:flex;align-items:center;gap:11px;flex:none;width:100%;text-align:start;
+  display:flex;align-items:center;justify-content:center;gap:11px;flex:none;width:100%;text-align:center;
   border:1px solid transparent;background:transparent;color:var(--muted);
   border-radius:12px;padding:9px 10px;font-size:13px;line-height:1.25;
-  /* transform is in the list because the hover below nudges the row,
-     the way a nav entry does. */
   transition:background .18s var(--ease),color .18s var(--ease),border-color .18s var(--ease),transform .18s var(--ease);
 }
 /* One neutral Liquid Glass plate answers the pointer in either settings
@@ -3980,7 +3988,9 @@ html[dir="rtl"] .sj-grp{letter-spacing:0;text-transform:none;font-size:12px}
   backdrop-filter:blur(var(--blur-md,12px)) saturate(var(--sat,130%));
   -webkit-backdrop-filter:blur(var(--blur-md,12px)) saturate(var(--sat,130%));
   transform:translate3d(var(--set-hover-x,0px),var(--set-hover-y,0px),0);
-  transition:transform .24s var(--ease-out),inline-size .24s var(--ease-out),block-size .24s var(--ease-out),opacity .12s ease;
+  /* Only geometry travels. Opacity never fades between neighbouring rows,
+     avoiding the one-frame disappearance visible over a list gap. */
+  transition:transform .24s var(--ease-out),inline-size .24s var(--ease-out),block-size .24s var(--ease-out);
 }
 .set-jump > .set-hover.is-visible{opacity:1}
 .set-jump .sj-list{position:relative;z-index:2}
@@ -4066,7 +4076,10 @@ html[dir="rtl"] .set-jump button[data-jump].on::before{border-radius:999px 0 0 9
 }
 .set-jump .sj-ic svg{width:16px;height:16px}
 .set-jump button[data-jump].on .sj-ic{background:rgb(var(--accent-rgb) / .16);color:var(--cyan)}
-.set-jump .sj-txt{display:flex;flex-direction:column;gap:2px;min-width:0}
+.set-jump .sj-txt{
+  display:flex;flex-direction:column;align-items:center;gap:2px;min-width:0;
+  text-align:center;
+}
 .set-jump .sj-txt b{font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 /* 11.5px in --muted, for the same measured reason as the group
    headings: this line is the only thing that says what a section

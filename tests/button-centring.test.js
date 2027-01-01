@@ -47,11 +47,11 @@ try { jsdom = require(require.resolve("jsdom")); } catch {
 }
 const { JSDOM, VirtualConsole } = jsdom;
 
-/* Buttons that are deliberately not centred, each with the reason. A list
-   of exceptions is only honest if every entry says why it is there. */
-const ALIGNED_ON_PURPOSE = [
-  { sel: ".set-jump", why: "the settings rail is a navigation list: icon, title and subtitle read from the start edge" },
-  { sel: ".nav", why: "the sidebar is a navigation list, not a row of buttons" },
+/* Navigation rows are controls, not an exception to centring: their icon and
+   label groups must occupy the physical centre in both writing directions. */
+const CENTRED_NAV_LISTS = [
+  ".set-jump button[data-jump]",
+  ".nav button",
 ];
 
 (async () => {
@@ -113,7 +113,7 @@ const ALIGNED_ON_PURPOSE = [
           grow: parseFloat(cs.flexGrow || "0") || 0,
           width: cs.width || "",
           text: (b.textContent || "").trim().replace(/\s+/g, " ").slice(0, 28),
-          excused: ALIGNED_ON_PURPOSE.find((x) => b.closest(x.sel)),
+          excused: null,
         });
       }
     }
@@ -181,16 +181,14 @@ const ALIGNED_ON_PURPOSE = [
     if (cs.alignItems !== "center") throw new Error("align-items is " + (cs.alignItems || "(unset)"));
   });
 
-  await check("the deliberately start-aligned lists say so in their own rules", () => {
-    /* An exception that is only recorded in this file would let a genuine
-       fault hide behind it. Each one has to be explicit in the CSS too. */
+  await check("menu and Settings rows explicitly centre their icon and label groups", () => {
     const css = fs.readFileSync(path.join(WEB, "css", "app.css"), "utf8").replace(/\s*\n\s*/g, "");
-    for (const ex of ALIGNED_ON_PURPOSE) {
-      const name = ex.sel.replace(/^\./, "");
-      const re = new RegExp("\\." + name + "[^{}]*\\{[^}]*text-align:\\s*start");
-      if (!re.test(css)) {
-        throw new Error(`${ex.sel} is excused here but its stylesheet never says it is start-aligned`);
-      }
+    const rules = {
+      ".set-jump button[data-jump]": /\.set-jump button\[data-jump\]\{[^}]*justify-content:\s*center[^}]*text-align:\s*center/,
+      ".nav button": /\.nav button\{[^}]*justify-content:\s*center[^}]*text-align:\s*center/,
+    };
+    for (const sel of CENTRED_NAV_LISTS) {
+      if (!rules[sel].test(css)) throw new Error(`${sel} does not explicitly use the physical centre`);
     }
   });
 

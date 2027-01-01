@@ -93,6 +93,12 @@ check("the collapsed controller measures RTL rail geometry physically and refuse
   if (!plate.classList.contains("is-visible")) {
     throw new Error("a real later pointer move did not restore hover");
   }
+  /* The intentional gap between two rows is still inside the rail. It must
+     not unmount the plate before the next button is reached. */
+  button.dispatchEvent(new window.MouseEvent("pointerout", { bubbles: true, relatedTarget: nav, clientX: 1360, clientY: 148 }));
+  if (!plate.classList.contains("is-visible")) {
+    throw new Error("crossing a rail gap made the hover plate blink out");
+  }
   nav.dispatchEvent(new window.MouseEvent("pointerleave", { bubbles: false, clientX: 1360, clientY: 124 }));
   activeButton.dispatchEvent(new window.MouseEvent("pointerover", { bubbles: true, clientX: 1356, clientY: 184 }));
   if (plate.classList.contains("is-visible")) {
@@ -193,6 +199,20 @@ check("a collapsed desktop rail keeps destination icons available while labels g
   return "72px rail, 48px destination targets, a centred directional icon and hidden-but-scrollable overflow";
 });
 
+check("menu and Settings destination units are physically centred in LTR and RTL", () => {
+  const compactNav = between(css, "@media (max-width:1200px){", "@media (max-width:900px){");
+  const settingsButton = between(css, ".set-jump button[data-jump]{", "/* One neutral Liquid Glass plate");
+  const settingsText = between(css, ".set-jump .sj-txt{", ".set-jump .sj-txt b{");
+  if (!/\.nav button\{[\s\S]*?display:flex;align-items:center;justify-content:center[\s\S]*?text-align:center/.test(css) ||
+      !/\.nav button\{[\s\S]*?justify-content:center;[\s\S]*?text-align:center/.test(compactNav) ||
+      /justify-content:flex-start/.test(compactNav.slice(compactNav.indexOf(".nav button{"), compactNav.indexOf(".nav button span{"))) ||
+      !/display:flex;align-items:center;justify-content:center[\s\S]*?width:100%;text-align:center/.test(settingsButton) ||
+      !/display:flex;flex-direction:column;align-items:center[\s\S]*?text-align:center/.test(settingsText)) {
+    throw new Error("a menu or Settings destination can still be pulled to a logical left/right edge");
+  }
+  return "icon and label groups share the physical centre of their row in both writing directions";
+});
+
 check("one transparent core-glass rail plate follows the pointer without blinking in row gaps", () => {
   const rail = between(css, "@media (min-width:1201px){", ".ind-spec .ind-kv");
   if (!/function bindNavHover\(nav\)/.test(app) || !/const NAV_HOVER_BUTTON =/.test(app) ||
@@ -216,7 +236,7 @@ check("one transparent core-glass rail plate follows the pointer without blinkin
   if (!/nav\.addEventListener\("pointerleave", \(\) => \{[\s\S]*?clear\(\);/.test(app) || !/plate\.classList\.add\("is-visible"\)/.test(app)) {
     throw new Error("the shared plate is not cleared when the pointer leaves the rail");
   }
-  if (!/const leave = \(from, related\) => \{[\s\S]*?if \(next && next !== from\) \{[\s\S]*?activate\(next\);[\s\S]*?if \(!next\) clear\(\);/.test(app) ||
+  if (!/const leave = \(from, related\) => \{[\s\S]*?if \(next && next !== from\) \{[\s\S]*?activate\(next\);[\s\S]*?if \(next === from\) return;[\s\S]*?cancelLabel\(\);/.test(app) ||
       !/stage\.addEventListener\("scroll", clear/.test(app) ||
       !/document\.addEventListener\("scroll", clear, \{ capture: true/.test(app) ||
       !/window\.addEventListener\("resize", clear/.test(app) ||
@@ -341,12 +361,17 @@ check("the settings rail and mobile sheet share the same neutral hover plate", (
       !/\.set-jump\.is-sheet/.test(css)) {
     throw new Error("desktop and mobile settings rows do not share a transparent core-glass hover surface");
   }
+  const settingsHoverController = between(app, "function bindSettingsHover(jump)", "function renderNav()");
+  const settingsPlate = between(css, ".set-jump > .set-hover{", ".set-jump > .set-hover.is-visible");
   if (!/list\.addEventListener\("scroll", clear/.test(app) || !/jump\.addEventListener\("click", clear/.test(app) ||
-      !/button\.classList\.contains\("on"\)\) \{ clear\(\); return; \}/.test(between(app, "function bindSettingsHover(jump)", "function renderNav()")) ||
+      !/button\.classList\.contains\("on"\)\) \{ clear\(\); return; \}/.test(settingsHoverController) ||
+      !/jump\.addEventListener\("pointerleave", clear/.test(settingsHoverController) ||
+      /scheduleClear|clearTimer|button\.addEventListener\("pointerleave"/.test(settingsHoverController) ||
+      /opacity/.test(settingsPlate.match(/transition:[^;]+/)?.[0] || "") ||
       !/\.set-jump button\[data-jump\]\.on\{[\s\S]*?transform:none/.test(css)) {
-    throw new Error("the settings current entry can still take a hover plate or leave its centred row geometry");
+    throw new Error("the settings plate can blink between rows or the selected row can leave centred geometry");
   }
-  return "one transparent core-glass plate follows only non-active settings rows";
+  return "one transparent core-glass plate stays mounted across row gaps and follows only non-active settings rows";
 });
 
 check("the Strategies and Indicators switch uses a coloured plate that travels left and right", () => {
@@ -437,7 +462,7 @@ check("the panel glyph and every rail mode share one transparent core-glass hove
 });
 
 check("the changed Desk assets have fresh cache addresses", () => {
-  for (const token of ["css/app.css?v=desk317", "css/skins.css?v=desk239", "css/themes.css?v=desk217", "css/chart.css?v=desk270", "js/calendar.js?v=desk244", "js/app.js?v=desk373"]) {
+  for (const token of ["css/app.css?v=desk318", "css/skins.css?v=desk239", "css/themes.css?v=desk217", "css/chart.css?v=desk270", "js/calendar.js?v=desk244", "js/app.js?v=desk374"]) {
     if (!index.includes(token)) throw new Error("missing " + token);
   }
   return "six changed assets";

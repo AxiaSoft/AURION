@@ -5415,7 +5415,11 @@ function bindNavHover(nav) {
       activate(next);
       return;
     }
-    if (!next) clear();
+    if (next === from) return;
+    /* Rows have intentional gaps. Do not fade the one shared plate while a
+       pointer crosses one: keep it mounted until the pointer leaves the rail,
+       hide only the text label, then glide directly to the next destination. */
+    cancelLabel();
   };
   const unlockAfterRealMove = (event) => {
     const lock = nav._navHoverClickLock;
@@ -5515,8 +5519,8 @@ function bindNavHover(nav) {
   }, { signal });
 }
 
-/* Settings uses the same moving dark plate in both of its shapes: a desktop
-   side rail and a mobile bottom sheet. The rows live under a footer/list
+/* Settings uses the same moving transparent Glass plate in both of its
+   shapes: a desktop side rail and a mobile bottom sheet. The rows live under a footer/list
    wrapper, so like the main rail it deliberately measures from the host,
    never from a button's local offset parent. */
 function clearSettingsHover(jump) {
@@ -5536,22 +5540,15 @@ function bindSettingsHover(jump) {
   /* Hybrid desktops can expose a mouse while reporting hover:none because a
      touch digitiser is also present. Use the live pointer state as fallback. */
   const canHover = () => window.matchMedia("(hover:hover)").matches || jump.matches(":hover");
-  let clearTimer = null;
-  const clear = () => {
-    if (clearTimer) { clearTimeout(clearTimer); clearTimer = null; }
-    clearSettingsHover(jump);
-  };
+  const clear = () => clearSettingsHover(jump);
   jump._clearSettingsHover = clear;
-  const scheduleClear = () => {
-    if (clearTimer) clearTimeout(clearTimer);
-    clearTimer = setTimeout(clear, 90);
-  };
   const follow = (button) => {
     /* The current settings section is already the selected, enlarged row.
        Do not add the travelling preview plate on top of that state. */
     if (button && button.classList.contains("on")) { clear(); return; }
     if (!canHover() || !button) return;
-    if (clearTimer) { clearTimeout(clearTimer); clearTimer = null; }
+    /* Keep the previous glass plate alive through row gaps; this call moves
+       the same node directly to the next button without an opacity reset. */
     jump.classList.add("set-hovering");
     const hostRect = jump.getBoundingClientRect();
     const buttonRect = button.getBoundingClientRect();
@@ -5568,9 +5565,10 @@ function bindSettingsHover(jump) {
   };
   jump.querySelectorAll("button[data-jump]").forEach((button) => {
     button.addEventListener("pointerenter", () => follow(button), { signal });
-    button.addEventListener("pointerleave", scheduleClear, { signal });
     button.addEventListener("focus", () => follow(button), { signal });
   });
+  /* A button-to-button move stays inside this owner, including time spent in
+     a row gap. Only leaving the panel may remove the one travelling plate. */
   jump.addEventListener("pointerleave", clear, { signal });
   jump.addEventListener("mouseleave", clear, { signal });
   jump.addEventListener("pointercancel", clear, { signal });
