@@ -1552,11 +1552,16 @@ html[dir="rtl"] .top-actions{justify-content:flex-start}
   box-shadow:0 10px 40px rgba(0,0,0,.22);
   backdrop-filter:blur(calc(var(--blur, 18px) * 18 / 18)) saturate(130%);
   -webkit-backdrop-filter:blur(calc(var(--blur, 18px) * 18 / 18)) saturate(130%);
-  position:relative;overflow:hidden;
+  /* Cards provide a surface, not a clipping mask. Menus are portalled and
+     charts/masks own their own deliberate clips, while control focus rings,
+     shadows and feedback may use the card's full bounds. */
+  position:relative;overflow:visible;
   min-width:0;
   transition:transform .35s var(--ease), border-color .35s, box-shadow .35s;
 }
 .card:hover{border-color:rgb(var(--wash) / .12);box-shadow:0 16px 48px rgba(0,0,0,.3)}
+/* Open card overflow must not square off the theme-owned specular layers. */
+.card::before,.card::after{border-radius:inherit}
 .card::before{
   content:"";position:absolute;inset:0 0 auto 0;height:1px;
   background:linear-gradient(90deg, transparent, rgb(var(--accent-rgb) / .45), rgb(var(--accent-3-rgb) / .35), transparent);
@@ -3884,16 +3889,19 @@ html[data-glass="off"] *{
 .set-jump .sj-ic{width:30px;height:30px;flex:none;display:grid;place-items:center;border-radius:9px}
 .set-jump .sj-ic svg,.set-jump button[data-jump] svg{width:16px;height:16px;max-width:16px;max-height:16px;flex:none}
 .set-jump .sj-txt{
-  display:flex;flex-direction:column;align-items:center;gap:2px;min-width:0;
-  font-size:13px;text-align:center;
+  display:flex;flex:1 1 auto;flex-direction:column;align-items:flex-start;gap:2px;min-width:0;
+  font-size:13px;text-align:start;
 }
 .set-jump .sj-txt b{font-weight:500;font-size:13px}
 .set-jump .sj-txt small{font-size:11px}
 .set-desk.set-rail{
+  /* One inset is shared by both settings columns. The rail's sticky cap uses
+     the same value, so its top and bottom sit on the same horizontal rhythm
+     as the section container next to it without creating a second page
+     scrollport. */
+  --settings-rail-inset:12px;
+  --settings-rail-block-inset:24px;
   display:grid;grid-template-columns:232px minmax(0,1fr);gap:18px;max-width:1240px;align-items:start;
-  /* Both grid tracks are allowed to spend their entire track. In particular,
-     the fixed rail must not preserve an intrinsic-width sliver beside the
-     fluid content track when a translated label or a wider control arrives. */
   inline-size:100%;min-inline-size:0;
 }
 /* The rail owns its shape, while a non-scrolling pseudo-element owns the
@@ -3903,15 +3911,29 @@ html[data-glass="off"] *{
  * real blur on a stable layer, so glass can stay transparent without relying
  * on a repaint side effect. */
 .set-rail .set-jump{
-  position:sticky;top:8px;z-index:6;display:flex;flex-direction:column;gap:2px;flex-wrap:nowrap;
-  /* The frosted shell clips only its rounded material. Its list below is the
-     scroll owner, and gets every pixel inside this padding box rather than
-     sizing itself from a child label's intrinsic width. */
+  position:sticky;inset-block-start:var(--settings-rail-inset);z-index:6;display:flex;flex-direction:column;gap:2px;flex-wrap:nowrap;
+  /* The list is the scroll owner. The material shell itself stays open so a
+     focus ring, marker or Glass plate can use the whole panel instead of
+     being cut at the rounded edge. */
   inline-size:100%;min-inline-size:0;max-inline-size:100%;align-self:stretch;min-block-size:0;
   padding:8px;margin:0;border:1px solid var(--line);border-radius:18px;
-  background:linear-gradient(180deg, rgb(var(--s4) / .92), rgb(var(--s2) / .88));
-  max-height:calc(100vh - var(--top) - 24px);overflow:hidden;scrollbar-width:thin;
+  --settings-rail-bg:linear-gradient(180deg, rgb(var(--s4) / .92), rgb(var(--s2) / .88));
+  background:var(--settings-rail-bg);
+  /* A definite block size gives the rail the same 12px inset at both
+     viewport edges. The child list, rather than the panel or page, absorbs
+     any entry overflow. */
+  block-size:calc(100dvh - var(--desk-top) - var(--settings-rail-block-inset));overflow:visible;
   isolation:isolate;
+}
+/* The desktop rail surface is theme material, never pointer feedback. These
+   states intentionally use the exact resting value; the sheet retains its
+   own mobile material further below. */
+@media (min-width:1001px){
+  .set-jump:hover,
+  .set-jump:focus-within{
+    background:var(--settings-rail-bg);
+    border-color:var(--line);
+  }
 }
 :is(.set-rail .set-jump,.set-jump.is-sheet)::before{
   content:"";position:absolute;z-index:0;
@@ -3985,28 +4007,26 @@ html[dir="rtl"] .sj-grp{letter-spacing:0;text-transform:none;font-size:12px}
  * column) may be scoped to .set-rail.
  */
 .set-jump button[data-jump]{
-  /* `position:relative` for the current-section marker below. The icon/text
-     unit is physically centred so its seat does not flip to a leading edge in
-     RTL or LTR. */
+  /* A destination is read from the logical start: left in English and right
+     in Persian/Arabic. This is text alignment, not a physical-centre rule. */
   position:relative;z-index:1;
-  display:flex;align-items:center;justify-content:center;gap:11px;flex:none;width:100%;text-align:center;
+  display:flex;align-items:center;justify-content:flex-start;gap:11px;flex:none;width:100%;text-align:start;
   border:1px solid transparent;background:transparent;color:var(--muted);
   border-radius:12px;padding:9px 10px;font-size:13px;line-height:1.25;
   transition:background .18s var(--ease),color .18s var(--ease),border-color .18s var(--ease),transform .18s var(--ease);
 }
-/* One transparent Liquid Glass plate answers the pointer in either settings
-   shape. It follows rows inside the desktop rail and the portaled mobile
-   sheet without copying the accent used for the selected section. It owns no
-   fill or highlight: a dark theme's panel colour is theme material, not a
-   hover state, so crossing it can never brighten the container. */
+/* A border-only plate follows the pointer in both Settings shapes. Blurring a
+   transparent row still changes the sampled wallpaper and made the entire
+   dark rail appear to light up under a hover. The panel's Glass material is
+   stable below it; this plate supplies geometry only. */
 .set-jump > .set-hover{
   position:absolute;z-index:1;inset:0 auto auto 0;display:block;pointer-events:none;
   inline-size:0;block-size:0;opacity:0;border-radius:12px;
   background:transparent;
   border:1px solid var(--line,rgb(var(--wash) / .14));
   box-shadow:none;
-  backdrop-filter:blur(var(--blur-md,12px)) saturate(var(--sat,130%));
-  -webkit-backdrop-filter:blur(var(--blur-md,12px)) saturate(var(--sat,130%));
+  backdrop-filter:none;
+  -webkit-backdrop-filter:none;
   transform:translate3d(var(--set-hover-x,0px),var(--set-hover-y,0px),0);
   /* Only geometry travels. Opacity never fades between neighbouring rows,
      avoiding the one-frame disappearance visible over a list gap. */
@@ -4062,9 +4082,8 @@ html[dir="rtl"] .sj-grp{letter-spacing:0;text-transform:none;font-size:12px}
   .set-rail .set-jump{
     gap:4px;
     padding:12px 10px;
-    /* Clear of the sticky header rather than tucked under it. */
-    top:12px;
-    max-height:calc(100vh - var(--top) - 32px);
+    /* The shared inset already clears the header and leaves the same gap at
+       the visible bottom edge; do not tune a second top/height pair here. */
     /* An inner ring instead of a heavier border: at one pixel the
        edge of a translucent panel disappears over a light wallpaper,
        and thickening the border is the wrong answer - it makes the
@@ -4086,7 +4105,7 @@ html[dir="rtl"] .sj-grp{letter-spacing:0;text-transform:none;font-size:12px}
    state a navigation rail exists to carry. A solid bar on the leading
    edge is not a colour difference. */
 .set-jump button[data-jump].on::before{
-  content:"";position:absolute;inset-block:9px;inset-inline-start:-1px;
+  content:"";position:absolute;inset-block:9px;inset-inline-start:0;
   width:3px;border-radius:0 999px 999px 0;background:var(--accent);
 }
 html[dir="rtl"] .set-jump button[data-jump].on::before{border-radius:999px 0 0 999px}
@@ -4100,17 +4119,26 @@ html[dir="rtl"] .set-jump button[data-jump].on::before{border-radius:999px 0 0 9
 .set-jump .sj-ic svg{width:16px;height:16px}
 .set-jump button[data-jump].on .sj-ic{background:rgb(var(--accent-rgb) / .16);color:var(--cyan)}
 .set-jump .sj-txt{
-  display:flex;flex-direction:column;align-items:center;gap:2px;min-width:0;
-  text-align:center;
+  display:flex;flex:1 1 auto;flex-direction:column;align-items:flex-start;gap:2px;min-width:0;
+  text-align:start;
 }
-.set-jump .sj-txt b{font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* Labels may grow the destination row instead of disappearing into an
+   ellipsis. The inner list is the intentional vertical scroll owner on a
+   short desk, so translated or enlarged labels remain fully readable. */
+.set-jump .sj-txt b{
+  display:block;inline-size:100%;min-inline-size:0;font-weight:500;
+  white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere;
+}
 /* 11.5px in --muted, for the same measured reason as the group
    headings: this line is the only thing that says what a section
    decides, and at --faint it was 3.5:1 - present, and not readable
    without leaning in. The active entry used to be the one legible
    row in the list, which is backwards: the section you are already
    looking at is the one you need the description of least. */
-.set-jump .sj-txt small{font-size:11.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.set-jump .sj-txt small{
+  display:block;inline-size:100%;min-inline-size:0;font-size:11.5px;color:var(--muted);
+  white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere;
+}
 .set-jump button[data-jump].on .sj-txt small{color:var(--ink);opacity:.8}
 .set-main{
   /* The second grid track is minmax(0,1fr), but its flex column still needs
@@ -6297,13 +6325,11 @@ html[dir="rtl"] .ct-side span{letter-spacing:0;text-transform:none;font-size:12p
 .sympick-btn[aria-expanded="true"] svg,
 .dd-btn[aria-expanded="true"] svg{transform:rotate(180deg)}
 
-/* Fixed, and moved to <body> while open. It was absolute inside
-   .sympick, which is correct until the picker sits in a .card - and on
-   the backtest page it does. .card is overflow:hidden, so the list was
-   sliced off at the card's edge with no way to scroll to the rest; it
-   also has a backdrop-filter, which makes it a containing block for
-   fixed children too, so position:fixed alone would have been clipped
-   by the very same box. Escaping the card means leaving it.
+/* Fixed, and moved to <body> while open. A picker can live in a card on the
+   backtest page; cards intentionally no longer clip ordinary feedback, but
+   their backdrop-filter still forms a local containing block and cannot make
+   a viewport-edge popover reliable. Escaping the card keeps the list above
+   the control, clamped to the viewport and independent of card geometry.
 
    Everything positional here is set by bindInstrumentPicker from the
    button's rectangle, because clamping to the viewport and flipping

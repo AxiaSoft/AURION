@@ -507,10 +507,10 @@ check("the glow holds still for anyone who asked for less movement",
 
 check("the plan chip is centred on a PHONE too",
   (() => {
-    /* The phone block sets justify-content:flex-start on `.nav
-       button`, which outranks a lone `.nav-acc-btn` - the chip stayed
-       left while the quit button, matched at two classes, did not. */
-    const narrow = /\.nav button\{[^}]*justify-content:flex-start/.test(CSS);
+    /* The compact drawer keeps its menu rows centred. The account chip has
+       its own equally specific rule, so it cannot drift when that drawer
+       rule changes. */
+    const narrow = /\.nav button\{[^}]*justify-content:center/.test(CSS);
     return narrow && /\.nav button\.nav-acc-btn\{display:flex;justify-content:center/.test(CSS);
   })());
 
@@ -539,10 +539,10 @@ check("every skin excludes the active row from the shared hover material",
       && /html\[data-skin\] \.nav button:not\(\.on\):hover,\s*\n\s*html\[data-skin\] \.set-jump button\[data-jump\]:not\(\.on\):hover\{/.test(th);
   })());
 
-check("an active row stays statically enlarged under the pointer",
-  /\.set-jump button\[data-jump\]\.on\{[\s\S]*?transform:scale\(1\.018\);transform-origin:center;[\s\S]*?transition:background/.test(CSS)
-  && /#desk \.nav button\.on\{[\s\S]*?transform:scale\(1\.018\);transform-origin:center;[\s\S]*?transition:background/.test(CSS),
-  "the selected row must enlarge from the centre without a transform transition");
+check("an active row keeps static bounded geometry under the pointer",
+  /\.set-jump button\[data-jump\]\.on\{[\s\S]*?transform:none[\s\S]*?transition:background/.test(CSS)
+  && /#desk \.nav button\.on\{[\s\S]*?transform:none[\s\S]*?transition:background/.test(CSS),
+  "the selected row must not scale or escape its panel while it is active");
 
 check("the PANEL still does not react to the pointer at all",
   (() => {
@@ -555,17 +555,17 @@ check("the PANEL still does not react to the pointer at all",
 check("the settings rail gives liquid glass a stable, non-scrolling compositor owner",
   (() => {
     /* A filtered sticky scroll layer could render black until hover in the
-       Desk WebView. The owner now clips only; .sj-list owns scrolling and
-       the stable ::before layer owns actual glass blur. */
+       Desk WebView. The owner remains non-scrolling and open to feedback;
+       .sj-list owns scrolling and the stable ::before layer owns glass blur. */
     const i = CSS.indexOf(".set-rail .set-jump{");
     const b = CSS.slice(i, CSS.indexOf("\n}", i));
     const list = CSS.slice(CSS.indexOf(".set-rail .set-jump .sj-list{"), CSS.indexOf("\n}", CSS.indexOf(".set-rail .set-jump .sj-list{")));
     const underlay = CSS.slice(CSS.indexOf(":is(.set-rail .set-jump,.set-jump.is-sheet)::before{"), CSS.indexOf("\n}", CSS.indexOf(":is(.set-rail .set-jump,.set-jump.is-sheet)::before{")));
-    return i > 0 && /overflow:hidden/.test(b) && /isolation:isolate/.test(b)
+    return i > 0 && /overflow:visible/.test(b) && /isolation:isolate/.test(b)
       && /overflow-y:auto/.test(list) && /position:absolute/.test(underlay)
       && !/backdrop-filter:blur/.test(b);
   })(),
-  "the filtered glass layer must not also be the sticky scroll layer");
+  "the filtered glass layer leaves feedback visible while the inner list remains the only scroll layer");
 
 check("...and the stable underlay receives real liquid glass blur when enabled",
   (() => {

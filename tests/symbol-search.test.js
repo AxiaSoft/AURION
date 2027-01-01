@@ -142,13 +142,10 @@ check("typing filters the list and the chosen name reaches the button", () => {
 /* ----------------------------------------- the list has to be reachable */
 
 check("the open list escapes the card that would otherwise clip it", () => {
-  /* The backtest field lives in a .card, and .card is overflow:hidden
-     with a backdrop-filter. Absolutely positioned, the list was sliced
-     off at the card's bottom edge - two rows visible, the rest
-     unreachable, and nothing to scroll because the scrollable element
-     itself was outside the clip. position:fixed would have been cut by
-     the same box, because a backdrop-filter makes an element a
-     containing block for fixed children too. So it leaves. */
+  /* The backtest field lives in a backdrop-filtered card. Cards leave
+     ordinary control feedback visible now, but their filtering still makes
+     local fixed positioning unsuitable for a viewport-clamped popover. The
+     menu therefore leaves the card while open. */
   const { win } = field("bt-sym", "GBPUSD");
   const pop = win.document.getElementById("bt-sym-pick-pop");
   if (pop.parentNode === win.document.body) throw new Error("it is parked on body while shut");

@@ -47,12 +47,11 @@ try { jsdom = require(require.resolve("jsdom")); } catch {
 }
 const { JSDOM, VirtualConsole } = jsdom;
 
-/* Navigation rows are controls, not an exception to centring: their icon and
-   label groups must occupy the physical centre in both writing directions. */
-const CENTRED_NAV_LISTS = [
-  ".set-jump button[data-jump]",
-  ".nav button",
-];
+/* The main navigation keeps its established physical centre. Settings is a
+   readable destination list instead: its labels must follow logical start,
+   left in LTR and right in RTL. */
+const CENTRED_NAV_LISTS = [".nav button"];
+const LOGICAL_SETTINGS_LISTS = [".set-jump button[data-jump]"];
 
 (async () => {
   const vc = new VirtualConsole();
@@ -181,14 +180,19 @@ const CENTRED_NAV_LISTS = [
     if (cs.alignItems !== "center") throw new Error("align-items is " + (cs.alignItems || "(unset)"));
   });
 
-  await check("menu and Settings rows explicitly centre their icon and label groups", () => {
+  await check("Settings rows follow logical start while navigation remains centred", () => {
     const css = fs.readFileSync(path.join(WEB, "css", "app.css"), "utf8").replace(/\s*\n\s*/g, "");
-    const rules = {
-      ".set-jump button[data-jump]": /\.set-jump button\[data-jump\]\{[^}]*justify-content:\s*center[^}]*text-align:\s*center/,
+    const centred = {
       ".nav button": /\.nav button\{[^}]*justify-content:\s*center[^}]*text-align:\s*center/,
     };
+    const logical = {
+      ".set-jump button[data-jump]": /\.set-jump button\[data-jump\]\{[^}]*justify-content:\s*flex-start[^}]*text-align:\s*start/,
+    };
     for (const sel of CENTRED_NAV_LISTS) {
-      if (!rules[sel].test(css)) throw new Error(`${sel} does not explicitly use the physical centre`);
+      if (!centred[sel].test(css)) throw new Error(`${sel} no longer uses its physical centre`);
+    }
+    for (const sel of LOGICAL_SETTINGS_LISTS) {
+      if (!logical[sel].test(css)) throw new Error(`${sel} does not explicitly use logical start alignment`);
     }
   });
 

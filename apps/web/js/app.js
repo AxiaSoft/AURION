@@ -6124,16 +6124,12 @@ function bindInstrumentPicker(id, opts) {
   /* ---- where the popover is allowed to live ------------------------
      The list used to be position:absolute inside .sympick, which works
      until the picker is put in a card - and on the backtest page it is.
-     .card sets overflow:hidden, so the dropdown was sliced off at the
-     card's bottom edge: a couple of rows visible, nothing scrollable,
-     and no way to reach the rest. .card also sets backdrop-filter,
-     which makes it a containing block for fixed-position descendants
-     too, so switching to position:fixed in place would have been cut
-     off by exactly the same box.
+     Cards now leave ordinary control feedback visible, but a card's
+     backdrop-filter still establishes a local containing block for a
+     fixed popover and cannot answer viewport-edge placement reliably.
 
-     The only thing that escapes a clipping ancestor is not being
-     inside it. On open the popover is moved to <body> and positioned
-     from the button's rectangle; on close it goes home. That also
+     The popover therefore leaves the card on open and is positioned from
+     the button's rectangle; on close it goes home. That also
      makes the placement answerable rather than hopeful: it is clamped
      into the viewport, it flips above the control when there is more
      room up there, and its height is whatever space actually exists -
