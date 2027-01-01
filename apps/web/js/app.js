@@ -4429,12 +4429,12 @@ const PRODUCT_RIPPLE_TARGET = "button:not(:disabled), a.btn, [role='button']:not
    controller name while its scope grew to the entire product. */
 const MENU_RIPPLE_TARGET = PRODUCT_RIPPLE_TARGET;
 
-/* Rail navigation changes the page or collapses the rail. It already has the
-   Desk's normal selected/expanded state and must not layer a growing circle
-   over that transition: it was the bright flash and trailing crescent seen
-   after a menu click. Other product controls retain the shared ripple. */
+/* Every direct menu destination is a product control too: the delegated
+   controller measures the same physical pointer point before its navigation
+   handler redraws the rail. The panel toggle is the one exception because it
+   changes the rail's geometry rather than performing a menu action. */
 function usesProductRipple(button) {
-  return Boolean(button) && button.id !== "btn-menu" && !button.closest(".nav");
+  return Boolean(button) && button.id !== "btn-menu";
 }
 
 function paintMenuRipple(button, clientX, clientY) {
@@ -5152,16 +5152,6 @@ function copyrightYear() {
   }
 }
 
-function navAccountHtml() {
-  const L = ((S.snap && S.snap.license) || S._gateLic || {});
-  const premium = Boolean(L.premium);
-  const label = premium ? planLabel(L) : I18N.t("lic.freemium");
-  /* The parent is the accessible control. Keeping a native title on this
-     nested span would create a second, browser-owned tooltip that cannot be
-     positioned or cleared with the rail's custom label. */
-  return `<span class="nav-acc ${premium ? "prem" : "free"}" id="nav-acc">${esc(label)}</span>`;
-}
-
 /* The themes are premium, and the theme layer boots in <head> from a cached
    verdict because the licence only arrives with the first snapshot. This is
    where the engine's answer reaches it - on every sync and on every licence
@@ -5178,18 +5168,6 @@ function syncThemeLicense() {
   markAppearancePills();
   repaintChartsForTheme();
   if (S.view === "settings") show("settings", { animate: false, closeMenu: false, nav: false });
-}
-
-function paintNavAcc() {
-  syncThemeLicense();
-  const chip = $("nav-acc");
-  if (!chip) return;
-  const L = ((S.snap && S.snap.license) || S._gateLic || {});
-  chip.textContent = L.premium ? planLabel(L) : I18N.t("lic.freemium");
-  chip.classList.toggle("prem", Boolean(L.premium));
-  chip.classList.toggle("free", !L.premium);
-  const year = $("nav-year");
-  if (year) year.textContent = copyrightYear();
 }
 
 /* The collapsed rail has one pointer-owned surface. Its plate belongs to
@@ -5292,7 +5270,7 @@ function paintNavHoverLabel(button) {
 }
 
 const NAV_HOVER_LABEL_DELAY = AURION_TOOLTIP_DELAY;
-const NAV_HOVER_BUTTON = "button.nav-tab, button.nav-quit, button.nav-acc-btn";
+const NAV_HOVER_BUTTON = "button.nav-tab, button.nav-quit";
 
 function navHoverButton(nav, node) {
   const button = node && node.nodeType === 1 && node.closest ? node.closest(NAV_HOVER_BUTTON) : null;
@@ -5615,8 +5593,6 @@ function renderNav() {
            fixed anchors when a shorter desktop needs to scroll its menu. -->
       <button type="button" class="nav-quit" id="nav-quit" data-nav-label="${esc(I18N.t("quit.menu"))}"
         aria-label="${esc(I18N.t("quit.menu"))}">${icon("power")}<span>${esc(I18N.t("quit.menu"))}</span></button>
-      <button type="button" class="nav-acc-btn" id="nav-acc-btn" data-nav-label="${esc(I18N.t("nav.upgrade"))}"
-        aria-label="${esc(I18N.t("nav.upgrade"))}">${navAccountHtml()}</button>
     </div>
     <div class="nav-foot" id="nav-foot">
       <div class="nav-brandline nav-brandline-stacked">
@@ -5624,8 +5600,6 @@ function renderNav() {
         <span id="nav-version" class="nav-ver">v${esc(ver)}</span>
       </div>
     </div>`;
-  const accBtn = nav.querySelector("#nav-acc-btn");
-  if (accBtn) accBtn.onclick = () => show("upgrade");
   /* Not a view, so not in NAV: every entry there is somewhere to go,
      and this is the way out. It sits in the foot, away from the ten
      buttons a trader presses all day. */
@@ -7138,7 +7112,7 @@ function eaStaleLabel() {
 
 function patchLive() {
   const v = S.view;
-  paintNavAcc();
+  syncThemeLicense();
   /* A key activated in another window, or a licence that has just run
      out, arrives through the snapshot and not through a page change.
      Both of the desk's key fields therefore have to be closed and
@@ -25808,7 +25782,7 @@ function onLive(msg) {
     S.snap = S.snap || {};
     S.snap.license = msg.data && msg.data.plan ? msg.data : { ...(S.snap.license || {}), ...(msg.data || {}) };
     S._gateLic = S.snap.license;
-    paintNavAcc();
+    syncThemeLicense();
     if (S.view === "upgrade") show("upgrade", { animate: false, closeMenu: false, nav: false });
     scheduleSync();
   }

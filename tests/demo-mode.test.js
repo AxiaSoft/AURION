@@ -269,10 +269,10 @@ async function main() {
 
   // Premium. Everything the licence gates must be open, or the demo is a
   // tour of padlocks.
-  const chip = $("nav-acc");
-  check("the account chip reads premium, not freemium",
-    chip && chip.classList.contains("prem") && !/free/i.test(chip.textContent),
-    chip ? `"${chip.textContent.trim()}"` : "no chip");
+  const navPill = $("nav-acc");
+  check("the demo menu has no account or upgrade pill",
+    !navPill,
+    navPill ? `unexpected menu pill: "${navPill.textContent.trim()}"` : "no menu pill");
 
   const lic = await window.fetch("/api/license").then((r) => r.json());
   const feats = Object.entries(lic.data.features || {});

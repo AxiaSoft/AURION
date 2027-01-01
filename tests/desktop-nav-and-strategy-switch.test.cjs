@@ -182,21 +182,26 @@ check("a collapsed desktop rail keeps destination icons available while labels g
       !/html\[dir="rtl"\] \.menu-btn\.is-expanded \.menu-panel-close\{transform:scaleX\(-1\) scale\(1\)\}/.test(css)) {
     throw new Error("the desktop panel icon is not centred or does not mirror its directional cue in RTL");
   }
-  const account = app.slice(app.indexOf("function navAccountHtml()"), app.indexOf("function syncThemeLicense()"));
   const navRender = between(app, "function renderNav() {", "function markNav()");
-  if (/title=/.test(account) || /title=/.test(navRender)) {
+  if (/title=/.test(navRender)) {
     throw new Error("a rail control still opens an uncontrolled native tooltip");
   }
-  const navScroll = between(css, ".nav-scroll{", "}\n.nav-head");
-  if (!/::-webkit-scrollbar\{width:2px;height:2px\}/.test(css) ||
-      /\*:hover::-webkit-scrollbar\{width:7px;height:7px\}/.test(css) ||
-      !/::-webkit-scrollbar-button,[\s\S]*?display:none!important[\s\S]*?width:0!important[\s\S]*?height:0!important/.test(css) ||
-      !/#desk\.nav-collapsed \.nav-scroll\{[\s\S]*?overflow-y:auto[\s\S]*?scrollbar-width:none[\s\S]*?scrollbar-gutter:auto/.test(rail) ||
-      !/#desk\.nav-collapsed \.nav-scroll::-webkit-scrollbar\{display:none;width:0;height:0\}/.test(rail) ||
-      /scrollbar-gutter:stable/.test(navScroll)) {
-    throw new Error("the collapsed rail either exposes a scrollbar/gutter or loses its real overflow scrolling");
+  if (/nav-acc|navAccountHtml|nav-acc-btn/.test(`${app}\n${css}`)) {
+    throw new Error("the account/upgrade pill was hidden instead of removed from the menu");
   }
-  return "72px rail, 48px destination targets, a centred directional icon and hidden-but-scrollable overflow";
+  const navScroll = between(css, ".nav-scroll{", "}\n.nav-head");
+  if (!/::-webkit-scrollbar\{width:3px;height:3px\}/.test(css) ||
+      !/::-webkit-scrollbar:hover\{width:8px;height:8px\}/.test(css) ||
+      !/--scroll-thumb:rgb\(var\(--accent-rgb\) \/ \.42\)/.test(css) ||
+      !/::-webkit-scrollbar-button\{display:none!important[\s\S]*?width:0!important[\s\S]*?height:0!important/.test(css) ||
+      !/#desk\.nav-collapsed \.nav-scroll\{[\s\S]*?overflow:clip[\s\S]*?overscroll-behavior:none/.test(rail) ||
+      !/@media \(max-height:700px\)\{[\s\S]*?min-height:44px/.test(rail) ||
+      !/@media \(max-height:620px\)\{[\s\S]*?min-height:40px/.test(rail) ||
+      /scrollbar-width:none|::-webkit-scrollbar\{display:none/.test(navScroll) ||
+      /scrollbar-gutter:stable/.test(navScroll)) {
+    throw new Error("the collapsed rail can still scroll, or the accent scrollbar lacks its pointer-only full-size target");
+  }
+  return "72px rail, 48px destination targets, no account pill, and a non-scrolling collapsed icon launcher";
 });
 
 check("Settings destinations align labels to the logical reading edge", () => {
@@ -252,7 +257,7 @@ check("one transparent core-glass rail plate follows the pointer without blinkin
   if (!/--nav-hover-y", `\$\{buttonRect\.top - railRect\.top\}px`/.test(app) ||
       /buttonRect\.left - railRect\.left \+ nav\.scrollLeft/.test(app) ||
       /buttonRect\.top - railRect\.top \+ nav\.scrollTop/.test(app) ||
-      !/button\.nav-tab, button\.nav-quit, button\.nav-acc-btn/.test(app) ||
+      !/button\.nav-tab, button\.nav-quit/.test(app) ||
       !/nav\.querySelector\("\.nav-scroll"\)\?\.addEventListener\("scroll", clear/.test(app)) {
     throw new Error("the fixed rail plate does not use physical RTL-safe coordinates from its inner scrollport");
   }
@@ -297,14 +302,21 @@ check("the compact drawer reuses that one hover panel for mouse and touch", () =
   return "one lifecycle-safe plate for collapsed desktop and the open compact drawer";
 });
 
-check("ordinary Desk controls keep one physical ripple while navigation uses its standard press state", () => {
-  if (!/function usesProductRipple\(button\) \{[\s\S]*?button\.id !== "btn-menu"[\s\S]*?!button\.closest\("\.nav"\)/.test(app) ||
+check("navigation and ordinary Desk controls share one physical ripple", () => {
+  if (!/function usesProductRipple\(button\) \{[\s\S]*?return Boolean\(button\) && button\.id !== "btn-menu";/.test(app) ||
+      /button\.closest\("\.nav"\)/.test(between(app, "function usesProductRipple(button)", "function paintMenuRipple")) ||
       !/if \(!usesProductRipple\(button\)\) return;/.test(app) ||
       !/if \(!usesProductRipple\(button\) \|\| \(button === lastPointerTarget/.test(app)) {
-    throw new Error("menu controls can still receive the pointer-origin circle instead of the Desk's ordinary state feedback");
+    throw new Error("a navigation destination is still excluded from the pointer-origin circle, or the panel toggle is included");
   }
   if (!JSDOM) return "skipped (jsdom is not installed)";
-  const dom = new JSDOM(`<!doctype html><button id="go"><span>Go</span></button>`, { pretendToBeVisual: true });
+  const dom = new JSDOM(`<!doctype html><aside class="nav"><button id="nav-go">Go</button></aside><button id="btn-menu">Panel</button><button id="go"><span>Go</span></button>`, { pretendToBeVisual: true });
+  const navButton = dom.window.document.getElementById("nav-go");
+  const panelButton = dom.window.document.getElementById("btn-menu");
+  const eligible = new Function(`${between(app, "function usesProductRipple(button)", "function paintMenuRipple")}\nreturn usesProductRipple;`)();
+  if (!eligible(navButton) || eligible(panelButton)) {
+    throw new Error("the live eligibility rule does not include menu destinations while excluding the panel toggle");
+  }
   const button = dom.window.document.getElementById("go");
   button.getBoundingClientRect = () => ({ left: 100, top: 50, width: 60, height: 30, right: 160, bottom: 80 });
   const source = between(app, "function paintMenuRipple(button, clientX, clientY)", "function initMenuRipples()");
@@ -327,7 +339,7 @@ check("ordinary Desk controls keep one physical ripple while navigation uses its
     throw new Error("the product can retain a pressed flash or stack ripples");
   }
   dom.window.close();
-  return "ordinary action controls keep one animated circle while the menu is explicitly excluded";
+  return "ordinary actions and navigation destinations keep one pointer-origin circle; only the panel toggle is excluded";
 });
 
 check("Strategy cards, indicator rows and their switch use the shared Liquid Glass core", () => {
@@ -420,9 +432,10 @@ check("desktop navigation pins its head and version while only destinations own 
   return "logo/head and version footer are fixed, with a symmetric separator and one scroll owner";
 });
 
-check("ordinary product controls use one physical pointer-origin ripple and the menu is excluded", () => {
+check("ordinary product controls and navigation use one physical pointer-origin ripple", () => {
   if (!/const PRODUCT_RIPPLE_TARGET = "button:not\(:disabled\), a\.btn, \[role='button'\]:not\(\[aria-disabled='true'\]\)"/.test(app) ||
-      !/function usesProductRipple\(button\) \{[\s\S]*?button\.id !== "btn-menu"[\s\S]*?!button\.closest\("\.nav"\)/.test(app) ||
+      !/function usesProductRipple\(button\) \{[\s\S]*?return Boolean\(button\) && button\.id !== "btn-menu";/.test(app) ||
+      /button\.closest\("\.nav"\)/.test(between(app, "function usesProductRipple(button)", "function paintMenuRipple")) ||
       !/if \(!usesProductRipple\(button\)\) return;/.test(app) ||
       !/if \(!usesProductRipple\(button\) \|\| \(button === lastPointerTarget/.test(app) ||
       !/clientX - rect\.left/.test(app) ||
@@ -434,15 +447,15 @@ check("ordinary product controls use one physical pointer-origin ripple and the 
       !/\.ripple-host:active\{transform:none!important;filter:none!important\}/.test(css) ||
       /\.btn:active\{[^}]*?(?:scale|translate|background|filter)/.test(`${css}\n${themes}`) ||
       /\.st-seg button:active\{[^}]*?(?:scale|inset)/.test(css)) {
-    throw new Error("an ordinary product control can bypass the common ripple, or a menu control can still receive it");
+    throw new Error("a product or navigation control can bypass the common ripple, or the panel toggle can receive it");
   }
-  return "ordinary buttons, button-like links and role buttons share a direction-neutral animated circle; menu controls do not";
+  return "ordinary buttons, navigation, button-like links and role buttons share a direction-neutral animated circle; only the panel toggle does not";
 });
 
 check("the panel glyph and every rail mode share one transparent core-glass hover material", () => {
   const navHover = between(css, ".nav > .nav-hover{", ".nav-hover-label{");
   const settingsHover = between(css, ".set-jump > .set-hover{", ".set-jump > .set-hover.is-visible");
-  const skinNavHover = between(themes, "The desktop rail has exactly one hover surface:", "/* A scrollbar remains");
+  const skinNavHover = between(themes, "The desktop rail has exactly one hover surface:", "/* Preserve the global");
   if (!/\.menu-btn\{[\s\S]*?line-height:0[\s\S]*?place-items:center/.test(css) ||
       !/\.menu-panel-ico\{[\s\S]*?grid-area:1 \/ 1;align-self:center;justify-self:center[\s\S]*?transform-origin:center/.test(css) ||
       !/return desk\.classList\.contains\("nav-collapsed"\) \? "collapsed" : "expanded"/.test(app) ||
@@ -472,8 +485,11 @@ check("rail and Settings content boxes fill their tracks without clipping feedba
   const card = between(css, ".card{", "}\n.card:hover");
   const settingsText = between(css, ".set-jump .sj-txt b{", "/* 11.5px");
   if (!/inline-size:100%;min-inline-size:0;max-inline-size:100%;align-self:stretch;min-block-size:0/.test(navScroll) ||
-      !/scrollbar-width:none;-ms-overflow-style:none;scrollbar-gutter:auto/.test(navScroll) ||
-      !/\.nav-scroll::-webkit-scrollbar\{display:none;width:0;height:0\}/.test(css) ||
+      !/overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;[\s\S]*?scrollbar-gutter:auto/.test(navScroll) ||
+      !/::-webkit-scrollbar\{width:3px;height:3px\}/.test(css) ||
+      !/::-webkit-scrollbar:hover\{width:8px;height:8px\}/.test(css) ||
+      !/--scroll-thumb:rgb\(var\(--accent-rgb\) \/ \.42\)/.test(css) ||
+      !/--scroll-thumb-hover:rgb\(var\(--accent-rgb\) \/ \.82\)/.test(themes) ||
       !/--settings-rail-inset:12px;[\s\S]*?--settings-rail-block-inset:24px/.test(desk) ||
       !/inset-block-start:var\(--settings-rail-inset\)/.test(settingsShell) ||
       !/block-size:calc\(100dvh - var\(--desk-top\) - var\(--settings-rail-block-inset\)\)/.test(settingsShell) ||
@@ -494,7 +510,7 @@ check("rail and Settings content boxes fill their tracks without clipping feedba
 });
 
 check("the changed Desk assets have fresh cache addresses", () => {
-  for (const token of ["css/app.css?v=desk322", "css/skins.css?v=desk239", "css/themes.css?v=desk218", "css/chart.css?v=desk270", "js/calendar.js?v=desk244", "js/app.js?v=desk374"]) {
+  for (const token of ["css/app.css?v=desk323", "css/skins.css?v=desk239", "css/themes.css?v=desk219", "css/chart.css?v=desk270", "js/calendar.js?v=desk244", "js/app.js?v=desk375"]) {
     if (!index.includes(token)) throw new Error("missing " + token);
   }
   return "six changed assets";
