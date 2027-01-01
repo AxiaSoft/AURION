@@ -47,7 +47,7 @@ function keyframesWithOpacity(css) {
 const fades = new Set([...keyframesWithOpacity(app), ...keyframesWithOpacity(themes)]);
 
 check("the glass-safe entrance keyframes exist and really carry no opacity", () => {
-  for (const k of ["riseIn", "leaveOut", "setIn"]) {
+  for (const k of ["riseIn", "leaveOut", "setIn", "stPanelIn"]) {
     if (!new RegExp("@keyframes\\s+" + k + "\\b").test(app)) throw new Error("@keyframes " + k + " is gone");
     if (fades.has(k)) throw new Error(k + " animates opacity again, which flattens every pane it runs on");
   }
@@ -59,6 +59,7 @@ const GUARDED = [
   [app, "app.css", /\.stage\.is-leaving\s*\{[^}]*animation:\s*([A-Za-z0-9_-]+)/],
   [app, "app.css", /\.stage\s+\.card\s*\{[^}]*animation:\s*([A-Za-z0-9_-]+)/],
   [app, "app.css", /\.set-main\s+\.set-block\s*\{[^}]*animation:\s*([A-Za-z0-9_-]+)/],
+  [app, "app.css", /\.st-tab-panel\s*\{[^}]*animation:\s*([A-Za-z0-9_-]+)/],
   [app, "app.css", /\.glass-rise\s*\{[^}]*animation:\s*([A-Za-z0-9_-]+)/],
   [themes, "themes.css", /html\[data-skin\]\s+\.stage\.is-entering\s*\{[^}]*animation:\s*([A-Za-z0-9_-]+)/],
   [themes, "themes.css", /html\[data-skin\]\s+\.stage\.is-leaving\s*\{[^}]*animation:\s*([A-Za-z0-9_-]+)/],
