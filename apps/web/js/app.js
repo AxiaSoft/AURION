@@ -3972,14 +3972,15 @@ function bindHostBridge() {
       if (!msg || typeof msg !== "object") return;
       if (msg.type === "visibility") {
         window.__aurionWindowHidden = Boolean(msg.hidden);
-        /* Page Visibility does not report a WinForms window merely losing
-           focus. Keep the coloured material fallback strictly tied to the
-           native state and remove it as soon as activation returns. */
-        if (typeof msg.active === "boolean"
-            && document.documentElement
-            && document.documentElement.classList
-            && typeof document.documentElement.classList.toggle === "function") {
-          document.documentElement.classList.toggle("window-inactive", !msg.active);
+        /* Do not replace Liquid Glass while the native window is inactive.
+           The old `window-inactive` fallback changed every pane to an opaque
+           fill for one activation frame, which was visible as glass vanishing
+           whenever the trader switched apps. The compositor now keeps the
+           same material; this state remains available to host integrations
+           without changing the document's visual class list. */
+        if (typeof msg.active === "boolean" && document.documentElement) {
+          document.documentElement.dataset.windowActive = msg.active ? "true" : "false";
+          document.documentElement.classList.remove("window-inactive");
         }
       }
       if (msg.type === "open-signal") openSignalChart(msg.symbol, msg.timeframe, msg.time || msg.side ? msg : null);
@@ -5300,8 +5301,12 @@ function bindNavHover(nav) {
   const events = new AbortController();
   nav._navHoverAbort = events;
   const signal = events.signal;
+  /* Hybrid Windows devices often report hover:none because they also have a
+     touch screen, even while a real mouse is over this rail. A live :hover
+     state is the decisive fallback for labels and the shared hover plate. */
   const canHover = () => window.matchMedia("(hover:hover)").matches
-    || window.matchMedia("(min-width:1201px) and (hover:hover)").matches;
+    || window.matchMedia("(min-width:1201px) and (hover:hover)").matches
+    || nav.matches(":hover");
   const previewMode = () => {
     const desk = $("desk");
     if (!desk) return "";
@@ -5520,7 +5525,9 @@ function bindSettingsHover(jump) {
   const events = new AbortController();
   jump._settingsHoverAbort = events;
   const signal = events.signal;
-  const canHover = () => window.matchMedia("(hover:hover)").matches;
+  /* Hybrid desktops can expose a mouse while reporting hover:none because a
+     touch digitiser is also present. Use the live pointer state as fallback. */
+  const canHover = () => window.matchMedia("(hover:hover)").matches || jump.matches(":hover");
   let clearTimer = null;
   const clear = () => {
     if (clearTimer) { clearTimeout(clearTimer); clearTimer = null; }

@@ -171,24 +171,24 @@ check("a collapsed desktop rail keeps destination icons available while labels g
       !/#desk\.nav-collapsed \.nav button > svg,[\s\S]*?grid-area:1 \/ 1[\s\S]*?justify-self:center/.test(rail)) {
     throw new Error("collapsed rail icons do not share an explicitly centred grid cell");
   }
-  if (!/\.menu-panel-ico\{[\s\S]*?transform-box:view-box[\s\S]*?transform-origin:center/.test(css) ||
-      /html\[dir="rtl"\] \.menu-panel-ico/.test(css)) {
-    throw new Error("the desktop panel icon can still drift off-centre in RTL");
+  if (!/\.menu-panel-ico\{[\s\S]*?grid-area:1 \/ 1;align-self:center;justify-self:center[\s\S]*?transform-box:view-box[\s\S]*?transform-origin:center/.test(css) ||
+      !/html\[dir="rtl"\] \.menu-panel-ico\{transform:scaleX\(-1\) scale\(\.9\)\}/.test(css) ||
+      !/html\[dir="rtl"\] \.menu-btn\.is-expanded \.menu-panel-close\{transform:scaleX\(-1\) scale\(1\)\}/.test(css)) {
+    throw new Error("the desktop panel icon is not centred or does not mirror its directional cue in RTL");
   }
   const account = app.slice(app.indexOf("function navAccountHtml()"), app.indexOf("function syncThemeLicense()"));
   const navRender = between(app, "function renderNav() {", "function markNav()");
   if (/title=/.test(account) || /title=/.test(navRender)) {
     throw new Error("a rail control still opens an uncontrolled native tooltip");
   }
-  if (!/::-webkit-scrollbar\{width:3px;height:3px\}/.test(css) ||
-      !/\*:hover::-webkit-scrollbar\{width:7px;height:7px\}/.test(css) ||
-      !/::-webkit-scrollbar-button\{display:none;width:0;height:0/.test(css) ||
-      !/\*:hover::-webkit-scrollbar-button:single-button\{display:block;width:7px;height:7px/.test(css) ||
-      !/#desk\.nav-collapsed \.nav\{[\s\S]*?overflow-y:hidden[\s\S]*?scrollbar-width:none/.test(rail) ||
-      !/#desk\.nav-collapsed \.nav::-webkit-scrollbar\{display:none\}/.test(rail)) {
-    throw new Error("the collapsed icon rail still exposes a scrollable extra gutter");
+  if (!/::-webkit-scrollbar\{width:2px;height:2px\}/.test(css) ||
+      /\*:hover::-webkit-scrollbar\{width:7px;height:7px\}/.test(css) ||
+      !/::-webkit-scrollbar-button,[\s\S]*?display:none!important[\s\S]*?width:0!important[\s\S]*?height:0!important/.test(css) ||
+      !/#desk\.nav-collapsed \.nav-scroll\{[\s\S]*?overflow-y:auto[\s\S]*?scrollbar-width:thin/.test(rail) ||
+      /#desk\.nav-collapsed \.nav-scroll::-webkit-scrollbar\{display:none/.test(rail)) {
+    throw new Error("the collapsed rail cannot scroll its destinations with a permanently thin, arrowless scrollbar");
   }
-  return "72px rail, 48px destination targets, borderless RTL-safe label, centred icons and no collapsed-rail scroller";
+  return "72px rail, 48px destination targets, a centred directional icon and a thin scrollable closed list";
 });
 
 check("one dark neutral rail plate follows the pointer vertically without blinking in row gaps", () => {
@@ -258,12 +258,12 @@ check("one dark neutral rail plate follows the pointer vertically without blinki
     throw new Error("the pointer plate is running a permanent animation");
   }
   if (!/button\.classList\.contains\("on"\)\) \{ clear\(\); return; \}/.test(app) ||
-      !/#desk \.nav button\.on\{[\s\S]*?transform:scale\(1\.018\)/.test(rail) ||
+      !/#desk \.nav button\.on\{[\s\S]*?transform:none/.test(rail) ||
       /\.nav button\.on:hover|button\[data-jump\]\.on:hover/.test(`${rail}\n${css}\n${themes}`) ||
       /html\[data-theme="dark"\] :is\(\.nav > \.nav-hover,\.set-jump > \.set-hover\)/.test(css)) {
-    throw new Error("active navigation can still hover or dark mode can add a second hover/end-cap material");
+    throw new Error("an active row can still move, hover, or gain a dark end-cap material");
   }
-  return "one plate travels up/down with the pointer while active rows stay enlarged and stable";
+  return "one plate travels up/down while selected rows remain centred and static";
 });
 
 check("the compact drawer reuses that one hover panel for mouse and touch", () => {
@@ -311,7 +311,7 @@ check("liquid glass is visibly coloured and blurred on every Strategy and Indica
   const glass = 'html[data-glass="on"]:not([data-perf="fast"])';
   if (!themes.includes(`${glass} .st-tab-panel :is(.card,.ind-row)`) ||
       !themes.includes(`${glass} .st-seg`) ||
-      !/\.st-tab-panel :is\(\.card,\.ind-row\),[\s\S]*?background:linear-gradient\(145deg,[\s\S]*?rgb\(var\(--s8\) \/ calc\(var\(--surface-alpha\) \* \.92 \+ \.14\)\)[\s\S]*?backdrop-filter:blur\(calc\(var\(--blur-lg\) \* 1\.08\)\) saturate\(var\(--sat\)\)/.test(themes) ||
+      !/\.st-tab-panel :is\(\.card,\.ind-row\),[\s\S]*?background:linear-gradient\(145deg,[\s\S]*?rgb\(var\(--s8\) \/ calc\(var\(--surface-alpha\) \* \.54 \+ \.50\)\)[\s\S]*?backdrop-filter:blur\(calc\(var\(--blur-lg\) \* 1\.18\)\) saturate\(calc\(var\(--sat\) \+ 10%\)\)/.test(themes) ||
       /\.st-tab-panel :is\(\.card,\.ind-row\),[\s\S]{0,360}?background:var\(--card-bg\)/.test(themes) ||
       !themes.includes(':is(.set-rail .set-jump,.set-jump.is-sheet)::before') ||
       !/:is\(\.set-rail \.set-jump,\.set-jump\.is-sheet\)::before\{[\s\S]*?backdrop-filter:blur\(var\(--blur-lg\)\)/.test(themes) ||
@@ -335,8 +335,8 @@ check("the settings rail and mobile sheet share the same neutral hover plate", (
   }
   if (!/list\.addEventListener\("scroll", clear/.test(app) || !/jump\.addEventListener\("click", clear/.test(app) ||
       !/button\.classList\.contains\("on"\)\) \{ clear\(\); return; \}/.test(between(app, "function bindSettingsHover(jump)", "function renderNav()")) ||
-      !/\.set-jump button\[data-jump\]\.on\{[\s\S]*?transform:scale\(1\.018\)/.test(css)) {
-    throw new Error("the settings current entry can still take a hover plate instead of its static enlarged state");
+      !/\.set-jump button\[data-jump\]\.on\{[\s\S]*?transform:none/.test(css)) {
+    throw new Error("the settings current entry can still take a hover plate or leave its centred row geometry");
   }
   return "one dark neutral plate follows only non-active settings rows";
 });
@@ -391,7 +391,9 @@ check("all interactive product buttons use one physical pointer-origin ripple", 
       !/clientX - rect\.left/.test(app) ||
       !/button\.classList\.add\("ripple-host"\)/.test(app) ||
       !/\.ripple-host\{[\s\S]*?overflow:hidden[\s\S]*?-webkit-tap-highlight-color:transparent/.test(css) ||
-      !/\.ripple-host > :not\(\.menu-ripple\)\{position:relative;z-index:1\}/.test(css) ||
+      !/\.menu-ripple\{[\s\S]*?left:calc\(var\(--menu-ripple-x/.test(css) ||
+      /inset-inline-start:calc\(var\(--menu-ripple-x/.test(css) ||
+      !/\.switch\.ripple-host > i\{position:absolute;z-index:1\}/.test(css) ||
       !/\.ripple-host:active\{transform:none!important;filter:none!important\}/.test(css) ||
       /\.btn:active\{[^}]*?(?:scale|translate|background|filter)/.test(`${css}\n${themes}`) ||
       /\.st-seg button:active\{[^}]*?(?:scale|inset)/.test(css)) {
@@ -406,6 +408,8 @@ check("the panel glyph and every rail mode share one neutral hover material", ()
   if (!/\.menu-btn\{[\s\S]*?line-height:0[\s\S]*?place-items:center/.test(css) ||
       !/\.menu-panel-ico\{[\s\S]*?grid-area:1 \/ 1;align-self:center;justify-self:center[\s\S]*?transform-origin:center/.test(css) ||
       !/return desk\.classList\.contains\("nav-collapsed"\) \? "collapsed" : "expanded"/.test(app) ||
+      !/\|\| nav\.matches\(":hover"\)/.test(between(app, "function bindNavHover(nav)", "/* Settings uses")) ||
+      /@media \(max-width:1200px\),\(hover:none\)\{\.nav-hover-label/.test(css) ||
       !/background:linear-gradient\(135deg,rgb\(var\(--s1\) \/ \.94\),rgb\(var\(--s3\) \/ \.88\)\)/.test(navHover) ||
       !/border:1px solid rgb\(var\(--wash\) \/ \.14\)/.test(navHover) ||
       !/box-shadow:0 7px 16px rgb\(0 0 0 \/ \.16\),inset 0 1px rgb\(var\(--wash\) \/ \.10\)/.test(navHover) ||
@@ -419,7 +423,7 @@ check("the panel glyph and every rail mode share one neutral hover material", ()
 });
 
 check("the changed Desk assets have fresh cache addresses", () => {
-  for (const token of ["css/app.css?v=desk315", "css/skins.css?v=desk239", "css/themes.css?v=desk215", "css/chart.css?v=desk270", "js/calendar.js?v=desk243", "js/app.js?v=desk371"]) {
+  for (const token of ["css/app.css?v=desk316", "css/skins.css?v=desk239", "css/themes.css?v=desk216", "css/chart.css?v=desk270", "js/calendar.js?v=desk244", "js/app.js?v=desk372"]) {
     if (!index.includes(token)) throw new Error("missing " + token);
   }
   return "six changed assets";

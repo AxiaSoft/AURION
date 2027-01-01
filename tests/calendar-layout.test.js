@@ -307,13 +307,15 @@ ok(!/\.cal-tip\b/.test(css), "no stylesheet still describes the pointer-followin
 ok(!/_tipFor/.test(calJsNC), "no tooltip renderer is left");
 ok(/getBoundingClientRect/.test(calJsNC) && /const placePop/.test(calJsNC),
   "the popover is placed from the cell's own rectangle, not from the pointer");
-ok(/addEventListener\("mouseover"/.test(calJsNC), "hover opens it");
-ok(/addEventListener\("touchstart"/.test(calJsNC), "and a press-and-hold does too, for a touch screen");
-ok(/pointerdown/.test(calJsNC) && /closePop/.test(calJsNC), "a click outside closes it");
-/* The shared news card is no longer rewritten by a hover. That was the
-   complaint this replaces: "its container keeps changing". */
+ok(!/addEventListener\("mouseover"/.test(calJsNC) && !/addEventListener\("focusin"/.test(calJsNC),
+  "hover and focus do not open a day window");
+ok(!/addEventListener\("touchstart"/.test(calJsNC) && !/POP_HOLD_MS/.test(calJsNC),
+  "press-and-hold does not open a day window either");
+ok(/pane\?\.addEventListener\("click"/.test(calJsNC) && /pointerdown/.test(calJsNC) && /closePop/.test(calJsNC),
+  "a deliberate click opens it and a click outside closes it");
+/* The shared news card is never rewritten by pointer hover. */
 ok(!/day\.innerHTML = this\._dayPanel\(key, true\)/.test(calJsNC),
-  "hovering no longer rewrites the shared news card");
+  "hovering never rewrites the shared news card");
 const popCss = css.slice(css.indexOf(".cal-pop{"), css.indexOf(".cal-pop{") + 600);
 ok(/position:fixed/.test(popCss), "the popover is fixed, like the rectangle it was placed from");
 ok(/max-block-size/.test(popCss), "it is capped rather than growing off the screen");
@@ -501,12 +503,9 @@ async function boot(viewport, hover) {
   const blank = [...k.doc.querySelectorAll(".cal-chip")].filter((c) => !c.textContent.trim());
   ok(blank.length === 0, "no empty chips on the calendar", `${blank.length} empty`);
 
-  /* ---- hovering a day opens a window beside that day ---- */
+  /* ---- hover is inert; a click opens a window beside that day ---- */
   const pinned = k.Cal.selected;
   const hoverCells = [...k.doc.querySelectorAll(".cal-cell")];
-  /* A day that HAS news: the popover only has a list to scroll when
-     there is something in it, and that list is the thing it exists to
-     let the trader read. */
   const over = hoverCells.find((c) => c.dataset.day !== pinned && c.querySelector(".cal-dots i, .cal-dots span, .cal-dots b"))
     || hoverCells.find((c) => c.dataset.day !== pinned && c.querySelector(".cal-dots").textContent.trim())
     || hoverCells.find((c) => c.dataset.day !== pinned);
@@ -515,42 +514,29 @@ async function boot(viewport, hover) {
   over.dispatchEvent(new k.win.MouseEvent("mouseover", { bubbles: true }));
   await new Promise((r) => setTimeout(r, 260));
   let pop = k.doc.getElementById("cal-pop");
-  ok(!!pop, "hovering a day opens a window of its own");
+  ok(!pop, "hovering a day never opens a news window");
+  ok(!over.classList.contains("is-peek"), "...and never marks the merely hovered day");
+  ok(k.Cal.selected === pinned, "...or changes the chosen day", k.Cal.selected);
+  ok(dayCard.innerHTML === cardBefore, "the shared news card is left alone by hover");
+
+  over.dispatchEvent(new k.win.MouseEvent("click", { bubbles: true }));
+  pop = k.doc.getElementById("cal-pop");
+  ok(!!pop, "clicking a day opens its own window");
   ok(over.classList.contains("is-peek"), "...marked on the day it belongs to");
-  ok(k.Cal.selected === pinned, "...without changing which day is chosen", k.Cal.selected);
-  /* The whole point of the rewrite: the shared news card is not
-     touched by a hover. Reported twice as "it keeps changing the
-     container". */
-  ok(dayCard.innerHTML === cardBefore, "the shared news card is left alone");
+  ok(k.Cal.selected === over.dataset.day, "...and deliberately chooses that day", k.Cal.selected);
   ok(!!pop.querySelector(".cal-evs"),
-    "the day's news is a list inside the popover, where it can scroll");
-  /* Leaving the grid gives a grace period - the only way to reach the
-     popover is to leave the grid - and settling inside it holds it
-     open indefinitely. */
-  const pane = k.doc.getElementById("cal-pane");
-  pane.dispatchEvent(new k.win.MouseEvent("mouseleave", { bubbles: false }));
-  pop.dispatchEvent(new k.win.MouseEvent("mouseenter", { bubbles: false }));
-  await new Promise((r) => setTimeout(r, 400));
-  ok(!!k.doc.getElementById("cal-pop"),
-    "crossing the gap into the popover keeps it up");
-  /* And a click anywhere else closes it, which is the third thing that
-     was asked for by name. */
+    "the clicked day's news is a list inside the popover, where it can scroll");
   k.doc.body.dispatchEvent(new k.win.MouseEvent("pointerdown", { bubbles: true }));
   ok(!k.doc.getElementById("cal-pop"), "clicking outside closes it");
-  ok(k.Cal.selected === pinned, "...and still without choosing a day", k.Cal.selected);
+  ok(k.Cal.selected === over.dataset.day, "...without undoing the explicit day choice", k.Cal.selected);
 
-  /* Reopen one for the next group: the click above shut it. */
-  over.dispatchEvent(new k.win.MouseEvent("mouseover", { bubbles: true }));
-  await new Promise((r) => setTimeout(r, 260));
+  /* Reopen one for the next group: the outside click above shut it. */
+  over.dispatchEvent(new k.win.MouseEvent("click", { bubbles: true }));
   pop = k.doc.getElementById("cal-pop");
 
   /* ---- and there is a cross on it ----
-     Asked for in these words: the windows that open on hovering or
-     clicking a calendar number need a close button so they are easier
-     to get rid of. Escape, a click outside and moving the pointer away
-     all worked already, but none of them is discoverable and the last
-     two are no use on a touch screen, where a tap PINS the card open
-     and the only way out was to find somewhere harmless to tap. */
+     A clicked calendar window needs an obvious close button. Escape and an
+     outside click work too, but neither is discoverable on a touch screen. */
   {
     const x = pop.querySelector(".cal-pop-x");
     ok(!!x, "the day window carries a close button");

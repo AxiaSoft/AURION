@@ -1237,42 +1237,20 @@ const Calendar = {
      * pointer, so it does not slide around under the hand - and the
      * shared card is left alone unless a day is actually CHOSEN.
      *
-     * Three ways in, because a desk is used with three hands:
-     *   - hover, after a short delay, on a device that has a pointer
-     *   - a press and hold, on a touch screen
-     *   - a plain click or tap, which also pins it open
-     * Hover-opened popovers follow the pointer away. A pinned one
-     * stays until something outside it is clicked, or Escape.
+     * There is one way in: a deliberate click or tap. Hover previews made a
+     * moving mouse open news over unrelated dates, and press-and-hold made a
+     * normal touch scroll ambiguous. A click pins the card until outside-click
+     * or Escape, so the calendar never opens information merely on hover.
      */
-    const POP_OPEN_MS = 140;    /* hover before it opens - not instant */
-    const POP_GRACE_MS = 260;   /* crossing the gap must not close it */
-    const POP_HOLD_MS = 420;    /* a press that counts as press-and-hold */
-    /* How long the mouse events a browser invents after a tap keep
-       arriving. Anything in this window is the finger, not a pointer. */
-    const TOUCH_ECHO_MS = 700;
-
     let popKey = "";
     let popPinned = false;
     let popCell = null;
-    let openTimer = 0;
-    let shutTimer = 0;
-    let holdTimer = 0;
-    let inPop = false;
-
-    const clearTimers = () => {
-      if (openTimer) { clearTimeout(openTimer); openTimer = 0; }
-      if (shutTimer) { clearTimeout(shutTimer); shutTimer = 0; }
-    };
-    const clearHold = () => { if (holdTimer) { clearTimeout(holdTimer); holdTimer = 0; } };
 
     const popNode = () => document.getElementById("cal-pop");
 
     const closePop = () => {
-      clearTimers();
-      clearHold();
       popKey = "";
       popPinned = false;
-      inPop = false;
       if (popCell) popCell.classList.remove("is-peek");
       popCell = null;
       popNode()?.remove();
@@ -1316,7 +1294,6 @@ const Calendar = {
       if (!cell) return;
       const key = cell.dataset.day;
       if (!key) return;
-      clearTimers();
       if (popKey === key) {
         if (pinned) popPinned = true;
         return;
@@ -1378,15 +1355,6 @@ const Calendar = {
         e.stopPropagation();
         closePop();
       });
-      node.addEventListener("mouseenter", () => { inPop = true; clearTimers(); });
-      node.addEventListener("mouseleave", () => { inPop = false; shutSoon(); });
-      node.addEventListener("wheel", clearTimers, { passive: true });
-    };
-
-    const shutSoon = () => {
-      clearTimers();
-      if (!popKey || popPinned) return;
-      shutTimer = setTimeout(() => { shutTimer = 0; if (!inPop) closePop(); }, POP_GRACE_MS);
     };
 
     /* The popover belongs to the window, not to the grid, so it is
@@ -1512,66 +1480,8 @@ const Calendar = {
       openPop(el, true);
     });
 
-    /* Hover and keyboard focus both preview. One delegated pair of
-       listeners on the pane, so a re-render of the grid cannot leave a
-       stale handler behind, and pointerleave on the pane - not on each
-       cell - so crossing the gap between two days does not flicker the
-       panel back and forth. */
-    pane?.addEventListener("mouseover", (e) => {
-      const el = e.target.closest(".cal-cell");
-      if (!el || !pane.contains(el) || popPinned) return;
-      /* A touch screen sends mouseover and mousemove of its own after
-         every tap. Letting the hover path run on those means a finger
-         competes with itself: the tap opens the card pinned and the
-         synthetic hover immediately queues another open for the same
-         cell. Ignored for as long as a tap can still be echoing. */
-      if (Date.now() - touchedAt < TOUCH_ECHO_MS) return;
-      if (el === popCell) { clearTimers(); return; }
-      clearTimers();
-      openTimer = setTimeout(() => { openTimer = 0; openPop(el, false); }, POP_OPEN_MS);
-    });
-    pane?.addEventListener("focusin", (e) => {
-      const el = e.target.closest(".cal-cell");
-      if (el && pane.contains(el) && !popPinned) openPop(el, false);
-    });
-    pane?.addEventListener("mouseleave", shutSoon);
-    pane?.addEventListener("focusout", (e) => {
-      if (!pane.contains(e.relatedTarget) && !popPinned) shutSoon();
-    });
-
-    /* Touch opens the card on the lift, not on the synthetic click.
-     *
-     * A tap used to rely on the click event the browser makes up
-     * afterwards, which arrives up to 300ms later on some engines -
-     * long enough to read as "nothing happened, tap again". The lift
-     * does it directly; the click that follows finds the same day
-     * already open and only re-pins it.
-     *
-     * Any movement is a scroll, not a tap, so the hold is cleared and
-     * the lift does nothing.
-     *
-     * touchedAt is what keeps the synthetic mouse events that follow a
-     * tap out of the hover path above. */
-    let touchedAt = 0;
-    let touchMoved = false;
-    pane?.addEventListener("touchend", (e) => {
-      const el = e.target.closest && e.target.closest(".cal-cell");
-      touchedAt = Date.now();
-      clearHold();
-      if (!el || !pane.contains(el) || touchMoved) return;
-      select(el.dataset.day);
-      openPop(el, true);
-    }, { passive: true });
-    pane?.addEventListener("touchstart", (e) => {
-      const el = e.target.closest(".cal-cell");
-      touchedAt = Date.now();
-      touchMoved = false;
-      if (!el || !pane.contains(el)) return;
-      clearHold();
-      holdTimer = setTimeout(() => { holdTimer = 0; openPop(el, true); }, POP_HOLD_MS);
-    }, { passive: true });
-    pane?.addEventListener("touchmove", () => { touchMoved = true; clearHold(); }, { passive: true });
-    pane?.addEventListener("touchcancel", () => { touchMoved = true; clearHold(); }, { passive: true });
+    /* No hover, focus-preview or press-and-hold path: the click listener
+       above is the single explicit opener for mouse, keyboard and touch. */
 
     /* The cells are real buttons now, so Enter and Space already activate
        them. Arrow keys are what a grid still has to add. */
