@@ -231,10 +231,12 @@ check("one dark neutral rail plate follows the pointer vertically without blinki
   if (/accent-rgb/.test(plateBody)) {
     throw new Error("the hover plate still copies the selected accent colour");
   }
-  if (!/buttonRect\.top - railRect\.top \+ nav\.scrollTop/.test(app) ||
+  if (!/--nav-hover-y", `\$\{buttonRect\.top - railRect\.top\}px`/.test(app) ||
       /buttonRect\.left - railRect\.left \+ nav\.scrollLeft/.test(app) ||
-      !/button\.nav-tab, button\.nav-quit, button\.nav-acc-btn/.test(app)) {
-    throw new Error("the plate does not use physical RTL-safe coordinates for every rail control");
+      /buttonRect\.top - railRect\.top \+ nav\.scrollTop/.test(app) ||
+      !/button\.nav-tab, button\.nav-quit, button\.nav-acc-btn/.test(app) ||
+      !/nav\.querySelector\("\.nav-scroll"\)\?\.addEventListener\("scroll", clear/.test(app)) {
+    throw new Error("the fixed rail plate does not use physical RTL-safe coordinates from its inner scrollport");
   }
   if (!/#desk\.nav-collapsed \.nav button\.nav-tab:not\(\.on\):hover[\s\S]*?background:transparent[\s\S]*?border-color:transparent[\s\S]*?box-shadow:none/.test(rail) ||
       !/html\[data-skin\] \.nav\.nav-hovering button\.nav-tab:not\(\.on\):hover[\s\S]*?background:transparent[\s\S]*?border-color:transparent[\s\S]*?box-shadow:none[\s\S]*?transform:none/.test(themes)) {
@@ -258,8 +260,8 @@ check("one dark neutral rail plate follows the pointer vertically without blinki
   if (!/button\.classList\.contains\("on"\)\) \{ clear\(\); return; \}/.test(app) ||
       !/#desk \.nav button\.on\{[\s\S]*?transform:scale\(1\.018\)/.test(rail) ||
       /\.nav button\.on:hover|button\[data-jump\]\.on:hover/.test(`${rail}\n${css}\n${themes}`) ||
-      !/html\[data-theme="dark"\] :is\(\.nav > \.nav-hover,\.set-jump > \.set-hover\)\{[\s\S]*?rgb\(var\(--s5\) \/ \.94\)/.test(css)) {
-    throw new Error("active navigation can still hover instead of keeping its static enlarged state, or dark hover is too faint");
+      /html\[data-theme="dark"\] :is\(\.nav > \.nav-hover,\.set-jump > \.set-hover\)/.test(css)) {
+    throw new Error("active navigation can still hover or dark mode can add a second hover/end-cap material");
   }
   return "one plate travels up/down with the pointer while active rows stay enlarged and stable";
 });
@@ -296,26 +298,28 @@ check("menu destinations create one pointer-origin circular ripple instead of a 
   ripple = button.querySelector(".menu-ripple");
   if (button.querySelectorAll(".menu-ripple").length !== 1 ||
       ripple.style.getPropertyValue("--menu-ripple-x") !== "30px" ||
+      !button.classList.contains("ripple-host") ||
       !/\.menu-ripple\{[\s\S]*?border-radius:50%[\s\S]*?animation:menuRipple/.test(css) ||
-      !/\.nav button:active,[\s\S]*?transform:none;filter:none/.test(css)) {
-    throw new Error("the menu can retain a pressed flash or stack ripples");
+      !/\.ripple-host:active\{transform:none!important;filter:none!important\}/.test(css)) {
+    throw new Error("the product can retain a pressed flash or stack ripples");
   }
   dom.window.close();
   return "one animated accent circle starts exactly at each click/touch";
 });
 
-check("liquid glass is a material on strategy cards, the switch, and stable settings surfaces", () => {
+check("liquid glass is visibly coloured and blurred on every Strategy and Indicator container", () => {
   const glass = 'html[data-glass="on"]:not([data-perf="fast"])';
-  if (!themes.includes(`${glass} .st-tab-panel .card`) ||
+  if (!themes.includes(`${glass} .st-tab-panel :is(.card,.ind-row)`) ||
       !themes.includes(`${glass} .st-seg`) ||
-      !/\.st-tab-panel \.card,[\s\S]*?background:var\(--card-bg\)[\s\S]*?backdrop-filter:blur\(var\(--blur-lg\)\) saturate\(var\(--sat\)\)/.test(themes) ||
+      !/\.st-tab-panel :is\(\.card,\.ind-row\),[\s\S]*?background:linear-gradient\(145deg,[\s\S]*?rgb\(var\(--s8\) \/ calc\(var\(--surface-alpha\) \* \.92 \+ \.14\)\)[\s\S]*?backdrop-filter:blur\(calc\(var\(--blur-lg\) \* 1\.08\)\) saturate\(var\(--sat\)\)/.test(themes) ||
+      /\.st-tab-panel :is\(\.card,\.ind-row\),[\s\S]{0,360}?background:var\(--card-bg\)/.test(themes) ||
       !themes.includes(':is(.set-rail .set-jump,.set-jump.is-sheet)::before') ||
       !/:is\(\.set-rail \.set-jump,\.set-jump\.is-sheet\)::before\{[\s\S]*?backdrop-filter:blur\(var\(--blur-lg\)\)/.test(themes) ||
       !/:is\(\.set-rail \.set-jump,\.set-jump\.is-sheet\)::before\{[\s\S]*?position:absolute/.test(css) ||
       !/\.set-rail \.set-jump \.sj-list\{[\s\S]*?overflow-y:auto/.test(css)) {
-    throw new Error("a requested liquid surface is translucent without its own stable blur material");
+    throw new Error("a Strategy or Indicator container can still fall back to transparent-only or opaque skin card paint");
   }
-  return "real blur, translucent material, and a non-scrolling settings glass owner";
+  return "tinted liquid layer plus real blur covers cards, indicator rows, the switch and Settings";
 });
 
 check("the settings rail and mobile sheet share the same neutral hover plate", () => {
@@ -359,8 +363,9 @@ check("the Strategies and Indicators switch uses a coloured plate that travels l
   if (/stTabAmbient|stTabGlow|animation:[^;}]*infinite/.test(strip)) {
     throw new Error("the switch still contains a permanent ambient animation");
   }
-  if (!/\.st-seg button:active\{[^}]*scale\(\.975\)[^}]*inset/.test(strip)) {
-    throw new Error("the switch has no pressed inset response");
+  if (!/\.st-seg button:active\{transform:none;box-shadow:none\}/.test(strip) ||
+      /\.st-seg button:active\{[^}]*?(?:scale|inset)/.test(strip)) {
+    throw new Error("the switch still has a pressed inset/scale state instead of using the common ripple");
   }
   if (!/S\._stTabFrom = before/.test(app) || !/const motion = before && before !== now/.test(app)) {
     throw new Error("the repaint does not retain a one-shot tab travel direction");
@@ -368,11 +373,56 @@ check("the Strategies and Indicators switch uses a coloured plate that travels l
   return "solid coloured plate and one-shot left/right travel";
 });
 
+check("desktop navigation pins its head and version while only destinations own scrolling", () => {
+  const navRender = between(app, "function renderNav() {", "function markNav()");
+  if (!/<div class="nav-head"[\s\S]*?<div class="nav-scroll" id="nav-scroll">[\s\S]*?<div class="nav-foot" id="nav-foot">/.test(navRender) ||
+      !/\.nav\{[\s\S]*?overflow:hidden[\s\S]*?min-block-size:0/.test(css) ||
+      !/\.nav-scroll\{[\s\S]*?flex:1 1 auto[\s\S]*?overflow-x:hidden;overflow-y:auto/.test(css) ||
+      !/\.nav-head::after\{[\s\S]*?linear-gradient\(90deg,transparent/.test(css) ||
+      !/const list = nav\.querySelector\("\.nav-scroll"\);[\s\S]*?list\.scrollTop = 0/.test(app) ||
+      !/nav\.querySelector\("\.nav-scroll"\)\?\.addEventListener\("scroll", clear/.test(app)) {
+    throw new Error("the fixed rail chrome and the destination-only scrollport are not structurally separated");
+  }
+  return "logo/head and version footer are fixed, with a symmetric separator and one scroll owner";
+});
+
+check("all interactive product buttons use one physical pointer-origin ripple", () => {
+  if (!/const PRODUCT_RIPPLE_TARGET = "button:not\(:disabled\), a\.btn, \[role='button'\]:not\(\[aria-disabled='true'\]\)"/.test(app) ||
+      !/clientX - rect\.left/.test(app) ||
+      !/button\.classList\.add\("ripple-host"\)/.test(app) ||
+      !/\.ripple-host\{[\s\S]*?overflow:hidden[\s\S]*?-webkit-tap-highlight-color:transparent/.test(css) ||
+      !/\.ripple-host > :not\(\.menu-ripple\)\{position:relative;z-index:1\}/.test(css) ||
+      !/\.ripple-host:active\{transform:none!important;filter:none!important\}/.test(css) ||
+      /\.btn:active\{[^}]*?(?:scale|translate|background|filter)/.test(`${css}\n${themes}`) ||
+      /\.st-seg button:active\{[^}]*?(?:scale|inset)/.test(css)) {
+    throw new Error("a product button can still bypass the common real-pointer ripple or add a competing pressed state");
+  }
+  return "buttons, button-like links and role buttons share a direction-neutral animated circle";
+});
+
+check("the panel glyph and every rail mode share one neutral hover material", () => {
+  const navHover = between(css, ".nav > .nav-hover{", ".nav-hover-label{");
+  const settingsHover = between(css, ".set-jump > .set-hover{", ".set-jump > .set-hover.is-visible");
+  if (!/\.menu-btn\{[\s\S]*?line-height:0[\s\S]*?place-items:center/.test(css) ||
+      !/\.menu-panel-ico\{[\s\S]*?grid-area:1 \/ 1;align-self:center;justify-self:center[\s\S]*?transform-origin:center/.test(css) ||
+      !/return desk\.classList\.contains\("nav-collapsed"\) \? "collapsed" : "expanded"/.test(app) ||
+      !/background:linear-gradient\(135deg,rgb\(var\(--s1\) \/ \.94\),rgb\(var\(--s3\) \/ \.88\)\)/.test(navHover) ||
+      !/border:1px solid rgb\(var\(--wash\) \/ \.14\)/.test(navHover) ||
+      !/box-shadow:0 7px 16px rgb\(0 0 0 \/ \.16\),inset 0 1px rgb\(var\(--wash\) \/ \.10\)/.test(navHover) ||
+      !/backdrop-filter:blur\(12px\)/.test(navHover) ||
+      !/background:linear-gradient\(135deg,rgb\(var\(--s1\) \/ \.94\),rgb\(var\(--s3\) \/ \.88\)\)/.test(settingsHover) ||
+      !/backdrop-filter:blur\(12px\)/.test(settingsHover) ||
+      /html\[data-theme="dark"\] :is\(\.nav > \.nav-hover/.test(css)) {
+    throw new Error("the glyph is not centred or an expanded/dark rail still has a second hover/end-cap material");
+  }
+  return "centred cross-fading glyph and one blurred neutral plate for expanded, collapsed and Settings rows";
+});
+
 check("the changed Desk assets have fresh cache addresses", () => {
-  for (const token of ["css/app.css?v=desk314", "css/skins.css?v=desk238", "css/themes.css?v=desk214", "js/calendar.js?v=desk243", "js/app.js?v=desk370"]) {
+  for (const token of ["css/app.css?v=desk315", "css/skins.css?v=desk239", "css/themes.css?v=desk215", "css/chart.css?v=desk270", "js/calendar.js?v=desk243", "js/app.js?v=desk371"]) {
     if (!index.includes(token)) throw new Error("missing " + token);
   }
-  return "four changed assets";
+  return "six changed assets";
 });
 
 console.log(`\ndesktop-nav-and-strategy-switch: ${fail ? fail + " of " + (pass + fail) + " checks FAILED" : pass + " checks passed"}`);

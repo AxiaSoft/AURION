@@ -428,7 +428,8 @@ html[dir="rtl"] .field span,html[dir="rtl"] .field > label{letter-spacing:0}
   transition:transform .25s var(--ease), filter .25s, box-shadow .25s;
 }
 .btn:hover{transform:translateY(-1px);filter:brightness(1.05);box-shadow:0 10px 24px rgb(var(--accent-rgb) / .18)}
-.btn:active{transform:translateY(0) scale(.98)}
+/* Button press feedback is the shared pointer-origin ripple; no transform
+   competes with it. */
 .btn.block{width:100%;margin-top:8px}
 .btn.ghost{
   background:transparent;color:var(--ink);
@@ -1061,17 +1062,33 @@ html[dir="rtl"] .set-h{letter-spacing:0;text-transform:none}
   /* Vertical only. Skins that give nav buttons a horizontal margin or an outer
      shadow used to push the content past the rail's width and hand it a
      sideways scrollbar. */
-  overflow-y:auto;
-  overflow-x:hidden;
-  min-width:0;
+  /* The rail shell is fixed chrome. Its inner destination list is the only
+     scrolling owner, keeping the mark and version pinned on desktop. */
+  overflow:hidden;
+  min-width:0;min-block-size:0;
   overscroll-behavior:contain;
 }
+.nav-scroll{
+  position:relative;z-index:1;
+  display:flex;flex:1 1 auto;flex-direction:column;gap:4px;min-block-size:0;
+  overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;
+  scrollbar-gutter:stable;
+}
+.nav-head,.nav-foot{position:relative;z-index:1;flex:none}
 /* The mark alone, centred. The word AURION and the tagline that used
    to sit beside it are gone: the product was named three times in one
    band, on a panel whose every other row is something to press. */
 .nav-head{
   display:flex;align-items:center;justify-content:center;
   padding:2px 4px 16px;
+}
+/* A quiet divider anchors the fixed head before the independently scrolling
+   destination list. It fades symmetrically, so no directional treatment is
+   needed in RTL. */
+.nav-head::after{
+  content:"";position:absolute;inset-inline:12px;inset-block-end:0;block-size:1px;
+  background:linear-gradient(90deg,transparent,rgb(var(--wash) / .22),transparent);
+  pointer-events:none;
 }
 /* Unboxed, same reasoning as .auth-logo-slot above. */
 .nav-logo{
@@ -1171,15 +1188,12 @@ html[dir="rtl"] .set-h{letter-spacing:0;text-transform:none}
 .nav button.nav-quit{color:var(--rose);opacity:.85}
 .nav button.nav-quit:hover{background:rgb(255 107 138 / .10);color:var(--rose);opacity:1}
 
-/* One pointer-origin ripple owns press feedback for menu destinations. It is
-   an accent-tinted copy of their selected material, so a press never adds the
-   old dark/inset flash on top of a navigation state. */
-#btn-menu,
-.nav button,
-.set-jump button[data-jump],
-.sj-open,
-.sj-close{
-  --menu-ripple-color:rgb(var(--accent-rgb) / .26);
+/* One pointer-origin ripple owns press feedback for every product button.
+   JS adds `.ripple-host` at the actual event target, so this one contract
+   covers rebuilt views, strategy controls, header actions and both directions
+   without a page-specific `:active` paint. */
+.ripple-host{
+  --menu-ripple-color:rgb(var(--accent-rgb) / .28);
   position:relative;
   isolation:isolate;
   overflow:hidden;
@@ -1195,16 +1209,10 @@ html[dir="rtl"] .set-h{letter-spacing:0;text-transform:none}
   animation:menuRipple .52s cubic-bezier(.16,1,.3,1) both;
 }
 @keyframes menuRipple{0%{transform:scale(0);opacity:.76}70%{opacity:.26}100%{transform:scale(1);opacity:0}}
-.nav button > :not(.menu-ripple),
-.set-jump button[data-jump] > :not(.menu-ripple),
-.sj-open > :not(.menu-ripple),
-.sj-close > :not(.menu-ripple){position:relative;z-index:1}
-#btn-menu > :not(.menu-ripple){position:relative;z-index:1}
-#btn-menu:active,
-.nav button:active,
-.set-jump button[data-jump]:active,
-.sj-open:active,
-.sj-close:active{transform:none;filter:none}
+.ripple-host > :not(.menu-ripple){position:relative;z-index:1}
+/* Pressing never supplies a second dark, inset, filtering or movement state;
+   the selected material stays put and the ripple is the whole response. */
+.ripple-host:active{transform:none!important;filter:none!important}
 
 /* The screen AURION shuts down behind.
    Above everything, including the welcome curtain (z 400) and the
@@ -1388,13 +1396,19 @@ input.is-locked{cursor:not-allowed}
   background:rgb(var(--wash) / .03);
   padding:0;
   z-index:5;
+  line-height:0;
+  place-items:center;
 }
 /* This opens and collapses a panel, so its glyph is a panel with a
  * directional chevron rather than an unrelated hamburger. Both states stay
  * mounted and cross-fade at the same centred point: changing the rail must
  * not make the header control blink while the width is in flight. */
 .menu-panel-ico{
-  position:absolute;inset:0;width:20px;height:20px;margin:auto;display:block;
+  /* Both glyphs occupy the same explicit grid cell. There is no baseline,
+     text direction or SVG view-box translation involved, so open and closed
+     stay on the button's vertical centre in LTR and RTL. */
+  grid-area:1 / 1;align-self:center;justify-self:center;
+  width:20px;height:20px;margin:0;display:block;
   color:var(--ink);opacity:0;transform:scale(.9);transform-box:view-box;transform-origin:center;
   transition:opacity .2s var(--ease-out),transform .2s var(--ease-out),color .2s;
 }
@@ -1729,7 +1743,7 @@ tr:hover td{background:rgb(var(--wash) / .02)}
 @media (max-width:1200px){
   .g-4{grid-template-columns:repeat(2,minmax(0,1fr))}
   .span-3{grid-column:span 2}
-  .menu-btn{display:inline-block}
+  .menu-btn{display:grid}
   #desk{
     grid-template-columns:minmax(0,1fr);
     grid-template-rows:auto minmax(0,1fr);
@@ -1756,11 +1770,13 @@ tr:hover td{background:rgb(var(--wash) / .02)}
     -webkit-backdrop-filter:blur(calc(var(--blur, 18px) * 28 / 18)) saturate(150%);
     padding:max(18px, var(--safe-t)) 12px max(18px, var(--safe-b));
     box-shadow:none;
-    overflow-x:hidden;
-    overflow-y:auto;
+    overflow:hidden;
     flex-direction:column;
     justify-content:flex-start;
   }
+  /* Keep the drawer's mark and version anchored too; a long compact menu
+     scrolls inside its destination list rather than pulling its chrome away. */
+  .nav-scroll{overflow-y:auto;overflow-x:hidden;}
   html[dir="rtl"] .nav{transform:translateX(104%)}
   #desk.menu-open .nav{
     transform:none;
@@ -2337,7 +2353,7 @@ html[dir="rtl"] .cal-nav,
 html[dir="rtl"] .dt-head { flex-direction: row-reverse }
 
 .chart-nav:hover{transform:scale(1.08);background:rgb(var(--wash) / .06)}
-.chart-nav:active{transform:scale(.92)}
+.chart-nav:active{transform:none}
 /* The slide is a slide.
 
    It used to fade from 0 to 1 while nudging 32px sideways, which reads as
@@ -3945,6 +3961,7 @@ html[dir="rtl"] .sj-grp{letter-spacing:0;text-transform:none;font-size:12px}
   background:linear-gradient(135deg,rgb(var(--s1) / .94),rgb(var(--s3) / .88));
   border:1px solid rgb(var(--wash) / .14);
   box-shadow:0 7px 16px rgb(0 0 0 / .16),inset 0 1px rgb(var(--wash) / .10);
+  backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);
   transform:translate3d(var(--set-hover-x,0px),var(--set-hover-y,0px),0);
   transition:transform .24s var(--ease-out),inline-size .24s var(--ease-out),block-size .24s var(--ease-out),opacity .12s ease;
 }
@@ -4725,6 +4742,9 @@ html[dir="rtl"] .q-how[open] summary::before{ transform:rotate(0deg) }
      Reaching 44 wide would need wider gaps, and wider gaps do not fit.
      Saying so is better than rounding the number up. */
   .top .icon-btn,.top .menu-btn,.top .btn.tiny{position:relative;overflow:visible}
+  /* A hit-area pseudo element may sit outside chrome, but a live ripple must
+     stay clipped to the control that received the physical pointer. */
+  .top .ripple-host{overflow:hidden}
   .top .icon-btn::after,.top .menu-btn::after,.top .btn.tiny::after{
     content:"";position:absolute;inset:-5px -3px;border-radius:inherit;
   }
@@ -6138,7 +6158,7 @@ html[dir="rtl"] .ct-side span{letter-spacing:0;text-transform:none;font-size:12p
 .ct-side.sell{background:var(--candle-down, #f4475b)}
 .ct-side span,.ct-side b{color:inherit}
 .ct-side:hover{filter:brightness(1.06)}
-.ct-side:active{transform:translateY(1px)}
+.ct-side:active{transform:none}
 
 @media (max-width:560px){
   .ct-lab{min-width:44px}
@@ -6870,7 +6890,7 @@ html[dir="rtl"] .set-focus-head .set-back svg{transform:scaleX(-1)}
 .set-back-fab svg{inline-size:20px;block-size:20px}
 html[dir="rtl"] .set-back-fab svg{transform:scaleX(-1)}
 .set-back-fab:hover{transform:translateY(-2px);box-shadow:0 14px 32px rgb(0 0 0 / .4)}
-.set-back-fab:active{transform:translateY(1px)}
+.set-back-fab:active{transform:none}
 .set-back-fab:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
 
 /* The way to the robot's own settings, from the backtest form.
@@ -8158,7 +8178,7 @@ html.sup-locked{overflow:hidden}
 .ap-pick b{font-size:14px;font-weight:650}
 .ap-pick small{font-size:11.5px;color:var(--muted);line-height:1.45}
 .ap-pick:hover:not(:disabled){background:rgb(var(--wash) / .08)}
-.ap-pick:active:not(:disabled){transform:translateY(1px)}
+.ap-pick:active:not(:disabled){transform:none}
 .ap-pick.is-on{
   border-color:var(--accent);
   background:rgb(var(--wash) / .10);
@@ -8539,7 +8559,9 @@ html[dir="rtl"] .st-seg.to-strategies .st-seg-indicator{transform:translate3d(-1
 }
 .st-seg button:hover{opacity:1;transform:translate3d(1px,-1px,0);background:rgb(var(--wash) / .05)}
 html[dir="rtl"] .st-seg button:hover{transform:translate3d(-1px,-1px,0)}
-.st-seg button:active{transform:translate3d(0,1px,0) scale(.975);box-shadow:inset 0 2px 7px rgb(0 0 0 / .28)}
+/* The workspace switch stays geometrically still on press. Its common ripple
+   begins at the real pointer instead of adding an inset/dark active paint. */
+.st-seg button:active{transform:none;box-shadow:none}
 .st-seg button.on{color:var(--ink);opacity:1;background:transparent;box-shadow:none}
 .st-seg button:focus-visible{outline-offset:2px}
 .st-tab-panel{animation:stPanelIn .32s var(--ease-out) both}
@@ -8561,7 +8583,7 @@ html[dir="rtl"] .st-seg button:hover{transform:translate3d(-1px,-1px,0)}
   #desk{transition:grid-template-columns .36s var(--ease-out)}
   #desk.nav-collapsed{--nav:72px}
   #desk .top{transition:inset-inline-start .36s var(--ease-out)}
-  .menu-btn{display:inline-block}
+  .menu-btn{display:grid}
   .nav{transition:padding .36s var(--ease-out)}
   .nav-head{transition:padding .3s var(--ease-out)}
   .nav-logo{transition:width .34s var(--ease-out),height .34s var(--ease-out),filter .24s ease}
@@ -8583,6 +8605,12 @@ html[dir="rtl"] .st-seg button:hover{transform:translate3d(-1px,-1px,0)}
     scrollbar-width:none;
   }
   #desk.nav-collapsed .nav::-webkit-scrollbar{display:none}
+  #desk.nav-collapsed .nav-scroll{
+    overflow-y:hidden;
+    scrollbar-width:none;
+    scrollbar-gutter:auto;
+  }
+  #desk.nav-collapsed .nav-scroll::-webkit-scrollbar{display:none}
   #desk.nav-collapsed .nav-head{padding-block-end:12px}
   #desk.nav-collapsed .nav-logo{width:42px;height:42px}
   #desk.nav-collapsed .nav button{
@@ -8626,9 +8654,12 @@ html[dir="rtl"] .st-seg button:hover{transform:translate3d(-1px,-1px,0)}
 .nav > *{position:relative;z-index:1}
 .nav > .nav-hover{
   position:absolute;z-index:0;inset:0 auto auto 0;display:block;pointer-events:none;
-  inline-size:0;block-size:0;opacity:0;border-radius:14px;
+  inline-size:0;block-size:0;opacity:0;border:1px solid rgb(var(--wash) / .14);border-radius:12px;
+  /* This is deliberately byte-for-byte the Settings neutral hover material:
+     expanded rail, collapsed rail and Settings get one surface, never a dark
+     end-cap or a second native row paint. */
   background:linear-gradient(135deg,rgb(var(--s1) / .94),rgb(var(--s3) / .88));
-  box-shadow:0 8px 20px rgb(0 0 0 / .18),inset 0 1px rgb(var(--wash) / .10);
+  box-shadow:0 7px 16px rgb(0 0 0 / .16),inset 0 1px rgb(var(--wash) / .10);
   backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);
   transform:translate3d(var(--nav-hover-x,0px),var(--nav-hover-y,0px),0);
   transition:none;will-change:transform,inline-size,block-size;
@@ -8643,13 +8674,9 @@ html[dir="rtl"] .st-seg button:hover{transform:translate3d(-1px,-1px,0)}
 .nav-hover-label{max-inline-size:min(240px,calc(100vw - 16px));white-space:nowrap;opacity:0}
 .nav-hover-label.open{opacity:1}
 html[data-theme="light"] :is(.aurion-tooltip,.nav-hover-label){--desk-tooltip-bg:rgb(var(--s8) / .98)}
-/* Dark ramps need one clearer step than a light wash to read as a hover
-   against the rail. This remains the same single neutral plate, not a second
-   accent state behind the selected item. */
-html[data-theme="dark"] :is(.nav > .nav-hover,.set-jump > .set-hover){
-  background:linear-gradient(135deg,rgb(var(--s3) / .98),rgb(var(--s5) / .94));
-  box-shadow:0 9px 22px rgb(0 0 0 / .28),inset 0 1px rgb(var(--wash) / .20),0 0 0 1px rgb(var(--wash) / .16);
-}
+/* Do not add a dark-mode override here. The shared neutral plate above is
+   already derived from each ramp; a second dark shadow/ring is what created
+   the unwanted crescent at an expanded rail row's trailing edge. */
 @media (max-width:1200px),(hover:none){.nav-hover-label{display:none}}
 @media (min-width:1201px) and (hover:hover){
   /* The travelling plate is the collapsed rail's only pointer surface.

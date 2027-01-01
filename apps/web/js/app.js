@@ -4408,26 +4408,37 @@ function setMenu(open) {
     // Open at the top. On a phone the rail keeps its scroll position while it
     // is off-screen, so the next tap on the menu would reveal it half-way down
     // a list the user never scrolled.
-    if (on) nav.scrollTop = 0;
+    /* The rail itself is now fixed chrome. Only the destination list owns
+       vertical scroll, so reopening a compact drawer starts that list at its
+       beginning without moving the mark or the version footer. */
+    const list = nav.querySelector(".nav-scroll");
+    if (on && list) list.scrollTop = 0;
   }
   paintNavToggle();
 }
 
-/* Navigation and Settings have selected states, not pressed states. A
-   delegated ripple is therefore the only pointer-down feedback those menu
-   controls need. It is delegated because both menus are routinely rebuilt or
-   portalled; the circle is always measured from the actual pointer, never
-   from a hard-coded centre. */
-const MENU_RIPPLE_TARGET = "#btn-menu, .nav button, .set-jump button[data-jump], #set-sheet-open, #set-sheet-close";
+/* Every product button has one press language: a delegated, pointer-origin
+   ripple. It is intentionally not limited to navigation—strategy switches,
+   form actions, header controls, portalled settings controls and future
+   buttons are all covered without each view inventing a pressed colour or a
+   direction-sensitive offset. `clientX - rect.left` is physical geometry,
+   therefore exactly the same in LTR and RTL. */
+const PRODUCT_RIPPLE_TARGET = "button:not(:disabled), a.btn, [role='button']:not([aria-disabled='true'])";
+/* Kept as an alias for integrations/tests that imported the original menu
+   controller name while its scope grew to the entire product. */
+const MENU_RIPPLE_TARGET = PRODUCT_RIPPLE_TARGET;
 
 function paintMenuRipple(button, clientX, clientY) {
-  if (!button || button.disabled || !button.isConnected) return;
+  if (!button || button.disabled || button.getAttribute("aria-disabled") === "true" || !button.isConnected) return;
   const rect = button.getBoundingClientRect();
   if (!(rect.width > 0 && rect.height > 0)) return;
+  /* These coordinates intentionally do not consult direction or scrollLeft:
+     a pointer's position inside its border box is invariant across RTL/LTR. */
   const x = Number.isFinite(clientX) ? Math.max(0, Math.min(rect.width, clientX - rect.left)) : rect.width / 2;
   const y = Number.isFinite(clientY) ? Math.max(0, Math.min(rect.height, clientY - rect.top)) : rect.height / 2;
   const far = Math.max(Math.hypot(x, y), Math.hypot(rect.width - x, y),
     Math.hypot(x, rect.height - y), Math.hypot(rect.width - x, rect.height - y));
+  button.classList.add("ripple-host");
   button.querySelectorAll(":scope > .menu-ripple").forEach((node) => node.remove());
   const ripple = document.createElement("span");
   ripple.className = "menu-ripple";
@@ -4446,17 +4457,17 @@ function initMenuRipples() {
   let lastPointerAt = 0;
   document.addEventListener("pointerdown", (event) => {
     if (event.isPrimary === false || (event.pointerType === "mouse" && event.button !== 0)) return;
-    const button = event.target.closest && event.target.closest(MENU_RIPPLE_TARGET);
+    const button = event.target.closest && event.target.closest(PRODUCT_RIPPLE_TARGET);
     if (!button) return;
     lastPointerTarget = button;
     lastPointerAt = Date.now();
     paintMenuRipple(button, event.clientX, event.clientY);
   }, true);
   /* Keyboard activation has no pointer origin. It still receives the same
-     feedback, from the centre, while pointer-generated clicks are left to the
-     pointerdown path above. */
+     feedback from the centre, while a pointer-generated click is left to the
+     pointerdown path and cannot create a second circle. */
   document.addEventListener("click", (event) => {
-    const button = event.target.closest && event.target.closest(MENU_RIPPLE_TARGET);
+    const button = event.target.closest && event.target.closest(PRODUCT_RIPPLE_TARGET);
     if (!button || (button === lastPointerTarget && Date.now() - lastPointerAt < 700)) return;
     paintMenuRipple(button, NaN, NaN);
   }, true);
@@ -5300,7 +5311,10 @@ function bindNavHover(nav) {
        drawer to be open before it can own a hover panel. */
     const compact = window.innerWidth <= 1200;
     if (compact) return desk.classList.contains("menu-open") ? "compact" : "";
-    return desk.classList.contains("nav-collapsed") ? "collapsed" : "";
+    /* Expanded desktop rows use the exact same travelling neutral plate as
+       collapsed icons and Settings. The label is still exclusive to collapsed
+       mode, but an open rail must not fall back to a second native dark hover. */
+    return desk.classList.contains("nav-collapsed") ? "collapsed" : "expanded";
   };
   /* A touch screen has no persistent hover, but an open compact drawer still
      previews the destination under the finger for the same instant as its
@@ -5346,7 +5360,11 @@ function bindNavHover(nav) {
        scrollLeft here made RTL WebViews feed their browser-specific negative
        scroll origin into an otherwise physical rectangle calculation. */
     plate.style.setProperty("--nav-hover-x", `${buttonRect.left - railRect.left}px`);
-    plate.style.setProperty("--nav-hover-y", `${buttonRect.top - railRect.top + nav.scrollTop}px`);
+    /* The plate is fixed in the rail while `.nav-scroll` moves underneath it.
+       Viewport rectangles already contain that inner scroll offset; adding it
+       again was the source of the drifting/late hover plate in either text
+       direction. */
+    plate.style.setProperty("--nav-hover-y", `${buttonRect.top - railRect.top}px`);
     plate.style.inlineSize = `${buttonRect.width}px`;
     plate.style.blockSize = `${buttonRect.height}px`;
     if (!moving) {
@@ -5431,7 +5449,10 @@ function bindNavHover(nav) {
     nav._navHoverClickLock = { x: event.clientX, y: event.clientY };
     clear();
   }, { capture: true, signal });
-  nav.addEventListener("scroll", clear, { passive: true, signal });
+  /* Destination rows scroll inside this element; the fixed rail shell no
+     longer owns a scrollbar. Clear the plate before a row can travel out from
+     beneath it. */
+  nav.querySelector(".nav-scroll")?.addEventListener("scroll", clear, { passive: true, signal });
   const stage = $("stage");
   if (stage) stage.addEventListener("scroll", clear, { passive: true, signal });
   document.addEventListener("scroll", clear, { capture: true, passive: true, signal });
@@ -5568,22 +5589,23 @@ function renderNav() {
      tagline under that - the product named three times in one 104px
      band, on a panel whose other eleven rows are the only things
      anybody presses. The mark says it. */
-  nav.innerHTML = `<div class="nav-hover" aria-hidden="true"></div><div class="nav-head"><div class="nav-logo"><img class="mark" src="icons/mark.png?v=desk46" alt="AURION" /></div></div>` +
+  nav.innerHTML = `<div class="nav-hover" aria-hidden="true"></div><div class="nav-head"><div class="nav-logo"><img class="mark" src="icons/mark.png?v=desk46" alt="AURION" /></div></div>
+    <div class="nav-scroll" id="nav-scroll">` +
     NAV.map(([id, key, svg]) => {
       const label = I18N.t(key);
       return `<button type="button" data-view="${id}" data-nav-label="${esc(label)}" aria-label="${esc(label)}"
         class="nav-tab ${S.view === id ? "on" : ""}">${svg}<span>${label}</span></button>`;
     }).join("") +
     `<div class="spacer"></div>
-    <div class="nav-foot" id="nav-foot">
-      <!-- Centred with the mark above them, by request. These two and
-           the logo are the only things on this panel that are not a
-           destination, and a left-aligned power button in a column of
-           left-aligned destinations reads as a twelfth one. -->
+      <!-- These are navigation destinations and may travel with the list.
+           The mark and version live outside this scrollport so they remain
+           fixed anchors when a shorter desktop needs to scroll its menu. -->
       <button type="button" class="nav-quit" id="nav-quit" data-nav-label="${esc(I18N.t("quit.menu"))}"
         aria-label="${esc(I18N.t("quit.menu"))}">${icon("power")}<span>${esc(I18N.t("quit.menu"))}</span></button>
       <button type="button" class="nav-acc-btn" id="nav-acc-btn" data-nav-label="${esc(I18N.t("nav.upgrade"))}"
         aria-label="${esc(I18N.t("nav.upgrade"))}">${navAccountHtml()}</button>
+    </div>
+    <div class="nav-foot" id="nav-foot">
       <div class="nav-brandline nav-brandline-stacked">
         <span class="nav-copy">© <span id="nav-year">${copyrightYear()}</span> Axiasoft</span>
         <span id="nav-version" class="nav-ver">v${esc(ver)}</span>
