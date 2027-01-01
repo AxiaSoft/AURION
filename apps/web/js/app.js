@@ -5054,10 +5054,11 @@ function paintNavAcc() {
   if (year) year.textContent = copyrightYear();
 }
 
-/* One frosted hover plate follows the pointer between rail rows. Keeping it
-   mounted on the rail means it does not blink out in the gaps while the
-   pointer travels up or down; only its transform changes. The text label is
-   a body-level, chrome-free label outside the scrolling/clipping rail. */
+/* The collapsed rail has one pointer-owned surface. Its plate belongs to
+   the rail; its delayed text belongs to the document so neither is clipped
+   by the rail's scroll box. Positions are always measured in physical
+   viewport coordinates. That deliberately keeps visual geometry independent
+   of whether the Desk text is English, Persian, Arabic, or mixed. */
 function navHoverLabel() {
   let tip = document.getElementById("nav-hover-label");
   if (tip) return tip;
@@ -5075,25 +5076,35 @@ function hideNavHoverLabel() {
   if (!tip) return;
   tip.classList.remove("open");
   tip.setAttribute("aria-hidden", "true");
-  /* Do not retain an old string or fixed coordinate while the desk changes
-     page, width, or overlays. A later hover always supplies both anew. */
+  /* A hidden label owns no old text, direction, placement or coordinates.
+     This makes a page paint, overlay, locale change, or rail rebuild start
+     from a genuinely empty state rather than a stale fixed element. */
   tip.textContent = "";
   tip.removeAttribute("dir");
+  tip.removeAttribute("data-side");
   tip.style.removeProperty("left");
-  tip.style.removeProperty("right");
   tip.style.removeProperty("top");
 }
 
 function clearNavHover(nav) {
   const plate = nav && nav.querySelector(".nav-hover");
-  if (plate) plate.classList.remove("is-visible");
+  if (plate) plate.classList.remove("is-visible", "is-motion-ready");
   if (nav) nav.classList.remove("nav-hovering");
   hideNavHoverLabel();
 }
 
-/* A bound rail owns a timer and a visibility watcher as well as its plate.
-   Always use this entry point from code outside bindNavHover(), so changing
-   the rail state cannot leave a delayed label behind. */
+/* A rail response is invalid as soon as an overlay owns the desk. These are
+   concrete UI states rather than a heuristic such as opacity, so an ordinary
+   translucent card cannot accidentally suppress navigation feedback. */
+function navHoverContextBlocked() {
+  return Boolean(document.body.classList.contains("modal-open")
+    || $("desk")?.classList.contains("hidden")
+    || document.querySelector("#theme-veil.is-busy, #pay-veil:not(.hidden), #desk-reload:not(.hidden), #shutdown-veil:not([hidden]), .modal.open:not([hidden])"));
+}
+
+/* A bound rail owns its delayed label timer as well as its plate. Always use
+   this entry point outside the pointer controller; it is safe before the
+   controller exists and clears a visible label just as completely. */
 function dismissNavHover(nav) {
   if (nav && typeof nav._clearNavHover === "function") nav._clearNavHover();
   else clearNavHover(nav);
@@ -5101,146 +5112,182 @@ function dismissNavHover(nav) {
 
 function paintNavHoverLabel(button) {
   const desk = $("desk");
-  if (!button || !desk || !desk.classList.contains("nav-collapsed")) {
+  const rail = button && button.closest(".nav");
+  if (!button || !rail || !desk || !desk.classList.contains("nav-collapsed")) {
     hideNavHoverLabel();
     return;
   }
   const text = String(button.getAttribute("data-nav-label") || "").trim();
   if (!text) { hideNavHoverLabel(); return; }
-  const rect = button.getBoundingClientRect();
+
   const tip = navHoverLabel();
-  const rtl = document.documentElement.dir === "rtl";
+  const buttonRect = button.getBoundingClientRect();
+  const railRect = rail.getBoundingClientRect();
+  /* Computed direction is authoritative for a locally-directed control;
+     document.dir is the resilient fallback for embedded/older WebViews that
+     do not expose inherited direction through getComputedStyle(). */
+  const rtl = getComputedStyle(button).direction === "rtl" || document.documentElement.dir === "rtl";
   tip.textContent = text;
   tip.setAttribute("dir", rtl ? "rtl" : "ltr");
-  /* A top-anchored bubble works on either physical side of the rail. The
-     old RTL branch guessed that every RTL rail was on the right; when it was
-     not, its `right` coordinate put the label beyond the viewport. */
+  /* Measure first, then choose the physical free side of the *actual* rail.
+     `dir=rtl` may place a grid rail on either side depending on the host;
+     guessing from text direction was what made Persian labels drift. */
   tip.style.left = "0px";
-  tip.style.right = "auto";
   tip.style.top = "0px";
   const width = tip.offsetWidth || 1;
   const height = tip.offsetHeight || 1;
   const edge = 8;
-  const anchor = rect.left + rect.width / 2;
-  const left = Math.max(edge, Math.min(window.innerWidth - width - edge, anchor - width / 2));
+  const gap = 10;
+  const roomLeft = railRect.left - edge;
+  const roomRight = window.innerWidth - railRect.right - edge;
+  const railIsLeft = railRect.left + railRect.width / 2 <= window.innerWidth / 2;
+  const useRight = railIsLeft ? roomRight >= Math.min(width + gap, roomLeft) : roomRight > roomLeft;
+  const wantedLeft = useRight ? railRect.right + gap : railRect.left - width - gap;
+  const left = Math.max(edge, Math.min(window.innerWidth - width - edge, wantedLeft));
+  const wantedTop = buttonRect.top + (buttonRect.height - height) / 2;
+  const top = Math.max(edge, Math.min(window.innerHeight - height - edge, wantedTop));
   tip.style.left = `${Math.round(left)}px`;
-  /* `top` anchors the bubble's lower edge. It must clear its own height as
-     well as the viewport edge, otherwise the first RTL row could still clip
-     off-screen above the rail. */
-  tip.style.top = `${Math.round(Math.max(height + edge, rect.top - 10))}px`;
+  tip.style.top = `${Math.round(top)}px`;
+  tip.dataset.side = useRight ? "right" : "left";
   tip.setAttribute("aria-hidden", "false");
   tip.classList.add("open");
 }
 
 const NAV_HOVER_LABEL_DELAY = 2000;
+const NAV_HOVER_BUTTON = "button.nav-tab, button.nav-quit, button.nav-acc-btn";
+
+function navHoverButton(nav, node) {
+  const button = node && node.nodeType === 1 && node.closest ? node.closest(NAV_HOVER_BUTTON) : null;
+  return button && nav && nav.contains(button) ? button : null;
+}
 
 function bindNavHover(nav) {
   const plate = nav && nav.querySelector(".nav-hover");
   if (!nav || !plate) return;
-  /* renderNav replaces rows but not the rail itself. Abort the old bindings
-     first, otherwise an old delayed leave can clear a newly hovered row. */
+  /* renderNav replaces its rows. Dispose the previous controller first, or a
+     delayed label from an old row could act on a new row with the same spot. */
   if (typeof nav._clearNavHover === "function") nav._clearNavHover();
   if (nav._navHoverAbort) nav._navHoverAbort.abort();
   const events = new AbortController();
   nav._navHoverAbort = events;
   const signal = events.signal;
   const canHover = () => window.matchMedia("(min-width:1201px) and (hover:hover)").matches;
-  let clearTimer = null;
   let labelTimer = null;
-  let labelWatch = null;
-  let hoveredButton = null;
-  /* The label is intentionally more patient than the plate: the plate gives
-     immediate row feedback, while the text appears only after a deliberate
-     two-second dwell. Every exit path cancels this timer before it can paint
-     a fixed element at an old coordinate. */
+  let motionFrame = null;
+  let current = null;
+
   const cancelLabel = () => {
     if (labelTimer) { clearTimeout(labelTimer); labelTimer = null; }
-    if (labelWatch) { cancelAnimationFrame(labelWatch); labelWatch = null; }
     hideNavHoverLabel();
   };
-  const labelCanRemain = (button) => {
-    const desk = $("desk");
-    return Boolean(canHover() && button && button.isConnected && button.matches(":hover")
-      && hoveredButton === button && desk && !desk.classList.contains("hidden")
-      && desk.classList.contains("nav-collapsed") && !document.body.classList.contains("modal-open"));
-  };
-  const watchLabel = (button) => {
-    if (!labelCanRemain(button)) { clear(); return; }
-    labelWatch = requestAnimationFrame(() => watchLabel(button));
-  };
   const clear = () => {
-    if (clearTimer) { clearTimeout(clearTimer); clearTimer = null; }
-    hoveredButton = null;
+    if (motionFrame) { cancelAnimationFrame(motionFrame); motionFrame = null; }
+    current = null;
     cancelLabel();
     clearNavHover(nav);
   };
   nav._clearNavHover = clear;
-  /* A 90ms grace crosses the intentional 4px row gap for the plate. The
-     text never uses that grace: leaving a destination hides it immediately. */
-  const scheduleClear = () => {
-    if (clearTimer) clearTimeout(clearTimer);
-    clearTimer = setTimeout(clear, 90);
+
+  const labelCanRemain = (button) => {
+    const desk = $("desk");
+    return Boolean(canHover() && !nav._navHoverClickLock && button && button.isConnected
+      && current === button && button.matches(":hover") && desk
+      && desk.classList.contains("nav-collapsed") && !navHoverContextBlocked());
   };
   const scheduleLabel = (button) => {
     cancelLabel();
     labelTimer = setTimeout(() => {
       labelTimer = null;
-      /* Focus and an old pointer location are not a hover. Re-check the
-         actual hit target before adding a fixed element to the document. */
-      if (!nav.contains(button) || !labelCanRemain(button)) return;
+      /* Pointer events can be swallowed by a newly opened overlay. Verify
+         the live hit state at the exact two-second boundary before painting. */
+      if (!labelCanRemain(button)) return;
       paintNavHoverLabel(button);
-      watchLabel(button);
     }, NAV_HOVER_LABEL_DELAY);
   };
-  const follow = (button) => {
-    if (!canHover() || !button) return;
-    if (clearTimer) { clearTimeout(clearTimer); clearTimer = null; }
-    hoveredButton = button;
-    /* offsetTop is relative to the nearest positioned ancestor. The footer
-       is one such ancestor, so using it for Quit/the plan button put their
-       plate back at the logo. Viewport rectangles give every rail control
-       one coordinate system, then scrollTop returns it to rail space. */
-    /* Suppress the row's old per-button hover before measuring, so a
-       theme's former nudge cannot leave the shared plate a few pixels away. */
-    nav.classList.add("nav-hovering");
+  const placePlate = (button, moving) => {
     const railRect = nav.getBoundingClientRect();
     const buttonRect = button.getBoundingClientRect();
-    plate.style.setProperty("--nav-hover-x", `${buttonRect.left - railRect.left + nav.scrollLeft}px`);
+    /* Horizontal scrolling is deliberately disabled on the rail. Adding
+       scrollLeft here made RTL WebViews feed their browser-specific negative
+       scroll origin into an otherwise physical rectangle calculation. */
+    plate.style.setProperty("--nav-hover-x", `${buttonRect.left - railRect.left}px`);
     plate.style.setProperty("--nav-hover-y", `${buttonRect.top - railRect.top + nav.scrollTop}px`);
     plate.style.inlineSize = `${buttonRect.width}px`;
     plate.style.blockSize = `${buttonRect.height}px`;
-    plate.classList.add("is-visible");
-  };
-  const leave = (button) => {
-    if (hoveredButton === button) {
-      hoveredButton = null;
-      cancelLabel();
+    if (!moving) {
+      /* A fresh plate must materialise at its target. It never interpolates
+         from the rail's (0,0) corner after a click or a rerender. */
+      plate.classList.remove("is-motion-ready");
     }
-    scheduleClear();
+    plate.classList.add("is-visible");
+    if (!moving) {
+      if (motionFrame) cancelAnimationFrame(motionFrame);
+      motionFrame = requestAnimationFrame(() => {
+        motionFrame = null;
+        if (current === button && plate.classList.contains("is-visible")) {
+          plate.classList.add("is-motion-ready");
+        }
+      });
+    }
   };
-  nav.querySelectorAll("button.nav-tab, button.nav-quit, button.nav-acc-btn").forEach((button) => {
-    button.addEventListener("pointerenter", () => {
-      follow(button);
-      scheduleLabel(button);
-    }, { signal });
-    button.addEventListener("pointerleave", () => leave(button), { signal });
-    button.addEventListener("focus", () => {
-      /* The accessible name already describes keyboard focus. A visual hover
-         label belongs only to the pointer and must not appear without it. */
-      follow(button);
-    }, { signal });
-  });
-  /* A selection replaces/repaints the rail. Clear before its target handler
-     runs so neither a queued label nor the shared plate can survive a click. */
-  nav.addEventListener("click", clear, { capture: true, signal });
-  nav.addEventListener("pointerleave", clear, { signal });
-  nav.addEventListener("mouseleave", clear, { signal });
+  const activate = (button) => {
+    if (!canHover() || !button || nav._navHoverClickLock) return;
+    const moving = current !== null && current !== button && plate.classList.contains("is-visible");
+    current = button;
+    nav.classList.add("nav-hovering");
+    placePlate(button, moving);
+    if (!moving) scheduleLabel(button);
+  };
+  const leave = (from, related) => {
+    if (current !== from) return;
+    const next = navHoverButton(nav, related);
+    if (next && next !== from) {
+      activate(next);
+      return;
+    }
+    if (!next) clear();
+  };
+  const unlockAfterRealMove = (event) => {
+    const lock = nav._navHoverClickLock;
+    if (!lock) return true;
+    /* A replacement row can receive pointerover at the click coordinate.
+       Do not make that browser bookkeeping look like a new hover. */
+    if (Math.abs(event.clientX - lock.x) < 2 && Math.abs(event.clientY - lock.y) < 2) return false;
+    nav._navHoverClickLock = null;
+    return true;
+  };
+
+  nav.addEventListener("pointerover", (event) => {
+    if (event.pointerType && event.pointerType !== "mouse") return;
+    const button = navHoverButton(nav, event.target);
+    if (button && button !== current) activate(button);
+  }, { signal });
+  nav.addEventListener("pointerout", (event) => {
+    const button = navHoverButton(nav, event.target);
+    if (button) leave(button, event.relatedTarget);
+  }, { signal });
+  nav.addEventListener("pointermove", (event) => {
+    if (event.pointerType && event.pointerType !== "mouse") return;
+    if (!unlockAfterRealMove(event)) return;
+    const button = navHoverButton(nav, event.target);
+    if (button && button !== current) activate(button);
+  }, { passive: true, signal });
+  nav.addEventListener("pointerleave", () => {
+    nav._navHoverClickLock = null;
+    clear();
+  }, { signal });
   nav.addEventListener("pointercancel", clear, { signal });
+  /* No focus handler: keyboard focus has its own focus-visible treatment;
+     a pointer-only plate must never appear merely because focus changed. */
+
+  /* Clear before the target handler navigates. Keep the click coordinate
+     across renderNav(), so the selected replacement row cannot begin a fresh
+     hover until the pointer has physically moved again. */
+  nav.addEventListener("click", (event) => {
+    nav._navHoverClickLock = { x: event.clientX, y: event.clientY };
+    clear();
+  }, { capture: true, signal });
   nav.addEventListener("scroll", clear, { passive: true, signal });
-  /* The work area scrolls independently from the fixed rail. A plate and its
-     fixed label are immediate pointer responses, never sticky decoration.
-     Capture all document scrolls too: a translated nested scroller can scroll
-     without delivering its event to the rail or stage in older WebViews. */
   const stage = $("stage");
   if (stage) stage.addEventListener("scroll", clear, { passive: true, signal });
   document.addEventListener("scroll", clear, { capture: true, passive: true, signal });
@@ -5256,16 +5303,33 @@ function bindNavHover(nav) {
   document.addEventListener("pointerdown", (event) => {
     if (!nav.contains(event.target)) clear();
   }, { capture: true, signal });
-  /* A loading/modal layer may cover a stationary pointer without delivering
-     a leave event to the rail. Stop the label when that layer opens, and when
-     the stage swaps its top-level view. */
+  /* An overlay can cover a stationary pointer without a pointerout. Stage
+     replacement, the theme/language veil, refresh curtain, payment result
+     and every modal are therefore hard exits. Watch only those context roots,
+     not the whole live desk, so ordinary quote updates cannot disturb hover. */
   if (typeof MutationObserver === "function") {
     const context = new MutationObserver(() => {
-      if (document.body.classList.contains("modal-open") || $("desk")?.classList.contains("hidden")) clear();
+      watchOverlayState();
+      if (navHoverContextBlocked()) clear();
     });
-    context.observe(document.body, { attributes: true, attributeFilter: ["class"] });
+    const watched = new WeakSet();
+    const watch = (element, options) => {
+      if (!element || watched.has(element)) return;
+      watched.add(element);
+      context.observe(element, options);
+    };
+    const watchOverlayState = () => {
+      watch(document.body, { attributes: true, childList: true, attributeFilter: ["class"] });
+      watch($("desk"), { attributes: true, attributeFilter: ["class"] });
+      document.querySelectorAll("#theme-veil, #pay-veil, #desk-reload, #shutdown-veil, .modal").forEach((overlay) => {
+        watch(overlay, { attributes: true, attributeFilter: ["class", "hidden", "aria-hidden"] });
+      });
+    };
+    watchOverlayState();
     const stageRoot = $("stage");
-    if (stageRoot) context.observe(stageRoot, { childList: true });
+    if (stageRoot) watch(stageRoot, { childList: true });
+    /* New overlay roots are rare and append directly to body, which is part
+       of the watched context above. */
     signal.addEventListener("abort", () => context.disconnect(), { once: true });
   }
   nav.addEventListener("focusout", (event) => {
@@ -6524,6 +6588,10 @@ function closePropFocus() { closeSetFocus(); }
 
 function show(view, opts) {
   opts = opts || {};
+  /* A navigation paint may be deferred for the outgoing page animation.
+     End any pointer-owned rail state now, not 120ms later when renderNav()
+     happens, so neither plate nor delayed label can outlive the selection. */
+  dismissNavHover($("nav"));
   /* Leaving settings by any other route - the rail, the header, a
      keyboard shortcut - drops the focus, or the next visit to
      Settings would open with seven of its eight sections missing. */

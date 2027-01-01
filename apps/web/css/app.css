@@ -8519,11 +8519,15 @@ html[dir="rtl"] .st-seg button:hover{transform:translate3d(-1px,-1px,0)}
     display:block;flex:1 1 auto;min-inline-size:0;max-inline-size:180px;opacity:1;white-space:nowrap;
     transform:translate3d(0,0,0);transition:max-inline-size .3s var(--ease-out),opacity .16s ease,transform .3s var(--ease-out);
   }
-  #desk.nav-collapsed .nav{padding-inline:10px}
-  /* The icon rail has the least room to spare. Its gutter rests even more
-     quietly, then grows only while the pointer is over the rail. */
-  #desk.nav-collapsed .nav::-webkit-scrollbar{width:3px}
-  #desk.nav-collapsed .nav:hover::-webkit-scrollbar{width:7px}
+  /* A closed rail is an icon launcher, not a second scroller. Its compact
+     targets all live in the fixed desktop column, so suppress the otherwise
+     empty vertical gutter and reject wheel-driven rail scrolling entirely. */
+  #desk.nav-collapsed .nav{
+    padding-inline:10px;
+    overflow-y:hidden;
+    scrollbar-width:none;
+  }
+  #desk.nav-collapsed .nav::-webkit-scrollbar{display:none}
   #desk.nav-collapsed .nav-head{padding-block-end:12px}
   #desk.nav-collapsed .nav-logo{width:42px;height:42px}
   #desk.nav-collapsed .nav button{
@@ -8573,33 +8577,47 @@ html[dir="rtl"] .st-seg button:hover{transform:translate3d(-1px,-1px,0)}
     box-shadow:0 8px 20px rgb(0 0 0 / .18),inset 0 1px rgb(var(--wash) / .10);
     backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);
     transform:translate3d(var(--nav-hover-x,0px),var(--nav-hover-y,0px),0);
-    transition:transform .24s var(--ease-out),inline-size .24s var(--ease-out),block-size .24s var(--ease-out),opacity .12s ease;
+    /* A new plate is positioned before it is revealed. Only a plate that is
+       already under the pointer gains motion between two real destinations. */
+    transition:none;will-change:transform,inline-size,block-size;
+  }
+  .nav > .nav-hover.is-motion-ready{
+    transition:transform .18s var(--ease-out),inline-size .18s var(--ease-out),block-size .18s var(--ease-out),opacity .1s ease;
   }
   .nav > .nav-hover.is-visible{opacity:1}
 }
 /* The expanded rail already carries labels. In its icon-only state, show the
-   destination name in a fixed layer instead of relying on a browser tooltip
-   that a clipped, scrolling rail can cut in half. It is a plain label only:
-   no border, shadow, tail, or pointer is drawn in either writing direction. */
+   destination name in a fixed layer beside the rail rather than relying on a
+   browser tooltip that a clipped, scrolling rail can cut in half. It is a
+   plain label only: no border, shadow, tail, or pointer in either direction. */
 .nav-hover-label{
   position:fixed;z-index:10001;isolation:isolate;box-sizing:border-box;
   max-inline-size:min(240px,calc(100vw - 16px));
   padding:7px 10px;
   background:var(--nav-tooltip-bg,rgb(var(--s6) / .98));color:var(--ink);font-size:12px;font-weight:600;
-  line-height:1.25;white-space:nowrap;text-align:center;
-  pointer-events:none;opacity:0;transform:translateY(-100%);
-  transition:none;
+  line-height:1.25;white-space:nowrap;text-align:start;unicode-bidi:plaintext;
+  pointer-events:none;opacity:0;transform:none;transition:none;
 }
 .nav-hover-label.open{opacity:1}
 html[data-theme="light"] .nav-hover-label{--nav-tooltip-bg:rgb(var(--s8) / .98)}
 @media (max-width:1200px),(hover:none){.nav-hover-label{display:none}}
 @media (min-width:1201px) and (hover:hover){
+  /* The travelling plate is the collapsed rail's only pointer surface.
+     This ID-scoped terminal rule also beats skin rules loaded afterwards,
+     including their selected-row :hover variants. */
+  #desk.nav-collapsed .nav button.nav-tab:hover,
+  #desk.nav-collapsed .nav button.nav-tab.on:hover,
+  #desk.nav-collapsed .nav button.nav-quit:hover,
+  #desk.nav-collapsed .nav button.nav-acc-btn:hover,
   .nav.nav-hovering button.nav-tab:hover,
   .nav.nav-hovering button.nav-tab.on:hover,
   .nav.nav-hovering button.nav-quit:hover,
   .nav.nav-hovering button.nav-acc-btn:hover{
     background:transparent;border-color:transparent;box-shadow:none;filter:none;transform:none;
   }
+}
+@media (prefers-reduced-motion:reduce){
+  .nav > .nav-hover.is-motion-ready{transition:none}
 }
 
 .ind-spec .ind-kv{ margin-block:10px }
