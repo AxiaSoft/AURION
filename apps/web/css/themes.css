@@ -2780,33 +2780,26 @@ html[data-theme="light"][data-skin] :is(.term, .robot-term, .st-src)::-webkit-sc
    the end of the material cascade so an enabled Liquid Glass choice wins over
    a skin's opaque family paint, while glass-off and fast-performance retain
    their existing grounded fallbacks. */
-/* Strategy and Indicator surfaces own a visibly tinted liquid layer instead
-   of inheriting `--card-bg`: several skin families intentionally ground that
-   token to an opaque ramp, which left this workspace looking transparent even
-   though a blur property existed. The colour layer and blur are inseparable:
-   neither a clear pane nor a merely translucent flat card counts as glass. */
+/* Strategy cards, indicator rows and their switch use the desk's existing
+   primary Liquid Glass material. Do not invent a local gradient here: the
+   root `--card-bg`, blur and saturation tokens are what keep these containers
+   visually identical to the rest of the active Liquid Glass system. */
 html[data-glass="on"]:not([data-perf="fast"]) .st-tab-panel :is(.card,.ind-row),
 html[data-glass="on"]:not([data-perf="fast"]) .st-seg{
-  /* A deliberately coloured, still-translucent gradient. The former ~60%
-     alpha could read as an empty transparent hole on dark and wallpaper
-     themes; this stays visibly material while leaving real backdrop blur. */
-  background:linear-gradient(145deg,
-    rgb(var(--s8) / calc(var(--surface-alpha) * .54 + .50)),
-    rgb(var(--s4) / calc(var(--surface-alpha) * .45 + .45)));
-  background-clip:padding-box;
+  background:var(--card-bg);
   /* Do not replace a skin's depth/shadow grammar here: Neu, Clay and Cyber
-     retain their own edge language while this shared material supplies the
-     coloured liquid layer and the actual frost behind it. */
-  border-color:rgb(var(--wash) / calc(var(--border-alpha-eff, .1) * 1.9));
-  backdrop-filter:blur(calc(var(--blur-lg) * 1.18)) saturate(calc(var(--sat) + 10%));
-  -webkit-backdrop-filter:blur(calc(var(--blur-lg) * 1.18)) saturate(calc(var(--sat) + 10%));
+     retain their own edge language while the shared primary material supplies
+     the translucent, blurred surface. */
+  border-color:rgb(var(--wash) / calc(var(--border-alpha-eff, .1) * 1.5));
+  backdrop-filter:blur(var(--blur-lg)) saturate(var(--sat));
+  -webkit-backdrop-filter:blur(var(--blur-lg)) saturate(var(--sat));
 }
 html[data-glass="on"]:not([data-perf="fast"]) .st-seg{
   isolation:isolate;
 }
 html[data-glass="on"]:not([data-perf="fast"]) .st-seg::before{
   content:"";position:absolute;z-index:0;inset:0;pointer-events:none;
-  background:linear-gradient(180deg,rgb(var(--wash) / .12),transparent 52%);
+  background:linear-gradient(180deg,rgb(var(--wash) / .07),transparent 46%);
 }
 html[data-glass="on"]:not([data-perf="fast"]) :is(.set-rail .set-jump,.set-jump.is-sheet){
   background:transparent;
@@ -2837,7 +2830,10 @@ html[data-skin] :is(.sj-open,.sj-close,#btn-menu):active{
    The desktop rail has exactly one hover surface: its travelling plate.
    This rule deliberately comes after every skin-specific raised/pressed nav
    treatment, so Neu, Clay, LTR and RTL cannot paint another row behind it. */
-@media (min-width:1201px) and (hover:hover){
+@media (min-width:1201px){
+  /* JS only adds nav-hovering for a real pointer. Leaving this behind a
+     hover media query made hybrid desktops repaint the row with a dark skin
+     hover while the transparent Glass plate was already visible. */
   html[data-skin] .nav.nav-hovering button.nav-tab:not(.on):hover,
   html[data-skin] .nav.nav-hovering button.nav-quit:hover,
   html[data-skin] .nav.nav-hovering button.nav-acc-btn:hover{

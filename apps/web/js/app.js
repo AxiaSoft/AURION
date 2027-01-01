@@ -4429,6 +4429,14 @@ const PRODUCT_RIPPLE_TARGET = "button:not(:disabled), a.btn, [role='button']:not
    controller name while its scope grew to the entire product. */
 const MENU_RIPPLE_TARGET = PRODUCT_RIPPLE_TARGET;
 
+/* Rail navigation changes the page or collapses the rail. It already has the
+   Desk's normal selected/expanded state and must not layer a growing circle
+   over that transition: it was the bright flash and trailing crescent seen
+   after a menu click. Other product controls retain the shared ripple. */
+function usesProductRipple(button) {
+  return Boolean(button) && button.id !== "btn-menu" && !button.closest(".nav");
+}
+
 function paintMenuRipple(button, clientX, clientY) {
   if (!button || button.disabled || button.getAttribute("aria-disabled") === "true" || !button.isConnected) return;
   const rect = button.getBoundingClientRect();
@@ -4459,7 +4467,7 @@ function initMenuRipples() {
   document.addEventListener("pointerdown", (event) => {
     if (event.isPrimary === false || (event.pointerType === "mouse" && event.button !== 0)) return;
     const button = event.target.closest && event.target.closest(PRODUCT_RIPPLE_TARGET);
-    if (!button) return;
+    if (!usesProductRipple(button)) return;
     lastPointerTarget = button;
     lastPointerAt = Date.now();
     paintMenuRipple(button, event.clientX, event.clientY);
@@ -4469,7 +4477,7 @@ function initMenuRipples() {
      pointerdown path and cannot create a second circle. */
   document.addEventListener("click", (event) => {
     const button = event.target.closest && event.target.closest(PRODUCT_RIPPLE_TARGET);
-    if (!button || (button === lastPointerTarget && Date.now() - lastPointerAt < 700)) return;
+    if (!usesProductRipple(button) || (button === lastPointerTarget && Date.now() - lastPointerAt < 700)) return;
     paintMenuRipple(button, NaN, NaN);
   }, true);
 }

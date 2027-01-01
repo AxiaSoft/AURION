@@ -181,17 +181,19 @@ check("a collapsed desktop rail keeps destination icons available while labels g
   if (/title=/.test(account) || /title=/.test(navRender)) {
     throw new Error("a rail control still opens an uncontrolled native tooltip");
   }
+  const navScroll = between(css, ".nav-scroll{", "}\n.nav-head");
   if (!/::-webkit-scrollbar\{width:2px;height:2px\}/.test(css) ||
       /\*:hover::-webkit-scrollbar\{width:7px;height:7px\}/.test(css) ||
       !/::-webkit-scrollbar-button,[\s\S]*?display:none!important[\s\S]*?width:0!important[\s\S]*?height:0!important/.test(css) ||
-      !/#desk\.nav-collapsed \.nav-scroll\{[\s\S]*?overflow-y:auto[\s\S]*?scrollbar-width:thin/.test(rail) ||
-      /#desk\.nav-collapsed \.nav-scroll::-webkit-scrollbar\{display:none/.test(rail)) {
-    throw new Error("the collapsed rail cannot scroll its destinations with a permanently thin, arrowless scrollbar");
+      !/#desk\.nav-collapsed \.nav-scroll\{[\s\S]*?overflow-y:auto[\s\S]*?scrollbar-width:none[\s\S]*?scrollbar-gutter:auto/.test(rail) ||
+      !/#desk\.nav-collapsed \.nav-scroll::-webkit-scrollbar\{display:none;width:0;height:0\}/.test(rail) ||
+      /scrollbar-gutter:stable/.test(navScroll)) {
+    throw new Error("the collapsed rail either exposes a scrollbar/gutter or loses its real overflow scrolling");
   }
-  return "72px rail, 48px destination targets, a centred directional icon and a thin scrollable closed list";
+  return "72px rail, 48px destination targets, a centred directional icon and hidden-but-scrollable overflow";
 });
 
-check("one dark neutral rail plate follows the pointer vertically without blinking in row gaps", () => {
+check("one transparent core-glass rail plate follows the pointer without blinking in row gaps", () => {
   const rail = between(css, "@media (min-width:1201px){", ".ind-spec .ind-kv");
   if (!/function bindNavHover\(nav\)/.test(app) || !/const NAV_HOVER_BUTTON =/.test(app) ||
       !/nav\.addEventListener\("pointerover", \(event\) =>/.test(app) ||
@@ -222,9 +224,9 @@ check("one dark neutral rail plate follows the pointer vertically without blinki
       !/nav\._navHoverAbort\.abort\(\)/.test(app)) {
     throw new Error("an old hover can survive a pointer exit, page scroll, focus loss, resize, or rail rerender");
   }
-  if (!/\.nav > \.nav-hover[\s\S]*?background:linear-gradient\(135deg,rgb\(var\(--s1\) \/ \.94\),rgb\(var\(--s3\) \/ \.88\)\)[\s\S]*?backdrop-filter:blur\(12px\)[\s\S]*?transition:none/.test(rail) ||
+  if (!/\.nav > \.nav-hover[\s\S]*?background:var\(--surface-hover,rgb\(var\(--wash\) \/ \.07\)\)[\s\S]*?backdrop-filter:blur\(var\(--blur-md,12px\)\) saturate\(var\(--sat,130%\)\)[\s\S]*?transition:none/.test(rail) ||
       !/\.nav > \.nav-hover\.is-motion-ready\{[\s\S]*?transition:transform \.18s/.test(rail)) {
-    throw new Error("the neutral plate does not distinguish first placement from later pointer travel");
+    throw new Error("the transparent core-glass plate does not distinguish first placement from later pointer travel");
   }
   const plateAt = rail.indexOf(".nav > .nav-hover{");
   const plateBody = plateAt < 0 ? "" : rail.slice(plateAt, rail.indexOf("}", plateAt));
@@ -279,7 +281,12 @@ check("the compact drawer reuses that one hover panel for mouse and touch", () =
   return "one lifecycle-safe plate for collapsed desktop and the open compact drawer";
 });
 
-check("menu destinations create one pointer-origin circular ripple instead of a pressed flash", () => {
+check("ordinary Desk controls keep one physical ripple while navigation uses its standard press state", () => {
+  if (!/function usesProductRipple\(button\) \{[\s\S]*?button\.id !== "btn-menu"[\s\S]*?!button\.closest\("\.nav"\)/.test(app) ||
+      !/if \(!usesProductRipple\(button\)\) return;/.test(app) ||
+      !/if \(!usesProductRipple\(button\) \|\| \(button === lastPointerTarget/.test(app)) {
+    throw new Error("menu controls can still receive the pointer-origin circle instead of the Desk's ordinary state feedback");
+  }
   if (!JSDOM) return "skipped (jsdom is not installed)";
   const dom = new JSDOM(`<!doctype html><button id="go"><span>Go</span></button>`, { pretendToBeVisual: true });
   const button = dom.window.document.getElementById("go");
@@ -304,22 +311,22 @@ check("menu destinations create one pointer-origin circular ripple instead of a 
     throw new Error("the product can retain a pressed flash or stack ripples");
   }
   dom.window.close();
-  return "one animated accent circle starts exactly at each click/touch";
+  return "ordinary action controls keep one animated circle while the menu is explicitly excluded";
 });
 
-check("liquid glass is visibly coloured and blurred on every Strategy and Indicator container", () => {
+check("Strategy cards, indicator rows and their switch use the shared Liquid Glass core", () => {
   const glass = 'html[data-glass="on"]:not([data-perf="fast"])';
   if (!themes.includes(`${glass} .st-tab-panel :is(.card,.ind-row)`) ||
       !themes.includes(`${glass} .st-seg`) ||
-      !/\.st-tab-panel :is\(\.card,\.ind-row\),[\s\S]*?background:linear-gradient\(145deg,[\s\S]*?rgb\(var\(--s8\) \/ calc\(var\(--surface-alpha\) \* \.54 \+ \.50\)\)[\s\S]*?backdrop-filter:blur\(calc\(var\(--blur-lg\) \* 1\.18\)\) saturate\(calc\(var\(--sat\) \+ 10%\)\)/.test(themes) ||
-      /\.st-tab-panel :is\(\.card,\.ind-row\),[\s\S]{0,360}?background:var\(--card-bg\)/.test(themes) ||
+      !/\.st-tab-panel :is\(\.card,\.ind-row\),[\s\S]*?background:var\(--card-bg\)[\s\S]*?backdrop-filter:blur\(var\(--blur-lg\)\) saturate\(var\(--sat\)\)/.test(themes) ||
+      /\.st-tab-panel :is\(\.card,\.ind-row\),[\s\S]{0,360}?background:linear-gradient\(145deg/.test(themes) ||
       !themes.includes(':is(.set-rail .set-jump,.set-jump.is-sheet)::before') ||
       !/:is\(\.set-rail \.set-jump,\.set-jump\.is-sheet\)::before\{[\s\S]*?backdrop-filter:blur\(var\(--blur-lg\)\)/.test(themes) ||
       !/:is\(\.set-rail \.set-jump,\.set-jump\.is-sheet\)::before\{[\s\S]*?position:absolute/.test(css) ||
       !/\.set-rail \.set-jump \.sj-list\{[\s\S]*?overflow-y:auto/.test(css)) {
-    throw new Error("a Strategy or Indicator container can still fall back to transparent-only or opaque skin card paint");
+    throw new Error("a Strategy card, indicator row or switch can still bypass the root Liquid Glass material");
   }
-  return "tinted liquid layer plus real blur covers cards, indicator rows, the switch and Settings";
+  return "the root card material and blur cover cards, indicator rows, the switch and Settings";
 });
 
 check("the settings rail and mobile sheet share the same neutral hover plate", () => {
@@ -328,17 +335,18 @@ check("the settings rail and mobile sheet share the same neutral hover plate", (
       !/bindSettingsHover\(nav\)/.test(app)) {
     throw new Error("the settings menu has no pointer-following hover controller");
   }
-  if (!/\.set-jump > \.set-hover\{[\s\S]*?background:linear-gradient\(135deg,rgb\(var\(--s1\) \/ \.94\),rgb\(var\(--s3\) \/ \.88\)/.test(css) ||
+  if (!/\.set-jump > \.set-hover\{[\s\S]*?background:var\(--surface-hover,rgb\(var\(--wash\) \/ \.07\)\)[\s\S]*?backdrop-filter:blur\(var\(--blur-md,12px\)\) saturate\(var\(--sat,130%\)\)/.test(css) ||
+      /\.set-jump > \.set-hover\{[\s\S]*?rgb\(var\(--s1\) \/ \.94\)/.test(css) ||
       !/\.set-jump\.set-hovering button\[data-jump\]:not\(\.on\):hover[\s\S]*?background:transparent/.test(css) ||
       !/\.set-jump\.is-sheet/.test(css)) {
-    throw new Error("desktop and mobile settings rows do not share a neutral hover surface");
+    throw new Error("desktop and mobile settings rows do not share a transparent core-glass hover surface");
   }
   if (!/list\.addEventListener\("scroll", clear/.test(app) || !/jump\.addEventListener\("click", clear/.test(app) ||
       !/button\.classList\.contains\("on"\)\) \{ clear\(\); return; \}/.test(between(app, "function bindSettingsHover(jump)", "function renderNav()")) ||
       !/\.set-jump button\[data-jump\]\.on\{[\s\S]*?transform:none/.test(css)) {
     throw new Error("the settings current entry can still take a hover plate or leave its centred row geometry");
   }
-  return "one dark neutral plate follows only non-active settings rows";
+  return "one transparent core-glass plate follows only non-active settings rows";
 });
 
 check("the Strategies and Indicators switch uses a coloured plate that travels left and right", () => {
@@ -386,8 +394,11 @@ check("desktop navigation pins its head and version while only destinations own 
   return "logo/head and version footer are fixed, with a symmetric separator and one scroll owner";
 });
 
-check("all interactive product buttons use one physical pointer-origin ripple", () => {
+check("ordinary product controls use one physical pointer-origin ripple and the menu is excluded", () => {
   if (!/const PRODUCT_RIPPLE_TARGET = "button:not\(:disabled\), a\.btn, \[role='button'\]:not\(\[aria-disabled='true'\]\)"/.test(app) ||
+      !/function usesProductRipple\(button\) \{[\s\S]*?button\.id !== "btn-menu"[\s\S]*?!button\.closest\("\.nav"\)/.test(app) ||
+      !/if \(!usesProductRipple\(button\)\) return;/.test(app) ||
+      !/if \(!usesProductRipple\(button\) \|\| \(button === lastPointerTarget/.test(app) ||
       !/clientX - rect\.left/.test(app) ||
       !/button\.classList\.add\("ripple-host"\)/.test(app) ||
       !/\.ripple-host\{[\s\S]*?overflow:hidden[\s\S]*?-webkit-tap-highlight-color:transparent/.test(css) ||
@@ -397,33 +408,36 @@ check("all interactive product buttons use one physical pointer-origin ripple", 
       !/\.ripple-host:active\{transform:none!important;filter:none!important\}/.test(css) ||
       /\.btn:active\{[^}]*?(?:scale|translate|background|filter)/.test(`${css}\n${themes}`) ||
       /\.st-seg button:active\{[^}]*?(?:scale|inset)/.test(css)) {
-    throw new Error("a product button can still bypass the common real-pointer ripple or add a competing pressed state");
+    throw new Error("an ordinary product control can bypass the common ripple, or a menu control can still receive it");
   }
-  return "buttons, button-like links and role buttons share a direction-neutral animated circle";
+  return "ordinary buttons, button-like links and role buttons share a direction-neutral animated circle; menu controls do not";
 });
 
-check("the panel glyph and every rail mode share one neutral hover material", () => {
+check("the panel glyph and every rail mode share one transparent core-glass hover material", () => {
   const navHover = between(css, ".nav > .nav-hover{", ".nav-hover-label{");
   const settingsHover = between(css, ".set-jump > .set-hover{", ".set-jump > .set-hover.is-visible");
+  const skinNavHover = between(themes, "The desktop rail has exactly one hover surface:", "/* A scrollbar remains");
   if (!/\.menu-btn\{[\s\S]*?line-height:0[\s\S]*?place-items:center/.test(css) ||
       !/\.menu-panel-ico\{[\s\S]*?grid-area:1 \/ 1;align-self:center;justify-self:center[\s\S]*?transform-origin:center/.test(css) ||
       !/return desk\.classList\.contains\("nav-collapsed"\) \? "collapsed" : "expanded"/.test(app) ||
       !/\|\| nav\.matches\(":hover"\)/.test(between(app, "function bindNavHover(nav)", "/* Settings uses")) ||
       /@media \(max-width:1200px\),\(hover:none\)\{\.nav-hover-label/.test(css) ||
-      !/background:linear-gradient\(135deg,rgb\(var\(--s1\) \/ \.94\),rgb\(var\(--s3\) \/ \.88\)\)/.test(navHover) ||
-      !/border:1px solid rgb\(var\(--wash\) \/ \.14\)/.test(navHover) ||
-      !/box-shadow:0 7px 16px rgb\(0 0 0 \/ \.16\),inset 0 1px rgb\(var\(--wash\) \/ \.10\)/.test(navHover) ||
-      !/backdrop-filter:blur\(12px\)/.test(navHover) ||
-      !/background:linear-gradient\(135deg,rgb\(var\(--s1\) \/ \.94\),rgb\(var\(--s3\) \/ \.88\)\)/.test(settingsHover) ||
-      !/backdrop-filter:blur\(12px\)/.test(settingsHover) ||
+      !/background:var\(--surface-hover,rgb\(var\(--wash\) \/ \.07\)\)/.test(navHover) ||
+      /rgb\(var\(--s1\) \/ \.94\)|0 7px 16px rgb\(0 0 0 \/ \.16\)/.test(navHover) ||
+      !/backdrop-filter:blur\(var\(--blur-md,12px\)\) saturate\(var\(--sat,130%\)\)/.test(navHover) ||
+      !/background:var\(--surface-hover,rgb\(var\(--wash\) \/ \.07\)\)/.test(settingsHover) ||
+      /rgb\(var\(--s1\) \/ \.94\)|0 7px 16px rgb\(0 0 0 \/ \.16\)/.test(settingsHover) ||
+      !/backdrop-filter:blur\(var\(--blur-md,12px\)\) saturate\(var\(--sat,130%\)\)/.test(settingsHover) ||
+      !/@media \(min-width:1201px\)\{[\s\S]*?\.nav\.nav-hovering button\.nav-tab:not\(\.on\):hover/.test(skinNavHover) ||
+      /hover:hover/.test(skinNavHover) ||
       /html\[data-theme="dark"\] :is\(\.nav > \.nav-hover/.test(css)) {
     throw new Error("the glyph is not centred or an expanded/dark rail still has a second hover/end-cap material");
   }
-  return "centred cross-fading glyph and one blurred neutral plate for expanded, collapsed and Settings rows";
+  return "centred cross-fading glyph and one blurred transparent plate for expanded, collapsed and Settings rows";
 });
 
 check("the changed Desk assets have fresh cache addresses", () => {
-  for (const token of ["css/app.css?v=desk316", "css/skins.css?v=desk239", "css/themes.css?v=desk216", "css/chart.css?v=desk270", "js/calendar.js?v=desk244", "js/app.js?v=desk372"]) {
+  for (const token of ["css/app.css?v=desk317", "css/skins.css?v=desk239", "css/themes.css?v=desk217", "css/chart.css?v=desk270", "js/calendar.js?v=desk244", "js/app.js?v=desk373"]) {
     if (!index.includes(token)) throw new Error("missing " + token);
   }
   return "six changed assets";
