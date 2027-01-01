@@ -1588,45 +1588,9 @@ html[data-perf="fast"][data-skin][data-bg][data-motion][data-perf]{
   --blur:0px;
 }
 
-/* WebView2 can stop refreshing the backdrop roots after the native desk loses
-   activation. A 30–62% pane then samples stale desktop pixels and reads as a
-   colourless transparent hole. This restores the dense coloured material only
-   while the host reports that exact state; active Desk material, controls,
-   settings, layout and the fast/glass-off solid paths remain untouched. */
-html.window-inactive.mode-desk[data-glass="on"][data-perf="rich"]:is(
-  [data-skin="glass"],
-  [data-skin="frost"],
-  [data-skin="aurora"],
-  [data-skin="ocean"],
-  [data-skin="sunset"],
-  [data-skin="custom"]
-){
-  --surface-alpha:.98;
-  --inactive-glass:linear-gradient(145deg,
-    rgb(var(--s6) / .985), rgb(var(--s4) / .975));
-  --card-bg:var(--inactive-glass);
-  --surface-1:rgb(var(--s5) / .98);
-  --surface-2:rgb(var(--s5) / .98);
-  --surface-3:rgb(var(--s5) / .98);
-  --surface-elevated:rgb(var(--s5) / .985);
-  --surface-floating:rgb(var(--s5) / .99);
-  --surface-sunken:rgb(var(--s5) / .98);
-  --glass:rgb(var(--s5) / .98);
-  --glass2:rgb(var(--s5) / .985);
-}
-/* A common fill is important: individual translucent cards are what made the
-   inactive Desk read as separate clear panes rather than a coloured surface. */
-html.window-inactive.mode-desk[data-glass="on"][data-perf="rich"]:is(
-  [data-skin="glass"],
-  [data-skin="frost"],
-  [data-skin="aurora"],
-  [data-skin="ocean"],
-  [data-skin="sunset"],
-  [data-skin="custom"]
-) :is(.card, .auth-card, .nav, .top, .hdr-drawer, .set-jump, .sj-open,
-       .modal-card, .dd-menu, .sympick-pop, .notify-card, .toast){
-  background:var(--inactive-glass);
-}
+/* Native focus changes keep the same Liquid Glass tokens. An old inactive
+   fallback replaced them with an opaque surface for one frame, which made the
+   material visibly disappear whenever the trader switched away and back. */
 @media (prefers-reduced-motion:reduce){
   html[data-skin][data-bg][data-motion][data-perf]{ --motion-scale:0 }
 }
@@ -2823,16 +2787,19 @@ html[data-theme="light"][data-skin] :is(.term, .robot-term, .st-src)::-webkit-sc
    neither a clear pane nor a merely translucent flat card counts as glass. */
 html[data-glass="on"]:not([data-perf="fast"]) .st-tab-panel :is(.card,.ind-row),
 html[data-glass="on"]:not([data-perf="fast"]) .st-seg{
+  /* A deliberately coloured, still-translucent gradient. The former ~60%
+     alpha could read as an empty transparent hole on dark and wallpaper
+     themes; this stays visibly material while leaving real backdrop blur. */
   background:linear-gradient(145deg,
-    rgb(var(--s8) / calc(var(--surface-alpha) * .92 + .14)),
-    rgb(var(--s4) / calc(var(--surface-alpha) * .80 + .14)));
+    rgb(var(--s8) / calc(var(--surface-alpha) * .54 + .50)),
+    rgb(var(--s4) / calc(var(--surface-alpha) * .45 + .45)));
   background-clip:padding-box;
   /* Do not replace a skin's depth/shadow grammar here: Neu, Clay and Cyber
      retain their own edge language while this shared material supplies the
-     opaque-enough translucent colour and the actual frost behind it. */
-  border-color:rgb(var(--wash) / calc(var(--border-alpha-eff, .1) * 1.7));
-  backdrop-filter:blur(calc(var(--blur-lg) * 1.08)) saturate(var(--sat));
-  -webkit-backdrop-filter:blur(calc(var(--blur-lg) * 1.08)) saturate(var(--sat));
+     coloured liquid layer and the actual frost behind it. */
+  border-color:rgb(var(--wash) / calc(var(--border-alpha-eff, .1) * 1.9));
+  backdrop-filter:blur(calc(var(--blur-lg) * 1.18)) saturate(calc(var(--sat) + 10%));
+  -webkit-backdrop-filter:blur(calc(var(--blur-lg) * 1.18)) saturate(calc(var(--sat) + 10%));
 }
 html[data-glass="on"]:not([data-perf="fast"]) .st-seg{
   isolation:isolate;
@@ -2882,9 +2849,9 @@ html[data-skin] :is(.sj-open,.sj-close,#btn-menu):active{
   }
 }
 
-/* A resting scrollbar is deliberately almost absent. It becomes easier to
-   grab only while its own scrolling owner is hovered; hidden chart controls
-   retain their explicit display:none rules. */
-html[data-skin] *::-webkit-scrollbar{width:3px;height:3px}
-html[data-skin] *:hover::-webkit-scrollbar{width:7px;height:7px}
+/* A scrollbar remains a hairline until its actual thumb is reached. Do not
+   widen it merely because content is hovered, and never bring back native
+   triangular arrow buttons in a rail or panel. */
+html[data-skin] *::-webkit-scrollbar{width:2px;height:2px}
 html[data-skin] *::-webkit-scrollbar-thumb{border:0}
+html[data-skin] *::-webkit-scrollbar-button{display:none!important;width:0!important;height:0!important}
