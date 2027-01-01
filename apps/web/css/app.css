@@ -3974,17 +3974,17 @@ html[dir="rtl"] .sj-grp{letter-spacing:0;text-transform:none;font-size:12px}
   border-radius:12px;padding:9px 10px;font-size:13px;line-height:1.25;
   transition:background .18s var(--ease),color .18s var(--ease),border-color .18s var(--ease),transform .18s var(--ease);
 }
-/* One neutral Liquid Glass plate answers the pointer in either settings
+/* One transparent Liquid Glass plate answers the pointer in either settings
    shape. It follows rows inside the desktop rail and the portaled mobile
-   sheet without copying the accent used for the selected section. Use the
-   shared interactive token rather than an almost-opaque dark gradient: glass
-   must stay translucent while the pointer is inside it. */
+   sheet without copying the accent used for the selected section. It owns no
+   fill or highlight: a dark theme's panel colour is theme material, not a
+   hover state, so crossing it can never brighten the container. */
 .set-jump > .set-hover{
   position:absolute;z-index:1;inset:0 auto auto 0;display:block;pointer-events:none;
   inline-size:0;block-size:0;opacity:0;border-radius:12px;
-  background:var(--surface-hover,rgb(var(--wash) / .07));
+  background:transparent;
   border:1px solid var(--line,rgb(var(--wash) / .14));
-  box-shadow:inset 0 1px rgb(var(--wash) / .10);
+  box-shadow:none;
   backdrop-filter:blur(var(--blur-md,12px)) saturate(var(--sat,130%));
   -webkit-backdrop-filter:blur(var(--blur-md,12px)) saturate(var(--sat,130%));
   transform:translate3d(var(--set-hover-x,0px),var(--set-hover-y,0px),0);

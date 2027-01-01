@@ -446,13 +446,20 @@ html[data-skin] .hdr-drawer{
    them in one selector is what stops the two drifting apart. */
 html[data-skin] .set-jump,
 html[data-skin] .set-jump:hover,
+html[data-skin] .set-jump:focus-within,
 html[data-skin] .sj-open,
 html[data-skin] .sj-open:hover,
+html[data-skin] .sj-open:focus-visible,
 html[data-skin] .set-rail .set-jump,
-html[data-skin] .set-rail .set-jump:hover{
-  background:linear-gradient(180deg,
+html[data-skin] .set-rail .set-jump:hover,
+html[data-skin] .set-rail .set-jump:focus-within{
+  /* This is the theme-owned rail material, not pointer feedback. Keeping one
+     token across resting, hover and focus prevents a dark theme's Settings
+     container from flashing to a lighter unrelated ramp under the mouse. */
+  --settings-rail-bg:linear-gradient(180deg,
             rgb(var(--s4) / calc(var(--surface-alpha) * 1.3 + .1)),
             rgb(var(--s2) / calc(var(--surface-alpha) * 1.25 + .1)));
+  background:var(--settings-rail-bg);
   border-color:var(--line);
   border-radius:var(--radius-lg);
 }
@@ -2801,12 +2808,20 @@ html[data-glass="on"]:not([data-perf="fast"]) .st-seg::before{
   content:"";position:absolute;z-index:0;inset:0;pointer-events:none;
   background:linear-gradient(180deg,rgb(var(--wash) / .07),transparent 46%);
 }
-html[data-glass="on"]:not([data-perf="fast"]) :is(.set-rail .set-jump,.set-jump.is-sheet){
+/* The Settings rail owns one stable Glass material. A pointer or focused row
+   must never promote the whole container to a brighter background; row-level
+   feedback is handled separately by the travelling plate. */
+html[data-glass="on"]:not([data-perf="fast"]) :is(.set-rail .set-jump,.set-jump.is-sheet),
+html[data-glass="on"]:not([data-perf="fast"]) :is(.set-rail .set-jump,.set-jump.is-sheet):hover,
+html[data-glass="on"]:not([data-perf="fast"]) :is(.set-rail .set-jump,.set-jump.is-sheet):focus-within{
   background:transparent;
+  border-color:var(--line);
   backdrop-filter:none;
   -webkit-backdrop-filter:none;
 }
-html[data-glass="on"]:not([data-perf="fast"]) :is(.set-rail .set-jump,.set-jump.is-sheet)::before{
+html[data-glass="on"]:not([data-perf="fast"]) :is(.set-rail .set-jump,.set-jump.is-sheet)::before,
+html[data-glass="on"]:not([data-perf="fast"]) :is(.set-rail .set-jump,.set-jump.is-sheet):hover::before,
+html[data-glass="on"]:not([data-perf="fast"]) :is(.set-rail .set-jump,.set-jump.is-sheet):focus-within::before{
   background:linear-gradient(180deg,
     rgb(var(--s5) / calc(var(--surface-alpha) * 1.18 + .08)),
     rgb(var(--s2) / calc(var(--surface-alpha) * 1.05 + .08)));

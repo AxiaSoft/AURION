@@ -201,7 +201,7 @@ check("a collapsed desktop rail keeps destination icons available while labels g
 
 check("menu and Settings destination units are physically centred in LTR and RTL", () => {
   const compactNav = between(css, "@media (max-width:1200px){", "@media (max-width:900px){");
-  const settingsButton = between(css, ".set-jump button[data-jump]{", "/* One neutral Liquid Glass plate");
+  const settingsButton = between(css, ".set-jump button[data-jump]{", "/* One transparent Liquid Glass plate");
   const settingsText = between(css, ".set-jump .sj-txt{", ".set-jump .sj-txt b{");
   if (!/\.nav button\{[\s\S]*?display:flex;align-items:center;justify-content:center[\s\S]*?text-align:center/.test(css) ||
       !/\.nav button\{[\s\S]*?justify-content:center;[\s\S]*?text-align:center/.test(compactNav) ||
@@ -341,7 +341,7 @@ check("Strategy cards, indicator rows and their switch use the shared Liquid Gla
       !/\.st-tab-panel :is\(\.card,\.ind-row\),[\s\S]*?background:var\(--card-bg\)[\s\S]*?backdrop-filter:blur\(var\(--blur-lg\)\) saturate\(var\(--sat\)\)/.test(themes) ||
       /\.st-tab-panel :is\(\.card,\.ind-row\),[\s\S]{0,360}?background:linear-gradient\(145deg/.test(themes) ||
       !themes.includes(':is(.set-rail .set-jump,.set-jump.is-sheet)::before') ||
-      !/:is\(\.set-rail \.set-jump,\.set-jump\.is-sheet\)::before\{[\s\S]*?backdrop-filter:blur\(var\(--blur-lg\)\)/.test(themes) ||
+      !/:is\(\.set-rail \.set-jump,\.set-jump\.is-sheet\)::before,[\s\S]*?:focus-within::before\{[\s\S]*?backdrop-filter:blur\(var\(--blur-lg\)\)/.test(themes) ||
       !/:is\(\.set-rail \.set-jump,\.set-jump\.is-sheet\)::before\{[\s\S]*?position:absolute/.test(css) ||
       !/\.set-rail \.set-jump \.sj-list\{[\s\S]*?overflow-y:auto/.test(css)) {
     throw new Error("a Strategy card, indicator row or switch can still bypass the root Liquid Glass material");
@@ -355,18 +355,23 @@ check("the settings rail and mobile sheet share the same neutral hover plate", (
       !/bindSettingsHover\(nav\)/.test(app)) {
     throw new Error("the settings menu has no pointer-following hover controller");
   }
-  if (!/\.set-jump > \.set-hover\{[\s\S]*?background:var\(--surface-hover,rgb\(var\(--wash\) \/ \.07\)\)[\s\S]*?backdrop-filter:blur\(var\(--blur-md,12px\)\) saturate\(var\(--sat,130%\)\)/.test(css) ||
-      /\.set-jump > \.set-hover\{[\s\S]*?rgb\(var\(--s1\) \/ \.94\)/.test(css) ||
+  if (!/\.set-jump > \.set-hover\{[\s\S]*?background:transparent[\s\S]*?box-shadow:none[\s\S]*?backdrop-filter:blur\(var\(--blur-md,12px\)\) saturate\(var\(--sat,130%\)\)/.test(css) ||
       !/\.set-jump\.set-hovering button\[data-jump\]:not\(\.on\):hover[\s\S]*?background:transparent/.test(css) ||
       !/\.set-jump\.is-sheet/.test(css)) {
     throw new Error("desktop and mobile settings rows do not share a transparent core-glass hover surface");
   }
   const settingsHoverController = between(app, "function bindSettingsHover(jump)", "function renderNav()");
   const settingsPlate = between(css, ".set-jump > .set-hover{", ".set-jump > .set-hover.is-visible");
-  if (!/list\.addEventListener\("scroll", clear/.test(app) || !/jump\.addEventListener\("click", clear/.test(app) ||
+  const themedSettingsContainer = between(themes, "/* The settings rail, and the bottom bar", "html[data-skin] .nav button,");
+  const glassSettingsContainer = between(themes, "/* The Settings rail owns one stable Glass material.", "/* Menu clicks are expressed");
+  if (!/\.set-jump:hover,[\s\S]*?\.set-jump:focus-within[\s\S]*?--settings-rail-bg:linear-gradient[\s\S]*?background:var\(--settings-rail-bg\)/.test(themedSettingsContainer) ||
+      !/:is\(\.set-rail \.set-jump,\.set-jump\.is-sheet\):hover,[\s\S]*?:focus-within\{[\s\S]*?background:transparent[\s\S]*?border-color:var\(--line\)/.test(glassSettingsContainer) ||
+      !/:hover::before,[\s\S]*?:focus-within::before\{[\s\S]*?background:linear-gradient/.test(glassSettingsContainer) ||
+      !/list\.addEventListener\("scroll", clear/.test(app) || !/jump\.addEventListener\("click", clear/.test(app) ||
       !/button\.classList\.contains\("on"\)\) \{ clear\(\); return; \}/.test(settingsHoverController) ||
       !/jump\.addEventListener\("pointerleave", clear/.test(settingsHoverController) ||
       /scheduleClear|clearTimer|button\.addEventListener\("pointerleave"/.test(settingsHoverController) ||
+      /surface-hover|rgb\(var\(--s1\) \/ \.94\)/.test(settingsPlate) ||
       /opacity/.test(settingsPlate.match(/transition:[^;]+/)?.[0] || "") ||
       !/\.set-jump button\[data-jump\]\.on\{[\s\S]*?transform:none/.test(css)) {
     throw new Error("the settings plate can blink between rows or the selected row can leave centred geometry");
@@ -450,8 +455,8 @@ check("the panel glyph and every rail mode share one transparent core-glass hove
       !/background:var\(--surface-hover,rgb\(var\(--wash\) \/ \.07\)\)/.test(navHover) ||
       /rgb\(var\(--s1\) \/ \.94\)|0 7px 16px rgb\(0 0 0 \/ \.16\)/.test(navHover) ||
       !/backdrop-filter:blur\(var\(--blur-md,12px\)\) saturate\(var\(--sat,130%\)\)/.test(navHover) ||
-      !/background:var\(--surface-hover,rgb\(var\(--wash\) \/ \.07\)\)/.test(settingsHover) ||
-      /rgb\(var\(--s1\) \/ \.94\)|0 7px 16px rgb\(0 0 0 \/ \.16\)/.test(settingsHover) ||
+      !/background:transparent[\s\S]*?box-shadow:none/.test(settingsHover) ||
+      /surface-hover|rgb\(var\(--s1\) \/ \.94\)|0 7px 16px rgb\(0 0 0 \/ \.16\)/.test(settingsHover) ||
       !/backdrop-filter:blur\(var\(--blur-md,12px\)\) saturate\(var\(--sat,130%\)\)/.test(settingsHover) ||
       !/@media \(min-width:1201px\)\{[\s\S]*?\.nav\.nav-hovering button\.nav-tab:not\(\.on\):hover/.test(skinNavHover) ||
       /hover:hover/.test(skinNavHover) ||
@@ -462,7 +467,7 @@ check("the panel glyph and every rail mode share one transparent core-glass hove
 });
 
 check("the changed Desk assets have fresh cache addresses", () => {
-  for (const token of ["css/app.css?v=desk318", "css/skins.css?v=desk239", "css/themes.css?v=desk217", "css/chart.css?v=desk270", "js/calendar.js?v=desk244", "js/app.js?v=desk374"]) {
+  for (const token of ["css/app.css?v=desk319", "css/skins.css?v=desk239", "css/themes.css?v=desk218", "css/chart.css?v=desk270", "js/calendar.js?v=desk244", "js/app.js?v=desk374"]) {
     if (!index.includes(token)) throw new Error("missing " + token);
   }
   return "six changed assets";
