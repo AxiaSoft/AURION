@@ -18,11 +18,11 @@ const Calendar = {
    *
    * There used to be a second "list" mode, and a view switch to reach it.
    * It existed because the seven-column grid did not survive a phone: at
-   * 390px each cell had a 30px content box holding a two-digit day, two
-   * companion dates and up to four impact dots. That is fixed - the
-   * companion dates moved into the day panel and the cells are ~48px at
-   * 390px now - so the list was answering a question the grid had stopped
-   * asking badly, while costing a mode, a stored preference, a second
+   * 390px each cell had a cramped content box holding a day, two companion
+   * dates and up to four impact dots. The grid now gives the compact cells
+   * enough height for all three calendar dates, so the list was answering a
+   * question the grid had stopped asking badly while costing a mode, a stored
+   * preference, a second
    * empty state and a whole parallel layout to keep in step.
    *
    * One shape, every width. */
@@ -49,10 +49,25 @@ const Calendar = {
     return { en: "en-GB", fa: "fa-IR", ar: "ar-SA" }[I18N.lang] || "en-GB";
   },
 
-  /* A number in the reader's own digits. The desk writes Persian and
-     Arabic-Indic numerals everywhere else; "15 دقیقه قبل" with a Latin
-     15 in it is half-translated, which reads worse than either. */
-  _num(n) {
+  /* Calendar numerals are facts of the calendar, not a preference of the
+     surrounding interface. A Jalali date remains Persian on an English desk,
+     a Gregorian date remains Latin on a Persian desk, and a Hijri date remains
+     Arabic-Indic everywhere. Parsing still uses -nu-latn in _fmt(); this helper
+     is display-only. */
+  NUM_TAG: { jalali: "fa-u-nu-arabext", gregorian: "en-u-nu-latn", hijri: "ar-u-nu-arab" },
+
+  _num(n, system) {
+    const v = Number(n);
+    if (!Number.isFinite(v)) return "";
+    const sys = this.CALENDARS.includes(system) ? system : this.system;
+    try { return new Intl.NumberFormat(this.NUM_TAG[sys] || this.NUM_TAG.gregorian, { useGrouping: false }).format(v); }
+    catch (_) { return String(v); }
+  },
+
+  /* Counts in prose are interface copy, not calendar dates. Keep their digits
+     in the UI language so a Persian reminder does not suddenly contain Latin
+     figures simply because the trader last viewed the Gregorian grid. */
+  _uiNum(n) {
     const v = Number(n);
     if (!Number.isFinite(v)) return "";
     try { return new Intl.NumberFormat(this._loc(), { useGrouping: false }).format(v); }
@@ -81,7 +96,7 @@ const Calendar = {
     try { cat = new Intl.PluralRules(this._loc()).select(v); } catch (_) { cat = "other"; }
     const special = `calendar.remind_mins_${cat}`;
     const key = (I18N.has && I18N.has(special)) ? special : "calendar.remind_mins";
-    return I18N.t(key, { n: this._num(v) });
+    return I18N.t(key, { n: this._uiNum(v) });
   },
 
   /**
@@ -414,7 +429,7 @@ const Calendar = {
       <header class="cal-top card">
         <div class="cal-top-l">
           <h3 class="cal-month">${esc(this.monthName(this.anchor, this.system))}
-            <span class="cal-year">${esc(this._num(label.y))}</span></h3>
+            <span class="cal-year">${esc(this._num(label.y, this.system))}</span></h3>
           <p class="cal-alt">${companions
             .map((c) => esc(this.monthName(this.anchor, c)))
             .join(" \u00B7 ")}</p>
@@ -423,7 +438,7 @@ const Calendar = {
                which is a second row of furniture for one number that
                belongs to the title it describes. -->
           <span class="cal-chip cal-count">
-            <b>${esc(this._num(n))}</b> ${esc(t("calendar.month_events_short"))}</span>
+            <b>${esc(this._uiNum(n))}</b> ${esc(t("calendar.month_events_short"))}</span>
         </div>
 
         <div class="cal-top-r">
@@ -467,7 +482,7 @@ const Calendar = {
                 .join("")}
             </ul>
             <p class="cal-fine">${esc(t("calendar.blackout_note", {
-              before: this._num(this.blackout.before), after: this._num(this.blackout.after),
+              before: this._uiNum(this.blackout.before), after: this._uiNum(this.blackout.after),
             }))}</p>
           </div>
         </aside>
@@ -569,17 +584,18 @@ const Calendar = {
     const dots = levels.slice(0, 3).map((lv) => `<i class="dot i-${lv}"></i>`).join("");
     const more = levels.length > 3 ? `<i class="cal-more"></i>` : "";
 
-    /* Companion dates are desktop-only, hidden in CSS rather than dropped
-       here, so the same markup serves both and a resize needs no re-render. */
+    /* Companion dates stay in every cell at every width. CSS only compacts
+       their typography on a phone, so a resize never changes the date data
+       that is available to the reader. */
     const subs = companions
-      .map((sys) => `<span class="cal-sub" data-sys="${sys}">${this._num(this.parts(c.ms, sys).d)}</span>`)
+      .map((sys) => `<span class="cal-sub" data-sys="${sys}">${this._num(this.parts(c.ms, sys).d, sys)}</span>`)
       .join("");
 
-    const label = `${this._num(c.primary.d)} ${this.monthName(c.ms, this.system)}` +
-      (evs.length ? ` \u2014 ${I18N.t("calendar.day_events", { n: this._num(evs.length) })}` : "");
+    const label = `${this._num(c.primary.d, this.system)} ${this.monthName(c.ms, this.system)}` +
+      (evs.length ? ` \u2014 ${I18N.t("calendar.day_events", { n: this._uiNum(evs.length) })}` : "");
     return `<button type="button" class="${cls.join(" ")}" data-day="${key}"
         role="gridcell" aria-selected="${key === this.selected}" aria-label="${esc(label)}">
-      <span class="cal-d">${this._num(c.primary.d)}</span>
+      <span class="cal-d">${this._num(c.primary.d, this.system)}</span>
       <span class="cal-subs">${subs}</span>
       <span class="cal-dots">${dots}${more}</span>
     </button>`;
@@ -595,14 +611,14 @@ const Calendar = {
     const ok = Number.isFinite(ms);
     const dow = ok ? new Date(ms).getDay() : -1;
     const weekend = dow === 0 || dow === 6;
-    /* All three systems, always. This is the one place with room for them,
-       which is why the grid cell no longer tries to carry them on a phone. */
+    /* All three systems, always. The day panel gives each full year and month
+       while the grid keeps its compact day-number companions visible. */
     const head = ok
-      ? `<h4 class="cal-dp-main">${esc(`${this._num(this.parts(ms, this.system).d)} ${this.monthName(ms, this.system)} ${this._num(this.parts(ms, this.system).y)}`)}</h4>
+      ? `<h4 class="cal-dp-main">${esc(`${this._num(this.parts(ms, this.system).d, this.system)} ${this.monthName(ms, this.system)} ${this._num(this.parts(ms, this.system).y, this.system)}`)}</h4>
          <dl class="cal-dp-sys">
            ${this.CALENDARS.filter((s) => s !== this.system).map((sys) => {
              const p = this.parts(ms, sys);
-             return `<div><dt>${esc(t(`calendar.${sys}`))}</dt><dd>${esc(`${this._num(p.d)} ${this.monthName(ms, sys)} ${this._num(p.y)}`)}</dd></div>`;
+             return `<div><dt>${esc(t(`calendar.${sys}`))}</dt><dd>${esc(`${this._num(p.d, sys)} ${this.monthName(ms, sys)} ${this._num(p.y, sys)}`)}</dd></div>`;
            }).join("")}
          </dl>`
       : `<h4 class="cal-dp-main">${esc(key)}</h4>`;
@@ -970,7 +986,7 @@ const Calendar = {
     const show = due.slice(0, 3);
     for (const ev of show) this._remindAnnounce(ev, now);
     for (const ev of due) this._remindMark(this._evId(ev), now);
-    if (due.length > show.length) this._remindSay(I18N.t("calendar.remind_more", { n: this._num(due.length - show.length) }));
+    if (due.length > show.length) this._remindSay(I18N.t("calendar.remind_more", { n: this._uiNum(due.length - show.length) }));
     return due;
   },
 

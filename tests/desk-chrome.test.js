@@ -278,6 +278,25 @@ const deskPos = resolve(appRules, [el("section", "desk", [])], "position", 390);
 ok(deskPos && deskPos.val === "relative",
   "#desk is the containing block it needs, or it would escape to the viewport");
 
+/* The overlay header has to be measured, not guessed. The stage owns the
+   Desk scrollbar, so its scrollport and its first card must begin below both
+   the header and the compact status disclosure that now sits under it. */
+const stagePath = [el("section", "desk", []), el("main", "stage", ["stage"])];
+const stageInset = resolve(appRules, stagePath, "margin-block-start", 390);
+const stageHeight = resolve(appRules, stagePath, "block-size", 390);
+ok(stageInset && stageInset.val === "var(--desk-top)" && stageHeight && /100dvh - var\(--desk-top\)/.test(stageHeight.val),
+  "the Desk scrollport starts below the measured header instead of running behind it");
+const drawerButtonPath = [
+  el("header", "", ["top"]), el("div", "", ["top-actions"]),
+  el("button", "btn-hdr-drawer", ["icon-btn", "hdr-drawer-btn"]),
+];
+const drawerPosition = resolve(appRules, drawerButtonPath, "position", 390);
+const drawerTop = resolve(appRules, drawerButtonPath, "inset-block-start", 390);
+ok(drawerPosition && drawerPosition.val === "absolute" && drawerTop && /100% \+ 6px/.test(drawerTop.val),
+  "the mobile status disclosure moves below the header action row");
+ok(/function syncDeskScrollInset\(\)[\s\S]*?drawerButton[\s\S]*?trigger\.bottom - topRect\.top/.test(appJs),
+  "the measured Desk inset reserves the moved status disclosure too");
+
 /* =======================================================================
    6a - every header button is the same size at every width
    ======================================================================= */

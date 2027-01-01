@@ -422,7 +422,8 @@ check("nothing that paints an entry is scoped to the rail any more", () => {
      sticky backdrop-filtered panel paints black in the desk WebView
      until a repaint, and the sheet is neither sticky nor blurred. */
   const ALLOWED = [".set-desk.set-rail", ".set-rail .set-jump{",
-                   ".set-rail .set-jump::before{"];
+                   ":is(.set-rail .set-jump,.set-jump.is-sheet)::before{",
+                   ".set-rail .set-jump .sj-list{"];
   const offenders = [];
   /* Not [^@{}\n] for the first character: that consumes the leading
      dot, so `.set-rail ...{` at column 0 - which is how every one of

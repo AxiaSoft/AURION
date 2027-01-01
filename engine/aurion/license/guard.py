@@ -163,7 +163,7 @@ def _derived_secret() -> bytes:
 _REVOKE_REASONS = {
     "install_mismatch": (
         "This licence is registered to a different AURION installation. "
-        "A licence key works on one install only — if you have moved to a "
+        "A licence key works on one install only - if you have moved to a "
         "new machine or reinstalled, ask support to release the key."
     ),
     "revoked": "This licence key has been revoked. Contact support.",

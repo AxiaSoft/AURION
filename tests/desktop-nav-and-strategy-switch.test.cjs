@@ -180,8 +180,10 @@ check("a collapsed desktop rail keeps destination icons available while labels g
   if (/title=/.test(account) || /title=/.test(navRender)) {
     throw new Error("a rail control still opens an uncontrolled native tooltip");
   }
-  if (!/::-webkit-scrollbar\{width:4px;height:4px\}/.test(css) ||
-      !/\*:hover::-webkit-scrollbar\{width:8px;height:8px\}/.test(css) ||
+  if (!/::-webkit-scrollbar\{width:3px;height:3px\}/.test(css) ||
+      !/\*:hover::-webkit-scrollbar\{width:7px;height:7px\}/.test(css) ||
+      !/::-webkit-scrollbar-button\{display:none;width:0;height:0/.test(css) ||
+      !/\*:hover::-webkit-scrollbar-button:single-button\{display:block;width:7px;height:7px/.test(css) ||
       !/#desk\.nav-collapsed \.nav\{[\s\S]*?overflow-y:hidden[\s\S]*?scrollbar-width:none/.test(rail) ||
       !/#desk\.nav-collapsed \.nav::-webkit-scrollbar\{display:none\}/.test(rail)) {
     throw new Error("the collapsed icon rail still exposes a scrollable extra gutter");
@@ -262,6 +264,60 @@ check("one dark neutral rail plate follows the pointer vertically without blinki
   return "one plate travels up/down with the pointer while active rows stay enlarged and stable";
 });
 
+check("the compact drawer reuses that one hover panel for mouse and touch", () => {
+  const hover = between(app, "function bindNavHover(nav)", "/* Settings uses");
+  const plates = (css.match(/\.nav > \.nav-hover\{/g) || []).length;
+  if (!/const canPreview = \(\) => canHover\(\) \|\| previewMode\(\) === "compact"/.test(hover) ||
+      !/nav\.addEventListener\("pointerdown", \(event\) => \{[\s\S]*?event\.pointerType === "mouse"[\s\S]*?activate\(button\)/.test(hover) ||
+      !/if \(compact\) return desk\.classList\.contains\("menu-open"\) \? "compact" : ""/.test(hover) ||
+      plates !== 1 ||
+      !/@media \(max-width:1200px\)\{[\s\S]*?\.nav\.nav-hovering button\.nav-tab:not\(\.on\):hover[\s\S]*?background:transparent/.test(css)) {
+    throw new Error("the compact menu does not use the shared plate from a real pointer or finger");
+  }
+  return "one lifecycle-safe plate for collapsed desktop and the open compact drawer";
+});
+
+check("menu destinations create one pointer-origin circular ripple instead of a pressed flash", () => {
+  if (!JSDOM) return "skipped (jsdom is not installed)";
+  const dom = new JSDOM(`<!doctype html><button id="go"><span>Go</span></button>`, { pretendToBeVisual: true });
+  const button = dom.window.document.getElementById("go");
+  button.getBoundingClientRect = () => ({ left: 100, top: 50, width: 60, height: 30, right: 160, bottom: 80 });
+  const source = between(app, "function paintMenuRipple(button, clientX, clientY)", "function initMenuRipples()");
+  const paint = new Function("document", `${source}\nreturn paintMenuRipple;`)(dom.window.document);
+  paint(button, 110, 70);
+  let ripple = button.querySelector(".menu-ripple");
+  if (!ripple || ripple.style.getPropertyValue("--menu-ripple-x") !== "10px" ||
+      ripple.style.getPropertyValue("--menu-ripple-y") !== "20px" ||
+      ripple.style.getPropertyValue("--menu-ripple-size") !== "108px" ||
+      ripple.getAttribute("aria-hidden") !== "true") {
+    throw new Error("the ripple is not measured from the actual pointer point");
+  }
+  paint(button, 130, 55);
+  ripple = button.querySelector(".menu-ripple");
+  if (button.querySelectorAll(".menu-ripple").length !== 1 ||
+      ripple.style.getPropertyValue("--menu-ripple-x") !== "30px" ||
+      !/\.menu-ripple\{[\s\S]*?border-radius:50%[\s\S]*?animation:menuRipple/.test(css) ||
+      !/\.nav button:active,[\s\S]*?transform:none;filter:none/.test(css)) {
+    throw new Error("the menu can retain a pressed flash or stack ripples");
+  }
+  dom.window.close();
+  return "one animated accent circle starts exactly at each click/touch";
+});
+
+check("liquid glass is a material on strategy cards, the switch, and stable settings surfaces", () => {
+  const glass = 'html[data-glass="on"]:not([data-perf="fast"])';
+  if (!themes.includes(`${glass} .st-tab-panel .card`) ||
+      !themes.includes(`${glass} .st-seg`) ||
+      !/\.st-tab-panel \.card,[\s\S]*?background:var\(--card-bg\)[\s\S]*?backdrop-filter:blur\(var\(--blur-lg\)\) saturate\(var\(--sat\)\)/.test(themes) ||
+      !themes.includes(':is(.set-rail .set-jump,.set-jump.is-sheet)::before') ||
+      !/:is\(\.set-rail \.set-jump,\.set-jump\.is-sheet\)::before\{[\s\S]*?backdrop-filter:blur\(var\(--blur-lg\)\)/.test(themes) ||
+      !/:is\(\.set-rail \.set-jump,\.set-jump\.is-sheet\)::before\{[\s\S]*?position:absolute/.test(css) ||
+      !/\.set-rail \.set-jump \.sj-list\{[\s\S]*?overflow-y:auto/.test(css)) {
+    throw new Error("a requested liquid surface is translucent without its own stable blur material");
+  }
+  return "real blur, translucent material, and a non-scrolling settings glass owner";
+});
+
 check("the settings rail and mobile sheet share the same neutral hover plate", () => {
   if (!/function bindSettingsHover\(jump\)/.test(app) ||
       !/<div class="set-hover" aria-hidden="true"><\/div>/.test(app) ||
@@ -313,7 +369,7 @@ check("the Strategies and Indicators switch uses a coloured plate that travels l
 });
 
 check("the changed Desk assets have fresh cache addresses", () => {
-  for (const token of ["css/app.css?v=desk313", "css/skins.css?v=desk238", "css/themes.css?v=desk213", "js/app.js?v=desk369"]) {
+  for (const token of ["css/app.css?v=desk314", "css/skins.css?v=desk238", "css/themes.css?v=desk214", "js/calendar.js?v=desk243", "js/app.js?v=desk370"]) {
     if (!index.includes(token)) throw new Error("missing " + token);
   }
   return "four changed assets";

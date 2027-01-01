@@ -2814,6 +2814,57 @@ html[data-theme="light"][data-skin] :is(.term, .robot-term, .st-src)::-webkit-sc
 }
 
 /* ---------------------------------------------------------------------------
+   Liquid Glass ownership
+   ---------------------------------------------------------------------------
+   These are the three product surfaces that can be deeply nested and still
+   need to read as one material: Strategy cards, Indicator cards, the
+   Strategies/Indicators switch, and Settings' rail/sheet. The rules live at
+   the end of the material cascade so an enabled Liquid Glass choice wins over
+   a skin's opaque family paint, while glass-off and fast-performance retain
+   their existing grounded fallbacks. */
+html[data-glass="on"]:not([data-perf="fast"]) .st-tab-panel .card,
+html[data-glass="on"]:not([data-perf="fast"]) .st-seg{
+  background:var(--card-bg);
+  /* Do not replace a skin's depth/shadow grammar here: Neu, Clay and Cyber
+     retain their own edge language while this shared material supplies the
+     translucent, blurred surface. */
+  border-color:rgb(var(--wash) / calc(var(--border-alpha-eff, .1) * 1.5));
+  backdrop-filter:blur(var(--blur-lg)) saturate(var(--sat));
+  -webkit-backdrop-filter:blur(var(--blur-lg)) saturate(var(--sat));
+}
+html[data-glass="on"]:not([data-perf="fast"]) .st-seg{
+  isolation:isolate;
+}
+html[data-glass="on"]:not([data-perf="fast"]) .st-seg::before{
+  content:"";position:absolute;z-index:0;inset:0;pointer-events:none;
+  background:linear-gradient(180deg,rgb(var(--wash) / .07),transparent 46%);
+}
+html[data-glass="on"]:not([data-perf="fast"]) :is(.set-rail .set-jump,.set-jump.is-sheet){
+  background:transparent;
+  backdrop-filter:none;
+  -webkit-backdrop-filter:none;
+}
+html[data-glass="on"]:not([data-perf="fast"]) :is(.set-rail .set-jump,.set-jump.is-sheet)::before{
+  background:linear-gradient(180deg,
+    rgb(var(--s5) / calc(var(--surface-alpha) * 1.18 + .08)),
+    rgb(var(--s2) / calc(var(--surface-alpha) * 1.05 + .08)));
+  backdrop-filter:blur(var(--blur-lg)) saturate(var(--sat));
+  -webkit-backdrop-filter:blur(var(--blur-lg)) saturate(var(--sat));
+}
+
+/* Menu clicks are expressed by their shared pointer-origin ripple, not a
+   transient dark/inset pressed state. A selected row keeps its selected
+   material, and an unselected row remains unchanged until navigation moves. */
+html[data-skin] .nav button:not(.on):active,
+html[data-skin] .set-jump button[data-jump]:not(.on):active,
+html[data-skin] :is(.sj-open,.sj-close,#btn-menu):active{
+  transform:none;
+  background:transparent;
+  box-shadow:none;
+  filter:none;
+}
+
+/* ---------------------------------------------------------------------------
    The desktop rail has exactly one hover surface: its travelling plate.
    This rule deliberately comes after every skin-specific raised/pressed nav
    treatment, so Neu, Clay, LTR and RTL cannot paint another row behind it. */
@@ -2832,6 +2883,6 @@ html[data-theme="light"][data-skin] :is(.term, .robot-term, .st-src)::-webkit-sc
 /* A resting scrollbar is deliberately almost absent. It becomes easier to
    grab only while its own scrolling owner is hovered; hidden chart controls
    retain their explicit display:none rules. */
-html[data-skin] *::-webkit-scrollbar{width:4px;height:4px}
-html[data-skin] *:hover::-webkit-scrollbar{width:8px;height:8px}
+html[data-skin] *::-webkit-scrollbar{width:3px;height:3px}
+html[data-skin] *:hover::-webkit-scrollbar{width:7px;height:7px}
 html[data-skin] *::-webkit-scrollbar-thumb{border:0}

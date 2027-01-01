@@ -193,19 +193,15 @@ ok(content390 >= 42, "a 390px phone leaves a usable content box in the cell", `$
 const content320 = cellWidth(320) - padX * 2;
 ok(content320 >= 30, "even a 320px phone leaves a usable content box", `${content320.toFixed(1)}px (was 20.3px)`);
 
-/* The cell is square and sized by its column, instead of a fixed 74px tall
-   box that made a 44px-wide cell into a narrow ravine. */
-ok(/\.cal-cell\{[^}]*aspect-ratio:\s*1/.test(css.replace(/\s*\n\s*/g, "")),
-  "the cell is square, not a fixed-height box");
-ok(!/min-height:\s*74px/.test(css), "the 74px fixed cell height is gone");
+/* Phone cells deliberately become compact three-line rectangles. A square
+   cannot hold the primary day, two companion calendars and impact dots at
+   390px without deleting date information. */
+ok(resolve(rules, CELL, "aspect-ratio", 390)?.val === "auto",
+  "the phone cell no longer forces a square that cannot hold three dates");
+ok(!/min-height:\s*74px/.test(css), "the old 74px fixed cell height is gone");
 
-/* Companion dates are in the markup for desktop and hidden on a phone,
-   rather than squeezed into a 30px box; the day panel carries them.
-   `resolve` only understands widths, so a rule guarded by a height
-   query reads here as if it always applied. The desktop check is
-   therefore written against a tall desktop explicitly: on a short one
-   the dates are dropped on purpose, because a month that fits the
-   screen gets its rows from whatever height is left. */
+/* Companion dates stay in every cell. `resolve` only understands widths,
+   so a rule guarded by a height query reads here as if it always applied. */
 ok(resolve(rules.filter((r) => !/height/.test(r.cond || "")), SUBS, "display", 1280) === null ||
    resolve(rules.filter((r) => !/height/.test(r.cond || "")), SUBS, "display", 1280).val !== "none",
   "companion dates are shown in the cell on a desktop with the height for them");
@@ -217,8 +213,8 @@ ok(resolve(rules.filter((r) => !/height/.test(r.cond || "")), SUBS, "display", 1
    scrolls, so the dates stay on every desktop. */
 ok(!rules.some((r) => /height/.test(r.cond || "") && /\.cal-subs/.test(r.sel)),
   "the companion dates are not dropped by a height query any more");
-ok(resolve(rules, SUBS, "display", 390)?.val === "none",
-  "companion dates are not squeezed into a phone cell");
+ok(resolve(rules, SUBS, "display", 390)?.val === "flex",
+  "companion dates remain visible in a compact phone cell");
 
 /* The aside is a column beside the month again, and this is the second
    time it has moved, so both reasons are written down.
@@ -246,8 +242,10 @@ ok(!/minmax\(0,\s*1fr\)/.test(resolve(rules, [el("div", "", ["cal"]), el("div", 
   ok(floor && Number(String(floor.val).replace("px", "")) >= 80,
     "...with a floor under it, so a row cannot be crushed to a line of clipped dots",
     floor ? floor.val : "none");
-  ok(resolve(rules, CELL, "aspect-ratio", 390)?.val?.startsWith("1"),
-    "...while a phone cell stays square, so the days stay tappable");
+  const compact = resolve(rules, CELL, "min-block-size", 390);
+  ok(compact && Number(String(compact.val).replace("px", "")) >= 64,
+    "...while a phone cell keeps enough height for three dates and a tap target",
+    compact ? compact.val : "none");
 }
 ok(resolve(rules, [el("div", "", ["cal"]), el("div", "", ["cal-main"])], "grid-template-columns", 900).val === "minmax(0,1fr)",
   "the two panes stack on a narrow screen");
@@ -438,26 +436,15 @@ async function boot(viewport, hover) {
   ok(pcells.length >= 28, "the whole month is drawn", `${pcells.length} cells`);
   /* Every cell is a real button, so it is tappable and focusable. */
   ok(pcells.every((c) => c.tagName === "BUTTON"), "every day is a button on a phone too");
-  /* The companion dates are what used to overflow the 30px cell. They
-     are hidden at this width and live in the day panel instead.
-     Read from the sheet, not from getComputedStyle: this harness
-     mounts the calendar into a bare document with no stylesheet, so
-     every computed value would come back as the initial one. */
+  /* A phone keeps the two companion dates in the compact cell. Read source
+     rather than getComputedStyle because this harness mounts no stylesheet. */
   const calCss = require("fs").readFileSync("apps/web/css/app.css", "utf8");
-  /* app.css drops the companion dates in more than one place now - on a
-     phone, and on a desktop too short for six readable rows - so every
-     occurrence is collected and the phone one looked for among them.
-     Taking the first and asserting on it reported the phone rule as
-     missing while it sat further down the file. */
-  const owners = [];
-  for (let at = calCss.indexOf(".cal-subs{display:none}"); at !== -1;
-       at = calCss.indexOf(".cal-subs{display:none}", at + 1)) {
-    const o = calCss.lastIndexOf("@media", at);
-    owners.push(calCss.slice(o, calCss.indexOf("{", o)).trim());
-  }
-  ok(owners.some((q) => /^@media \(max-width:\s*760px\)$/.test(q)),
-    "the companion dates are dropped from the cell on a phone",
-    owners.join(" | ") || "nowhere");
+  const phoneStart = calCss.indexOf("@media (max-width:760px)");
+  const phoneCss = calCss.slice(phoneStart, calCss.indexOf("@media", phoneStart + 1));
+  ok(/\.cal-subs\{display:flex/.test(phoneCss) && !/\.cal-subs\{display:none/.test(phoneCss),
+    "the companion dates stay in the phone cell");
+  ok(pcells.every((c) => c.querySelectorAll(".cal-sub").length === 2),
+    "every phone cell carries both companion calendar dates");
 
   /* No card on any device now - it was only ever withheld from touch
      because it could not be dismissed there. */
@@ -474,7 +461,7 @@ async function boot(viewport, hover) {
 
   /* The detail the cell can no longer carry has to be in the panel. */
   const dl = p.doc.querySelectorAll("#cal-day .cal-dp-sys div").length;
-  ok(dl === 2, "the day panel carries the two companion calendars the cell dropped", `${dl} shown`);
+  ok(dl === 2, "the day panel carries the two full companion calendar dates", `${dl} shown`);
 
   /* ---- there is no second mode to switch to ---- */
   const m = await boot(1280, true);
@@ -501,7 +488,7 @@ async function boot(viewport, hover) {
   /* ---- the month still says what it used to say ---- */
   /* The count moved into the header, beside the month it counts. */
   const count = k.doc.querySelector(".cal-top .cal-count");
-  ok(count && /\d/.test(count.textContent), "the header counts the month's events",
+  ok(count && /[\d۰-۹٠-٩]/.test(count.textContent), "the header counts the month's events",
     count ? count.textContent.trim().replace(/\s+/g, " ") : "no chip");
   /* And "the calendar source is active" is gone: a chip that only ever
      says a healthy default is healthy is noise on every working desk.

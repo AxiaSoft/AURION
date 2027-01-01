@@ -446,24 +446,19 @@ check("there is one calendar layout, and no switch to a second", () => {
   return "grid only";
 });
 
-check("the grid a phone is left with keeps its cells tappable", () => {
-  /* With no list to fall back to, the grid has to survive 390px on
-     its own. The companion dates are what used to overflow the cell.
-     EVERY place that drops them is collected, not the first: there is
-     now a second, legitimate one - a desktop too short to give the
-     month rows a readable height - and reading only the first made
-     this report the phone rule as missing while it sat below. */
-  const owners = [];
-  for (let at = appCss.indexOf(".cal-subs{display:none}"); at !== -1;
-       at = appCss.indexOf(".cal-subs{display:none}", at + 1)) {
-    const owner = appCss.lastIndexOf("@media", at);
-    owners.push(appCss.slice(owner, appCss.indexOf("{", owner)).trim());
+check("the grid a phone is left with keeps every calendar date tappable", () => {
+  /* With no list to fall back to, the grid has to survive 390px on its own.
+     A compact three-line cell retains the two companion dates rather than
+     withholding calendar information behind a second tap. */
+  const phoneAt = appCss.indexOf("@media (max-width:760px)");
+  const phone = appCss.slice(phoneAt, appCss.indexOf("@media", phoneAt + 1));
+  if (!/\.cal-cell\{[^}]*min-block-size:\s*68px/.test(phone)) {
+    throw new Error("the phone cell has no height for three calendar lines");
   }
-  if (!owners.length) throw new Error("the companion dates are no longer dropped anywhere");
-  if (!owners.some((q) => /^@media \(max-width:\s*760px\)$/.test(q))) {
-    throw new Error("not dropped on a phone; only at " + owners.join(" | "));
+  if (!/\.cal-subs\{display:flex/.test(phone) || /\.cal-subs\{display:none/.test(phone)) {
+    throw new Error("the companion dates are not visible in phone cells");
   }
-  return "cell carries the number and its dots";
+  return "68px compact three-date tap target";
 });
 
 check("the month view's side list can no longer outgrow the page", () => {

@@ -552,31 +552,31 @@ check("the PANEL still does not react to the pointer at all",
     return /\.set-jump,\s*\n\.set-jump:hover,\s*\n\.set-jump:focus-within,/.test(sk);
   })());
 
-check("the settings rail does not depend on a backdrop it cannot get",
+check("the settings rail gives liquid glass a stable, non-scrolling compositor owner",
   (() => {
-    /* The panel read as black until the pointer crossed it. The
-       cascade is identical at rest and on hover - resolved
-       declaration by declaration across every skin, theme, glass and
-       perf setting - so it was never a hover rule: it is a sticky,
-       scrollable, backdrop-filtered layer the desk's WebView paints
-       empty until something invalidates it. */
+    /* A filtered sticky scroll layer could render black until hover in the
+       Desk WebView. The owner now clips only; .sj-list owns scrolling and
+       the stable ::before layer owns actual glass blur. */
     const i = CSS.indexOf(".set-rail .set-jump{");
     const b = CSS.slice(i, CSS.indexOf("\n}", i));
-    return i > 0 && /backdrop-filter:none/.test(b)
+    const list = CSS.slice(CSS.indexOf(".set-rail .set-jump .sj-list{"), CSS.indexOf("\n}", CSS.indexOf(".set-rail .set-jump .sj-list{")));
+    const underlay = CSS.slice(CSS.indexOf(":is(.set-rail .set-jump,.set-jump.is-sheet)::before{"), CSS.indexOf("\n}", CSS.indexOf(":is(.set-rail .set-jump,.set-jump.is-sheet)::before{")));
+    return i > 0 && /overflow:hidden/.test(b) && /isolation:isolate/.test(b)
+      && /overflow-y:auto/.test(list) && /position:absolute/.test(underlay)
       && !/backdrop-filter:blur/.test(b);
   })(),
-  "a translucent surface that needs the backdrop to be right cannot be relied on here");
+  "the filtered glass layer must not also be the sticky scroll layer");
 
-check("...and an opaque layer is painted under whatever the skin puts on top",
+check("...and the stable underlay receives real liquid glass blur when enabled",
   (() => {
-    const i = CSS.indexOf(".set-rail .set-jump::before{");
-    const b = CSS.slice(i, CSS.indexOf("\n}", i));
-    return i > 0 && /z-index:-1/.test(b) && /background:rgb\(var\(--s2\)\)/.test(b)
-      && /border-radius:inherit/.test(b)
-      /* RTL: never a physical side. */
-      && /inset-inline:/.test(b) && !/\b(left|right)\s*:/.test(b)
-      && /isolation:isolate/.test(CSS.slice(CSS.indexOf(".set-rail .set-jump{"), i));
-  })());
+    const themes = fs.readFileSync(path.join(ROOT, "apps/web/css/themes.css"), "utf8");
+    const i = themes.indexOf(':is(.set-rail .set-jump,.set-jump.is-sheet)::before');
+    const b = themes.slice(i, themes.indexOf("\n}", i));
+    return i > 0 && /background:linear-gradient/.test(b)
+      && /backdrop-filter:blur\(var\(--blur-lg\)\)/.test(b)
+      && /-webkit-backdrop-filter:blur\(var\(--blur-lg\)\)/.test(b);
+  })(),
+  "glass needs both a translucent surface and a real blur");
 
 check("the rail's desktop geometry is geometry, not paint",
   (() => {
