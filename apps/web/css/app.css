@@ -1070,10 +1070,19 @@ html[dir="rtl"] .set-h{letter-spacing:0;text-transform:none}
 }
 .nav-scroll{
   position:relative;z-index:1;
-  display:flex;flex:1 1 auto;flex-direction:column;gap:4px;min-block-size:0;
+  display:flex;flex:1 1 auto;flex-direction:column;gap:4px;
+  /* This is the rail's real content box. Explicit stretch/min/max bounds
+     prevent a flex item or a wider translated label from manufacturing a
+     smaller inner canvas that ends before the panel itself does. */
+  inline-size:100%;min-inline-size:0;max-inline-size:100%;align-self:stretch;min-block-size:0;
+  /* `auto` reserves no phantom gutter when every destination already fits.
+     The list can still scroll on a shorter window; only real overflow owns
+     scrolling space. The rail itself is its scroll affordance, so neither
+     its expanded nor icon-only form exposes a second, narrower scrollbar. */
   overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;
-  scrollbar-gutter:stable;
+  scrollbar-width:none;-ms-overflow-style:none;scrollbar-gutter:auto;
 }
+.nav-scroll::-webkit-scrollbar{display:none;width:0;height:0}
 .nav-head,.nav-foot{position:relative;z-index:1;flex:none}
 /* The mark alone, centred. The word AURION and the tagline that used
    to sit beside it are gone: the product was named three times in one
@@ -1144,11 +1153,14 @@ html[dir="rtl"] .set-h{letter-spacing:0;text-transform:none}
 .nav button{
   width:100%;min-height:44px;border:0;border-radius:14px;
   background:transparent;color:var(--muted);
-  display:flex;align-items:center;gap:10px;
+  /* A destination is one icon/label unit. Centre that unit physically rather
+     than letting direction choose a leading edge, so LTR and RTL share the
+     same visual centre inside the rail. */
+  display:flex;align-items:center;justify-content:center;gap:10px;
   padding:8px 10px;
   position:relative;
   transition:background .25s var(--ease),color .25s,border-color .25s,box-shadow .25s;
-  text-align:start;
+  text-align:center;
 }
 .nav button svg{width:20px;height:20px;flex:none}
 .nav button span{
@@ -1188,10 +1200,12 @@ html[dir="rtl"] .set-h{letter-spacing:0;text-transform:none}
 .nav button.nav-quit{color:var(--rose);opacity:.85}
 .nav button.nav-quit:hover{background:rgb(255 107 138 / .10);color:var(--rose);opacity:1}
 
-/* One pointer-origin ripple owns press feedback for every product button.
-   JS adds `.ripple-host` at the actual event target, so this one contract
-   covers rebuilt views, strategy controls, header actions and both directions
-   without a page-specific `:active` paint. */
+/* One pointer-origin ripple owns press feedback for ordinary product buttons.
+   JS adds `.ripple-host` at the actual event target, so rebuilt views,
+   strategy controls, header actions and both directions share one contract.
+   The navigation rail and its panel toggle deliberately retain the desk's
+   normal button treatment: their state change is navigation, not an expanding
+   circle layered over a selected row. */
 .ripple-host{
   --menu-ripple-color:rgb(var(--accent-rgb) / .28);
   position:relative;
@@ -1434,7 +1448,9 @@ html[dir="rtl"] .menu-panel-open{transform:scaleX(-1) scale(1)}
 html[dir="rtl"] .menu-btn.is-expanded .menu-panel-open{transform:scaleX(-1) scale(.9)}
 html[dir="rtl"] .menu-btn.is-expanded .menu-panel-close{transform:scaleX(-1) scale(1)}
 .menu-btn:hover .menu-panel-ico{color:var(--accent-readable,var(--accent))}
-/* Press feedback is the pointer-origin ripple shared with menu destinations. */
+/* This control follows the ordinary Desk button treatment. Unlike action
+   buttons it never receives an expanding pointer-origin circle, because its
+   own icon/state transition is the complete feedback for opening a panel. */
 
 .nav-scrim{
   display:none;
@@ -1808,7 +1824,9 @@ tr:hover td{background:rgb(var(--wash) / .02)}
     height:auto;
     min-height:46px;
     flex:none;
-    justify-content:flex-start;
+    /* Keep the exact same physical centre in the compact drawer. */
+    justify-content:center;
+    text-align:center;
     padding:10px 12px;
   }
   .nav button span{
@@ -3865,11 +3883,18 @@ html[data-glass="off"] *{
 /* hard size guards (independent of the rail wrapper, so a stale layout can never blow the icons up) */
 .set-jump .sj-ic{width:30px;height:30px;flex:none;display:grid;place-items:center;border-radius:9px}
 .set-jump .sj-ic svg,.set-jump button[data-jump] svg{width:16px;height:16px;max-width:16px;max-height:16px;flex:none}
-.set-jump .sj-txt{display:flex;flex-direction:column;gap:2px;min-width:0;font-size:13px}
+.set-jump .sj-txt{
+  display:flex;flex-direction:column;align-items:center;gap:2px;min-width:0;
+  font-size:13px;text-align:center;
+}
 .set-jump .sj-txt b{font-weight:500;font-size:13px}
 .set-jump .sj-txt small{font-size:11px}
 .set-desk.set-rail{
   display:grid;grid-template-columns:232px minmax(0,1fr);gap:18px;max-width:1240px;align-items:start;
+  /* Both grid tracks are allowed to spend their entire track. In particular,
+     the fixed rail must not preserve an intrinsic-width sliver beside the
+     fluid content track when a translated label or a wider control arrives. */
+  inline-size:100%;min-inline-size:0;
 }
 /* The rail owns its shape, while a non-scrolling pseudo-element owns the
  * liquid-glass compositor layer. The previous workaround made the whole
@@ -3879,6 +3904,10 @@ html[data-glass="off"] *{
  * on a repaint side effect. */
 .set-rail .set-jump{
   position:sticky;top:8px;z-index:6;display:flex;flex-direction:column;gap:2px;flex-wrap:nowrap;
+  /* The frosted shell clips only its rounded material. Its list below is the
+     scroll owner, and gets every pixel inside this padding box rather than
+     sizing itself from a child label's intrinsic width. */
+  inline-size:100%;min-inline-size:0;max-inline-size:100%;align-self:stretch;min-block-size:0;
   padding:8px;margin:0;border:1px solid var(--line);border-radius:18px;
   background:linear-gradient(180deg, rgb(var(--s4) / .92), rgb(var(--s2) / .88));
   max-height:calc(100vh - var(--top) - 24px);overflow:hidden;scrollbar-width:thin;
@@ -3895,9 +3924,15 @@ html[data-glass="off"] *{
    shared between the two shapes. */
 @media (min-width:1001px){
   .set-rail .set-jump .sj-list{
-    position:relative;z-index:2;display:flex;flex:1 1 auto;min-block-size:0;
+    position:relative;z-index:2;display:flex;flex:1 1 auto;
+    /* A real child box, not its longest row, decides the scrollport. This
+       keeps every destination inside the rail's content width and lets the
+       list—not the rounded shell—take vertical overflow on a short desk. */
+    inline-size:100%;min-inline-size:0;max-inline-size:100%;align-self:stretch;min-block-size:0;
     flex-direction:column;gap:4px;overflow-y:auto;overscroll-behavior:contain;
-    scrollbar-gutter:stable;
+    /* Do not permanently donate a blank scrollbar lane from narrow rails.
+       Any actual overflow remains on this element and is still reachable. */
+    scrollbar-gutter:auto;
   }
 }
 /* The jumper's search. It sits above the first group heading and
@@ -3950,31 +3985,39 @@ html[dir="rtl"] .sj-grp{letter-spacing:0;text-transform:none;font-size:12px}
  * column) may be scoped to .set-rail.
  */
 .set-jump button[data-jump]{
-  /* `position:relative` for the current-section marker below. */
+  /* `position:relative` for the current-section marker below. The icon/text
+     unit is physically centred so its seat does not flip to a leading edge in
+     RTL or LTR. */
   position:relative;z-index:1;
-  display:flex;align-items:center;gap:11px;flex:none;width:100%;text-align:start;
+  display:flex;align-items:center;justify-content:center;gap:11px;flex:none;width:100%;text-align:center;
   border:1px solid transparent;background:transparent;color:var(--muted);
   border-radius:12px;padding:9px 10px;font-size:13px;line-height:1.25;
-  /* transform is in the list because the hover below nudges the row,
-     the way a nav entry does. */
   transition:background .18s var(--ease),color .18s var(--ease),border-color .18s var(--ease),transform .18s var(--ease);
 }
-/* One neutral plate answers the pointer in either settings shape. It follows
-   rows inside the desktop rail and the portaled mobile sheet without copying
-   the accent used for the selected section. */
+/* One transparent Liquid Glass plate answers the pointer in either settings
+   shape. It follows rows inside the desktop rail and the portaled mobile
+   sheet without copying the accent used for the selected section. It owns no
+   fill or highlight: a dark theme's panel colour is theme material, not a
+   hover state, so crossing it can never brighten the container. */
 .set-jump > .set-hover{
   position:absolute;z-index:1;inset:0 auto auto 0;display:block;pointer-events:none;
   inline-size:0;block-size:0;opacity:0;border-radius:12px;
-  background:linear-gradient(135deg,rgb(var(--s1) / .94),rgb(var(--s3) / .88));
-  border:1px solid rgb(var(--wash) / .14);
-  box-shadow:0 7px 16px rgb(0 0 0 / .16),inset 0 1px rgb(var(--wash) / .10);
-  backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);
+  background:transparent;
+  border:1px solid var(--line,rgb(var(--wash) / .14));
+  box-shadow:none;
+  backdrop-filter:blur(var(--blur-md,12px)) saturate(var(--sat,130%));
+  -webkit-backdrop-filter:blur(var(--blur-md,12px)) saturate(var(--sat,130%));
   transform:translate3d(var(--set-hover-x,0px),var(--set-hover-y,0px),0);
-  transition:transform .24s var(--ease-out),inline-size .24s var(--ease-out),block-size .24s var(--ease-out),opacity .12s ease;
+  /* Only geometry travels. Opacity never fades between neighbouring rows,
+     avoiding the one-frame disappearance visible over a list gap. */
+  transition:transform .24s var(--ease-out),inline-size .24s var(--ease-out),block-size .24s var(--ease-out);
 }
 .set-jump > .set-hover.is-visible{opacity:1}
-.set-jump .sj-list{position:relative;z-index:2}
-.set-jump .sj-top{position:relative;z-index:2}
+/* The mobile sheet uses the same list as the desktop rail. Keep that shared
+   scrollport constrained to its parent in both shapes; `display:contents` on
+   the desktop fallback below still deliberately removes this wrapper there. */
+.set-jump .sj-list{position:relative;z-index:2;inline-size:100%;min-inline-size:0;max-inline-size:100%}
+.set-jump .sj-top{position:relative;z-index:2;inline-size:100%;min-inline-size:0;max-inline-size:100%}
 /* The shared plate is the only hover paint for a destination that is not
    already selected. The current section never joins this hover state. */
 .set-jump.set-hovering button[data-jump]:not(.on):hover{
@@ -4056,7 +4099,10 @@ html[dir="rtl"] .set-jump button[data-jump].on::before{border-radius:999px 0 0 9
 }
 .set-jump .sj-ic svg{width:16px;height:16px}
 .set-jump button[data-jump].on .sj-ic{background:rgb(var(--accent-rgb) / .16);color:var(--cyan)}
-.set-jump .sj-txt{display:flex;flex-direction:column;gap:2px;min-width:0}
+.set-jump .sj-txt{
+  display:flex;flex-direction:column;align-items:center;gap:2px;min-width:0;
+  text-align:center;
+}
 .set-jump .sj-txt b{font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 /* 11.5px in --muted, for the same measured reason as the group
    headings: this line is the only thing that says what a section
@@ -4066,7 +4112,13 @@ html[dir="rtl"] .set-jump button[data-jump].on::before{border-radius:999px 0 0 9
    looking at is the one you need the description of least. */
 .set-jump .sj-txt small{font-size:11.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .set-jump button[data-jump].on .sj-txt small{color:var(--ink);opacity:.8}
-.set-main{min-width:0;display:flex;flex-direction:column;gap:14px}
+.set-main{
+  /* The second grid track is minmax(0,1fr), but its flex column still needs
+     an explicit stretch/minimum contract so wide fields and action rows use
+     that track instead of creating clipped overflow at its edge. */
+  inline-size:100%;min-inline-size:0;max-inline-size:100%;align-self:stretch;
+  display:flex;flex-direction:column;gap:14px;
+}
 /* Settings panels are glass, like every other surface on the desk.
    They used to carry the alpha without the blur, which is not frosting -
    it is a hole: the wallpaper showed through sharp and the text sat on
@@ -8523,9 +8575,9 @@ body.ea-offline .chc-state.is-on .chc-dot{animation:none}
    workspaces, not a page filter. Its active side carries the motion, so the
    state is visible before the content below has finished entering. */
 .st-tabs-wrap{display:flex;justify-content:center;align-items:center;margin:2px 0 18px;padding:2px 0}
-/* This is a Desk control, not a floating glass ornament. Its surface is built
-   from the current theme ramp with no translucent wash, so it belongs to the
-   page in every skin and remains legible over a photograph. */
+/* This is the solid fallback for glass-off and fast-performance modes. When
+   Liquid Glass is active themes.css overrides it with the desk's shared
+   primary material, rather than a switch-specific surface. */
 .st-seg{
   position:relative;display:flex;flex-wrap:nowrap;
   inline-size:min(100%,440px);margin:0;padding:5px;border:1px solid var(--line);border-radius:18px;overflow:hidden;
@@ -8600,16 +8652,20 @@ html[dir="rtl"] .st-seg button:hover{transform:translate3d(-1px,-1px,0)}
   }
   /* A collapsed rail remains an icon launcher, but a short desktop can still
      reach every destination. The fixed head/footer stay put while this inner
-     list scrolls, with the same quiet thin scrollbar as the open rail. */
+     list scrolls. Its scroll affordance is intentionally invisible: wheel,
+     touchpad, keyboard and touch scrolling still work, but a closed icon rail
+     never grows a gutter or a visible scrollbar when its contents fit. */
   #desk.nav-collapsed .nav{
     padding-inline:10px;
     overflow:hidden;
   }
   #desk.nav-collapsed .nav-scroll{
     overflow-y:auto;
-    scrollbar-width:thin;
-    scrollbar-gutter:stable;
+    scrollbar-width:none;
+    -ms-overflow-style:none;
+    scrollbar-gutter:auto;
   }
+  #desk.nav-collapsed .nav-scroll::-webkit-scrollbar{display:none;width:0;height:0}
   #desk.nav-collapsed .nav-head{padding-block-end:12px}
   #desk.nav-collapsed .nav-logo{width:42px;height:42px}
   #desk.nav-collapsed .nav button{
@@ -8653,13 +8709,14 @@ html[dir="rtl"] .st-seg button:hover{transform:translate3d(-1px,-1px,0)}
 .nav > *{position:relative;z-index:1}
 .nav > .nav-hover{
   position:absolute;z-index:0;inset:0 auto auto 0;display:block;pointer-events:none;
-  inline-size:0;block-size:0;opacity:0;border:1px solid rgb(var(--wash) / .14);border-radius:12px;
-  /* This is deliberately byte-for-byte the Settings neutral hover material:
-     expanded rail, collapsed rail and Settings get one surface, never a dark
-     end-cap or a second native row paint. */
-  background:linear-gradient(135deg,rgb(var(--s1) / .94),rgb(var(--s3) / .88));
-  box-shadow:0 7px 16px rgb(0 0 0 / .16),inset 0 1px rgb(var(--wash) / .10);
-  backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);
+  inline-size:0;block-size:0;opacity:0;border:1px solid var(--line,rgb(var(--wash) / .14));border-radius:12px;
+  /* The rail and Settings share the core interactive glass material. An
+     almost-opaque s1/s3 gradient turned both hover plates black with Liquid
+     Glass on; this stays transparent and lets the existing material show. */
+  background:var(--surface-hover,rgb(var(--wash) / .07));
+  box-shadow:inset 0 1px rgb(var(--wash) / .10);
+  backdrop-filter:blur(var(--blur-md,12px)) saturate(var(--sat,130%));
+  -webkit-backdrop-filter:blur(var(--blur-md,12px)) saturate(var(--sat,130%));
   transform:translate3d(var(--nav-hover-x,0px),var(--nav-hover-y,0px),0);
   transition:none;will-change:transform,inline-size,block-size;
 }
@@ -8680,10 +8737,12 @@ html[data-theme="light"] :is(.aurion-tooltip,.nav-hover-label){--desk-tooltip-bg
    JS verifies pointer type before opening this label. Compact drawers still
    show their own row text, so only their width suppresses the external label. */
 @media (max-width:1200px){.nav-hover-label{display:none}}
-@media (min-width:1201px) and (hover:hover){
+@media (min-width:1201px){
   /* The travelling plate is the collapsed rail's only pointer surface.
-     This ID-scoped terminal rule also beats skin rules loaded afterwards,
-     including their selected-row :hover variants. */
+     `nav-hovering` is written only after a real pointer reaches a row, so do
+     not gate the cleanup on `(hover:hover)`: hybrid desktops can report
+     hover:none despite an attached mouse. This ID-scoped terminal rule also
+     beats skin rules loaded afterwards, including selected-row variants. */
   #desk.nav-collapsed .nav button.nav-tab:not(.on):hover,
   #desk.nav-collapsed .nav button.nav-quit:hover,
   #desk.nav-collapsed .nav button.nav-acc-btn:hover,
