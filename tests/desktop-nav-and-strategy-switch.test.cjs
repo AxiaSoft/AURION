@@ -466,8 +466,31 @@ check("the panel glyph and every rail mode share one transparent core-glass hove
   return "centred cross-fading glyph and one blurred transparent plate for expanded, collapsed and Settings rows";
 });
 
+check("rail and Settings content boxes spend their parent tracks without clipping", () => {
+  const navScroll = between(css, ".nav-scroll{", "}\n.nav-head");
+  const desk = between(css, ".set-desk.set-rail{", "}\n/* The rail owns");
+  const settingsShell = between(css, ".set-rail .set-jump{", "}\n:is(.set-rail");
+  const desktopList = between(css, ".set-rail .set-jump .sj-list{", "}\n}");
+  const sharedList = between(css, ".set-jump .sj-list{", "\n.set-jump .sj-top{");
+  const main = between(css, ".set-main{", "}\n/* Settings panels");
+  if (!/inline-size:100%;min-inline-size:0;max-inline-size:100%;align-self:stretch;min-block-size:0/.test(navScroll) ||
+      !/scrollbar-width:none;-ms-overflow-style:none;scrollbar-gutter:auto/.test(navScroll) ||
+      !/\.nav-scroll::-webkit-scrollbar\{display:none;width:0;height:0\}/.test(css) ||
+      !/inline-size:100%;min-inline-size:0/.test(desk) ||
+      !/inline-size:100%;min-inline-size:0;max-inline-size:100%;align-self:stretch;min-block-size:0/.test(settingsShell) ||
+      !/inline-size:100%;min-inline-size:0;max-inline-size:100%;align-self:stretch;min-block-size:0/.test(desktopList) ||
+      !/overflow-y:auto/.test(desktopList) || /scrollbar-gutter:stable/.test(desktopList) ||
+      !/inline-size:100%;min-inline-size:0;max-inline-size:100%/.test(sharedList) ||
+      !/inline-size:100%;min-inline-size:0;max-inline-size:100%;align-self:stretch/.test(main) ||
+      !/\.set-jump\.is-sheet\{[\s\S]*?overflow:hidden/.test(css) ||
+      !/\.sj-list\{[\s\S]*?overflow-y:auto/.test(css)) {
+    throw new Error("a panel shell can again reserve part of its track, clip a child, or steal the inner scrollport");
+  }
+  return "menu and Settings tracks stretch their content boxes; only intentional rounded shells clip, while their lists remain scrollable";
+});
+
 check("the changed Desk assets have fresh cache addresses", () => {
-  for (const token of ["css/app.css?v=desk319", "css/skins.css?v=desk239", "css/themes.css?v=desk218", "css/chart.css?v=desk270", "js/calendar.js?v=desk244", "js/app.js?v=desk374"]) {
+  for (const token of ["css/app.css?v=desk320", "css/skins.css?v=desk239", "css/themes.css?v=desk218", "css/chart.css?v=desk270", "js/calendar.js?v=desk244", "js/app.js?v=desk374"]) {
     if (!index.includes(token)) throw new Error("missing " + token);
   }
   return "six changed assets";

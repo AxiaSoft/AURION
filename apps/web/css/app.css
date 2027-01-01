@@ -1070,13 +1070,19 @@ html[dir="rtl"] .set-h{letter-spacing:0;text-transform:none}
 }
 .nav-scroll{
   position:relative;z-index:1;
-  display:flex;flex:1 1 auto;flex-direction:column;gap:4px;min-block-size:0;
+  display:flex;flex:1 1 auto;flex-direction:column;gap:4px;
+  /* This is the rail's real content box. Explicit stretch/min/max bounds
+     prevent a flex item or a wider translated label from manufacturing a
+     smaller inner canvas that ends before the panel itself does. */
+  inline-size:100%;min-inline-size:0;max-inline-size:100%;align-self:stretch;min-block-size:0;
   /* `auto` reserves no phantom gutter when every destination already fits.
      The list can still scroll on a shorter window; only real overflow owns
-     scrolling space. */
+     scrolling space. The rail itself is its scroll affordance, so neither
+     its expanded nor icon-only form exposes a second, narrower scrollbar. */
   overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;
-  scrollbar-gutter:auto;
+  scrollbar-width:none;-ms-overflow-style:none;scrollbar-gutter:auto;
 }
+.nav-scroll::-webkit-scrollbar{display:none;width:0;height:0}
 .nav-head,.nav-foot{position:relative;z-index:1;flex:none}
 /* The mark alone, centred. The word AURION and the tagline that used
    to sit beside it are gone: the product was named three times in one
@@ -3885,6 +3891,10 @@ html[data-glass="off"] *{
 .set-jump .sj-txt small{font-size:11px}
 .set-desk.set-rail{
   display:grid;grid-template-columns:232px minmax(0,1fr);gap:18px;max-width:1240px;align-items:start;
+  /* Both grid tracks are allowed to spend their entire track. In particular,
+     the fixed rail must not preserve an intrinsic-width sliver beside the
+     fluid content track when a translated label or a wider control arrives. */
+  inline-size:100%;min-inline-size:0;
 }
 /* The rail owns its shape, while a non-scrolling pseudo-element owns the
  * liquid-glass compositor layer. The previous workaround made the whole
@@ -3894,6 +3904,10 @@ html[data-glass="off"] *{
  * on a repaint side effect. */
 .set-rail .set-jump{
   position:sticky;top:8px;z-index:6;display:flex;flex-direction:column;gap:2px;flex-wrap:nowrap;
+  /* The frosted shell clips only its rounded material. Its list below is the
+     scroll owner, and gets every pixel inside this padding box rather than
+     sizing itself from a child label's intrinsic width. */
+  inline-size:100%;min-inline-size:0;max-inline-size:100%;align-self:stretch;min-block-size:0;
   padding:8px;margin:0;border:1px solid var(--line);border-radius:18px;
   background:linear-gradient(180deg, rgb(var(--s4) / .92), rgb(var(--s2) / .88));
   max-height:calc(100vh - var(--top) - 24px);overflow:hidden;scrollbar-width:thin;
@@ -3910,9 +3924,15 @@ html[data-glass="off"] *{
    shared between the two shapes. */
 @media (min-width:1001px){
   .set-rail .set-jump .sj-list{
-    position:relative;z-index:2;display:flex;flex:1 1 auto;min-block-size:0;
+    position:relative;z-index:2;display:flex;flex:1 1 auto;
+    /* A real child box, not its longest row, decides the scrollport. This
+       keeps every destination inside the rail's content width and lets the
+       list—not the rounded shell—take vertical overflow on a short desk. */
+    inline-size:100%;min-inline-size:0;max-inline-size:100%;align-self:stretch;min-block-size:0;
     flex-direction:column;gap:4px;overflow-y:auto;overscroll-behavior:contain;
-    scrollbar-gutter:stable;
+    /* Do not permanently donate a blank scrollbar lane from narrow rails.
+       Any actual overflow remains on this element and is still reachable. */
+    scrollbar-gutter:auto;
   }
 }
 /* The jumper's search. It sits above the first group heading and
@@ -3993,8 +4013,11 @@ html[dir="rtl"] .sj-grp{letter-spacing:0;text-transform:none;font-size:12px}
   transition:transform .24s var(--ease-out),inline-size .24s var(--ease-out),block-size .24s var(--ease-out);
 }
 .set-jump > .set-hover.is-visible{opacity:1}
-.set-jump .sj-list{position:relative;z-index:2}
-.set-jump .sj-top{position:relative;z-index:2}
+/* The mobile sheet uses the same list as the desktop rail. Keep that shared
+   scrollport constrained to its parent in both shapes; `display:contents` on
+   the desktop fallback below still deliberately removes this wrapper there. */
+.set-jump .sj-list{position:relative;z-index:2;inline-size:100%;min-inline-size:0;max-inline-size:100%}
+.set-jump .sj-top{position:relative;z-index:2;inline-size:100%;min-inline-size:0;max-inline-size:100%}
 /* The shared plate is the only hover paint for a destination that is not
    already selected. The current section never joins this hover state. */
 .set-jump.set-hovering button[data-jump]:not(.on):hover{
@@ -4089,7 +4112,13 @@ html[dir="rtl"] .set-jump button[data-jump].on::before{border-radius:999px 0 0 9
    looking at is the one you need the description of least. */
 .set-jump .sj-txt small{font-size:11.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .set-jump button[data-jump].on .sj-txt small{color:var(--ink);opacity:.8}
-.set-main{min-width:0;display:flex;flex-direction:column;gap:14px}
+.set-main{
+  /* The second grid track is minmax(0,1fr), but its flex column still needs
+     an explicit stretch/minimum contract so wide fields and action rows use
+     that track instead of creating clipped overflow at its edge. */
+  inline-size:100%;min-inline-size:0;max-inline-size:100%;align-self:stretch;
+  display:flex;flex-direction:column;gap:14px;
+}
 /* Settings panels are glass, like every other surface on the desk.
    They used to carry the alpha without the blur, which is not frosting -
    it is a hole: the wallpaper showed through sharp and the text sat on
