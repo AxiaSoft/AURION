@@ -62,12 +62,10 @@
 }
 .btn.ghost:active{ background:var(--sk-tint-strong) }
 
-/* Listed together on purpose: a settings-jumper entry and a nav
-   entry are the same kind of row and were asked to hover the same
-   way, and one selector is how they stay the same. Split into two
-   rules, the next skin restates one and the pair drifts. */
-.nav button:hover,
-.set-jump button[data-jump]:hover{ background:var(--sk-tint); color:var(--ink) }
+/* The two navigation rows use the same hover material, except for the
+   current route: selected entries are static states, never preview targets. */
+.nav button:not(.on):hover,
+.set-jump button[data-jump]:not(.on):hover{ background:var(--sk-tint); color:var(--ink) }
 .nav button.on{ background:rgb(var(--accent-rgb) / .12) }
 .pill:hover,
 .chip:hover,
@@ -293,26 +291,8 @@ html .tabs button.on:focus{
   filter:none;
   box-shadow:none;
 }
-/* Hovering the entry you are already on must not repaint it. It used
-   to flip from a 16% tint to a solid accent fill - the only item on
-   the desk that does - so the rail flashed a different colour under
-   the pointer while reading it, and on the way past the current entry
-   on the way to another one. Same treatment as .nav button.on below:
-   the tint deepens, the text stays legible. */
-html .set-jump button[data-jump].on:hover,
-html .set-jump button[data-jump].on:focus{
-  background:linear-gradient(135deg, rgb(var(--accent-rgb) / .22), rgb(var(--accent-3-rgb) / .14));
-  color:var(--ink);
-  transform:none;
-  filter:none;
-}
-html .nav button.on:hover,
-html[dir="rtl"] .nav button.on:hover{
-  background:rgb(var(--accent-rgb) / .12);
-  color:var(--accent-readable, var(--accent));
-  transform:none;
-  filter:none;
-}
+/* Selected navigation is a static state. Its size and material are owned by
+   app.css, rather than being restyled by a skin-only pointer selector. */
 html .chip.on:hover,
 html .pill.on:hover,
 html .st-chip.on:hover{

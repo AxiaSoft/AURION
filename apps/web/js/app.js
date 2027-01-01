@@ -5231,6 +5231,10 @@ function bindNavHover(nav) {
     }
   };
   const activate = (button) => {
+    /* The active destination is a stable state, not an invitation to preview
+       itself. It keeps its enlarged selected treatment and never receives the
+       moving hover plate or the delayed icon label. */
+    if (button && button.classList.contains("on")) { clear(); return; }
     if (!canHover() || !button || nav._navHoverClickLock) return;
     const moving = current !== null && current !== button && plate.classList.contains("is-visible");
     current = button;
@@ -5367,6 +5371,9 @@ function bindSettingsHover(jump) {
     clearTimer = setTimeout(clear, 90);
   };
   const follow = (button) => {
+    /* The current settings section is already the selected, enlarged row.
+       Do not add the travelling preview plate on top of that state. */
+    if (button && button.classList.contains("on")) { clear(); return; }
     if (!canHover() || !button) return;
     if (clearTimer) { clearTimeout(clearTimer); clearTimer = null; }
     jump.classList.add("set-hovering");

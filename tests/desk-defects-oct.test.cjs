@@ -485,8 +485,10 @@ check("the mark is centred, alone, in the head",
   (/<div class="nav-head"><div class="nav-logo"><img class="mark"/.test(APP)
    && /\.nav-head\{[^}]*justify-content:center/.test(CSS)));
 
-check("the tagline survives as the mark's tooltip rather than as a line of text",
-  /<img class="mark"[^>]*title="\$\{tag\}"/.test(APP));
+check("the mark avoids a competing native tooltip",
+  /* Rail labels use the owned, delayed tooltip controller; keeping a `title`
+     on the mark would reintroduce the browser bubble this suite retired. */
+  !/<img class="mark"[^>]*\btitle=/.test(APP));
 
 check("the mark is lit from behind",
   (() => {
@@ -518,40 +520,29 @@ check("the quit button and the plan chip are centred with it",
 
 section("The settings rail, on a desktop");
 
-check("a jumper entry hovers exactly like a nav entry",
+check("a jumper entry and nav entry use one neutral travelling plate",
   (() => {
-    /* The same wash, the same slide, mirrored the same way. Asked
-       for in those words, so it is compared against the nav's own
-       rule rather than against a remembered value. */
-    const nav = /\.nav button:hover\{background:rgb\(var\(--wash\) \/ \.05\);color:var\(--ink\);transform:translateX\(2px\)\}/.test(CSS);
-    const jump = /\.set-jump button\[data-jump\]:hover\{\s*\n\s*background:rgb\(var\(--wash\) \/ \.05\);\s*\n\s*color:var\(--ink\);\s*\n\s*transform:translateX\(2px\);\s*\n\s*\}/.test(CSS);
-    const rtlNav = /html\[dir="rtl"\] \.nav button:hover\{transform:translateX\(-2px\)\}/.test(CSS);
-    const rtlJump = /html\[dir="rtl"\] \.set-jump button\[data-jump\]:hover\{transform:translateX\(-2px\)\}/.test(CSS);
-    return nav && jump && rtlNav && rtlJump;
+    /* The controller measures physical rectangles, so the plate is the same
+       in LTR and RTL without row-level translate nudges or a second surface. */
+    const navPlate = /\.nav > \.nav-hover\{[\s\S]*?pointer-events:none/.test(CSS);
+    const jumpPlate = /\.set-jump > \.set-hover\{[\s\S]*?pointer-events:none/.test(CSS);
+    const navController = /function bindNavHover\(nav\)/.test(APP);
+    const jumpController = /function bindSettingsHover\(jump\)/.test(APP);
+    return navPlate && jumpPlate && navController && jumpController;
   })());
 
-check("the two are one selector in every skin, not two that must agree",
+check("every skin excludes the active row from the shared hover material",
   (() => {
     const sk = fs.readFileSync(path.join(ROOT, "apps/web/css/skins.css"), "utf8");
     const th = fs.readFileSync(path.join(ROOT, "apps/web/css/themes.css"), "utf8");
-    /* A skin sheet loads after app.css and restates the nav's hover.
-       Listing the jumper beside it is what stops the pair drifting -
-       the whole reason the hover looked different in the first
-       place. */
-    return /\.nav button:hover,\s*\n\.set-jump button\[data-jump\]:hover\{/.test(sk)
-      && /html\[data-skin\] \.nav button:hover,\s*\n\s*html\[data-skin\] \.set-jump button\[data-jump\]:hover\{/.test(th)
-      /* ...and no leftover rule that re-splits them by width. */
-      && !/@media \(min-width:1001px\)\{\s*\n\s*\.set-jump button\[data-jump\]:hover\{ background:transparent/.test(sk);
+    return /\.nav button:not\(\.on\):hover,\s*\n\.set-jump button\[data-jump\]:not\(\.on\):hover\{/.test(sk)
+      && /html\[data-skin\] \.nav button:not\(\.on\):hover,\s*\n\s*html\[data-skin\] \.set-jump button\[data-jump\]:not\(\.on\):hover\{/.test(th);
   })());
 
-check("the slide stops for anyone who asked for less movement",
-  /@media \(prefers-reduced-motion:reduce\)\{\s*\n\s*\.set-jump button\[data-jump\]:hover\{transform:none\}/.test(CSS)
-  && /transform \.18s var\(--ease\);/.test(CSS),
-  "the transition has to name transform or the nudge is a jump");
-
-check("the row you are already on does not move under the pointer",
-  /\.set-jump button\[data-jump\]\.on:hover\{transform:none\}/.test(CSS),
-  "skins.css makes the same point about .nav button.on");
+check("an active row stays statically enlarged under the pointer",
+  /\.set-jump button\[data-jump\]\.on\{[\s\S]*?transform:scale\(1\.018\);transform-origin:center;[\s\S]*?transition:background/.test(CSS)
+  && /#desk \.nav button\.on\{[\s\S]*?transform:scale\(1\.018\);transform-origin:center;[\s\S]*?transition:background/.test(CSS),
+  "the selected row must enlarge from the centre without a transform transition");
 
 check("the PANEL still does not react to the pointer at all",
   (() => {

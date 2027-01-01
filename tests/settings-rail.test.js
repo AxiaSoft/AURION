@@ -227,14 +227,19 @@ check("...and it clears 4.5:1 in every theme the desk ships", () => {
 });
 
 check("pointing at the entry you are already on does not repaint it", () => {
-  const skins = CSS[1];
-  const i = skins.indexOf(".set-jump button[data-jump].on:hover");
-  must(i > 0, "the hover state is gone entirely");
-  const body = skins.slice(i, skins.indexOf("}", i));
-  must(!/background:\s*var\(--accent\)\s*;/.test(body),
-    "hover still fills the current entry with solid accent: " + body.replace(/\s+/g, " "));
-  must(!/color:\s*var\(--accent-ink\)/.test(body), "...and still inks it for that fill");
-  must(/var\(--ink\)/.test(body), "the hovered current entry has no legible foreground");
+  const app = CSS[0];
+  /* The shared plate and the CSS fallback both explicitly exclude .on. The
+     selected material therefore remains the same rule before and under the
+     pointer, instead of requiring an active-hover repaint to undo it. */
+  must(/\.set-jump button\[data-jump\]:not\(\.on\):hover\{/.test(app),
+    "the settings fallback still targets the active entry");
+  must(!/\.set-jump\.set-hovering button\[data-jump\]\.on:hover/.test(app),
+    "the travelling plate still has an active-row hover override");
+  const i = app.indexOf(".set-jump button[data-jump].on{\n  background:");
+  must(i > 0, "the current entry has no resting selected material");
+  const body = app.slice(i, app.indexOf("}", i));
+  must(!/accent-ink/.test(body), "the selected entry still takes the foreground meant for a solid accent fill");
+  must(/color:var\(--ink\)/.test(body), "the selected entry has no legible resting foreground");
 });
 
 check("the line that says what a section decides is readable", () => {

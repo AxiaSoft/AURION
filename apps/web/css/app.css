@@ -1135,7 +1135,7 @@ html[dir="rtl"] .set-h{letter-spacing:0;text-transform:none}
   font-size:12px;letter-spacing:0;line-height:1.35;
   overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;
 }
-.nav button:hover{background:rgb(var(--wash) / .05);color:var(--ink)}
+.nav button:not(.on):hover{background:rgb(var(--wash) / .05);color:var(--ink)}
 .nav button.on{background:rgb(var(--accent-rgb) / .08);color:var(--ink)}
 .nav button.on::before{
   content:"";position:absolute;inset-block:10px;inset-inline-start:0;width:3px;
@@ -3897,11 +3897,9 @@ html[dir="rtl"] .sj-grp{letter-spacing:0;text-transform:none;font-size:12px}
 .set-jump > .set-hover.is-visible{opacity:1}
 .set-jump .sj-list{position:relative;z-index:1}
 .set-jump .sj-top{position:relative;z-index:1}
-/* The shared plate is the only hover paint. Suppress each row's former
-   accent/wash and nudge, including the active row, so clicking does not
-   produce a second coloured corner animation. */
-.set-jump.set-hovering button[data-jump]:hover,
-.set-jump.set-hovering button[data-jump].on:hover{
+/* The shared plate is the only hover paint for a destination that is not
+   already selected. The current section never joins this hover state. */
+.set-jump.set-hovering button[data-jump]:not(.on):hover{
   background:transparent;color:var(--ink);transform:none;box-shadow:none;
 }
 @media (prefers-reduced-motion:reduce){.set-jump > .set-hover{transition:none}}
@@ -3911,22 +3909,25 @@ html[dir="rtl"] .sj-grp{letter-spacing:0;text-transform:none;font-size:12px}
  * only the CSS fallback (including keyboard/browser emulation), and is
  * overridden while that plate is visible in either the desktop rail or the
  * mobile bottom sheet. */
-.set-jump button[data-jump]:hover{
+.set-jump button[data-jump]:not(.on):hover{
   background:rgb(var(--wash) / .05);
   color:var(--ink);
   transform:translateX(2px);
 }
-html[dir="rtl"] .set-jump button[data-jump]:hover{transform:translateX(-2px)}
+html[dir="rtl"] .set-jump button[data-jump]:not(.on):hover{transform:translateX(-2px)}
 /* The slide is movement, so it stops for anyone who asked for less
    of it. The transition itself lives on the base rule above. */
 @media (prefers-reduced-motion:reduce){
-  .set-jump button[data-jump]:hover{transform:none}
+  .set-jump button[data-jump]:not(.on):hover{transform:none}
 }
-/* The current entry does not move or repaint under the pointer, for
-   the reason skins.css gives about .nav button.on: the row you are
-   already on flashing a different colour as you read it is the one
-   hover nobody wants. */
-.set-jump button[data-jump].on:hover{transform:none}
+/* The current entry has a little more physical weight, but stays completely
+   stable under the pointer: it is the section already open, not a hover
+   candidate. Excluding transform from its transition prevents a click from
+   growing it out of a browser-default corner. */
+.set-jump button[data-jump].on{
+  transform:scale(1.018);transform-origin:center;z-index:2;
+  transition:background .18s var(--ease),color .18s var(--ease),border-color .18s var(--ease);
+}
 
 @media (min-width:1001px){
   /* ---- and the panel itself ----
@@ -8600,20 +8601,32 @@ html[dir="rtl"] .st-seg button:hover{transform:translate3d(-1px,-1px,0)}
 }
 .nav-hover-label.open{opacity:1}
 html[data-theme="light"] .nav-hover-label{--nav-tooltip-bg:rgb(var(--s8) / .98)}
+/* Dark ramps need one clearer step than a light wash to read as a hover
+   against the rail. This remains the same single neutral plate, not a second
+   accent state behind the selected item. */
+html[data-theme="dark"] :is(.nav > .nav-hover,.set-jump > .set-hover){
+  background:linear-gradient(135deg,rgb(var(--s3) / .98),rgb(var(--s5) / .94));
+  box-shadow:0 9px 22px rgb(0 0 0 / .28),inset 0 1px rgb(var(--wash) / .20),0 0 0 1px rgb(var(--wash) / .16);
+}
 @media (max-width:1200px),(hover:none){.nav-hover-label{display:none}}
 @media (min-width:1201px) and (hover:hover){
   /* The travelling plate is the collapsed rail's only pointer surface.
      This ID-scoped terminal rule also beats skin rules loaded afterwards,
      including their selected-row :hover variants. */
-  #desk.nav-collapsed .nav button.nav-tab:hover,
-  #desk.nav-collapsed .nav button.nav-tab.on:hover,
+  #desk.nav-collapsed .nav button.nav-tab:not(.on):hover,
   #desk.nav-collapsed .nav button.nav-quit:hover,
   #desk.nav-collapsed .nav button.nav-acc-btn:hover,
-  .nav.nav-hovering button.nav-tab:hover,
-  .nav.nav-hovering button.nav-tab.on:hover,
+  .nav.nav-hovering button.nav-tab:not(.on):hover,
   .nav.nav-hovering button.nav-quit:hover,
   .nav.nav-hovering button.nav-acc-btn:hover{
     background:transparent;border-color:transparent;box-shadow:none;filter:none;transform:none;
+  }
+  /* Selected destinations have a quiet, persistent size distinction. Their
+     pointer state is identical, so active buttons never acquire a hover
+     animation or travelling surface. The ID keeps this true across skins. */
+  #desk .nav button.on{
+    transform:scale(1.018);transform-origin:center;z-index:2;
+    transition:background .18s var(--ease),color .18s var(--ease),border-color .18s var(--ease),box-shadow .18s var(--ease);
   }
 }
 @media (prefers-reduced-motion:reduce){
