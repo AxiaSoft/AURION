@@ -8644,8 +8644,12 @@ html[dir="rtl"] .st-seg button:hover{transform:translate3d(-1px,-1px,0)}
 .st-seg button:active{transform:none;box-shadow:none}
 .st-seg button.on{color:var(--ink);opacity:1;background:transparent;box-shadow:none}
 .st-seg button:focus-visible{outline-offset:2px}
+/* The panel contains every Strategy and Indicator glass surface. Opacity on
+   this ancestor turns it into a backdrop root while it animates, flattening
+   all descendant backdrop filters into plain transparency. Enter by movement
+   only, just like the stage and Settings panels. */
 .st-tab-panel{animation:stPanelIn .32s var(--ease-out) both}
-@keyframes stPanelIn{from{opacity:.35;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
+@keyframes stPanelIn{from{transform:translateY(8px)}to{transform:translateY(0)}}
 @media (max-width:560px){
   .st-tabs-wrap{margin-block-end:14px}
   .st-seg{inline-size:100%}

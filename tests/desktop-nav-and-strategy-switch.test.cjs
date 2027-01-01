@@ -494,7 +494,7 @@ check("rail and Settings content boxes fill their tracks without clipping feedba
 });
 
 check("the changed Desk assets have fresh cache addresses", () => {
-  for (const token of ["css/app.css?v=desk321", "css/skins.css?v=desk239", "css/themes.css?v=desk218", "css/chart.css?v=desk270", "js/calendar.js?v=desk244", "js/app.js?v=desk374"]) {
+  for (const token of ["css/app.css?v=desk322", "css/skins.css?v=desk239", "css/themes.css?v=desk218", "css/chart.css?v=desk270", "js/calendar.js?v=desk244", "js/app.js?v=desk374"]) {
     if (!index.includes(token)) throw new Error("missing " + token);
   }
   return "six changed assets";
