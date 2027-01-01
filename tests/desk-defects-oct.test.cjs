@@ -505,18 +505,12 @@ check("the mark is lit from behind",
 check("the glow holds still for anyone who asked for less movement",
   /@media \(prefers-reduced-motion:reduce\)\{\s*\n\s*\.nav-logo::before\{ animation:none/.test(CSS));
 
-check("the plan chip is centred on a PHONE too",
-  (() => {
-    /* The compact drawer keeps its menu rows centred. The account chip has
-       its own equally specific rule, so it cannot drift when that drawer
-       rule changes. */
-    const narrow = /\.nav button\{[^}]*justify-content:center/.test(CSS);
-    return narrow && /\.nav button\.nav-acc-btn\{display:flex;justify-content:center/.test(CSS);
-  })());
+check("the menu contains no account or upgrade pill",
+  !/nav-acc|navAccountHtml|nav-acc-btn/.test(`${APP}\n${CSS}`),
+  "account state is available on the Upgrade view, not as a menu-panel pill");
 
-check("the quit button and the plan chip are centred with it",
-  /\.nav button\.nav-quit\{justify-content:center/.test(CSS)
-  && /\.nav button\.nav-acc-btn\{display:flex;justify-content:center/.test(CSS));
+check("the quit button remains centred after pill removal",
+  /\.nav button\.nav-quit\{justify-content:center/.test(CSS));
 
 section("The settings rail, on a desktop");
 

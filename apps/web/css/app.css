@@ -38,8 +38,11 @@
      enough in each of them that the on-accent ink would be unreadable
      on it, and the replay transport's play key is a red fill. */
   --on-bad:#ffffff;
-  --scroll-thumb:rgba(255,255,255,.18);
-  --scroll-thumb-hover:rgb(var(--accent-rgb) / .55);
+  /* Scroll feedback is part of the active Desk palette, never a fixed white
+     operating-system remnant. The brighter hover state is still the same
+     accent, just more legible when the narrow thumb is being targeted. */
+  --scroll-thumb:rgb(var(--accent-rgb) / .42);
+  --scroll-thumb-hover:rgb(var(--accent-rgb) / .82);
   --chart-grid:rgba(255,255,255,.045);
   --chart-line:rgba(255,255,255,.14);
   --chart-panel-line:rgba(255,255,255,.06);
@@ -1076,13 +1079,12 @@ html[dir="rtl"] .set-h{letter-spacing:0;text-transform:none}
      smaller inner canvas that ends before the panel itself does. */
   inline-size:100%;min-inline-size:0;max-inline-size:100%;align-self:stretch;min-block-size:0;
   /* `auto` reserves no phantom gutter when every destination already fits.
-     The list can still scroll on a shorter window; only real overflow owns
-     scrolling space. The rail itself is its scroll affordance, so neither
-     its expanded nor icon-only form exposes a second, narrower scrollbar. */
+     The expanded rail and compact drawer retain a conventional scrollport
+     only for real overflow. The collapsed desktop rail overrides this below:
+     an icon launcher is not a scrollable panel. */
   overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;
-  scrollbar-width:none;-ms-overflow-style:none;scrollbar-gutter:auto;
+  scrollbar-gutter:auto;
 }
-.nav-scroll::-webkit-scrollbar{display:none;width:0;height:0}
 .nav-head,.nav-foot{position:relative;z-index:1;flex:none}
 /* The mark alone, centred. The word AURION and the tagline that used
    to sit beside it are gone: the product was named three times in one
@@ -1175,23 +1177,13 @@ html[dir="rtl"] .set-h{letter-spacing:0;text-transform:none}
 }
 .nav .spacer{flex:1;min-height:8px}
 
-/* sidebar footer: account chip + company copyright */
+/* Sidebar footer: product copyright and build version. Account/upgrade
+   status belongs on the Upgrade view, not as a second pill-shaped action in
+   the menu panel. */
 .nav-foot{padding:12px 10px 14px;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:10px}
-.nav-acc-btn{background:none;border:0;padding:0;cursor:pointer}
-/* Centred, with the mark. The quit button and the plan chip are the
-   only two things on this panel that are not a destination; left
-   aligned in a column of left-aligned destinations, the power button
-   read as a twelfth one. The nav's own button rule sets text-align
-   and justification for the tabs, so both are overridden here rather
-   than loosened there. */
+/* Quit is the only non-destination in the list. Centre it with the mark so
+   it reads as an exit action rather than a further navigation destination. */
 .nav button.nav-quit{justify-content:center;text-align:center}
-/* .nav button, not .nav-acc-btn: the phone's nav block sets
-   justify-content:flex-start on `.nav button`, which outranks a
-   single class - so the plan chip stayed left on a phone while the
-   quit button, matched by `.nav button.nav-quit`, was centred. The
-   two are the same request and must be written at the same weight. */
-.nav button.nav-acc-btn{display:flex;justify-content:center;width:100%}
-.nav button.nav-acc-btn .nav-acc{margin-inline:auto}
 
 /* The way out of AURION, in the menu beside the ways around it.
    Tinted rather than loud: it must read as different in kind from the
@@ -1200,12 +1192,11 @@ html[dir="rtl"] .set-h{letter-spacing:0;text-transform:none}
 .nav button.nav-quit{color:var(--rose);opacity:.85}
 .nav button.nav-quit:hover{background:rgb(255 107 138 / .10);color:var(--rose);opacity:1}
 
-/* One pointer-origin ripple owns press feedback for ordinary product buttons.
-   JS adds `.ripple-host` at the actual event target, so rebuilt views,
-   strategy controls, header actions and both directions share one contract.
-   The navigation rail and its panel toggle deliberately retain the desk's
-   normal button treatment: their state change is navigation, not an expanding
-   circle layered over a selected row. */
+/* One pointer-origin ripple owns press feedback for product buttons,
+   including navigation destinations. JS adds `.ripple-host` at the actual
+   event target before a menu action redraws the rail, so rebuilt views,
+   header actions and both directions share the same physical click point.
+   Only the panel toggle is excluded because it changes rail geometry. */
 .ripple-host{
   --menu-ripple-color:rgb(var(--accent-rgb) / .28);
   position:relative;
@@ -1373,9 +1364,6 @@ html[dir="rtl"] .shutdown-veil .sd-bar i{animation-name:sdSweepRtl}
 .lic-locked[hidden]{display:none}
 input.is-locked{cursor:not-allowed}
 
-.nav-acc{display:inline-block;font-size:11px;padding:4px 12px;border-radius:999px;border:1px solid var(--line);color:var(--muted);letter-spacing:.3px}
-.nav-acc.prem{color:var(--on-accent);background:linear-gradient(135deg,var(--cyan),#25b39b);border-color:transparent;font-weight:700}
-.nav-acc.free{color:var(--gold);border-color:rgba(232,192,122,.35)}
 .nav-axia{height:28px;object-fit:contain;opacity:1;background:transparent;border:none;border-radius:0;box-shadow:none}
 .nav-axia.no-border{border:none;background:transparent;border-radius:0;box-shadow:none;outline:none}
 .nav-ver{font-size:10px;color:var(--cyan);background:rgb(var(--accent-rgb) / .12);border:1px solid rgb(var(--accent-rgb) / .25);padding:2px 6px;border-radius:8px;margin-inline-start:6px;font-family:"IBM Plex Mono",monospace}
@@ -2274,8 +2262,7 @@ fieldset.prop-fields.is-locked{
      which an overflow box would otherwise clip. */
   padding-block:2px;
 }
-.pos-pane::-webkit-scrollbar{width:4px}
-.pos-pane::-webkit-scrollbar-thumb{background:rgb(var(--wash) / .18);border-radius:99px}
+.pos-pane::-webkit-scrollbar-thumb{background:var(--scroll-thumb);border-radius:99px}
 
 /* The per-symbol strip that used to sit between a chart card's
    toolbar and its canvas is gone, and so are its rules - .pos-strip,
@@ -3717,16 +3704,18 @@ body.st-page-open{overflow:hidden}
 
 .cal-ev.i-holiday .cal-ev-imp{color:#c9c2ff;background:rgb(var(--accent-3-rgb) / .14)}
 
-/* ---- Scrollbars: a quiet thumb, never arrow buttons -------------------
-   Hovering a whole scroll owner used to widen its bar and resurrect WebView's
-   triangular increment/decrement buttons even while the pointer was over
-   ordinary content. Keep the gutter consistently hairline; only the thumb's
-   colour changes when the pointer is actually on it. */
+/* ---- Scrollbars: thin at rest, full-size at their own pointer target ---
+   Content hover is not scrollbar hover: widening there made a panel jump and
+   could revive WebView's native arrows. WebKit exposes the scrollbar itself
+   as a hoverable pseudo-element, so only its track/thumb expands from the
+   quiet 3px rest width to the normal 8px target. The thumb always resolves
+   from the active Desk accent tokens, never a fixed white. */
 *{
   scrollbar-width:thin;
   scrollbar-color:var(--scroll-thumb) transparent;
 }
-::-webkit-scrollbar{width:2px;height:2px}
+::-webkit-scrollbar{width:3px;height:3px}
+::-webkit-scrollbar:hover{width:8px;height:8px}
 ::-webkit-scrollbar-track{background:transparent}
 ::-webkit-scrollbar-corner{background:transparent}
 ::-webkit-scrollbar-thumb{
@@ -3734,8 +3723,7 @@ body.st-page-open{overflow:hidden}
   border:0;
   border-radius:99px;
 }
-::-webkit-scrollbar-button,
-*:hover::-webkit-scrollbar-button:single-button{display:none!important;width:0!important;height:0!important;background:transparent!important}
+::-webkit-scrollbar-button{display:none!important;width:0!important;height:0!important;background:transparent!important}
 ::-webkit-scrollbar-thumb:hover{background:var(--scroll-thumb-hover);border:0}
 
 /* ---- Light (day) theme ---- */
@@ -3776,8 +3764,8 @@ html[data-theme="light"]{
   --field:#ffffff; --field2:#edf1f7; --field-hi:#e0e7f1; --deep:#ffffff;
   --on-accent:#ffffff;
   --on-bad:#ffffff;
-  --scroll-thumb:rgba(21,27,40,.28);
-  --scroll-thumb-hover:rgb(var(--accent-rgb) / .6);
+  --scroll-thumb:rgb(var(--accent-rgb) / .54);
+  --scroll-thumb-hover:rgb(var(--accent-rgb) / .88);
   --chart-grid:rgba(21,27,40,.07);
   --chart-line:rgba(21,27,40,.16);
   --chart-panel-line:rgba(21,27,40,.12);
@@ -8680,22 +8668,19 @@ html[dir="rtl"] .st-seg button:hover{transform:translate3d(-1px,-1px,0)}
     display:block;flex:1 1 auto;min-inline-size:0;max-inline-size:180px;opacity:1;white-space:nowrap;
     transform:translate3d(0,0,0);transition:max-inline-size .3s var(--ease-out),opacity .16s ease,transform .3s var(--ease-out);
   }
-  /* A collapsed rail remains an icon launcher, but a short desktop can still
-     reach every destination. The fixed head/footer stay put while this inner
-     list scrolls. Its scroll affordance is intentionally invisible: wheel,
-     touchpad, keyboard and touch scrolling still work, but a closed icon rail
-     never grows a gutter or a visible scrollbar when its contents fit. */
+  /* A collapsed rail is an icon launcher, not a secondary scroll panel.
+     Its known destination set fits the desktop rail after the account pill
+     removal; hiding overflow prevents wheel/touchpad motion from shifting
+     icon targets under a stationary pointer. Expanding the rail or opening
+     the compact drawer restores the normal destination scrollport. */
   #desk.nav-collapsed .nav{
     padding-inline:10px;
     overflow:hidden;
   }
   #desk.nav-collapsed .nav-scroll{
-    overflow-y:auto;
-    scrollbar-width:none;
-    -ms-overflow-style:none;
-    scrollbar-gutter:auto;
+    overflow:clip;
+    overscroll-behavior:none;
   }
-  #desk.nav-collapsed .nav-scroll::-webkit-scrollbar{display:none;width:0;height:0}
   #desk.nav-collapsed .nav-head{padding-block-end:12px}
   #desk.nav-collapsed .nav-logo{width:42px;height:42px}
   #desk.nav-collapsed .nav button{
@@ -8716,21 +8701,47 @@ html[dir="rtl"] .st-seg button:hover{transform:translate3d(-1px,-1px,0)}
   html[dir="rtl"] #desk.nav-collapsed .nav button.nav-tab > span,
   html[dir="rtl"] #desk.nav-collapsed .nav button.nav-quit > span{transform:translate3d(8px,0,0)}
   .nav-foot{transition:padding .3s var(--ease-out),border-color .2s ease}
-  .nav-acc-btn,.nav-brandline{
+  .nav-brandline{
     overflow:hidden;max-block-size:56px;opacity:1;transform:translate3d(0,0,0);
     transition:max-block-size .3s var(--ease-out),opacity .16s ease,transform .3s var(--ease-out),margin .3s var(--ease-out);
   }
-  #desk.nav-collapsed .nav-foot{padding-inline:0;border-block-start-color:transparent}
-  #desk.nav-collapsed .nav-acc-btn{
-    display:flex;inline-size:100%;min-inline-size:0;min-height:0;block-size:0;max-block-size:0;margin:0;padding:0;
-    opacity:0;transform:translate3d(0,-5px,0);pointer-events:none;
-  }
+  /* With the brand line collapsed there is no footer content to reserve.
+     Reclaiming its vertical padding keeps every icon destination available
+     without turning the closed rail into a second scrollport. */
+  #desk.nav-collapsed .nav-foot{padding:0;border-block-start-color:transparent;gap:0}
+  #desk.nav-collapsed .nav .spacer{display:none}
   #desk.nav-collapsed .nav-brandline{
     display:flex;block-size:0;max-block-size:0;margin:0;opacity:0;transform:translate3d(0,-5px,0);pointer-events:none;
   }
   #desk.nav-collapsed .nav button.nav-quit{display:flex}
   #desk.nav-collapsed .nav button.nav-quit svg{margin:0}
   #desk.nav-collapsed .nav button.on::before{inset-block:12px}
+
+  /* A shallow desktop does not get scrolling or clipped destinations.
+     Compact the icon launcher in controlled steps instead, keeping every
+     destination in the fixed rail rather than allowing wheel motion to move
+     targets away. */
+  @media (max-height:700px){
+    #desk.nav-collapsed .nav{padding-block:10px}
+    #desk.nav-collapsed .nav-head{padding-block:0 8px}
+    #desk.nav-collapsed .nav-logo{width:38px;height:38px}
+    #desk.nav-collapsed .nav button{inline-size:44px;min-inline-size:44px;min-height:44px}
+  }
+  @media (max-height:620px){
+    #desk.nav-collapsed .nav{padding-block:8px}
+    #desk.nav-collapsed .nav-head{padding-block-end:6px}
+    #desk.nav-collapsed .nav-logo{width:32px;height:32px}
+    #desk.nav-collapsed .nav-scroll{gap:2px}
+    #desk.nav-collapsed .nav button{inline-size:40px;min-inline-size:40px;min-height:40px}
+    #desk.nav-collapsed .nav button.on::before{inset-block:9px}
+  }
+  @media (max-height:540px){
+    #desk.nav-collapsed .nav{padding-block:4px}
+    #desk.nav-collapsed .nav-head{padding-block-end:4px}
+    #desk.nav-collapsed .nav-logo{width:28px;height:28px}
+    #desk.nav-collapsed .nav button{inline-size:36px;min-inline-size:36px;min-height:36px}
+    #desk.nav-collapsed .nav button.on::before{inset-block:7px}
+  }
 
 }
 /* One travelling panel is shared by the collapsed desktop rail and the
@@ -8775,10 +8786,8 @@ html[data-theme="light"] :is(.aurion-tooltip,.nav-hover-label){--desk-tooltip-bg
      beats skin rules loaded afterwards, including selected-row variants. */
   #desk.nav-collapsed .nav button.nav-tab:not(.on):hover,
   #desk.nav-collapsed .nav button.nav-quit:hover,
-  #desk.nav-collapsed .nav button.nav-acc-btn:hover,
   .nav.nav-hovering button.nav-tab:not(.on):hover,
-  .nav.nav-hovering button.nav-quit:hover,
-  .nav.nav-hovering button.nav-acc-btn:hover{
+  .nav.nav-hovering button.nav-quit:hover{
     background:transparent;border-color:transparent;box-shadow:none;filter:none;transform:none;
   }
   /* Selected destinations are fully centred static rows. A scale transform
@@ -8794,8 +8803,7 @@ html[data-theme="light"] :is(.aurion-tooltip,.nav-hover-label){--desk-tooltip-bg
    touch preview. Its rows must not paint a competing native hover surface. */
 @media (max-width:1200px){
   .nav.nav-hovering button.nav-tab:not(.on):hover,
-  .nav.nav-hovering button.nav-quit:hover,
-  .nav.nav-hovering button.nav-acc-btn:hover{
+  .nav.nav-hovering button.nav-quit:hover{
     background:transparent;border-color:transparent;box-shadow:none;filter:none;transform:none;
   }
 }

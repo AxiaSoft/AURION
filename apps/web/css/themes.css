@@ -130,7 +130,8 @@ html[data-skin][data-theme]{
   --warning:var(--gold);
   --error:var(--rose);
 
-  --scroll-thumb:rgb(var(--wash) / .18);
+  --scroll-thumb:rgb(var(--accent-rgb) / .42);
+  --scroll-thumb-hover:rgb(var(--accent-rgb) / .82);
   --chart-grid:rgb(var(--wash) / .05);
   --chart-line:rgb(var(--wash) / .14);
   --chart-panel-line:rgb(var(--wash) / .07);
@@ -147,7 +148,8 @@ html[data-skin][data-theme="light"]{
   --shadow-op:.42;
   --surface-interactive:rgb(var(--wash) / .04);
   --surface-hover:rgb(var(--wash) / .06);
-  --scroll-thumb:rgb(var(--wash) / .26);
+  --scroll-thumb:rgb(var(--accent-rgb) / .54);
+  --scroll-thumb-hover:rgb(var(--accent-rgb) / .88);
   --sat:120%;
 }
 
@@ -2136,10 +2138,9 @@ html[data-skin][data-theme="light"] .pay-veil{ background:rgb(var(--wash) / .34)
    blobs at the same opacity turn a white desk into a poster. */
 html[data-theme="light"] #bg-fx b{ opacity:.55 }
 
-/* Cyber and Monochrome want their own scrollbar: one because everything
-   else on the page is lit, the other because nothing is. */
-html[data-skin="cyber"]{ --scroll-thumb:rgb(var(--accent-rgb) / .35) }
-html[data-skin="mono"]{ --scroll-thumb:rgb(var(--wash) / .22) }
+/* Scrollbars stay accent-coordinated in every skin. A monochrome skin may
+   mute surfaces, but a fixed grey/white thumb would no longer identify the
+   Desk's active accent or the pointer target. */
 
 /* ---- the gallery, finished -------------------------------------------- */
 /* A card the keyboard has landed on has to be as obvious as one the pointer
@@ -2850,8 +2851,7 @@ html[data-skin] :is(.sj-open,.sj-close,#btn-menu):active{
      hover media query made hybrid desktops repaint the row with a dark skin
      hover while the transparent Glass plate was already visible. */
   html[data-skin] .nav.nav-hovering button.nav-tab:not(.on):hover,
-  html[data-skin] .nav.nav-hovering button.nav-quit:hover,
-  html[data-skin] .nav.nav-hovering button.nav-acc-btn:hover{
+  html[data-skin] .nav.nav-hovering button.nav-quit:hover{
     background:transparent;
     border-color:transparent;
     box-shadow:none;
@@ -2860,9 +2860,8 @@ html[data-skin] :is(.sj-open,.sj-close,#btn-menu):active{
   }
 }
 
-/* A scrollbar remains a hairline until its actual thumb is reached. Do not
-   widen it merely because content is hovered, and never bring back native
-   triangular arrow buttons in a rail or panel. */
-html[data-skin] *::-webkit-scrollbar{width:2px;height:2px}
+/* Preserve the global 3px-to-8px scrollbar interaction in every skin.
+   These overrides deliberately do not set a width: a skin must not flatten
+   the scrollbar's own hover state back to a permanent hairline. */
 html[data-skin] *::-webkit-scrollbar-thumb{border:0}
 html[data-skin] *::-webkit-scrollbar-button{display:none!important;width:0!important;height:0!important}

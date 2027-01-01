@@ -284,7 +284,7 @@ GET /api/license → { data: { plan, premium, expires, features, locked } }
 - [ ] کلید با فرمت درست `AXIA-...` یا `AXI-DEV-...`؟
 - [ ] اینترنت وصل است؟
 - [ ] کلید قبلاً استفاده نشده؟
-- [ ] بعد از فعال‌سازی، `nav-acc` → `PRO` شد؟
+- [ ] بعد از فعال‌سازی، صفحهٔ Upgrade وضعیت Premium را نشان می‌دهد؟
 - [ ] `GET /api/license` → `premium:true`؟
 
 ---
