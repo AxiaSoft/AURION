@@ -527,18 +527,25 @@ check("English is left exactly as the feed wrote it", () => {
   return "untouched";
 });
 
-check("the calendar around it counts in the same digits", () => {
-  const { cal } = makeCal({}, "fa");
-  must(cal._num(1405) === "۱۴۰۵", "the day grid would still be Latin: " + cal._num(1405));
-  must(makeCal({}, "ar").cal._num(15) === "١٥", "Arabic digits are not used");
-  must(makeCal({}, "en").cal._num(1405) === "1405", "English was changed too");
+check("each calendar keeps its own digits, independent of the interface language", () => {
+  const fa = makeCal({}, "fa").cal;
+  const en = makeCal({}, "en").cal;
+  const ar = makeCal({}, "ar").cal;
+  must(fa._num(1405, "jalali") === "۱۴۰۵", "Jalali is not Persian on a Persian desk");
+  must(en._num(1405, "jalali") === "۱۴۰۵", "Jalali changed with the UI language");
+  must(fa._num(15, "gregorian") === "15", "Gregorian is not Latin on a Persian desk");
+  must(ar._num(15, "gregorian") === "15", "Gregorian changed with the UI language");
+  must(en._num(15, "hijri") === "١٥", "Hijri is not Arabic-Indic on an English desk");
+  must(fa._num(15, "hijri") === "١٥", "Hijri changed with the UI language");
   /* Pinned on the source because these are template literals the vm
      cannot reach without a DOM. */
-  must(/<span class="cal-d">\$\{this\._num\(c\.primary\.d\)\}<\/span>/.test(SRC),
-    "the day number in a grid cell is not localised");
-  must(/this\._num\(this\.parts\(ms, this\.system\)\.y\)/.test(SRC),
-    "the year in the day panel is not localised");
-  return "grid, panel, chips";
+  must(/<span class="cal-d">\$\{this\._num\(c\.primary\.d, this\.system\)\}<\/span>/.test(SRC),
+    "the day number in a grid cell is not formatted by its calendar");
+  must(/this\._num\(this\.parts\(ms, this\.system\)\.y, this\.system\)/.test(SRC),
+    "the year in the day panel is not formatted by its calendar");
+  must(/this\._num\(this\.parts\(c\.ms, sys\)\.d, sys\)/.test(SRC),
+    "a companion date is not formatted by its own calendar");
+  return "Jalali Persian, Gregorian Latin, Hijri Arabic-Indic";
 });
 
 check("every place that lists an event names it the same way", () => {

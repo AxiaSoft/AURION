@@ -1033,6 +1033,9 @@ html[dir="rtl"] .set-h{letter-spacing:0;text-transform:none}
 
 /* DESK — named areas, no RTL column swap */
 #desk{
+  /* JS refreshes this when a compact header wraps; --top remains the
+     pre-paint fallback. The stage's scroll owner starts below it. */
+  --desk-top:var(--top);
   height:100dvh;
   display:grid;
   grid-template-columns:var(--nav) minmax(0,1fr);
@@ -1167,6 +1170,41 @@ html[dir="rtl"] .set-h{letter-spacing:0;text-transform:none}
    without sitting there demanding to be pressed. */
 .nav button.nav-quit{color:var(--rose);opacity:.85}
 .nav button.nav-quit:hover{background:rgb(255 107 138 / .10);color:var(--rose);opacity:1}
+
+/* One pointer-origin ripple owns press feedback for menu destinations. It is
+   an accent-tinted copy of their selected material, so a press never adds the
+   old dark/inset flash on top of a navigation state. */
+#btn-menu,
+.nav button,
+.set-jump button[data-jump],
+.sj-open,
+.sj-close{
+  --menu-ripple-color:rgb(var(--accent-rgb) / .26);
+  position:relative;
+  isolation:isolate;
+  overflow:hidden;
+  -webkit-tap-highlight-color:transparent;
+}
+.menu-ripple{
+  position:absolute;z-index:0;pointer-events:none;
+  inline-size:var(--menu-ripple-size,0px);block-size:var(--menu-ripple-size,0px);
+  inset-inline-start:calc(var(--menu-ripple-x,0px) - var(--menu-ripple-size,0px) / 2);
+  inset-block-start:calc(var(--menu-ripple-y,0px) - var(--menu-ripple-size,0px) / 2);
+  border-radius:50%;background:var(--menu-ripple-color);
+  transform:scale(0);opacity:.82;
+  animation:menuRipple .52s cubic-bezier(.16,1,.3,1) both;
+}
+@keyframes menuRipple{0%{transform:scale(0);opacity:.76}70%{opacity:.26}100%{transform:scale(1);opacity:0}}
+.nav button > :not(.menu-ripple),
+.set-jump button[data-jump] > :not(.menu-ripple),
+.sj-open > :not(.menu-ripple),
+.sj-close > :not(.menu-ripple){position:relative;z-index:1}
+#btn-menu > :not(.menu-ripple){position:relative;z-index:1}
+#btn-menu:active,
+.nav button:active,
+.set-jump button[data-jump]:active,
+.sj-open:active,
+.sj-close:active{transform:none;filter:none}
 
 /* The screen AURION shuts down behind.
    Above everything, including the welcome curtain (z 400) and the
@@ -1367,7 +1405,7 @@ input.is-locked{cursor:not-allowed}
 .menu-btn.is-expanded .menu-panel-open{opacity:0;transform:scale(.9)}
 .menu-btn.is-expanded .menu-panel-close{opacity:1;transform:scale(1)}
 .menu-btn:hover .menu-panel-ico{color:var(--accent-readable,var(--accent))}
-.menu-btn:active .menu-panel-ico{transform:scale(.88)}
+/* Press feedback is the pointer-origin ripple shared with menu destinations. */
 
 .nav-scrim{
   display:none;
@@ -2372,7 +2410,7 @@ html[dir="rtl"] .chart-stage.sw-prev{animation-name:slideFromRight}
    the grid area it is assigned, so this lands exactly under the header
    without needing a measured offset - and, being outside `.top`, its
    backdrop-filter has real content behind it to frost. */
-.hdr-drawer{grid-area:stage;position:absolute;top:0;inset-inline:10px;margin-top:8px;z-index:95;
+.hdr-drawer{grid-area:stage;position:absolute;top:var(--desk-top);inset-inline:10px;margin-top:8px;z-index:95;
   border:1px solid var(--line);border-radius:16px;padding:12px;
   background:rgb(var(--s2) / .94);backdrop-filter:blur(calc(var(--blur, 18px) * 24 / 18)) saturate(150%);
   -webkit-backdrop-filter:blur(calc(var(--blur, 18px) * 24 / 18)) saturate(150%);
@@ -2390,6 +2428,14 @@ html[dir="rtl"] .chart-stage.sw-prev{animation-name:slideFromRight}
 .hdr-drawer-btn.open{border-color:rgb(var(--accent-rgb) / .4);color:var(--cyan)}
 @media (max-width:900px){
   .hdr-drawer-btn{display:grid}
+  /* This disclosure belongs to the status drawer, not to the crowded action
+     row. It remains visually attached to the header, directly below it, while
+     bell, refresh, theme and language keep their reachable first row. */
+  .top-actions #btn-hdr-drawer{
+    position:absolute;inset-block-start:calc(100% + 6px);
+    inset-inline-end:max(12px, var(--safe-e));z-index:2;
+    box-shadow:var(--shadow-sm);
+  }
   .hdr-drawer .hdr-chips .st-chip{font-size:11px;padding:5px 9px}
 }
 @media (max-width:380px){
@@ -3028,9 +3074,15 @@ body.st-page-open{overflow:hidden}
   border-bottom:1px solid var(--line);
 }
 .stage{
-  padding-top:calc(var(--top) + 12px);
+  /* The header overlays the grid, but the scroller must not. Keeping the
+     scrollport below the measured header prevents both its rail and the first
+     content row from disappearing behind the chrome. */
+  margin-block-start:var(--desk-top);
+  block-size:calc(100dvh - var(--desk-top));
+  padding-top:12px;
   padding-bottom:max(36px, var(--safe-b));
-  scroll-padding-top:calc(var(--top) + 8px);
+  scroll-padding-top:8px;
+  scrollbar-gutter:stable;
 }
 @media (max-width:1200px){
   #desk{
@@ -3500,12 +3552,15 @@ body.st-page-open{overflow:hidden}
   .cal-seg{flex:1 1 auto}
   .cal-seg button{flex:1 1 0;padding:0 6px;text-align:center}
   .cal-pane{padding:8px}
-  /* Six gaps of 4px and 16px of padding leave ~48px a column at 390px -
-     a legible tap target once the cell carries only the number and its
-     dots. The companion dates moved to the day panel. */
+  /* A phone still shows all three calendars. The cells trade their old
+     square aspect ratio for a compact, readable three-line stack rather
+     than dropping the two companion dates and making a trader open every
+     day just to compare calendars. */
   .cal-grid,.cal-head,.cal-body{gap:4px}
-  .cal-cell{padding:4px 1px;border-radius:10px;gap:2px}
-  .cal-subs{display:none}
+  .cal-cell{aspect-ratio:auto;min-block-size:68px;padding:4px 1px;border-radius:10px;gap:2px;justify-content:flex-start}
+  .cal-subs{display:flex;gap:2px;font-size:.55rem;line-height:1.05;max-inline-size:100%}
+  .cal-sub + .cal-sub::before{margin-inline-end:2px}
+  .cal-dots{margin-block-start:auto;min-height:5px}
   .cal-d{font-size:.88rem}
   .cal-hd{font-size:.64rem}
   .cal-ev{padding:7px 9px 7px 11px}
@@ -3514,7 +3569,9 @@ body.st-page-open{overflow:hidden}
 
 @media (max-width:380px){
   .cal-grid,.cal-head,.cal-body{gap:3px}
-  .cal-cell{border-radius:8px}
+  .cal-cell{min-block-size:64px;border-radius:8px}
+  .cal-subs{font-size:.5rem;gap:1px}
+  .cal-sub + .cal-sub::before{margin-inline-end:1px}
   .cal-d{font-size:.8rem}
   .cal-dots .dot{width:4px;height:4px}
 }
@@ -3611,7 +3668,7 @@ body.st-page-open{overflow:hidden}
   scrollbar-width:thin;
   scrollbar-color:var(--scroll-thumb) transparent;
 }
-::-webkit-scrollbar{width:4px;height:4px}
+::-webkit-scrollbar{width:3px;height:3px}
 ::-webkit-scrollbar-track{background:transparent}
 ::-webkit-scrollbar-corner{background:transparent}
 ::-webkit-scrollbar-thumb{
@@ -3619,9 +3676,18 @@ body.st-page-open{overflow:hidden}
   border:0;
   border-radius:99px;
 }
+/* Arrows are useful only while their scroll owner is being used. Keeping
+   their boxes at zero otherwise makes a resting scrollbar genuinely thin,
+   rather than a thin thumb beside two permanent square controls. */
+::-webkit-scrollbar-button{display:none;width:0;height:0;background:transparent}
+*:hover::-webkit-scrollbar{width:7px;height:7px}
+*:hover::-webkit-scrollbar-button:single-button{display:block;width:7px;height:7px;background:var(--muted)}
+*:hover::-webkit-scrollbar-button:single-button:vertical:decrement{clip-path:polygon(50% 18%,88% 82%,12% 82%)}
+*:hover::-webkit-scrollbar-button:single-button:vertical:increment{clip-path:polygon(12% 18%,88% 18%,50% 82%)}
+*:hover::-webkit-scrollbar-button:single-button:horizontal:decrement{clip-path:polygon(18% 50%,82% 12%,82% 88%)}
+*:hover::-webkit-scrollbar-button:single-button:horizontal:increment{clip-path:polygon(18% 12%,82% 50%,18% 88%)}
 /* WebView only expands a bar while its scrolling owner is under the pointer.
    This keeps every resting rail and panel at the narrowest usable width. */
-*:hover::-webkit-scrollbar{width:8px;height:8px}
 *:hover::-webkit-scrollbar-thumb,
 ::-webkit-scrollbar-thumb:hover{background:var(--scroll-thumb-hover);border:0}
 *:hover{scrollbar-color:var(--scroll-thumb-hover) transparent}
@@ -3782,43 +3848,34 @@ html[data-glass="off"] *{
 .set-desk.set-rail{
   display:grid;grid-template-columns:232px minmax(0,1fr);gap:18px;max-width:1240px;align-items:start;
 }
-/* NO backdrop-filter on this panel, and an opaque layer under it.
- *
- * Reported three times as "the panel is black, then it takes its real
- * colour when I hover it". Nothing in the cascade explains that: the
- * winning background, border, box-shadow, filter and opacity for this
- * element are identical at rest and on hover, in every skin, theme,
- * glass and perf combination - that was resolved declaration by
- * declaration, the way a browser does it, not by reading the source.
- *
- * So it is not the cascade, it is compositing. This is a sticky,
- * scrollable element with a backdrop-filter inside a scrolling page:
- * the desk's WebView gives it its own layer, fails to fill that layer
- * from what is behind it, and paints the unfilled layer black until
- * something invalidates it - which is exactly what moving the pointer
- * over it does. A translucent surface that needs the backdrop to be
- * correct is the part that cannot be relied on here.
- *
- * The fix removes the dependency rather than chasing the repaint: no
- * backdrop blur, and an opaque base painted on the panel's own
- * ::before, under whatever translucent gradient the skin puts on top.
- * The skin keeps ownership of the colour; it simply no longer has a
- * hole behind it. */
+/* The rail owns its shape, while a non-scrolling pseudo-element owns the
+ * liquid-glass compositor layer. The previous workaround made the whole
+ * sticky, scrolling rail opaque because this WebView can paint a filtered
+ * scroll layer black until hover. Moving scrolling into .sj-list leaves the
+ * real blur on a stable layer, so glass can stay transparent without relying
+ * on a repaint side effect. */
 .set-rail .set-jump{
   position:sticky;top:8px;z-index:6;display:flex;flex-direction:column;gap:2px;flex-wrap:nowrap;
   padding:8px;margin:0;border:1px solid var(--line);border-radius:18px;
   background:linear-gradient(180deg, rgb(var(--s4) / .92), rgb(var(--s2) / .88));
-  max-height:calc(100vh - var(--top) - 24px);overflow-y:auto;scrollbar-width:thin;
+  max-height:calc(100vh - var(--top) - 24px);overflow:hidden;scrollbar-width:thin;
   isolation:isolate;
-  /* Stated, not merely omitted: a skin sheet loads after this one. */
-  backdrop-filter:none;-webkit-backdrop-filter:none;
 }
-.set-rail .set-jump::before{
-  content:"";position:absolute;z-index:-1;
+:is(.set-rail .set-jump,.set-jump.is-sheet)::before{
+  content:"";position:absolute;z-index:0;
   inset-block:0;inset-inline:0;
   border-radius:inherit;
-  background:rgb(var(--s2));
   pointer-events:none;
+}
+/* Desktop scrolls the entries, never the frosted owner. The sheet already
+   uses this list as its scrollport, so the markup and hover geometry stay
+   shared between the two shapes. */
+@media (min-width:1001px){
+  .set-rail .set-jump .sj-list{
+    position:relative;z-index:2;display:flex;flex:1 1 auto;min-block-size:0;
+    flex-direction:column;gap:4px;overflow-y:auto;overscroll-behavior:contain;
+    scrollbar-gutter:stable;
+  }
 }
 /* The jumper's search. It sits above the first group heading and
    scrolls with the rail rather than pinning, because the rail is
@@ -3883,7 +3940,7 @@ html[dir="rtl"] .sj-grp{letter-spacing:0;text-transform:none;font-size:12px}
    rows inside the desktop rail and the portaled mobile sheet without copying
    the accent used for the selected section. */
 .set-jump > .set-hover{
-  position:absolute;z-index:0;inset:0 auto auto 0;display:block;pointer-events:none;
+  position:absolute;z-index:1;inset:0 auto auto 0;display:block;pointer-events:none;
   inline-size:0;block-size:0;opacity:0;border-radius:12px;
   background:linear-gradient(135deg,rgb(var(--s1) / .94),rgb(var(--s3) / .88));
   border:1px solid rgb(var(--wash) / .14);
@@ -3892,8 +3949,8 @@ html[dir="rtl"] .sj-grp{letter-spacing:0;text-transform:none;font-size:12px}
   transition:transform .24s var(--ease-out),inline-size .24s var(--ease-out),block-size .24s var(--ease-out),opacity .12s ease;
 }
 .set-jump > .set-hover.is-visible{opacity:1}
-.set-jump .sj-list{position:relative;z-index:1}
-.set-jump .sj-top{position:relative;z-index:1}
+.set-jump .sj-list{position:relative;z-index:2}
+.set-jump .sj-top{position:relative;z-index:2}
 /* The shared plate is the only hover paint for a destination that is not
    already selected. The current section never joins this hover state. */
 .set-jump.set-hovering button[data-jump]:not(.on):hover{
@@ -4142,7 +4199,7 @@ html[dir="rtl"] .set-jump button[data-jump].on::before{border-radius:999px 0 0 9
   html .set-jump.is-sheet,
   html[data-skin] .set-jump.is-sheet{
     position:fixed;inset-inline:0;inset-block-end:0;top:auto;z-index:151;
-    display:flex;flex-direction:column;gap:0;
+    display:flex;flex-direction:column;gap:0;isolation:isolate;
     max-block-size:min(72dvh, 560px);overflow:hidden;overscroll-behavior:contain;
     border:1px solid var(--line);border-block-end:0;
     border-start-start-radius:20px;border-start-end-radius:20px;
@@ -8562,28 +8619,24 @@ html[dir="rtl"] .st-seg button:hover{transform:translate3d(-1px,-1px,0)}
   #desk.nav-collapsed .nav button.nav-quit svg{margin:0}
   #desk.nav-collapsed .nav button.on::before{inset-block:12px}
 
-  /* This plate persists between adjacent buttons. Pointer movement up/down
-     changes only its transform, so the bright frosted answer never flashes
-     off in the 4px rail gap. */
-  .nav > *{position:relative;z-index:1}
-  .nav > .nav-hover{
-    position:absolute;z-index:0;inset:0 auto auto 0;display:block;pointer-events:none;
-    inline-size:0;block-size:0;opacity:0;border-radius:14px;
-    /* Hover is a neutral dark surface, never a second copy of whichever
-       accent marks the selected destination. */
-    background:linear-gradient(135deg,rgb(var(--s1) / .94),rgb(var(--s3) / .88));
-    box-shadow:0 8px 20px rgb(0 0 0 / .18),inset 0 1px rgb(var(--wash) / .10);
-    backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);
-    transform:translate3d(var(--nav-hover-x,0px),var(--nav-hover-y,0px),0);
-    /* A new plate is positioned before it is revealed. Only a plate that is
-       already under the pointer gains motion between two real destinations. */
-    transition:none;will-change:transform,inline-size,block-size;
-  }
-  .nav > .nav-hover.is-motion-ready{
-    transition:transform .18s var(--ease-out),inline-size .18s var(--ease-out),block-size .18s var(--ease-out),opacity .1s ease;
-  }
-  .nav > .nav-hover.is-visible{opacity:1}
 }
+/* One travelling panel is shared by the collapsed desktop rail and the
+   expanded compact drawer. Touch uses the same surface at pointer-down;
+   hover-capable compact devices use it as a normal hover panel. */
+.nav > *{position:relative;z-index:1}
+.nav > .nav-hover{
+  position:absolute;z-index:0;inset:0 auto auto 0;display:block;pointer-events:none;
+  inline-size:0;block-size:0;opacity:0;border-radius:14px;
+  background:linear-gradient(135deg,rgb(var(--s1) / .94),rgb(var(--s3) / .88));
+  box-shadow:0 8px 20px rgb(0 0 0 / .18),inset 0 1px rgb(var(--wash) / .10);
+  backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);
+  transform:translate3d(var(--nav-hover-x,0px),var(--nav-hover-y,0px),0);
+  transition:none;will-change:transform,inline-size,block-size;
+}
+.nav > .nav-hover.is-motion-ready{
+  transition:transform .18s var(--ease-out),inline-size .18s var(--ease-out),block-size .18s var(--ease-out),opacity .1s ease;
+}
+.nav > .nav-hover.is-visible{opacity:1}
 /* The expanded rail already carries labels. In icon-only form the same
    shared tooltip label is placed beside the rail rather than clipped inside
    its scroll box. Visibility alone changes; its shape is owned above. */
@@ -8618,8 +8671,18 @@ html[data-theme="dark"] :is(.nav > .nav-hover,.set-jump > .set-hover){
     transition:background .18s var(--ease),color .18s var(--ease),border-color .18s var(--ease),box-shadow .18s var(--ease);
   }
 }
+/* The compact drawer uses that same panel for both a mouse hover and a
+   touch preview. Its rows must not paint a competing native hover surface. */
+@media (max-width:1200px){
+  .nav.nav-hovering button.nav-tab:not(.on):hover,
+  .nav.nav-hovering button.nav-quit:hover,
+  .nav.nav-hovering button.nav-acc-btn:hover{
+    background:transparent;border-color:transparent;box-shadow:none;filter:none;transform:none;
+  }
+}
 @media (prefers-reduced-motion:reduce){
   .nav > .nav-hover.is-motion-ready{transition:none}
+  .menu-ripple{animation:none;transform:scale(1);opacity:.18}
 }
 
 .ind-spec .ind-kv{ margin-block:10px }

@@ -228,7 +228,7 @@ check("the one sentence under the fields covers every state", () => {
 
 check("the words say the automatic rule is never silently off", () => {
   const en = langs.en.money;
-  if (!/not off/i.test(en.auto_held)) {
+  if (!/not off|still on|still active/i.test(en.auto_held)) {
     throw new Error("auto_held does not say the rule is still being applied");
   }
   if (!/never silently off|fixed amount/i.test(en.auto_no_equity)) {

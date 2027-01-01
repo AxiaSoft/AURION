@@ -4361,6 +4361,28 @@ function syncNavMode() {
   setDesktopNavCollapsed(desktopNavCollapsed(), false);
 }
 
+/* The header overlays the Desk stage. Its compact action row can wrap, so a
+   fixed CSS guess is not enough to keep the stage's content and scrollbar
+   below it. Keep one measured inset on #desk; CSS owns the geometry and this
+   small controller owns the one fact CSS cannot observe: the header's height. */
+function syncDeskScrollInset() {
+  const desk = $("desk");
+  const top = document.querySelector(".top");
+  if (!desk || !top) return;
+  const topRect = top.getBoundingClientRect();
+  let h = topRect.height || top.offsetHeight || 0;
+  /* On a phone the status disclosure is deliberately below the action row.
+     It is still header chrome, so reserve it before the stage scrollport
+     begins; otherwise the first card and its scrollbar would sit beneath the
+     very control that is meant to make those actions easier to reach. */
+  const drawerButton = $("btn-hdr-drawer");
+  if (window.innerWidth <= 900 && drawerButton) {
+    const trigger = drawerButton.getBoundingClientRect();
+    h = Math.max(h, trigger.bottom - topRect.top + 8);
+  }
+  desk.style.setProperty("--desk-top", `${Math.max(0, Math.ceil(h))}px`);
+}
+
 function setShell(mode) {
   const auth = mode === "auth";
   document.documentElement.classList.toggle("mode-auth", auth);
@@ -4389,6 +4411,55 @@ function setMenu(open) {
     if (on) nav.scrollTop = 0;
   }
   paintNavToggle();
+}
+
+/* Navigation and Settings have selected states, not pressed states. A
+   delegated ripple is therefore the only pointer-down feedback those menu
+   controls need. It is delegated because both menus are routinely rebuilt or
+   portalled; the circle is always measured from the actual pointer, never
+   from a hard-coded centre. */
+const MENU_RIPPLE_TARGET = "#btn-menu, .nav button, .set-jump button[data-jump], #set-sheet-open, #set-sheet-close";
+
+function paintMenuRipple(button, clientX, clientY) {
+  if (!button || button.disabled || !button.isConnected) return;
+  const rect = button.getBoundingClientRect();
+  if (!(rect.width > 0 && rect.height > 0)) return;
+  const x = Number.isFinite(clientX) ? Math.max(0, Math.min(rect.width, clientX - rect.left)) : rect.width / 2;
+  const y = Number.isFinite(clientY) ? Math.max(0, Math.min(rect.height, clientY - rect.top)) : rect.height / 2;
+  const far = Math.max(Math.hypot(x, y), Math.hypot(rect.width - x, y),
+    Math.hypot(x, rect.height - y), Math.hypot(rect.width - x, rect.height - y));
+  button.querySelectorAll(":scope > .menu-ripple").forEach((node) => node.remove());
+  const ripple = document.createElement("span");
+  ripple.className = "menu-ripple";
+  ripple.style.setProperty("--menu-ripple-x", `${x}px`);
+  ripple.style.setProperty("--menu-ripple-y", `${y}px`);
+  ripple.style.setProperty("--menu-ripple-size", `${Math.ceil(far * 2)}px`);
+  ripple.setAttribute("aria-hidden", "true");
+  ripple.addEventListener("animationend", () => ripple.remove(), { once: true });
+  button.appendChild(ripple);
+}
+
+function initMenuRipples() {
+  if (window.__aurionMenuRipples) return;
+  window.__aurionMenuRipples = true;
+  let lastPointerTarget = null;
+  let lastPointerAt = 0;
+  document.addEventListener("pointerdown", (event) => {
+    if (event.isPrimary === false || (event.pointerType === "mouse" && event.button !== 0)) return;
+    const button = event.target.closest && event.target.closest(MENU_RIPPLE_TARGET);
+    if (!button) return;
+    lastPointerTarget = button;
+    lastPointerAt = Date.now();
+    paintMenuRipple(button, event.clientX, event.clientY);
+  }, true);
+  /* Keyboard activation has no pointer origin. It still receives the same
+     feedback, from the centre, while pointer-generated clicks are left to the
+     pointerdown path above. */
+  document.addEventListener("click", (event) => {
+    const button = event.target.closest && event.target.closest(MENU_RIPPLE_TARGET);
+    if (!button || (button === lastPointerTarget && Date.now() - lastPointerAt < 700)) return;
+    paintMenuRipple(button, NaN, NaN);
+  }, true);
 }
 
 /**
@@ -4807,6 +4878,14 @@ function enhanceSelects(root) {
 function bindChrome() {
   if (S._chromeBound) return;
   S._chromeBound = true;
+  initMenuRipples();
+  syncDeskScrollInset();
+  const top = document.querySelector(".top");
+  if (top && typeof ResizeObserver === "function") {
+    const observer = new ResizeObserver(() => syncDeskScrollInset());
+    observer.observe(top);
+    S._deskHeaderObserver = observer;
+  }
   const btn = $("btn-menu");
   const scrim = $("nav-scrim");
   if (btn) {
@@ -4872,6 +4951,7 @@ function bindChrome() {
   window.addEventListener("resize", () => {
     closeAllDropdowns();
     syncNavMode();
+    syncDeskScrollInset();
   });
   /* Capture, because the scroller is #stage or a pane inside it, not the
      document - a bubbling listener on window never sees it. */
@@ -5209,7 +5289,23 @@ function bindNavHover(nav) {
   const events = new AbortController();
   nav._navHoverAbort = events;
   const signal = events.signal;
-  const canHover = () => window.matchMedia("(min-width:1201px) and (hover:hover)").matches;
+  const canHover = () => window.matchMedia("(hover:hover)").matches
+    || window.matchMedia("(min-width:1201px) and (hover:hover)").matches;
+  const previewMode = () => {
+    const desk = $("desk");
+    if (!desk) return "";
+    /* The feature check keeps this controller independently executable in
+       the small DOM contract test, which intentionally supplies only one
+       hover-capable media query. A real compact viewport still requires the
+       drawer to be open before it can own a hover panel. */
+    const compact = window.innerWidth <= 1200;
+    if (compact) return desk.classList.contains("menu-open") ? "compact" : "";
+    return desk.classList.contains("nav-collapsed") ? "collapsed" : "";
+  };
+  /* A touch screen has no persistent hover, but an open compact drawer still
+     previews the destination under the finger for the same instant as its
+     ripple. Desktop previews remain actual mouse/pen hover only. */
+  const canPreview = () => canHover() || previewMode() === "compact";
   let labelTimer = null;
   let motionFrame = null;
   let current = null;
@@ -5226,12 +5322,13 @@ function bindNavHover(nav) {
   };
   nav._clearNavHover = clear;
 
-  const labelCanRemain = (button) => {
-    const desk = $("desk");
-    return Boolean(canHover() && !nav._navHoverClickLock && button && button.isConnected
-      && current === button && button.matches(":hover") && desk
-      && desk.classList.contains("nav-collapsed") && !navHoverContextBlocked());
-  };
+  const labelCanRemain = (button) => Boolean(
+    /* Expanded mobile rows already expose their labels. Only the collapsed
+       desktop launcher needs the delayed external text label. */
+    canHover() && previewMode() === "collapsed" && !nav._navHoverClickLock
+    && button && button.isConnected && current === button && button.matches(":hover")
+    && !navHoverContextBlocked()
+  );
   const scheduleLabel = (button) => {
     cancelLabel();
     labelTimer = setTimeout(() => {
@@ -5273,12 +5370,12 @@ function bindNavHover(nav) {
        itself. It keeps its enlarged selected treatment and never receives the
        moving hover plate or the delayed icon label. */
     if (button && button.classList.contains("on")) { clear(); return; }
-    if (!canHover() || !button || nav._navHoverClickLock) return;
+    if (!canPreview() || !previewMode() || !button || nav._navHoverClickLock) return;
     const moving = current !== null && current !== button && plate.classList.contains("is-visible");
     current = button;
     nav.classList.add("nav-hovering");
     placePlate(button, moving);
-    if (!moving) scheduleLabel(button);
+    if (!moving && previewMode() === "collapsed") scheduleLabel(button);
   };
   const leave = (from, related) => {
     if (current !== from) return;
@@ -5307,6 +5404,11 @@ function bindNavHover(nav) {
   nav.addEventListener("pointerout", (event) => {
     const button = navHoverButton(nav, event.target);
     if (button) leave(button, event.relatedTarget);
+  }, { signal });
+  nav.addEventListener("pointerdown", (event) => {
+    if (event.pointerType === "mouse" || event.button > 0) return;
+    const button = navHoverButton(nav, event.target);
+    if (button) activate(button);
   }, { signal });
   nav.addEventListener("pointermove", (event) => {
     if (event.pointerType && event.pointerType !== "mouse") return;
@@ -5417,8 +5519,13 @@ function bindSettingsHover(jump) {
     jump.classList.add("set-hovering");
     const hostRect = jump.getBoundingClientRect();
     const buttonRect = button.getBoundingClientRect();
-    plate.style.setProperty("--set-hover-x", `${buttonRect.left - hostRect.left + jump.scrollLeft}px`);
-    plate.style.setProperty("--set-hover-y", `${buttonRect.top - hostRect.top + jump.scrollTop}px`);
+    /* The glass owner never scrolls. Its inner list does, so keep the
+       travelling plate in the owner's coordinate space while rows move
+       beneath it. The sheet uses that same list and therefore needs no
+       separate geometry. */
+    const scrollHost = jump.querySelector(".sj-list") || jump;
+    plate.style.setProperty("--set-hover-x", `${buttonRect.left - hostRect.left + scrollHost.scrollLeft}px`);
+    plate.style.setProperty("--set-hover-y", `${buttonRect.top - hostRect.top + scrollHost.scrollTop}px`);
     plate.style.inlineSize = `${buttonRect.width}px`;
     plate.style.blockSize = `${buttonRect.height}px`;
     plate.classList.add("is-visible");
